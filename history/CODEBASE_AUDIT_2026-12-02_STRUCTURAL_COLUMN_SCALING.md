@@ -251,6 +251,26 @@ made. Rendered GPU frame time and streaming under a continuously moving player
 remain unmeasured, since both need an interactive or captured run rather than the
 headless harness. The probe was removed.
 
+## Seventh survey: world size against the shipping tick
+
+One more question remained after the settlement survey: does simply having a
+large generated world cost anything per tick? A probe generated 9, 81, 289, and
+625 chunks and timed 20,000 release control ticks in each.
+
+| Chunks | Control tick | Slow boundary |
+| ---: | ---: | ---: |
+| 9 | 0.187 µs | 1.448 µs |
+| 81 | 0.213 µs | 1.707 µs |
+| 289 | 0.233 µs | 1.896 µs |
+| 625 | 0.242 µs | 1.989 µs |
+
+Sixty-nine times the chunks cost about 1.3× per tick, which is sub-linear and
+matches the logarithmic depth of the sorted chunk and section lookups rather than
+a per-tick scan. A phase breakdown confirmed it: body motion, pickup, overhead
+cover, weather, and fast-forward admission each rose mildly and proportionally
+between 9 and 625 chunks, with no phase dominating or exploding. No change was
+made and the probe was removed.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
