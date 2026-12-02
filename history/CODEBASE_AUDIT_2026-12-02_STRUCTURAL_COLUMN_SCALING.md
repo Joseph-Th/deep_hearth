@@ -554,6 +554,38 @@ growth to measure. Mining settlement candidates are read from a due-tick and
 awaiting-settlement index that was exercised through the production job survey,
 which shares the same ordered-index shape.
 
+### Fifteenth: the merge-scan hypothesis, tested and refuted
+
+The fourteenth survey reported the perennial walk at exponent 1.38 and declined to
+change it, asserting any fix would need a duplicate parallel vector. That assertion
+was challenged: `perennial_ids` and `resources` are ordered by the same
+`SurfaceResourceId`, so a single merge scan over both sorted structures could yield
+the records with no per-id lookup, no duplicated state, and no new invariant. The
+challenge was correct that the original justification was wrong, so the merge scan
+was implemented and measured rather than argued about.
+
+It is correct: on seeded worlds the merge scan produced exactly the sorted per-id
+sequence, asserted equal at every size. It is also **slower**, which only a
+measurement could show:
+
+| Chunks | Perennials / resources | Merge scan | Per-id lookup |
+| ---: | ---: | ---: | ---: |
+| 64 | 25 / 157 | 17.8 ns/record | **7.1 ns/record** |
+| 256 | 93 / 633 | 20.1 ns/record | **9.3 ns/record** |
+| 1,024 | 349 / 2,474 | 22.0 ns/record | **11.0 ns/record** |
+
+Measured as an interleaved same-process A/B so both strategies see identical cache
+state, five repetitions, median reported. The reason is density: perennials are only
+about 14% of surface resources, so the merge scan walks every dropped parcel and
+every non-perennial opportunity to reach them, while the per-id strategy touches only
+the rooted records it needs. Both strategies also scale similarly in this range
+(merge 17.8 → 22.0 ns, lookup 7.1 → 11.0 ns), so the merge scan trades a better
+asymptotic for a worse constant, which is the wrong trade at the accessible densities.
+
+The change was reverted. `perennial_resources` keeps one map lookup per rooted id.
+This is a case where a proposed optimization was implemented, measured, and rejected
+on evidence rather than on assertion.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
@@ -575,8 +607,10 @@ Remaining limits: timing used one machine, one adapter, and one display refresh
 uncapped presentation modes, not for other rates or variable-refresh displays.
 Interactive input latency, window resizing, and long-duration thermal behaviour
 were not measured. The perennial walk carries a measured exponent of 1.38 from
-per-id map lookups; it is bounded in absolute terms and was left unchanged by
-choice. This is not a whole-world, every-seed, or every-GPU guarantee.
+per-id map lookups; a linear merge scan over the same ordered keys was implemented
+and measured at 2 to 2.5 times slower per record because rooted patches are only
+about 14% of surface resources, so the existing lookup was kept on evidence rather
+than assumption. This is not a whole-world, every-seed, or every-GPU guarantee.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
