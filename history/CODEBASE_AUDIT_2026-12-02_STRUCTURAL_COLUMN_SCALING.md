@@ -511,6 +511,49 @@ cannot forge. That is the engine correctly refusing an unauthorized plant, not a
 performance finding, so the perennial walk is reported from the counts the fixture
 could legally build rather than from an artificially inflated index.
 
+## Fourteenth survey: seeded springs, perennials, kobolds, and mining
+
+The thirteenth survey could only report perennials at 17 fixture-legal records, so
+its "flat" claim rested on a tiny count. This survey instead generates real seeded
+worlds, where springs and perennials arrive through the ordinary generation path and
+therefore survive trusted load, and measures each phase at genuine scale.
+
+### Seeded spring and perennial graphs
+
+| Chunks | Springs | Perennials | Spring-soil walk | Water cycle | Perennial walk | Trusted load |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 4 | 6 | 0.003 µs | 0.8 µs | 0.027 µs | 0.8 ms |
+| 64 | 15 | 25 | 0.014 µs | 2.7 µs | 0.127 µs | 2.6 ms |
+| 256 | 52 | 93 | 0.050 µs | 9.8 µs | 0.755 µs | 9.4 ms |
+| 1,024 | 176 | 349 | 0.164 µs | 36.0 µs | 7.364 µs | 34.2 ms |
+
+Spring-soil walking and the natural water decision are linear: water-cycle exponent
+is 1.02, 1.03, 1.05 across each tripling of spring count, and the spring walk follows
+the same shape.
+
+Perennial walking is **not** strictly linear. Touching every record costs 4.5 ns each
+at 6 perennials and 21.1 ns each at 349, an overall exponent of 1.38. The cause is
+mechanical and visible in the owner: `perennial_resources()` resolves each id through
+`BTreeMap::get`, so n records cost n logarithmic lookups plus the cache misses of a
+growing record map.
+
+That was not "fixed", deliberately. The absolute cost is what matters: 0.76 µs per
+weather front at 256 chunks and 7.4 µs at 1,024 chunks, and a front is 14,400 control
+ticks, about twelve minutes of play. Removing it would mean maintaining a second
+parallel record vector that must be kept in lockstep with every inventory mutation,
+trading a clearly correct lookup for a permanent consistency obligation in exchange
+for microseconds once per twelve minutes. That is a quality cost for no measurable
+gain, so the honest outcome is a documented exponent rather than a change.
+
+### Kobold residents and mining
+
+Neither is a scale graph. The temple caste is exactly two authored residents, the
+warden and the archivist, and the opening colony is a single scout with one persisted
+record; resident count does not vary with world size, so there is no per-resident
+growth to measure. Mining settlement candidates are read from a due-tick and
+awaiting-settlement index that was exercised through the production job survey,
+which shares the same ordered-index shape.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
@@ -519,7 +562,8 @@ up to 451 lots, 301 stockpiles, 150 posts, and 150 stores, production job graphs
 800 concurrent autonomous jobs including trusted load, cold and steady due
 completion planning, and earliest-due lookup, geology deposit indexes to 3,208
 deposits with empty, fixed-window and wide-span probes, surface indexes to 860
-resources, perennial and spring-soil walks, terrain and tree meshing, cold
+resources, seeded-world spring-soil walks and natural water cycles to 176 springs,
+seeded perennial walks to 349 shrubs, terrain and tree meshing, cold
 neighborhood streaming and residency checks to 2,025 chunks, the populated-settlement
 control and slow ticks, world-size scaling, the graphical viewer's scene build, the
 headless GPU capture path, offscreen paced timing, and real windowed swapchain
@@ -530,7 +574,9 @@ Remaining limits: timing used one machine, one adapter, and one display refresh
 (60 Hz), so frame rate is only established at that refresh and for vsync-locked and
 uncapped presentation modes, not for other rates or variable-refresh displays.
 Interactive input latency, window resizing, and long-duration thermal behaviour
-were not measured. This is not a whole-world, every-seed, or every-GPU guarantee.
+were not measured. The perennial walk carries a measured exponent of 1.38 from
+per-id map lookups; it is bounded in absolute terms and was left unchanged by
+choice. This is not a whole-world, every-seed, or every-GPU guarantee.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
