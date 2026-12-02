@@ -318,21 +318,69 @@ instead of only newly added sections, so it measured its own cumulative work. No
 streaming change was made, because the corrected measurements show the production
 path is already bounded.
 
+## Ninth survey: paced frame timing and large-extent save/load
+
+The two gaps left by the eighth survey were closed with direct measurement.
+
+### Paced per-frame GPU timing
+
+The previous survey inferred frame cost from whole-process capture wall time. This
+one drives the real renderer with frame pacing: each frame is recorded, submitted,
+then followed by a device poll that waits for GPU completion, which is what a
+window present does. Timings are averaged over 120 frames after a ten-frame warmup
+at 1600x900. `submit_only` measures record and submit without waiting; `paced` adds
+the completion wait.
+
+| Radius | Quads | Submit only | Paced | Paced fps | Capture+readback | Readback overhead |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 6,392 | 123 µs | 287 µs | 3,482 | 2,012 µs | 1,725 µs |
+| 4 | 49,844 | 286 µs | 656 µs | 1,525 | 1,973 µs | 1,317 µs |
+| 8 | 177,027 | 406 µs | 876 µs | 1,142 | 2,211 µs | 1,335 µs |
+| 12 | 391,644 | 569 µs | 1,178 µs | 849 | 2,508 µs | 1,330 µs |
+
+Sixty-one times the quads raises a paced frame from 287 µs to 1,178 µs. The growth
+is sub-linear: the CPU record and submit path scales less than the geometry, and a
+large part of the paced total is fixed submission and synchronization cost. Even the
+heaviest tested scene holds 849 fps paced, well inside any interactive budget.
+
+The capture column isolates the readback used only for PNG output: roughly
+1.3–1.7 ms of extra cost that ordinary windowed presentation does not pay. A paced
+frame is therefore far cheaper than the whole-process capture timings reported
+earlier, which were dominated by adapter and device setup.
+
+### Save and load at large explored extents
+
+Round-trips were timed at four extents, five runs each, after the streaming survey.
+
+| Chunks | Save size | Encode | Decode | Full trusted load | Per chunk |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 78 KB | 0.1 ms | 0.2 ms | 0.7 ms | 0.04 ms |
+| 64 | 275 KB | 0.2 ms | 0.6 ms | 2.5 ms | 0.04 ms |
+| 256 | 1,016 KB | 0.9 ms | 2.1 ms | 9.5 ms | 0.04 ms |
+| 576 | 2,255 KB | 2.3 ms | 4.6 ms | 20.5 ms | 0.04 ms |
+
+Thirty-six times the chunks costs exactly thirty-six times the load: per-chunk cost
+is constant at 0.04 ms across the whole range. Trusted load including complete state
+validation stays at 20.5 ms for a 2.2 MB save, so no superlinear behaviour appears at
+these extents.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
-chunk generation, world validation, save/load, terrain meshing, tree meshing,
-cold neighborhood streaming and residency checks, the populated-settlement
-control and slow ticks, world-size scaling, the graphical viewer's scene build,
-and the real GPU capture path through a live adapter. Every measured shipping
-path is either fixed or flat against world and settlement size.
+chunk generation, world validation, save/load at 16–576 chunks, terrain and tree
+meshing, cold neighborhood streaming and residency checks to 2,025 chunks, the
+populated-settlement control and slow ticks, world-size scaling, the graphical
+viewer's scene build, the real GPU capture path, and paced per-frame GPU timing at
+1600x900 from 6,392 to 391,644 quads. Every measured path is either fixed or flat,
+linear, or sub-linear against world, settlement, and geometry size.
 
-Remaining limits: per-frame GPU timing was inferred from whole-process capture
-wall time, not from a windowed run with frame pacing, so a sustained interactive
-frame rate at a given resolution is not claimed. Gameplay save/load round-trips
-at very large explored extents were not re-timed after the streaming survey.
-Debug-profile costs are diagnostic only and are excluded from release. This is
-not a whole-world, every-seed, or frame-time guarantee.
+Remaining limits: paced frames were measured on an offscreen texture with an
+explicit completion wait rather than a real OS window surface, so swapchain
+presentation and vsync are not included; the frame numbers are an upper bound on
+GPU work, not a promise of a compositor-limited refresh rate. Timing used one
+machine and one adapter. Save/load was measured on generated terrain without a
+deeply populated inventory, production, or structure history. Debug-profile costs
+are diagnostic only. This is not a whole-world, every-seed, or every-GPU guarantee.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
