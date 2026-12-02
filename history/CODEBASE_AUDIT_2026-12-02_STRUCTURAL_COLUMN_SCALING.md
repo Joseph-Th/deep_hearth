@@ -668,6 +668,61 @@ pre-existing owner behaviour, is O(log n) by construction, and is not introduced
 the derived view: a probe that performed only those lookups and no mutation showed
 the same growth.
 
+### Eighteenth: audit of remaining derived-index walks, and a stabilized re-measurement
+
+Two open items remained: whether the per-id-map-lookup pattern recurs in other
+derived-index walks, and whether the mutation-path conclusion rested on unstable
+numbers. Both were addressed.
+
+**The audit found one remaining global walk and no new defects elsewhere.** Every
+other surface index walk resolves ids through a map lookup but is region-bounded: one
+exact voxel (`available_resources_at`), one generated chunk column
+(`perennial_resources_in_chunk`, `available_resources_in_chunk`), or explicit
+`VoxelBounds` (`available_resources_in_bounds`, `perennial_resources_in_bounds`).
+Those id sets are a handful of parcels at one location, so a per-id lookup is correct
+and cheap there. The geology spatial query resolves candidate ids per region but its
+candidate set comes from a chunk-keyed range, and the fourteenth survey already
+measured an empty local probe flat at 0.050 µs across 3,208 deposits. Only
+`perennial_resources` was an unbounded global walk, and that was fixed in the
+sixteenth survey.
+
+**The mutation-path conclusion was wrong, and only a stabilized measurement showed
+it.** The seventeenth survey reported a 3.5-fold run-to-run spread and drew a
+strategy conclusion inside that noise. Re-measuring with a warm fixture and a median
+of medians (21 rounds of 9 passes) cut the inter-quartile spread to 0.5–2.7% at the
+larger sizes, and the answer reversed. Isolating the two halves of the pass exposed
+the real cost:
+
+| Rooted patches | Derived-view `find` | Derived-view cursor | Authoritative write only |
+| ---: | ---: | ---: | ---: |
+| 25 | 0.10 µs | 0.10 µs | 0.20 µs |
+| 93 | 1.20 µs | 0.10 µs | 0.80 µs |
+| 349 | 15.50 µs | 0.30 µs | 3.60 µs |
+| 808 | 90.50 µs | 1.00 µs | 25.20 µs |
+
+The per-change `find` — the strategy the noisy run had declared fastest — was 90×
+the cost of a single advancing cursor, and dominated the whole pass. `apply_perennial_cycle`
+now walks one cursor across the id-ordered changes, with a debug assertion that the
+changes really are strictly ascending; a stabilized full pass with that change:
+
+| Rooted patches | Before | After | Per-record before | Per-record after |
+| ---: | ---: | ---: | ---: | ---: |
+| 25 | 0.30 µs | 0.30 µs | 12 ns | 12 ns |
+| 93 | 2.30 µs | 1.10 µs | 25 ns | 12 ns |
+| 349 | 25.30 µs | 4.30 µs | 72 ns | 12 ns |
+| 808 | 119.80 µs | 22.80 µs | 148 ns | 28 ns |
+
+Exponent falls from 1.72 to 1.25, per-record cost is flat at 12 ns from 25 to 349
+patches, and at 808 the whole pass is now cheaper than the authoritative write
+measured on its own (22.8 µs against 25.2 µs), so the derived view adds no
+measurable cost at all. What remains is the pre-existing per-id `BTreeMap` write
+inside the owner, which is O(log n) by construction and not introduced here.
+
+The lesson is recorded plainly because it cost two rounds: a conclusion drawn inside
+a 3.5-fold variance was not a conclusion. The re-measurement protocol — warm fixture,
+median of medians, reported IQR — is what made the effect visible, and it inverted
+the earlier answer.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
@@ -678,7 +733,8 @@ completion planning, and earliest-due lookup, geology deposit indexes to 3,208
 deposits with empty, fixed-window and wide-span probes, surface indexes to 860
 resources, seeded-world spring-soil walks and natural water cycles to 176 springs,
 seeded perennial walks to 349 shrubs from a derived contiguous rooted-record view,
-terrain and tree meshing, cold
+senescence mutation passes to 808 rooted patches under a stabilized median-of-medians
+protocol, terrain and tree meshing, cold
 neighborhood streaming and residency checks to 2,025 chunks, the populated-settlement
 control and slow ticks, world-size scaling, the graphical viewer's scene build, the
 headless GPU capture path, offscreen paced timing, and real windowed swapchain
@@ -691,11 +747,10 @@ uncapped presentation modes, not for other rates or variable-refresh displays.
 Interactive input latency, window resizing, and long-duration thermal behaviour
 were not measured. The perennial read path runs over a derived contiguous
 rooted-record view at a flat per-record cost, validated against the authoritative
-records on every mutation and trusted load; its mutation path updates that view in
-place without cloning, using the per-change scan that measured fastest against both
-a binary search and an advancing cursor. The authoritative per-id map write inside
-that mutation is O(log n) by construction and is pre-existing owner behaviour. This
-is not a whole-world, every-seed, or every-GPU guarantee.
+records on every mutation and trusted load, and the senescence mutation now walks one
+cursor across the id-ordered changes rather than searching per change. All other
+surface and geology index walks are region-bounded and resolve at most a handful of
+ids per query. This is not a whole-world, every-seed, or every-GPU guarantee.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
