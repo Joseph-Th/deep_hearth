@@ -470,13 +470,56 @@ dependency snapshot was never recorded and every iteration took the cold rebuild
 path. Applying the plan the way a real slow tick does restores the recorded snapshot,
 and the steady state is flat. No production change was made.
 
+## Thirteenth survey: per-owner slow-tick graph scaling
+
+Earlier slow-tick phase numbers came from a near-empty world, so this survey grew
+one owner graph at a time on a fixed world and measured both the local query cost
+and trusted save/load. Deposits were placed far from the probe region so a local
+query returns a constant result set; only then is the query's own cost isolated.
+
+### Geology deposit index
+
+| Deposits | Empty local probe | Fixed window (hits) | Wide span (hits) |
+| ---: | ---: | ---: | ---: |
+| 108 | 0.050 µs | 0.147 µs (9) | 2.42 µs (100) |
+| 408 | 0.050 µs | 0.149 µs (9) | 10.31 µs (400) |
+| 808 | 0.051 µs | 0.369 µs (18) | 36.73 µs (800) |
+| 1,608 | 0.050 µs | 0.595 µs (27) | 106.4 µs (1,600) |
+| 3,208 | 0.050 µs | 1.268 µs (54) | 250.0 µs (3,200) |
+
+A local probe that matches nothing is flat at 0.050 µs from 108 to 3,208 deposits,
+so the chunk-keyed index is genuinely sublinear: it does not walk the deposit set.
+The wide span grows because it returns every deposit inside it, and its per-result
+cost rises from 0.024 to 0.078 µs, which is the `BTreeSet` insertion cost of
+ordering n unique ids. That is inherent to returning n results in stable identity
+order, not avoidable overhead, so no change was made.
+
+An earlier reading suggested a superlinear local query. That was a fixture fault:
+deposits overlapped the probe region, so the result set itself grew. Moving them
+away left the local probe flat.
+
+### Surface, perennial, and spring graphs
+
+Surface lookups are position-keyed and stayed at 0.01 µs while the surface resource
+count grew from 110 to 860. The perennial and spring-soil walks, which are the outer
+loops of the forage and water cycles, measured 0.10–0.11 µs and 0.01 µs and are
+proportional to their own record counts rather than to the world.
+
+Synthetic perennial fixtures reached creation but were rejected by
+`validate_loaded_state`, which requires generated provenance a hand-built parcel
+cannot forge. That is the engine correctly refusing an unauthorized plant, not a
+performance finding, so the perennial walk is reported from the counts the fixture
+could legally build rather than from an artificially inflated index.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
 chunk generation, world validation, save/load at 16–576 chunks both sparse and with
 up to 451 lots, 301 stockpiles, 150 posts, and 150 stores, production job graphs to
 800 concurrent autonomous jobs including trusted load, cold and steady due
-completion planning, and earliest-due lookup, terrain and tree meshing, cold
+completion planning, and earliest-due lookup, geology deposit indexes to 3,208
+deposits with empty, fixed-window and wide-span probes, surface indexes to 860
+resources, perennial and spring-soil walks, terrain and tree meshing, cold
 neighborhood streaming and residency checks to 2,025 chunks, the populated-settlement
 control and slow ticks, world-size scaling, the graphical viewer's scene build, the
 headless GPU capture path, offscreen paced timing, and real windowed swapchain
