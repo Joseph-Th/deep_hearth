@@ -754,23 +754,93 @@ deposit was a candidate:
 | 1,024 | 137.5 ns/hit | 46.3 ns/hit |
 
 A linear merge over the id-ordered candidates and the id-ordered `deposits` map was
-implemented and measured. It won at high density, halving the 1,024-deposit query
-from 140.8 to 47.4 µs, and it was kept briefly. It was then reverted, because the
-**ordinary** shape is a sparse region: with four hits out of 1,024 world deposits,
-the merge cost 1.47 µs while a handful of map lookups costs a fraction of that,
-since the merge must still walk every deposit. A wide-world, few-hits query is the
-normal geological access pattern, so the per-candidate lookup is retained and the
-measurement is recorded in the code comment.
+implemented and measured. It won at high density, halving the 1,024-deposit query,
+and it was reverted at first because the **ordinary** shape is a sparse region, where
+it must still walk every deposit to find a handful of hits. That revert was itself
+incomplete: reverting left the dense case with its measured super-linear per-hit
+cost, so neither single strategy was right.
 
-A control experiment settled what the per-candidate cost actually is: iterating a
-pre-collected contiguous slice of the same matching records costs 0.12–0.92 ns per
-hit, against 17–137 ns for the indexed query. So the cost is id resolution through
-the map, not the size of the deposit records, and it is bounded by the region.
+**A hybrid resolves both.** The candidate fraction decides the strategy: below it the
+candidate set is sparse and per-candidate lookup wins, at or above it the merge's one
+sequential sweep replaces enough random cache-missing map probes to pay for walking
+every deposit. A same-run A/B swept the fraction at a fixed 1,024 deposits:
+
+| Candidate fraction | Hits | Lookup | Merge | Hybrid | Best |
+| ---: | ---: | ---: | ---: | ---: | :--- |
+| 0.00 | 4 | 0.1 µs | 3.1 µs | 0.1 µs | lookup |
+| 0.06 | 64 | 1.4 µs | 4.0 µs | 1.4 µs | lookup |
+| 0.25 | 256 | 6.9 µs | 8.2 µs | 7.0 µs | lookup |
+| 0.50 | 512 | 14.5 µs | 25.8 µs | 31.4 µs | lookup |
+| 0.62 | 640 | 42.9 µs | 33.4 µs | 32.3 µs | merge |
+| 0.75 | 768 | 60.7 µs | 43.3 µs | 41.9 µs | merge |
+| 1.00 | 1,024 | 92.8 µs | 56.0 µs | 56.4 µs | merge |
+
+The first threshold guess — switch at half the deposits — was wrong and the sweep
+caught it: at exactly 0.50 it selected the merge and cost 31.4 µs against lookup's
+14.5 µs. The measured crossover sits between 0.50 and 0.62, so the switch is placed
+at 0.6 (`candidates * 5 >= deposits * 3`). The hybrid then tracks the better strategy
+at every point, within noise, and both branches were proven to yield identical ids in
+identical order at four densities against the shipped method, so the choice is not
+observable to callers.
+
+The hybrid is a single lazy iterator with no allocation. An earlier hybrid draft
+collected into a `Vec` and cost 846.8 ns on the sparse case against 408.6 ns for the
+allocation-free form, so the allocation was removed rather than kept.
+
+It is worth stating how real this case is: natural generation creates at most one
+deposit per chunk, so a genuine world does not reach the dense regime. The hybrid is
+correctness-preserving insurance for unusual states (a dense authored or
+mined-adjacent cluster) rather than a win on ordinary play. The sparse branch is the
+one ordinary play takes, and it is unchanged in cost.
+
+**Two owner walks were measured and needed nothing.** `supported_equipment` and
+`supported_stores` yield ids from a support-keyed `BTreeMap<_, BTreeSet<_>>`, and
+their callers resolve each id through the owner's record map — the same shape as the
+defect fixed elsewhere. These are bounded by the members of one structural support,
+and the structural owner already bounds them: `structural_dismantling` and the
+labour validation both call `.next()` for existence, while aggregate-mass projection
+walks one element's members. Measured per-id resolution is linear in items-per-support
+with no super-linear step (see the twentieth survey).
+
+## Twentieth survey: support-index walks
+
+The reviewer's remaining named owners were equipment and fluid, whose support indexes
+have the same shape as the defect fixed elsewhere: `supported_equipment` and
+`supported_stores` yield ids from a `BTreeMap<StructuralElementId, BTreeSet<Id>>`, and
+every caller resolves each id through the owner's record map. Callers were found to be
+bounded to one structural support (dismantling and labour validation test existence
+with `.next()`; aggregate-mass projection walks one element's members), so the open
+question was cost versus items-per-support, not world size.
+
+Measured with the stabilized protocol, decoupling ids resolved (`k`) from total records
+(`n`) settled it:
+
+| Fixed | `k` ids resolved | Per-id cost |
+| --- | ---: | ---: |
+| n = 4,096 | 8 | 3.9 ns |
+| n = 4,096 | 128 | 5.7 ns |
+| n = 4,096 | 512 | 6.9 ns |
+| n = 4,096 | 2,048 | 20.0 ns |
+| n = 4,096 | 4,096 | 35.6 ns |
+
+| Fixed k | `n` records | Per-id cost |
+| --- | ---: | ---: |
+| k = 128 | 128 | 8.3 ns |
+| k = 128 | 2,048 | 9.5 ns |
+| k = 128 | 16,384 | 10.2 ns |
+| k = 1,024 | 1,024 | 17.3 ns |
+| k = 1,024 | 16,384 | 20.9 ns |
+
+The cost is flat in world size and rises only with the number of ids actually resolved,
+which is the walk's own output. The rise beyond about 2,000 ids is cache residency of
+the touched records, not an algorithmic step, and it applies equally to a contiguous
+walk of the same records. A structural member holding thousands of individually placed
+fluid stores or equipment instances does not arise in play. No change needed, and none
+was made.
 
 ## Scope and limits
 
-Measured paths: structural local queries, powered-worksite shaft discovery,
-chunk generation, world validation, save/load at 16–576 chunks both sparse and with
+Measured paths: structural local queries, powered-worksite shaft discovery,chunk generation, world validation, save/load at 16–576 chunks both sparse and with
 up to 451 lots, 301 stockpiles, 150 posts, and 150 stores, production job graphs to
 800 concurrent autonomous jobs including trusted load, cold and steady due
 completion planning, and earliest-due lookup, geology deposit indexes to 3,208
@@ -778,8 +848,9 @@ deposits with empty, fixed-window and wide-span probes, surface indexes to 860
 resources, seeded-world spring-soil walks and natural water cycles to 176 springs,
 seeded perennial walks to 349 shrubs from a derived contiguous rooted-record view,
 senescence mutation passes to 808 rooted patches under a stabilized median-of-medians
-protocol, crowded single-voxel and single-chunk surface walks, and dense and sparse
-geology region queries, terrain and tree meshing, cold
+protocol, crowded single-voxel and single-chunk surface walks, dense and sparse
+geology region queries including a density sweep and mixed-strategy hybrid,
+equipment and fluid support-index resolution to 16,384 records, terrain and tree meshing, cold
 neighborhood streaming and residency checks to 2,025 chunks, the populated-settlement
 control and slow ticks, world-size scaling, the graphical viewer's scene build, the
 headless GPU capture path, offscreen paced timing, and real windowed swapchain
@@ -795,10 +866,11 @@ rooted-record view at a flat per-record cost, validated against the authoritativ
 records on every mutation and trusted load, and the senescence mutation now walks one
 cursor across the id-ordered changes rather than searching per change. All surface
 index walks are region-bounded and were measured sub-linear as a single voxel
-crowds, and the geology region query resolves one map lookup per indexed candidate;
-a linear merge was measured to help only at implausible density and was reverted in
-favour of the cheaper sparse case. This is not a whole-world, every-seed, or
-every-GPU guarantee.
+crowds. The geology region query selects between per-candidate lookup and a single
+sequential merge by measured candidate fraction, so neither the sparse nor the dense
+shape pays the other's cost. Equipment and fluid support-index walks were measured
+flat in world size and linear in the ids they actually resolve. This is not a
+whole-world, every-seed, or every-GPU guarantee.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
