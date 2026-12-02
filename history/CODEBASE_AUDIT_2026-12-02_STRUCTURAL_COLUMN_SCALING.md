@@ -271,18 +271,68 @@ cover, weather, and fast-forward admission each rose mildly and proportionally
 between 9 and 625 chunks, with no phase dominating or exploding. No change was
 made and the probe was removed.
 
+## Eighth survey: real GPU capture and continuous streaming
+
+The two paths previously called unmeasured were both exercised for real.
+
+### Rendered GPU path
+
+The `--screenshot` route runs the actual wgpu renderer against a real adapter and
+writes a PNG, so it measures the shipping draw path rather than only CPU startup.
+Each run was timed end to end and the images inspected rather than assumed.
+
+| Radius | Chunks | Visible draws | Quads | Generated | Meshed | Whole process |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 9 | 37 | 4,733 | 3.6 ms | 3.2 ms | 710 ms |
+| 4 | 81 | 222 | 39,838 | 21.9 ms | 10.4 ms | 893 ms |
+| 8 | 289 | 651 | 141,842 | 73.5 ms | 29.8 ms | 854 ms |
+| 12 | 625 | 1,284 | 306,664 | 154.7 ms | 55.3 ms | 1,018 ms |
+
+Sixteen times the visible draws and sixty-five times the quads cost almost nothing
+in wall time: total stays near 0.7–1.0 s, so per-frame drawing is not the bottleneck
+and the rest is fixed device and adapter setup. The radius-12 capture was opened and
+confirmed to show correct terrain, tree crowns, shadows, and sky rather than a blank
+frame. Cost tracks geometry approximately linearly where it is measurable at all.
+
+### Continuous streaming
+
+Neighborhood demand was driven across a real 2-D ladder of generated chunks. Two
+distinct costs were separated:
+
+| Operation | Cost |
+| --- | ---: |
+| Satisfied demand, 25 chunks | 3.8 µs |
+| Satisfied demand, 2,025 chunks | 1.3 µs |
+| Cold 3×3 natural expansion | about 2.25 ms |
+| Single terrain-only chunk build | 308–520 µs |
+
+A satisfied demand is about a microsecond and does **not** grow from 25 to 2,025
+chunks, so per-tick residency checks do not scale with the explored set. A cold
+expansion costs about 2.25 ms for eight chunks, roughly 0.28 ms per chunk, matching
+the earlier generation survey. Continuous travel therefore pays a bounded per-chunk
+cost and nothing cumulative.
+
+An intermediate measurement reported 841 ms per demand. That was wrong and is
+recorded here as a correction: the probe re-meshed the entire world on every step
+instead of only newly added sections, so it measured its own cumulative work. No
+streaming change was made, because the corrected measurements show the production
+path is already bounded.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
 chunk generation, world validation, save/load, terrain meshing, tree meshing,
-one cold player-neighborhood demand, the populated-settlement control and slow
-ticks, and the graphical viewer's scene build. Every measured shipping path is
-now either fixed or flat against world and settlement size. Rendered GPU frame
-time and streaming under a continuously moving player across many chunk
-boundaries remain unmeasured; both need an interactive or captured run rather
-than a headless harness. Debug-profile costs are diagnostic only and are
-excluded from release. This is not a whole-world, every-seed, graphical, or
-frame-time claim.
+cold neighborhood streaming and residency checks, the populated-settlement
+control and slow ticks, world-size scaling, the graphical viewer's scene build,
+and the real GPU capture path through a live adapter. Every measured shipping
+path is either fixed or flat against world and settlement size.
+
+Remaining limits: per-frame GPU timing was inferred from whole-process capture
+wall time, not from a windowed run with frame pacing, so a sustained interactive
+frame rate at a given resolution is not claimed. Gameplay save/load round-trips
+at very large explored extents were not re-timed after the streaming survey.
+Debug-profile costs are diagnostic only and are excluded from release. This is
+not a whole-world, every-seed, or frame-time guarantee.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
