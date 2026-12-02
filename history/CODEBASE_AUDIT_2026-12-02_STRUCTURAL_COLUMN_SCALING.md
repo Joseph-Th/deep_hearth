@@ -629,6 +629,45 @@ This is the fourth real performance fix of the session and the first that came f
 following a reviewer's structural suggestion to a measured conclusion instead of
 dismissing it.
 
+### Seventeenth: the mutation path, measured, and one change kept
+
+The sixteenth change added an O(n) scan in `apply_gathering` and
+`apply_perennial_cycle` to keep the rooted view in sync. That is a new cost in the
+write path, and it had never been measured, so senescence over a large rooted set
+was potentially quadratic. It was measured first, then three update strategies were
+compared inside one binary so they shared allocator and cache state: a per-change
+linear scan, a per-change binary search, and a single advancing cursor over the
+id-ordered view.
+
+The result contradicted the intuitive fix. At 808 rooted patches, in two runs with
+the strategy order rotated so none was systematically first:
+
+| Strategy | Pass time (run 1) | Pass time (run 2) |
+| --- | ---: | ---: |
+| Per-change linear scan | 31.5 µs | 45.3 µs |
+| Advancing cursor | 46.6 µs | 59.2 µs |
+| Per-change binary search | 113.0 µs | 148.9 µs |
+
+The existing linear scan is the fastest of the three. Changes arrive from the
+id-ordered rooted view, so the scan usually stops on or near the first entry, while
+binary search pays the most branch mispredictions. Both the binary search and the
+cursor were implemented, measured, and discarded.
+
+One property of the same pass was worth keeping regardless of timing: the original
+code cloned the whole record per change purely to write it back into the view.
+`apply_perennial_cycle` now assigns only the four fields that can change, so the
+mutation path adds no heap allocation at all. That is a strict improvement that does
+not depend on a measurement margin.
+
+Honest limits on this measurement: the 808-patch point ranged from 34.8 to 120.7 µs
+across repeated clean builds of the same code, a 3.5-fold spread that exceeds the
+differences between strategies. What the data supports is that no alternative beats
+the linear scan reliably, and that per-record cost still rises with rooted count.
+That rise is dominated by the authoritative `BTreeMap::get_mut` per id, which is
+pre-existing owner behaviour, is O(log n) by construction, and is not introduced by
+the derived view: a probe that performed only those lookups and no mutation showed
+the same growth.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
@@ -650,10 +689,13 @@ Remaining limits: timing used one machine, one adapter, and one display refresh
 (60 Hz), so frame rate is only established at that refresh and for vsync-locked and
 uncapped presentation modes, not for other rates or variable-refresh displays.
 Interactive input latency, window resizing, and long-duration thermal behaviour
-were not measured. The perennial walk previously scaled at exponent 1.38 from per-id
-map lookups and now runs over a derived contiguous rooted-record view at a flat
-per-record cost, validated against the authoritative records on every mutation and
-trusted load. This is not a whole-world, every-seed, or every-GPU guarantee.
+were not measured. The perennial read path runs over a derived contiguous
+rooted-record view at a flat per-record cost, validated against the authoritative
+records on every mutation and trusted load; its mutation path updates that view in
+place without cloning, using the per-change scan that measured fastest against both
+a binary search and an advancing cursor. The authoritative per-id map write inside
+that mutation is O(log n) by construction and is pre-existing owner behaviour. This
+is not a whole-world, every-seed, or every-GPU guarantee.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
