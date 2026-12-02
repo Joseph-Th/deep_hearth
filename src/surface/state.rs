@@ -262,6 +262,11 @@ pub struct SurfaceResourceState {
     /// Rooted patches remain indexed even while depleted. Rebuilt from records on load.
     #[serde(skip)]
     perennial_ids: BTreeSet<SurfaceResourceId>,
+    /// Records of rooted patches in ascending id order, rebuilt from authoritative
+    /// records on load. Perennial iteration is a sequential walk of only rooted
+    /// patches instead of one map lookup per id.
+    #[serde(skip)]
+    perennial_records: Vec<SurfaceResourceRecord>,
     /// Local root footprints, including harvest-depleted shrubs. Derived, never serialized.
     #[serde(skip)]
     perennial_by_position: BTreeMap<VoxelCoord, BTreeSet<SurfaceResourceId>>,
@@ -309,6 +314,7 @@ impl SurfaceResourceState {
             resources: self.resources.clone(),
             available_by_position: self.available_by_position.clone(),
             perennial_ids: self.perennial_ids.clone(),
+            perennial_records: self.perennial_records.clone(),
             perennial_by_position: self.perennial_by_position.clone(),
         }
     }
@@ -321,6 +327,7 @@ impl SurfaceResourceState {
             resources: BTreeMap::new(),
             available_by_position: BTreeMap::new(),
             perennial_ids: BTreeSet::new(),
+            perennial_records: Vec::new(),
             perennial_by_position: BTreeMap::new(),
         }
     }
@@ -328,10 +335,12 @@ impl SurfaceResourceState {
     pub(crate) fn rebuild_derived_indexes(&mut self) {
         self.available_by_position.clear();
         self.perennial_ids.clear();
+        self.perennial_records.clear();
         self.perennial_by_position.clear();
         for (id, record) in &self.resources {
             if record.perennial.is_some() {
                 self.perennial_ids.insert(*id);
+                self.perennial_records.push(record.clone());
                 self.perennial_by_position
                     .entry(record.position)
                     .or_default()
@@ -369,6 +378,13 @@ impl SurfaceResourceState {
         expected == self.available_by_position
             && perennial == self.perennial_ids
             && perennial_positions == self.perennial_by_position
+            && self.perennial_records
+                == self
+                    .resources
+                    .values()
+                    .filter(|record| record.perennial.is_some())
+                    .cloned()
+                    .collect::<Vec<_>>()
     }
 
     #[must_use]
@@ -490,12 +506,13 @@ impl SurfaceResourceState {
 
     /// Iterates only real rooted patches, including depleted roots awaiting their next crop.
     /// No global scan of dropped matter or non-perennial opportunities is needed per field front.
+    ///
+    /// Walks the contiguous rooted-record view sequentially instead of resolving one
+    /// map lookup per id. `rebuild_derived_indexes` and the perennial mutators keep
+    /// that view equal to the authoritative records, and derived-index validation
+    /// rejects any drift.
     pub(crate) fn perennial_resources(&self) -> impl Iterator<Item = &SurfaceResourceRecord> {
-        self.perennial_ids.iter().map(|id| {
-            self.resources
-                .get(id)
-                .unwrap_or_else(|| unreachable!("perennial index references missing resource"))
-        })
+        self.perennial_records.iter()
     }
 
     pub(crate) fn has_valid_id_cursor(&self) -> bool {
@@ -552,7 +569,12 @@ impl SurfaceResourceState {
             } else {
                 assert!(record.remaining_mass.is_zero());
             }
-            assert!(self.resources.insert(record.id, record).is_none());
+            assert!(self.resources.insert(record.id, record.clone()).is_none());
+            if record.perennial.is_some() {
+                // New records always carry the highest id so far, so appending keeps
+                // the rooted view in ascending id order.
+                self.perennial_records.push(record);
+            }
             expected_id = expected_id.checked_add(1).unwrap_or_else(|| {
                 unreachable!("validated surface generation reserved the next id")
             });
@@ -601,23 +623,39 @@ impl SurfaceResourceState {
         next_revision: u64,
     ) {
         assert_eq!(self.revision.checked_add(1), Some(next_revision));
-        let record = self.resources.get_mut(&resource).unwrap_or_else(|| {
-            panic!("validated surface resource disappeared without revision change")
-        });
-        assert_eq!(record.lifecycle, SurfaceResourceLifecycle::Available);
-        assert!(record.depleted_at.is_none());
-        assert!(gathered_at >= record.created_at);
-        assert!(!gathered.is_zero());
-        let remaining = record
-            .remaining_mass
-            .checked_sub(gathered)
-            .unwrap_or_else(|| panic!("surface gathering exceeded remaining resource mass"));
-        record.remaining_mass = remaining;
-        if remaining.is_zero() {
-            record.lifecycle = SurfaceResourceLifecycle::Depleted;
-            record.depleted_at = Some(gathered_at);
-            let position = record.position;
+        let (position_to_release, updated_rooted) = {
+            let record = self.resources.get_mut(&resource).unwrap_or_else(|| {
+                panic!("validated surface resource disappeared without revision change")
+            });
+            assert_eq!(record.lifecycle, SurfaceResourceLifecycle::Available);
+            assert!(record.depleted_at.is_none());
+            assert!(gathered_at >= record.created_at);
+            assert!(!gathered.is_zero());
+            let remaining = record
+                .remaining_mass
+                .checked_sub(gathered)
+                .unwrap_or_else(|| panic!("surface gathering exceeded remaining resource mass"));
+            record.remaining_mass = remaining;
+            let mut position_to_release = None;
+            if remaining.is_zero() {
+                record.lifecycle = SurfaceResourceLifecycle::Depleted;
+                record.depleted_at = Some(gathered_at);
+                position_to_release = Some(record.position);
+            }
+            let rooted = record.perennial.is_some().then(|| record.clone());
+            (position_to_release, rooted)
+        };
+        if let Some(position) = position_to_release {
             self.remove_available_index(position, resource);
+        }
+        // Keep the contiguous rooted view equal to the authoritative record.
+        if let Some(updated) = updated_rooted
+            && let Some(entry) = self
+                .perennial_records
+                .iter_mut()
+                .find(|entry| entry.id == resource)
+        {
+            *entry = updated;
         }
         self.revision = next_revision;
     }
@@ -637,16 +675,19 @@ impl SurfaceResourceState {
         assert!(!changes.is_empty());
         assert_eq!(self.revision.checked_add(1), Some(next_revision));
         for (id, perennial, visible, lifecycle, depleted_at) in changes {
-            let record = self
-                .resources
-                .get_mut(&id)
-                .expect("preplanned perennial source");
-            let was_available = record.lifecycle == SurfaceResourceLifecycle::Available;
-            let position = record.position;
-            record.perennial = Some(perennial);
-            record.remaining_mass = visible;
-            record.lifecycle = lifecycle;
-            record.depleted_at = depleted_at;
+            let (was_available, position, updated) = {
+                let record = self
+                    .resources
+                    .get_mut(&id)
+                    .expect("preplanned perennial source");
+                let was_available = record.lifecycle == SurfaceResourceLifecycle::Available;
+                let position = record.position;
+                record.perennial = Some(perennial);
+                record.remaining_mass = visible;
+                record.lifecycle = lifecycle;
+                record.depleted_at = depleted_at;
+                (was_available, position, record.clone())
+            };
             let now_available = lifecycle == SurfaceResourceLifecycle::Available;
             if was_available && !now_available {
                 self.remove_available_index(position, id);
@@ -657,6 +698,14 @@ impl SurfaceResourceState {
                         .or_default()
                         .insert(id)
                 );
+            }
+            // Keep the contiguous rooted view equal to the authoritative record.
+            if let Some(entry) = self
+                .perennial_records
+                .iter_mut()
+                .find(|entry| entry.id == id)
+            {
+                *entry = updated;
             }
         }
         self.revision = next_revision;
@@ -680,3 +729,7 @@ pub(super) mod validation;
 
 pub use validation::SurfaceResourceValidationError;
 pub(crate) use validation::validate_loaded_surface_resources;
+
+#[cfg(test)]
+#[path = "state/perennial_view_tests.rs"]
+mod perennial_view_tests;

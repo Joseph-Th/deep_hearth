@@ -80,7 +80,7 @@ fn recorded_sky_front_matches_a_full_cell_rescan() {
                 recorded, rescanned,
                 "chunk {coord:?} section {y}: recorded front diverged from a full rescan"
             );
-            if recorded.iter().any(|&level| level == SKY_LEVEL_MAX) {
+            if recorded.contains(&SKY_LEVEL_MAX) {
                 open_sky_sections += 1;
             }
             compared += 1;

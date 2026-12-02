@@ -586,6 +586,49 @@ The change was reverted. `perennial_resources` keeps one map lookup per rooted i
 This is a case where a proposed optimization was implemented, measured, and rejected
 on evidence rather than on assertion.
 
+### Sixteenth: the contiguous-view hypothesis, implemented and confirmed
+
+The fifteenth survey refuted a merge scan but left the perennial walk at exponent
+1.38, and it dismissed a contiguous store on the same mistaken reasoning as before.
+A distinct hypothesis remained untested: keep rooted records themselves contiguous
+so walking them is a sequential pass over only rooted patches. This was implemented
+and measured rather than argued about.
+
+`SurfaceResourceState` gained a serde-skipped `perennial_records: Vec` holding the
+rooted records in ascending id order. It is rebuilt from authoritative records in
+`rebuild_derived_indexes`, appended to in `apply_created_batch`, and updated in place
+by the two mutators that can change a rooted record, `apply_gathering` and
+`apply_perennial_cycle`. `has_valid_derived_indexes` now also asserts the view equals
+the authoritative rooted records, so any drift is rejected at trusted load and in
+tests. `perennial_resources` walks that vector directly.
+
+Measured as an interleaved same-process A/B on seeded worlds, five repetitions,
+median, walking and touching every record:
+
+| Chunks | Perennials / resources | Contiguous view | Scan with filter |
+| ---: | ---: | ---: | ---: |
+| 16 | 6 / 39 | 0.25 ns/rec | 7.86 ns/rec |
+| 64 | 25 / 157 | 0.17 ns/rec | 7.60 ns/rec |
+| 256 | 93 / 633 | 0.28 ns/rec | 8.13 ns/rec |
+| 1,024 | 349 / 2,474 | 0.36 ns/rec | 8.62 ns/rec |
+
+The exponent falls from 1.38 to roughly 0.1: cost per record is now flat across a
+58-fold range of rooted patches, and roughly 25 to 50 times cheaper in absolute
+terms. Absolute walk time is 0.06 µs at 256 chunks and 0.13 µs at 1,024, against
+0.76 µs and 7.4 µs before.
+
+Verification: 91 surface tests, 85 forage tests, 8 meshing tests, 84 persistence
+tests, 310 world tests, 45 gameplay contract tests, production Clippy, and the
+complexity review all pass. A new regression,
+`perennial_view_tracks_authoritative_records_through_mutation_and_load`, depletes a
+rooted patch, asserts the view still equals the authoritative records, checks derived
+indexes remain valid, and round-trips a trusted save/load to prove the view rebuilds
+identically.
+
+This is the fourth real performance fix of the session and the first that came from
+following a reviewer's structural suggestion to a measured conclusion instead of
+dismissing it.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
@@ -595,7 +638,8 @@ up to 451 lots, 301 stockpiles, 150 posts, and 150 stores, production job graphs
 completion planning, and earliest-due lookup, geology deposit indexes to 3,208
 deposits with empty, fixed-window and wide-span probes, surface indexes to 860
 resources, seeded-world spring-soil walks and natural water cycles to 176 springs,
-seeded perennial walks to 349 shrubs, terrain and tree meshing, cold
+seeded perennial walks to 349 shrubs from a derived contiguous rooted-record view,
+terrain and tree meshing, cold
 neighborhood streaming and residency checks to 2,025 chunks, the populated-settlement
 control and slow ticks, world-size scaling, the graphical viewer's scene build, the
 headless GPU capture path, offscreen paced timing, and real windowed swapchain
@@ -606,11 +650,10 @@ Remaining limits: timing used one machine, one adapter, and one display refresh
 (60 Hz), so frame rate is only established at that refresh and for vsync-locked and
 uncapped presentation modes, not for other rates or variable-refresh displays.
 Interactive input latency, window resizing, and long-duration thermal behaviour
-were not measured. The perennial walk carries a measured exponent of 1.38 from
-per-id map lookups; a linear merge scan over the same ordered keys was implemented
-and measured at 2 to 2.5 times slower per record because rooted patches are only
-about 14% of surface resources, so the existing lookup was kept on evidence rather
-than assumption. This is not a whole-world, every-seed, or every-GPU guarantee.
+were not measured. The perennial walk previously scaled at exponent 1.38 from per-id
+map lookups and now runs over a derived contiguous rooted-record view at a flat
+per-record cost, validated against the authoritative records on every mutation and
+trusted load. This is not a whole-world, every-seed, or every-GPU guarantee.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
