@@ -196,16 +196,53 @@ is not claimed as a specific percentage.
   that assumption was mine, not the algorithm's, and buried sections legitimately
   emit nothing, so the check was removed rather than the mesher changed.
 
+## Fifth survey: populated settlement tick, with a negative result
+
+The last unmeasured runtime path was the control tick under a settlement with
+many live owners at once. A probe built real loose stockpiles through
+`validate_place_ground_stockpile`, charged mechanical energy stores, and
+materialized active structural members, then timed 20,000 neutral control ticks
+and isolated slow boundaries across configurations of 1–100 stockpiles, 1–40
+energy stores, and 0–800 members.
+
+Debug-profile numbers rose sharply: 12.4 µs/tick at one pile to 439 µs/tick at a
+combined 800 members, 100 piles, and 40 stores. Per-phase attribution showed
+every decision path flat: body motion 1.4 µs, pickup 0.2–0.4 µs, direct actions
+0.15 µs, overhead cover 1.9–2.2 µs, weather 0.6–0.7 µs, warmth 0.6 µs, passive
+dissipation 0.1 µs, due completions 0.2 µs, and fast-forward admission 1.3–1.4 µs
+in every configuration. The growth was therefore not in any simulated phase.
+
+The cause was `debug_assert_runtime_invariants`, which runs after every control
+step and, under `#[cfg(debug_assertions)]` only, calls `validate_loaded_logistics`
+— a full re-derivation of every custody, location, terrain, and velocity
+invariant. That guard is already correctly excluded from release builds.
+
+Release numbers remove the entire effect:
+
+| Configuration | Control tick | Slow boundary |
+| --- | ---: | ---: |
+| 1 stockpile, 1 store, 0 members | 0.175 µs | 1.51 µs |
+| 800 members | 0.185 µs | 1.50 µs |
+| 100 stockpiles | 0.177 µs | 1.43 µs |
+| 40 energy stores | 0.174 µs | 1.46 µs |
+
+The shipping tick is flat against settlement size within measurement noise. No
+change was made: adding an incremental cache to the debug validator would trade
+exactness for development-only speed, and suppressing the check would remove real
+protection. The probe was removed.
+
 ## Scope and limits
 
-The large-world survey covered chunk generation, world validation, save/load,
-terrain meshing, tree meshing, and one cold player-neighborhood demand. Tree
-meshing measured 0.03 ms per chunk and a cold 3×3 demand about 2.9 ms for eight
-chunks, both linear. The graphical adapter, gameplay-time streaming under a
-continuously moving player, and rendered frame time were not measured. The gather
-optimizations are proven equivalent on the fixtures above, not for every possible
-sky configuration. This is not a whole-world, every-seed, graphical, or frame-time
-claim.
+Measured paths: structural local queries, powered-worksite shaft discovery,
+chunk generation, world validation, save/load, terrain meshing, tree meshing,
+one cold player-neighborhood demand, and the populated-settlement control and
+slow ticks. Every measured shipping path is now either fixed or flat against
+world and settlement size. The graphical adapter's real rendered frame cost and
+streaming under a continuously moving player across many chunk boundaries remain
+unmeasured; they need the `graphics` feature and an interactive or captured run
+rather than a headless harness. Debug-profile costs are diagnostic only and are
+excluded from release. This is not a whole-world, every-seed, graphical, or
+frame-time claim.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
