@@ -231,16 +231,36 @@ change was made: adding an incremental cache to the debug validator would trade
 exactness for development-only speed, and suppressing the check would remove real
 protection. The probe was removed.
 
+## Sixth survey: graphical viewer scene build, with a negative result
+
+The viewer's CPU path was the last measurable area that does not need a live
+GPU. `Scene::generate` was timed at three world radii through its real code path,
+which generates chunks, bakes textures and shaders, then meshes terrain and trees
+across worker threads.
+
+| Radius | Chunks | Sections meshed | Visible draws | Quads | Scene build |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 9 | 47 | 43 | 5,241 | 12.6 ms |
+| 3 | 49 | 244 | 157 | 29,858 | 27.3 ms |
+| 5 | 121 | 594 | 333 | 74,739 | 61.9 ms |
+
+Cost tracks chunk count linearly, and meshing is already spread across
+`available_parallelism` workers. Meshing runs once at scene build; nothing
+re-meshes per frame, so no lifetime cost is hidden in the adapter. No change was
+made. Rendered GPU frame time and streaming under a continuously moving player
+remain unmeasured, since both need an interactive or captured run rather than the
+headless harness. The probe was removed.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
 chunk generation, world validation, save/load, terrain meshing, tree meshing,
-one cold player-neighborhood demand, and the populated-settlement control and
-slow ticks. Every measured shipping path is now either fixed or flat against
-world and settlement size. The graphical adapter's real rendered frame cost and
-streaming under a continuously moving player across many chunk boundaries remain
-unmeasured; they need the `graphics` feature and an interactive or captured run
-rather than a headless harness. Debug-profile costs are diagnostic only and are
+one cold player-neighborhood demand, the populated-settlement control and slow
+ticks, and the graphical viewer's scene build. Every measured shipping path is
+now either fixed or flat against world and settlement size. Rendered GPU frame
+time and streaming under a continuously moving player across many chunk
+boundaries remain unmeasured; both need an interactive or captured run rather
+than a headless harness. Debug-profile costs are diagnostic only and are
 excluded from release. This is not a whole-world, every-seed, graphical, or
 frame-time claim.
 
