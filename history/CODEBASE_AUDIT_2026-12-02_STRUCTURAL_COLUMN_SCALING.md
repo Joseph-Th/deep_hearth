@@ -109,7 +109,61 @@ were measured with the same padded fixture and stayed flat, so no change was mad
   suite (152).
 - `python ci.py quick`: four checks passed.
 
+## Third defect: per-voxel section lookup during mesh gathering
+
+A large-world survey (9, 49, and 169 generated chunks) measured generation, trusted load, save/load,
+and meshing. All four are linear with flat per-unit cost, so nothing superlinear was found. Meshing was
+the largest absolute cost, and a breakdown showed `PaddedVolume::gather` accounted for 84% of it.
+Within gather, a diagnostic split put the block scan at 66% and the sky BFS at 34%. The block scan
+called `WorldChunk::block_at` for every voxel of the shaped 32×32×32 volume: 32,768 binary searches of
+the chunk's section list per section, a list at most 24 entries long.
+
+## Third correction
+
+`gather_column` now resolves the canonical section slot once per contiguous vertical run that shares a
+section, instead of once per voxel. Because the run stays inside one section, the 16 cells share the
+same section index; only the section-local cell index changes. The per-cell state read is identical to
+the previous one, so no collision, opacity, or mass semantics change. `WorldChunk` gained two small
+accessors (`section_slot`, `section_cell_at`) that the shaped read reuses rather than duplicating the
+binary search and index arithmetic.
+
+An earlier attempt iterated whole 16-cell runs to also skip per-cell index work. It matched state and
+opacity exactly but produced different sky levels under a mixed roofed section, so it was discarded
+rather than debugged into risk. The shipped change keeps every per-cell decision in the original order.
+
+## Third measured result
+
+Release profile, same 5×5 chunk fixture and mesh pass as the survey:
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| mesh per section (radius 6, 837 sections) | 0.42 ms | 0.29 ms |
+| gather per section (125 sections) | 0.363 ms | 0.282 ms |
+| sections emitting quads | 0.554 ms | 0.435 ms |
+
+Meshing is about 31% faster on real terrain with identical output. These are single-run microbenchmarks
+of one code path, not frame time.
+
+## Verification for the mesh gather change
+
+- The existing meshing suite passes unchanged, including
+  `greedy_section_mesh_covers_exactly_the_exposed_terrain_faces` (quad area must equal the brute-force
+  exposed-face count) and the roofed/open-ground skylight test.
+- Added `shaped_volume_gather_matches_canonical_block_reads`, which builds real terrain with a stone
+  roof and an excavated hole, then compares every cell of every gathered section, from below the world
+  floor to above the world ceiling, against `WorldState::block_at`. Any divergence in the shaped read
+  fails it.
+- `world::` (310), `meshing` (7), `chunk_` (46) suites pass; `python ci.py quick` four checks pass.
+- Temporary survey and breakdown probes were removed.
+
 ## Scope and limits
+
+The large-world survey covered chunk generation, world validation, save/load, and terrain meshing.
+Tree meshing, the graphical adapter, and gameplay-time chunk streaming under a moving player were not
+measured. The gather optimization is proven equivalent only for states, opacity, and the production
+mesh output on the fixtures above; sky equivalence rests on the unchanged per-cell ordering plus the
+existing skylight tests. This is not a whole-world, every-seed, graphical, or frame-time claim.
+
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
 pruning, every structural caller listed above, and the line-shaft planner. No persistence,

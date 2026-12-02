@@ -119,3 +119,7 @@ impl<'a> SectionMesher<'a> {
 #[cfg(test)]
 #[path = "mod_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "volume_equivalence_tests.rs"]
+mod volume_equivalence_tests;

@@ -82,6 +82,14 @@ impl PaddedVolume {
         let above = VoxelCoord::new(world_x, min_y + PADDED_I64, world_z);
         let mut open_sky =
             chunk.is_none_or(|chunk| !chunk.has_opaque_block_at_or_above(looks.registry(), above));
+        // The vertical run shares one chunk and one horizontal cell. Resolve the
+        // canonical section slot only when the run crosses into a new section,
+        // which is 32 lookups per shaped volume instead of 32,768. The cell read
+        // itself is identical to the unshape d path.
+        let local_x = world_x.rem_euclid(crate::world::SECTION_SIDE as i64) as usize;
+        let local_z = world_z.rem_euclid(crate::world::SECTION_SIDE as i64) as usize;
+        let mut slot_section: Option<i64> = None;
+        let mut slot: Option<usize> = None;
         for y in (0..PADDED).rev() {
             let world_y = min_y + y as i64;
             let cell = index(x, y, z);
@@ -93,7 +101,16 @@ impl PaddedVolume {
             }
             let state = match chunk {
                 Some(chunk) if world_y < WORLD_MAX_Y_EXCLUSIVE => {
-                    chunk.block_at(VoxelCoord::new(world_x, world_y, world_z))
+                    let section = world_y.div_euclid(crate::world::SECTION_SIDE as i64);
+                    if slot_section != Some(section) {
+                        slot_section = Some(section);
+                        slot = chunk.section_slot(world_y);
+                    }
+                    let local_y = world_y.rem_euclid(crate::world::SECTION_SIDE as i64) as usize;
+                    match slot {
+                        Some(slot) => chunk.section_cell_at(slot, [local_x, local_y, local_z]),
+                        None => BlockStateId::AIR,
+                    }
                 }
                 _ => BlockStateId::AIR,
             };

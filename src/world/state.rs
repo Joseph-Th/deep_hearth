@@ -178,6 +178,23 @@ impl WorldChunk {
             .unwrap_or_else(|| unreachable!("voxel local index is always inside section"))
     }
 
+    /// Canonical section index for one world height. Missing entries are air.
+    #[must_use]
+    pub(crate) fn section_slot(&self, world_y: i64) -> Option<usize> {
+        self.sections
+            .binary_search_by_key(&section_y(world_y), WorldSection::y)
+            .ok()
+    }
+
+    /// State at one section-local cell inside the section at `slot`.
+    #[must_use]
+    pub(crate) fn section_cell_at(&self, slot: usize, local: [usize; 3]) -> BlockStateId {
+        let [x, y, z] = local;
+        self.sections[slot]
+            .state_at_index((y * SECTION_SIDE + z) * SECTION_SIDE + x)
+            .unwrap_or_else(|| unreachable!("section-local cell index is always inside"))
+    }
+
     /// Check one generated sky column without a section lookup at every height.
     ///
     /// Missing sections are canonical air. Decode only populated sections at or above
