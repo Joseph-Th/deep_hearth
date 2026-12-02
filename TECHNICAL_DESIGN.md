@@ -2064,9 +2064,12 @@ demolition/recovery operation must explicitly model authorization, labor/tools/t
 Stockpile, equipment, and fluid owners each maintain their own structural load channel. Multi-owner load
 changes are planned against final aggregate load so results do not depend on mutation order.
 
-Structural geometry has nonpersisted voxel and horizontal-column indexes for block-scale members, including
-inert plans. The column projection is keyed by X and then Z, so both bounds of a local rectangle seek
-directly instead of walking every distant Z entry that shares an X coordinate. Control-rate body collision,
+Structural geometry has nonpersisted voxel, horizontal-column, and profile indexes for block-scale members,
+including inert plans. The column projection is keyed by X and then Z, so both bounds of a local rectangle
+seek directly instead of walking every distant Z entry that shares an X coordinate. The profile index groups
+members by authored `StructuralProfileId`, so a narrow consumer that cares about one kind of member — such as
+the line-shaft planner selecting timber drive couplings — never walks an entire settlement's posts and panels
+on every powered tick. Control-rate body collision,
 direct target selection, and small resident-footprint checks inspect
 only local members rather than the complete settlement; overhead-cover assessment inspects members projected
 onto the player's local sky-exposure columns without rescanning every settlement structure on each survival
@@ -2075,7 +2078,8 @@ crossing the generated chunk's finite horizontal columns, preserving lowest-elem
 Both indexes are maintained on element insertion and removal and rebuilt from persisted element geometry
 on trusted load; embodiment and activation change the same indexed member without introducing another owner.
 Unusually large valid bounds use exact geometric fallbacks rather than allocating unbounded per-voxel or
-per-column entries. The index does not change collision rules:
+per-column entries; the profile index includes broad members directly, so a profile consumer needs no
+bounds fallback of its own. The index does not change collision rules:
 only embodied members with a complete horizontal footprint block the player's body, whereas any embodied
 member can obstruct a heavy resident. Natural springs retain their basin cell even after drainage:
 natural generation, full-cell structural materialization, and trusted-load validation exclude a

@@ -36,9 +36,11 @@ fn available_shaft_pairs(
     // earlier structural settlement. A newly activated roller cannot spend
     // work until the following tick, while a cracked or failed existing roller
     // disconnects immediately rather than transmitting through debris.
+    // Only authored drive couplings can be rollers, so query that profile
+    // instead of filtering every post and panel in the settlement.
     let rollers = unique_roller_cells(
         effective_structures
-            .elements()
+            .elements_with_profile(STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING)
             .filter(|member| {
                 is_usable_roller(member, dismantled_this_tick)
                     && state

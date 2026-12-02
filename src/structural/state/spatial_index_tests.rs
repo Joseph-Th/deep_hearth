@@ -12,9 +12,11 @@ fn small_overlapping_and_oversized_bounds_have_exact_local_candidates() {
     )
     .unwrap();
     let mut index = ElementSpatialIndex::new();
-    index.insert(StructuralElementId::new(1), small);
-    index.insert(StructuralElementId::new(2), overlapping);
-    index.insert(StructuralElementId::new(3), broad);
+    let profile_a = StructuralProfileId::new(950_001);
+    let profile_b = StructuralProfileId::new(950_002);
+    index.insert(StructuralElementId::new(1), profile_a, small);
+    index.insert(StructuralElementId::new(2), profile_a, overlapping);
+    index.insert(StructuralElementId::new(3), profile_b, broad);
 
     assert_eq!(
         index
@@ -49,12 +51,23 @@ fn small_overlapping_and_oversized_bounds_have_exact_local_candidates() {
         "large prisms remain discoverable by column without expanding every voxel"
     );
     assert!(index.column_candidates(0, 5).next().is_none());
+    assert_eq!(
+        index.profile_candidates(profile_a).collect::<Vec<_>>(),
+        [1, 2].map(StructuralElementId::new),
+        "profile lookup keeps stable identity order and excludes other profiles"
+    );
+    assert_eq!(
+        index.profile_candidates(profile_b).collect::<Vec<_>>(),
+        [StructuralElementId::new(3)],
+        "a broad member is still discoverable by its authored profile"
+    );
 
-    index.remove(StructuralElementId::new(1), small);
-    index.remove(StructuralElementId::new(2), overlapping);
-    index.remove(StructuralElementId::new(3), broad);
+    index.remove(StructuralElementId::new(1), profile_a, small);
+    index.remove(StructuralElementId::new(2), profile_a, overlapping);
+    index.remove(StructuralElementId::new(3), profile_b, broad);
     assert!(index.by_voxel.is_empty());
     assert!(index.by_column.is_empty());
+    assert!(index.by_profile.is_empty());
     assert!(index.broad_elements.is_empty());
 }
 
@@ -64,13 +77,14 @@ fn horizontal_projection_seeks_both_axes_and_ignores_unrelated_z_rows() {
     // single-key projection walk every member sharing an X coordinate. Keep the
     // derived index keyed by X and then Z so both bounds are seeked.
     let mut index = ElementSpatialIndex::new();
+    let profile = StructuralProfileId::new(950_001);
     let column = |x: i64, z: i64| {
         VoxelBounds::new(VoxelCoord::new(x, 0, z), VoxelCoord::new(x + 1, 2, z + 1)).unwrap()
     };
-    index.insert(StructuralElementId::new(7), column(2, 900));
-    index.insert(StructuralElementId::new(3), column(1, 1));
-    index.insert(StructuralElementId::new(9), column(1, 40_000));
-    index.insert(StructuralElementId::new(5), column(1, 2));
+    index.insert(StructuralElementId::new(7), profile, column(2, 900));
+    index.insert(StructuralElementId::new(3), profile, column(1, 1));
+    index.insert(StructuralElementId::new(9), profile, column(1, 40_000));
+    index.insert(StructuralElementId::new(5), profile, column(1, 2));
 
     assert_eq!(
         index.candidates_in_columns(0, 4, 0, 4).collect::<Vec<_>>(),
@@ -105,7 +119,7 @@ fn horizontal_projection_seeks_both_axes_and_ignores_unrelated_z_rows() {
     // The two levels are pruned back to empty after removal, so a large world
     // that drops its last member in a row does not retain a stray X entry.
     for (id, x, z) in [(7, 2, 900), (3, 1, 1), (9, 1, 40_000), (5, 1, 2)] {
-        index.remove(StructuralElementId::new(id), column(x, z));
+        index.remove(StructuralElementId::new(id), profile, column(x, z));
     }
     assert!(index.by_column.is_empty());
 }
@@ -120,11 +134,13 @@ fn horizontal_rectangle_query_deduplicates_and_preserves_member_id_priority() {
     .unwrap();
     let local = VoxelBounds::new(VoxelCoord::new(1, 0, 1), VoxelCoord::new(3, 2, 3)).unwrap();
     let remote = VoxelBounds::new(VoxelCoord::new(30, 0, 1), VoxelCoord::new(31, 1, 2)).unwrap();
-    index.insert(StructuralElementId::new(50), local);
-    index.insert(StructuralElementId::new(2), broad);
-    index.insert(StructuralElementId::new(1), remote);
+    let profile = StructuralProfileId::new(950_001);
+    index.insert(StructuralElementId::new(50), profile, local);
+    index.insert(StructuralElementId::new(2), profile, broad);
+    index.insert(StructuralElementId::new(1), profile, remote);
     index.insert(
         StructuralElementId::new(4),
+        profile,
         VoxelBounds::new(VoxelCoord::new(2, 0, 1), VoxelCoord::new(3, 1, 2)).unwrap(),
     );
     assert_eq!(

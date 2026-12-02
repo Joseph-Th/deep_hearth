@@ -1,4 +1,4 @@
-# Codebase audit: structural horizontal-column query scaling
+# Codebase audit: structural index scaling and powered-worksite shaft discovery
 
 ## Confirmed scaling defect
 
@@ -44,9 +44,49 @@ constant-time guarantee; cost still depends on selected results and index depth.
 fixture was removed before final verification.
 
 A separate release-profile survey of the ordinary neutral path (`72,000` control steps, three runs,
-~0.26 µs/tick; slow settlement ~1.8 µs/boundary; twenty natural starts ~65 ms) found no other
-phase whose cost tracked world size, so no further change was justified. Those probes were also
-temporary and removed.
+~0.26 µs/tick; slow settlement ~1.8 µs/boundary; twenty natural starts ~65 ms) found no further cost in
+that near-empty state. That survey was too narrow to establish exhaustion: a nearly empty world barely
+exercises powered worksites, dense inventory, or illumination/acoustics searches. The powered-worksite
+survey below found a real defect that the quiet-state survey could not see. Both probes were temporary
+and removed.
+
+## Second defect: powered-worksite shaft discovery
+
+`decide_mechanical_transmission` guarded its work with an energy-store check, then filtered
+`effective_structures.elements()` for usable rollers. `elements()` is the complete member map, so every
+slow tick with any mechanical store holding work walked every built member — posts, panels, and anything
+else — before discarding all but the timber drive couplings. Cost therefore grew with total settlement
+size even though shaft physics depend only on rollers.
+
+## Second correction
+
+The derived index now also groups members by authored `StructuralProfileId`
+(`ElementSpatialIndex::by_profile`), maintained on the same insertion, removal, rebuilding, and
+trusted-load paths as the voxel and column indexes. `StructureState::elements_with_profile` exposes a
+stable-ID iterator over one profile, and the line-shaft planner queries
+`STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING` instead of the whole member map. Broad geometries are listed
+under their profile too, so the planner keeps its single path with no extra fallback. Only the single
+such consumer was converted; every other `elements()` caller reads the whole settlement by design and
+was left alone.
+
+## Second measured result
+
+Temporary ignored test `audit_powered_worksite_scaling` built one live powered shaft with `segments`
+rollers plus `padding` unrelated posts, then timed `decide_mechanical_transmission` with
+`std::hint::black_box`. The baseline was measured from the pre-fix commit `6e74d71` in an isolated
+worktree using the identical fixture and release profile.
+
+| Shaft segments | Unrelated members | Baseline | Revised |
+| ---: | ---: | ---: | ---: |
+| 1 | 0 | 1.9 µs | 1.6 µs |
+| 1 | 4,000 | 7.3 µs | 1.5 µs |
+| 8 | 0 | 4.4 µs | 3.8 µs |
+| 8 | 4,000 | 10.3 µs | 4.2 µs |
+
+The revised planner depends only on real shaft length, not on settlement size. The 4,000-member case
+fell from 7.3 µs to 1.5 µs at one roller, and the same padded case now matches its unpadded cost. These
+are single-method microbenchmarks, not frame time. Illumination (`1.47` µs) and skylight (`3.23` µs)
+were measured with the same padded fixture and stayed flat, so no change was made there.
 
 ## Verification
 
@@ -59,15 +99,22 @@ temporary and removed.
   `validate_generate_chunk` admission. It proves the local chunk still reports the lowest local member,
   state is unchanged on rejection, the rebuilt index survives save/load, and a remote member is still
   found when its own chunk is generated.
+- Added `unrelated_settlement_members_never_enter_shaft_discovery`, which builds one real roller path
+  plus 2,000 unrelated posts, asserts the profile index returns exactly the roller, asserts the shaft
+  plan is byte-identical to the unpadded plan, and checks a removed planned coupling leaves the
+  embodied roller and every post entry intact.
 - All real callers pass unchanged: `structural::state::spatial_index` (5), `overhead_cover` (8),
-  `energy::illumination` (7), `kobolds::acoustics` (16), and the two existing world-generation
-  structure-collision ordering tests.
+  `energy::illumination` (7), `kobolds::acoustics` (16), `energy::mechanical_transmission` (33),
+  `mechanical_worksite` (6), `structural` (233), `world_generation::tests` (47), and the energy owner
+  suite (152).
 - `python ci.py quick`: four checks passed.
 
 ## Scope and limits
 
-Reviewed the structural index shape, its two query methods, insertion/removal pruning, and every
-caller listed above. No persistence, serialization, tick ordering, accounting, or player-visible rule
-changed, so no continuation or gameplay lane was needed beyond the caller evidence above. This is not
-a whole-world, every-seed, graphical, or release-throughput claim; it is the measured removal of one
-linear-in-remote-rows query.
+Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
+pruning, every structural caller listed above, and the line-shaft planner. No persistence,
+serialization, tick ordering, accounting, or player-visible rule changed, so no continuation or
+gameplay lane was needed beyond the caller evidence above. This is not a whole-world, every-seed,
+graphical, or release-throughput claim. It removes two measured linear paths — remote-row walk in the
+horizontal query and settlement-wide walk in shaft discovery — and stays silent about phases that were
+not measured under load.

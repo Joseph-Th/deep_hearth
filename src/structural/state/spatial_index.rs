@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::spatial::{VoxelBounds, VoxelCoord};
+use crate::structural::StructuralProfileId;
 
 use super::StructuralElementId;
 
@@ -25,6 +26,10 @@ pub(super) struct ElementSpatialIndex {
     /// Two-level horizontal projection so thermal cover and bounded rectangle
     /// queries seek both axes instead of walking every Z entry that shares an X.
     by_column: BTreeMap<i64, BTreeMap<i64, BTreeSet<StructuralElementId>>>,
+    /// Members grouped by authored profile. A caller that only cares about one
+    /// kind of member (for example a line-shaft roller) must not scan an entire
+    /// settlement's posts and panels on every tick.
+    by_profile: BTreeMap<StructuralProfileId, BTreeSet<StructuralElementId>>,
     broad_elements: BTreeMap<StructuralElementId, VoxelBounds>,
 }
 
@@ -33,11 +38,21 @@ impl ElementSpatialIndex {
         Self {
             by_voxel: BTreeMap::new(),
             by_column: BTreeMap::new(),
+            by_profile: BTreeMap::new(),
             broad_elements: BTreeMap::new(),
         }
     }
 
-    pub(super) fn insert(&mut self, id: StructuralElementId, bounds: VoxelBounds) {
+    pub(super) fn insert(
+        &mut self,
+        id: StructuralElementId,
+        profile: StructuralProfileId,
+        bounds: VoxelBounds,
+    ) {
+        assert!(
+            self.by_profile.entry(profile).or_default().insert(id),
+            "duplicate structural profile index entry"
+        );
         if !index_locally(bounds) {
             assert!(
                 self.broad_elements.insert(id, bounds).is_none(),
@@ -64,7 +79,23 @@ impl ElementSpatialIndex {
         }
     }
 
-    pub(super) fn remove(&mut self, id: StructuralElementId, bounds: VoxelBounds) {
+    pub(super) fn remove(
+        &mut self,
+        id: StructuralElementId,
+        profile: StructuralProfileId,
+        bounds: VoxelBounds,
+    ) {
+        let by_profile = self
+            .by_profile
+            .get_mut(&profile)
+            .expect("structural profile index row disappeared");
+        assert!(
+            by_profile.remove(&id),
+            "structural profile index identity missing"
+        );
+        if by_profile.is_empty() {
+            self.by_profile.remove(&profile);
+        }
         if !index_locally(bounds) {
             assert_eq!(
                 self.broad_elements.remove(&id),
@@ -143,6 +174,20 @@ impl ElementSpatialIndex {
                     })
                     .map(|(&id, _)| id),
             )
+    }
+
+    /// Every member authored with one profile, in stable element-ID order.
+    ///
+    /// Broad geometries are included through their profile entry, so a caller
+    /// never needs an exact-bounds fallback of its own.
+    pub(super) fn profile_candidates(
+        &self,
+        profile: StructuralProfileId,
+    ) -> impl Iterator<Item = StructuralElementId> + '_ {
+        self.by_profile
+            .get(&profile)
+            .into_iter()
+            .flat_map(|ids| ids.iter().copied())
     }
 
     /// Stable IDs intersecting a bounded horizontal rectangle, with broad

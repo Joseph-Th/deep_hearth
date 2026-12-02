@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::quantity::Force;
 use crate::inventory::ConsumedMaterialTrace;
 use crate::spatial::{VoxelBounds, VoxelCoord};
+use crate::structural::StructuralProfileId;
 
 mod records;
 mod spatial_index;
@@ -118,6 +119,23 @@ impl StructureState {
                 && member.geometry().covers_horizontal_footprint()
                 && member.bounds().min().y() < sky_exclusive
                 && member.bounds().max_exclusive().y() > from_y
+        })
+    }
+
+    /// Every member authored with one profile, in stable structural ID order.
+    ///
+    /// Narrow consumers that care about a single authored kind of member (such
+    /// as a line-shaft roller) use this instead of scanning a whole settlement's
+    /// posts and panels on every tick. Broad geometries are included through the
+    /// same profile entry.
+    pub(crate) fn elements_with_profile(
+        &self,
+        profile: StructuralProfileId,
+    ) -> impl Iterator<Item = &StructuralElementRecord> {
+        self.spatial_index.profile_candidates(profile).map(|id| {
+            self.elements
+                .get(&id)
+                .expect("structural profile index references absent element")
         })
     }
 
@@ -261,7 +279,7 @@ impl StructureState {
         self.dependents_by_support = dependents_by_support;
         let mut spatial_index = ElementSpatialIndex::new();
         for (&id, record) in &self.elements {
-            spatial_index.insert(id, record.bounds());
+            spatial_index.insert(id, record.profile(), record.bounds());
         }
         self.spatial_index = spatial_index;
     }
@@ -330,7 +348,8 @@ impl StructureState {
             Some(next_revision),
             "structural allocation must advance the owner revision exactly once"
         );
-        self.spatial_index.insert(id, record.bounds());
+        self.spatial_index
+            .insert(id, record.profile(), record.bounds());
         let previous_record = self.elements.insert(id, record);
         let previous_supports = self.supports_by_element.insert(id, BTreeSet::new());
         let previous_dependents = self.dependents_by_support.insert(id, BTreeSet::new());
@@ -420,7 +439,8 @@ impl StructureState {
             .elements
             .remove(&element)
             .expect("prevalidated structural element disappeared");
-        self.spatial_index.remove(element, removed.bounds());
+        self.spatial_index
+            .remove(element, removed.profile(), removed.bounds());
     }
 
     pub(super) fn activate_element(&mut self, element: StructuralElementId) {

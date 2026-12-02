@@ -9,6 +9,8 @@ use crate::energy::EnergyCarrier;
 mod crossing;
 #[path = "mechanical_transmission_tests/crowded.rs"]
 mod crowded;
+#[path = "mechanical_transmission_tests/planner_index.rs"]
+mod planner_index;
 
 fn roller_set(cells: &[(i64, i64)]) -> BTreeMap<VoxelCoord, StructuralElementId> {
     cells
