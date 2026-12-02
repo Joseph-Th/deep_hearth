@@ -723,6 +723,50 @@ a 3.5-fold variance was not a conclusion. The re-measurement protocol — warm f
 median of medians, reported IQR — is what made the effect visible, and it inverted
 the earlier answer.
 
+### Nineteenth: crowded-site walks and dense geology, measured
+
+The eighteenth audit classified the remaining index walks as region-bounded by
+reading them. This survey measured them, using the stabilized median-of-medians
+protocol with reported IQR, and crowded real parcels into one voxel and one chunk.
+
+**Crowded single voxel** (stone-chip drops stacked at one grounded cell, which is the
+legal crowded case):
+
+| Parcels at one voxel | `available_resources_at` | Per parcel | `available_resources_in_bounds` | Per parcel |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 26.7 ns | 26.7 ns | 53.0 ns | 53.0 ns |
+| 4 | 69.4 ns | 17.3 ns | 95.3 ns | 23.8 ns |
+| 16 | 193.0 ns | 12.1 ns | 219.7 ns | 13.7 ns |
+| 64 | 637.8 ns | 10.0 ns | 501.7 ns | 7.8 ns |
+
+Per-parcel cost **falls** as a site crowds, so these walks are sub-linear. Total time
+at the extreme 64-parcel site is 638 ns, well inside any budget. No change needed.
+
+**Dense geology region.** The previously unmeasured case is a region whose candidate
+set is dense rather than empty. Deposits were placed inside one small region so every
+deposit was a candidate:
+
+| Deposits in region | Per-candidate lookup | Linear merge |
+| ---: | ---: | ---: |
+| 16 | 31.6 ns/hit | 17.3 ns/hit |
+| 64 | 29.8 ns/hit | 22.5 ns/hit |
+| 256 | 27.7 ns/hit | 23.6 ns/hit |
+| 1,024 | 137.5 ns/hit | 46.3 ns/hit |
+
+A linear merge over the id-ordered candidates and the id-ordered `deposits` map was
+implemented and measured. It won at high density, halving the 1,024-deposit query
+from 140.8 to 47.4 µs, and it was kept briefly. It was then reverted, because the
+**ordinary** shape is a sparse region: with four hits out of 1,024 world deposits,
+the merge cost 1.47 µs while a handful of map lookups costs a fraction of that,
+since the merge must still walk every deposit. A wide-world, few-hits query is the
+normal geological access pattern, so the per-candidate lookup is retained and the
+measurement is recorded in the code comment.
+
+A control experiment settled what the per-candidate cost actually is: iterating a
+pre-collected contiguous slice of the same matching records costs 0.12–0.92 ns per
+hit, against 17–137 ns for the indexed query. So the cost is id resolution through
+the map, not the size of the deposit records, and it is bounded by the region.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
@@ -734,7 +778,8 @@ deposits with empty, fixed-window and wide-span probes, surface indexes to 860
 resources, seeded-world spring-soil walks and natural water cycles to 176 springs,
 seeded perennial walks to 349 shrubs from a derived contiguous rooted-record view,
 senescence mutation passes to 808 rooted patches under a stabilized median-of-medians
-protocol, terrain and tree meshing, cold
+protocol, crowded single-voxel and single-chunk surface walks, and dense and sparse
+geology region queries, terrain and tree meshing, cold
 neighborhood streaming and residency checks to 2,025 chunks, the populated-settlement
 control and slow ticks, world-size scaling, the graphical viewer's scene build, the
 headless GPU capture path, offscreen paced timing, and real windowed swapchain
@@ -748,9 +793,12 @@ Interactive input latency, window resizing, and long-duration thermal behaviour
 were not measured. The perennial read path runs over a derived contiguous
 rooted-record view at a flat per-record cost, validated against the authoritative
 records on every mutation and trusted load, and the senescence mutation now walks one
-cursor across the id-ordered changes rather than searching per change. All other
-surface and geology index walks are region-bounded and resolve at most a handful of
-ids per query. This is not a whole-world, every-seed, or every-GPU guarantee.
+cursor across the id-ordered changes rather than searching per change. All surface
+index walks are region-bounded and were measured sub-linear as a single voxel
+crowds, and the geology region query resolves one map lookup per indexed candidate;
+a linear merge was measured to help only at implausible density and was reverted in
+favour of the cheaper sparse case. This is not a whole-world, every-seed, or
+every-GPU guarantee.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
