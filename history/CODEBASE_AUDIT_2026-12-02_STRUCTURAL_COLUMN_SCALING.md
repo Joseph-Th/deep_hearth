@@ -439,16 +439,48 @@ per-frame work.
 No production change was made: the default remains `AutoVsync`, and the temporary
 frame-count and present-mode instrumentation was removed after measuring.
 
+## Twelfth survey: production job graphs at scale
+
+Earlier dense fixtures reported one job because player manual work is exclusive, so
+production job graphs were never exercised at scale. This survey built many
+independent autonomous jobs, each with its own source and destination stockpiles,
+its own heating equipment, and its own energy store, admitted through the capability
+path that requires no player. Counts reached 800 concurrent jobs at 1.6 MB of save.
+
+| Jobs | Save size | Encode | Trusted load | Cold due plan | Steady due plan | earliest_due_tick |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 1 KB | 0.0 ms | 0.2 ms | 7.8 µs | 0.04 µs | 0.002 µs |
+| 25 | 52 KB | 0.1 ms | 0.3 ms | 49.9 µs | 0.03 µs | 0.003 µs |
+| 100 | 204 KB | 0.2 ms | 0.8 ms | 83.6 µs | 0.03 µs | 0.003 µs |
+| 400 | 816 KB | 0.7 ms | 2.8 ms | 326.0 µs | 0.03 µs | 0.003 µs |
+| 800 | 1,634 KB | 1.6 ms | 5.6 ms | 668.4 µs | 0.03 µs | 0.002 µs |
+
+Trusted load is linear at a constant 0.007 ms per job from 100 to 800, matching the
+chunk-oriented figures. The cold due-plan cost, which rebuilds availability
+candidates and re-evaluates every job once after a dependency change, is also linear:
+an exponent of 1.00 over 100 to 800 jobs, doubling exactly with job count. The
+steady-state due plan is flat at 0.03 µs regardless of job count, because the
+availability-dependency snapshot matches and the due index is empty.
+`earliest_due_tick` stays at a constant 0.002–0.003 µs, an ordered-map first-key read.
+
+An earlier reading suggested due-planning cost grew faster than job count. That was a
+measurement artifact, recorded here as a correction: the probe called only
+`decide_due_completions` and never `apply_completion_plan`, so the availability-
+dependency snapshot was never recorded and every iteration took the cold rebuild
+path. Applying the plan the way a real slow tick does restores the recorded snapshot,
+and the steady state is flat. No production change was made.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
 chunk generation, world validation, save/load at 16–576 chunks both sparse and with
-up to 451 lots, 301 stockpiles, 150 posts, and 150 stores, terrain and tree
-meshing, cold neighborhood streaming and residency checks to 2,025 chunks, the
-populated-settlement control and slow ticks, world-size scaling, the graphical
-viewer's scene build, the headless GPU capture path, offscreen paced timing, and
-real windowed swapchain presentation with vsync at three scene sizes plus an
-uncapped run. Every measured path is either fixed or flat, linear, or sub-linear
+up to 451 lots, 301 stockpiles, 150 posts, and 150 stores, production job graphs to
+800 concurrent autonomous jobs including trusted load, cold and steady due
+completion planning, and earliest-due lookup, terrain and tree meshing, cold
+neighborhood streaming and residency checks to 2,025 chunks, the populated-settlement
+control and slow ticks, world-size scaling, the graphical viewer's scene build, the
+headless GPU capture path, offscreen paced timing, and real windowed swapchain
+presentation with vsync at three scene sizes plus an uncapped run. Every measured path is either fixed or flat, linear, or sub-linear
 against world, settlement, and geometry size.
 
 Remaining limits: timing used one machine, one adapter, and one display refresh
