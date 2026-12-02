@@ -364,10 +364,44 @@ is constant at 0.04 ms across the whole range. Trusted load including complete s
 validation stays at 20.5 ms for a 2.2 MB save, so no superlinear behaviour appears at
 these extents.
 
+## Tenth survey: dense populated state at large extent
+
+The ninth survey measured save/load on generated terrain only, and the settlement
+survey timed ticks but not persistence. This survey combined the axes: a large
+explored extent carrying a deliberately dense settlement, compared against the same
+extent with a sparse state, to see whether deserialization or validation of dense
+owner graphs grows superlinearly.
+
+Density was built through production operations: stocked ground stockpiles holding
+three distinct material lots each, charged mechanical energy stores placed before
+actor admission, active grounded structural posts chained by real support edges, and
+one live manual production job. Every run completed a full trusted load
+(`into_state` plus `validate_loaded_state`), three repetitions averaged.
+
+| Chunks | Density | Lots | Piles | Members | Stores | Save size | Encode | Trusted load | Per chunk |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 256 | 0 | 0 | 1 | 0 | 0 | 1,026 KB | 1.2 ms | 10.4 ms | 0.041 ms |
+| 256 | 40 | 121 | 81 | 40 | 40 | 1,113 KB | 1.3 ms | 10.3 ms | 0.040 ms |
+| 256 | 150 | 451 | 301 | 150 | 150 | 1,348 KB | 1.4 ms | 11.1 ms | 0.043 ms |
+| 576 | 0 | 0 | 1 | 0 | 0 | 2,311 KB | 2.2 ms | 20.8 ms | 0.036 ms |
+| 576 | 40 | 121 | 81 | 40 | 40 | 2,397 KB | 2.5 ms | 21.9 ms | 0.038 ms |
+
+Dense owner graphs are effectively free to load. Tripling density from 40 to 150 at
+256 chunks adds 451 lots, 301 piles, 150 posts, and 150 stores for 0.8 ms, moving
+per-chunk cost from 0.040 to 0.043 ms. Across extents the per-chunk cost stays within
+0.036–0.043 ms, so neither deserialization nor validation scales with how populated
+the state is. The dominant term remains the chunk count, matching the ninth survey.
+
+No change was made. Two intermediate fixture failures (a generated surface resource
+buried by a terrain edit, and a post inside solid rock) were mistakes in the probe's
+own setup, corrected by choosing already-clear columns and real surface footing, not
+defects in the engine.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
-chunk generation, world validation, save/load at 16–576 chunks, terrain and tree
+chunk generation, world validation, save/load at 16–576 chunks both sparse and with
+up to 451 lots, 301 stockpiles, 150 posts, and 150 stores, terrain and tree
 meshing, cold neighborhood streaming and residency checks to 2,025 chunks, the
 populated-settlement control and slow ticks, world-size scaling, the graphical
 viewer's scene build, the real GPU capture path, and paced per-frame GPU timing at
@@ -378,9 +412,8 @@ Remaining limits: paced frames were measured on an offscreen texture with an
 explicit completion wait rather than a real OS window surface, so swapchain
 presentation and vsync are not included; the frame numbers are an upper bound on
 GPU work, not a promise of a compositor-limited refresh rate. Timing used one
-machine and one adapter. Save/load was measured on generated terrain without a
-deeply populated inventory, production, or structure history. Debug-profile costs
-are diagnostic only. This is not a whole-world, every-seed, or every-GPU guarantee.
+machine and one adapter. This is not a whole-world, every-seed, or every-GPU
+guarantee.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
