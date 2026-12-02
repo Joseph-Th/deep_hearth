@@ -397,6 +397,48 @@ buried by a terrain edit, and a post inside solid rock) were mistakes in the pro
 own setup, corrected by choosing already-clear columns and real surface footing, not
 defects in the engine.
 
+## Eleventh survey: real windowed presentation
+
+Earlier passes claimed a real OS window could not be driven here and measured
+pacing on an offscreen texture instead. That claim was wrong: the viewer's windowed
+mode runs in this environment. Window creation, surface configuration, and swapchain
+presentation all succeed, and the run was driven with a bounded frame count that
+reports completed present intervals.
+
+The measurement instruments the actual `redraw` present path: each sample is the
+full interval across `get_current_texture`, render submission, `present`, and the
+next frame's start. The default configuration uses `AutoVsync`.
+
+### Vsync-locked (shipping default)
+
+| Radius | Visible draws | Quads | Median frame | Median fps | p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 82 | 12,835 | 16.45 ms | 60.8 | 16.96 ms |
+| 6 | 403 | 83,576 | 16.47 ms | 60.7 | 16.95 ms |
+| 12 | 1,284 | 306,664 | 16.48 ms | 60.7 | 17.07 ms |
+
+Six hundred and four hundred real windowed frames per run. Frame time is pinned to
+about 16.4 ms at every scene size, which is one 60 Hz interval: presentation is
+vsync-limited, and the renderer finishes well inside its budget even at 306,664
+quads. This is the sustained interactive frame rate the earlier offscreen survey
+could not establish.
+
+### Uncapped (`AutoNoVsync`, to expose GPU headroom)
+
+| Radius | Quads | Median frame | Median fps | p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 12,835 | 0.20 ms | 4,909 | 0.34 ms |
+| 12 | 306,664 | 0.67 ms | 1,496 | 0.88 ms |
+
+Removing the vsync wait shows the real per-frame cost behind the lock: 0.20 ms for
+a small scene and 0.67 ms at 306,664 quads. Sixty-one times the geometry costs
+3.4× the frame time, still sub-linear, and both are far inside a 16.7 ms budget.
+Swapchain presentation therefore adds only the expected synchronization, not hidden
+per-frame work.
+
+No production change was made: the default remains `AutoVsync`, and the temporary
+frame-count and present-mode instrumentation was removed after measuring.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,
@@ -404,16 +446,16 @@ chunk generation, world validation, save/load at 16–576 chunks both sparse and
 up to 451 lots, 301 stockpiles, 150 posts, and 150 stores, terrain and tree
 meshing, cold neighborhood streaming and residency checks to 2,025 chunks, the
 populated-settlement control and slow ticks, world-size scaling, the graphical
-viewer's scene build, the real GPU capture path, and paced per-frame GPU timing at
-1600x900 from 6,392 to 391,644 quads. Every measured path is either fixed or flat,
-linear, or sub-linear against world, settlement, and geometry size.
+viewer's scene build, the headless GPU capture path, offscreen paced timing, and
+real windowed swapchain presentation with vsync at three scene sizes plus an
+uncapped run. Every measured path is either fixed or flat, linear, or sub-linear
+against world, settlement, and geometry size.
 
-Remaining limits: paced frames were measured on an offscreen texture with an
-explicit completion wait rather than a real OS window surface, so swapchain
-presentation and vsync are not included; the frame numbers are an upper bound on
-GPU work, not a promise of a compositor-limited refresh rate. Timing used one
-machine and one adapter. This is not a whole-world, every-seed, or every-GPU
-guarantee.
+Remaining limits: timing used one machine, one adapter, and one display refresh
+(60 Hz), so frame rate is only established at that refresh and for vsync-locked and
+uncapped presentation modes, not for other rates or variable-refresh displays.
+Interactive input latency, window resizing, and long-duration thermal behaviour
+were not measured. This is not a whole-world, every-seed, or every-GPU guarantee.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
