@@ -22,8 +22,9 @@ fn index_locally(bounds: VoxelBounds) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct ElementSpatialIndex {
     by_voxel: BTreeMap<VoxelCoord, BTreeSet<StructuralElementId>>,
-    /// Horizontal projections let thermal cover check only local members.
-    by_column: BTreeMap<(i64, i64), BTreeSet<StructuralElementId>>,
+    /// Two-level horizontal projection so thermal cover and bounded rectangle
+    /// queries seek both axes instead of walking every Z entry that shares an X.
+    by_column: BTreeMap<i64, BTreeMap<i64, BTreeSet<StructuralElementId>>>,
     broad_elements: BTreeMap<StructuralElementId, VoxelBounds>,
 }
 
@@ -52,7 +53,12 @@ impl ElementSpatialIndex {
         }
         for column in occupied_columns(bounds) {
             assert!(
-                self.by_column.entry(column).or_default().insert(id),
+                self.by_column
+                    .entry(column.0)
+                    .or_default()
+                    .entry(column.1)
+                    .or_default()
+                    .insert(id),
                 "duplicate structural column index entry"
             );
         }
@@ -81,16 +87,22 @@ impl ElementSpatialIndex {
             }
         }
         for column in occupied_columns(bounds) {
-            let occupants = self
+            let by_z = self
                 .by_column
-                .get_mut(&column)
+                .get_mut(&column.0)
+                .expect("structural column index X row disappeared");
+            let occupants = by_z
+                .get_mut(&column.1)
                 .expect("structural column index entry disappeared");
             assert!(
                 occupants.remove(&id),
                 "structural column index identity missing"
             );
             if occupants.is_empty() {
-                self.by_column.remove(&column);
+                by_z.remove(&column.1);
+            }
+            if by_z.is_empty() {
+                self.by_column.remove(&column.0);
             }
         }
     }
@@ -117,7 +129,8 @@ impl ElementSpatialIndex {
         z: i64,
     ) -> impl Iterator<Item = StructuralElementId> + '_ {
         self.by_column
-            .get(&(x, z))
+            .get(&x)
+            .and_then(|by_z| by_z.get(&z))
             .into_iter()
             .flat_map(|ids| ids.iter().copied())
             .chain(
@@ -131,8 +144,10 @@ impl ElementSpatialIndex {
                     .map(|(&id, _)| id),
             )
     }
+
     /// Stable IDs intersecting a bounded horizontal rectangle, with broad
     /// prisms considered by exact bounds and without spatial enumeration.
+    /// Both axes are sought so a sparse X row cannot be scanned in full.
     pub(super) fn candidates_in_columns(
         &self,
         min_x: i64,
@@ -141,8 +156,8 @@ impl ElementSpatialIndex {
         max_z: i64,
     ) -> impl Iterator<Item = StructuralElementId> {
         let mut found = BTreeSet::new();
-        for ((_, z), ids) in self.by_column.range((min_x, i64::MIN)..=(max_x, i64::MAX)) {
-            if (min_z..=max_z).contains(z) {
+        for by_z in self.by_column.range(min_x..=max_x).map(|(_, by_z)| by_z) {
+            for ids in by_z.range(min_z..=max_z).map(|(_, ids)| ids) {
                 found.extend(ids.iter().copied());
             }
         }

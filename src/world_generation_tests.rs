@@ -1067,6 +1067,65 @@ fn chunk_terrain_collision_checks_only_local_structures_in_stable_id_order() {
 }
 
 #[test]
+fn chunk_terrain_collision_ignores_many_remote_members_sharing_the_local_x() {
+    // Members stacked along one X with distant Z coordinates are the shape that
+    // made an X-only horizontal range scan every remote row. The derived index
+    // must seek the local Z span directly and still choose the lowest local ID.
+    let registries = build_registries();
+    let seed = WorldGenerationSeed::new(0x5749_4C44_4552_4E53);
+    let mut state = AppState::new();
+    let mut remote = Vec::new();
+    for step in 1_i64..=64 {
+        let at = VoxelCoord::new(2, WORLD_MIN_Y, step * 16);
+        materialize_full_panel_at(&registries, &mut state, at);
+        remote.push(at);
+    }
+    let local = VoxelCoord::new(2, WORLD_MIN_Y, 1);
+    materialize_full_panel_at(&registries, &mut state, local);
+    assert_eq!(
+        crate::core::state::validate_loaded_state(&registries, &state),
+        Ok(())
+    );
+    let snapshot = state.clone();
+    assert_eq!(
+        validate_generate_chunk(
+            &registries,
+            &state,
+            seed,
+            ChunkCoord::new(0, 0),
+            BLOCK_STATE_STONE,
+        )
+        .err(),
+        Some(ChunkGenerationError::StructureBuriedByTerrain { voxel: local }),
+        "only the member crossing this chunk may decide its collision"
+    );
+    assert_eq!(state, snapshot);
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let loaded = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(
+        loaded, state,
+        "the two-level column index rebuilds identically"
+    );
+    assert_eq!(
+        validate_generate_chunk(
+            &registries,
+            &loaded,
+            seed,
+            ChunkCoord::new(0, 64),
+            BLOCK_STATE_STONE,
+        )
+        .err(),
+        Some(ChunkGenerationError::StructureBuriedByTerrain {
+            voxel: *remote.last().unwrap()
+        }),
+        "a remote member is still found when its own chunk is generated"
+    );
+}
+
+#[test]
 fn trusted_load_rejects_embodied_timber_inside_existing_generated_stone() {
     let registries = build_registries();
     let seed = WorldGenerationSeed::new(0x5749_4C44_4552_4E53);

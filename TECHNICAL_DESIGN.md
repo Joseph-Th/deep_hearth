@@ -2065,7 +2065,9 @@ Stockpile, equipment, and fluid owners each maintain their own structural load c
 changes are planned against final aggregate load so results do not depend on mutation order.
 
 Structural geometry has nonpersisted voxel and horizontal-column indexes for block-scale members, including
-inert plans. Control-rate body collision, direct target selection, and small resident-footprint checks inspect
+inert plans. The column projection is keyed by X and then Z, so both bounds of a local rectangle seek
+directly instead of walking every distant Z entry that shares an X coordinate. Control-rate body collision,
+direct target selection, and small resident-footprint checks inspect
 only local members rather than the complete settlement; overhead-cover assessment inspects members projected
 onto the player's local sky-exposure columns without rescanning every settlement structure on each survival
 tick. New terrain chunk admission and trusted-load terrain-intersection checks also query only member bounds

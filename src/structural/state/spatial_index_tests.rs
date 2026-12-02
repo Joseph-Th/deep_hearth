@@ -59,6 +59,58 @@ fn small_overlapping_and_oversized_bounds_have_exact_local_candidates() {
 }
 
 #[test]
+fn horizontal_projection_seeks_both_axes_and_ignores_unrelated_z_rows() {
+    // A dense X row with distant Z neighbors is the shape that made the old
+    // single-key projection walk every member sharing an X coordinate. Keep the
+    // derived index keyed by X and then Z so both bounds are seeked.
+    let mut index = ElementSpatialIndex::new();
+    let column = |x: i64, z: i64| {
+        VoxelBounds::new(VoxelCoord::new(x, 0, z), VoxelCoord::new(x + 1, 2, z + 1)).unwrap()
+    };
+    index.insert(StructuralElementId::new(7), column(2, 900));
+    index.insert(StructuralElementId::new(3), column(1, 1));
+    index.insert(StructuralElementId::new(9), column(1, 40_000));
+    index.insert(StructuralElementId::new(5), column(1, 2));
+
+    assert_eq!(
+        index.candidates_in_columns(0, 4, 0, 4).collect::<Vec<_>>(),
+        [3, 5].map(StructuralElementId::new),
+        "a match is found without enumerating the distant Z rows of the same X"
+    );
+    assert_eq!(
+        index
+            .candidates_in_columns(0, 4, 39_999, 40_000)
+            .collect::<Vec<_>>(),
+        [StructuralElementId::new(9)]
+    );
+    assert_eq!(
+        index
+            .candidates_in_columns(0, 4, 3, 39_999)
+            .collect::<Vec<_>>(),
+        [StructuralElementId::new(7)],
+        "only the member whose Z is inside the requested span matches"
+    );
+    assert!(
+        index
+            .candidates_in_columns(0, 4, 901, 39_999)
+            .next()
+            .is_none()
+    );
+    assert_eq!(
+        index.column_candidates(1, 2).collect::<Vec<_>>(),
+        [StructuralElementId::new(5)]
+    );
+    assert!(index.column_candidates(1, 3).next().is_none());
+
+    // The two levels are pruned back to empty after removal, so a large world
+    // that drops its last member in a row does not retain a stray X entry.
+    for (id, x, z) in [(7, 2, 900), (3, 1, 1), (9, 1, 40_000), (5, 1, 2)] {
+        index.remove(StructuralElementId::new(id), column(x, z));
+    }
+    assert!(index.by_column.is_empty());
+}
+
+#[test]
 fn horizontal_rectangle_query_deduplicates_and_preserves_member_id_priority() {
     let mut index = ElementSpatialIndex::new();
     let broad = VoxelBounds::new(
