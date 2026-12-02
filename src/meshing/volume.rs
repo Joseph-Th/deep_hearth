@@ -24,6 +24,9 @@ pub(super) struct PaddedVolume {
     states: Vec<BlockStateId>,
     opaque: Vec<bool>,
     sky: Vec<u8>,
+    /// Cells set to full sky while gathering. Seeding the propagation queue from
+    /// this list avoids rescanning all 32,768 cells just to find them.
+    lit: Vec<usize>,
 }
 
 const fn index(x: usize, y: usize, z: usize) -> usize {
@@ -49,6 +52,7 @@ impl PaddedVolume {
             states: vec![BlockStateId::AIR; cell_count],
             opaque: vec![false; cell_count],
             sky: vec![0; cell_count],
+            lit: Vec::new(),
         };
         let [min_x, min_y, min_z] = section_min;
         let min_y = min_y - MARGIN;
@@ -120,14 +124,20 @@ impl PaddedVolume {
             self.opaque[cell] = opaque;
             if open_sky {
                 self.sky[cell] = SKY_LEVEL_MAX;
+                self.lit.push(cell);
             }
         }
     }
 
+    /// Seed the propagation queue from the cells recorded as full sky during the
+    /// gather. This is the same front a full rescan would find, without walking
+    /// every padded cell to rediscover it.
     fn propagate_sky(&mut self) {
-        let mut queue: VecDeque<usize> = (0..self.sky.len())
-            .filter(|&cell| self.sky[cell] == SKY_LEVEL_MAX)
-            .collect();
+        let mut queue: VecDeque<usize> = std::mem::take(&mut self.lit).into();
+        self.propagate_from(&mut queue);
+    }
+
+    fn propagate_from(&mut self, queue: &mut VecDeque<usize>) {
         while let Some(cell) = queue.pop_front() {
             let level = self.sky[cell];
             if level <= SKY_LEVEL_STEP {
@@ -154,6 +164,39 @@ impl PaddedVolume {
 
     pub(super) fn sky(&self, local: [i64; 3]) -> u8 {
         padded(local).map_or(0, |cell| self.sky[cell])
+    }
+
+    #[cfg(test)]
+    pub(super) fn sky_snapshot(&self) -> Vec<u8> {
+        self.sky.clone()
+    }
+
+    /// Recompute propagation from a full rescan of the level-maximum cells, so a
+    /// test can prove the recorded front is equivalent.
+    #[cfg(test)]
+    pub(super) fn rescan_and_propagate(&self) -> Vec<u8> {
+        let mut sky = vec![0_u8; self.sky.len()];
+        let mut queue = VecDeque::new();
+        for cell in 0..self.sky.len() {
+            if self.sky[cell] == SKY_LEVEL_MAX {
+                sky[cell] = SKY_LEVEL_MAX;
+                queue.push_back(cell);
+            }
+        }
+        while let Some(cell) = queue.pop_front() {
+            let level = sky[cell];
+            if level <= SKY_LEVEL_STEP {
+                continue;
+            }
+            let next = level - SKY_LEVEL_STEP;
+            for neighbor in neighbors(cell) {
+                if !self.opaque[neighbor] && sky[neighbor] < next {
+                    sky[neighbor] = next;
+                    queue.push_back(neighbor);
+                }
+            }
+        }
+        sky
     }
 }
 

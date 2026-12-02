@@ -123,3 +123,7 @@ mod tests;
 #[cfg(test)]
 #[path = "volume_equivalence_tests.rs"]
 mod volume_equivalence_tests;
+
+#[cfg(test)]
+#[path = "volume_propagation_tests.rs"]
+mod volume_propagation_tests;

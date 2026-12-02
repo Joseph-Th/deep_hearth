@@ -2150,7 +2150,10 @@ from generated sections. It culls occluded faces, merges uniformly shaded
 coplanar rectangles, and samples bounded presentation-only skylight and corner
 occlusion. Its gathered section neighbourhood resolves one canonical chunk
 section slot per contiguous vertical run sharing that section, rather than one
-binary search per voxel; the per-cell content decision is unchanged. Integer
+binary search per voxel; the per-cell content decision is unchanged. Sky
+propagation seeds itself from the cells the gather already recorded as fully
+sky-lit instead of rescanning every padded cell to rediscover that front.
+Integer
 render origins keep local geometry precise without changing
 world coordinates; unavailable margin columns at the representable world edge
 are treated as ungenerated air. Tree meshes derive seasonal crowns and visual

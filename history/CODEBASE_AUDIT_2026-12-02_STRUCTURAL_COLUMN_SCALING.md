@@ -156,13 +156,56 @@ of one code path, not frame time.
 - `world::` (310), `meshing` (7), `chunk_` (46) suites pass; `python ci.py quick` four checks pass.
 - Temporary survey and breakdown probes were removed.
 
+## Fourth defect: skylight front rediscovered by a full rescan
+
+After the section-read fix, gather was still the dominant meshing cost, and a
+split put sky propagation at 24% of gather. `propagate_sky` seeded its queue by
+scanning all 32,768 padded cells to find the ones the gather had just set to
+full sky. That is a second full pass over data the gather had already visited.
+
+## Fourth correction
+
+`gather_column` records each cell it sets to full sky in a `lit` list. Propagation
+takes that list as its initial queue instead of rescanning. The relaxation loop
+is unchanged and still visits cells in the same discovery order relative to the
+front they are reached from, because the front is the same set of cells in the
+same order.
+
+## Fourth measured result
+
+Release A/B of the two seeding strategies over the same 837 gathered volumes,
+fifteen alternating runs each, median reported:
+
+| Strategy | Median propagation time |
+| --- | ---: |
+| Rescan all cells for full sky | 11.88 ms |
+| Use the recorded front | 1.61 ms |
+
+Propagation is 7.4× faster. Its share of a whole mesh pass is about 16%, so the
+end-to-end pass improvement sits inside run-to-run noise on a loaded machine and
+is not claimed as a specific percentage.
+
+## Verification for the skylight change
+
+- Added `recorded_sky_front_matches_a_full_cell_rescan`, which gathers every real
+  section on terrain with a stone roof and an excavated shaft, then compares the
+  recorded-front sky array bit for bit against an independent full rescan.
+- `meshing` (8) and `world::` (310) suites pass; `python ci.py quick` four checks
+  pass.
+- One test assertion initially compared mesh emptiness to section non-air count;
+  that assumption was mine, not the algorithm's, and buried sections legitimately
+  emit nothing, so the check was removed rather than the mesher changed.
+
 ## Scope and limits
 
-The large-world survey covered chunk generation, world validation, save/load, and terrain meshing.
-Tree meshing, the graphical adapter, and gameplay-time chunk streaming under a moving player were not
-measured. The gather optimization is proven equivalent only for states, opacity, and the production
-mesh output on the fixtures above; sky equivalence rests on the unchanged per-cell ordering plus the
-existing skylight tests. This is not a whole-world, every-seed, graphical, or frame-time claim.
+The large-world survey covered chunk generation, world validation, save/load,
+terrain meshing, tree meshing, and one cold player-neighborhood demand. Tree
+meshing measured 0.03 ms per chunk and a cold 3×3 demand about 2.9 ms for eight
+chunks, both linear. The graphical adapter, gameplay-time streaming under a
+continuously moving player, and rendered frame time were not measured. The gather
+optimizations are proven equivalent on the fixtures above, not for every possible
+sky configuration. This is not a whole-world, every-seed, graphical, or frame-time
+claim.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal
