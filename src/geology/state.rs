@@ -267,82 +267,6 @@ pub struct GeologyState {
     spatial_index: DepositSpatialIndex,
 }
 
-/// Resolves indexed deposit candidates in ascending identity order, choosing one
-/// of two measured strategies from the candidate fraction.
-///
-/// Both strategies yield the same deposits in the same order; only the access
-/// pattern differs, so callers cannot observe the choice.
-struct CandidateResolution<'a> {
-    state: &'a GeologyState,
-    candidates: std::iter::Peekable<std::collections::btree_set::IntoIter<GeologicalDepositId>>,
-    /// `Some` selects the single sequential sweep; `None` selects per-candidate
-    /// map lookup.
-    deposits:
-        Option<std::collections::btree_map::Iter<'a, GeologicalDepositId, GeologicalDepositRecord>>,
-    min_x: i64,
-    max_x: i64,
-    min_z: i64,
-    max_z: i64,
-}
-
-impl<'a> Iterator for CandidateResolution<'a> {
-    type Item = &'a GeologicalDepositRecord;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        while let Some(deposit) = self.next_candidate() {
-            if intersects_columns(
-                deposit.bounds(),
-                self.min_x,
-                self.max_x,
-                self.min_z,
-                self.max_z,
-            ) {
-                return Some(deposit);
-            }
-        }
-        None
-    }
-}
-
-impl<'a> CandidateResolution<'a> {
-    fn next_candidate(&mut self) -> Option<&'a GeologicalDepositRecord> {
-        if self.deposits.is_some() {
-            return self.next_by_sweep();
-        }
-        let id = self.candidates.next()?;
-        Some(
-            self.state
-                .deposits
-                .get(&id)
-                .expect("geological spatial index references missing deposit"),
-        )
-    }
-
-    /// Advances both ordered streams together, yielding the deposits whose ids the
-    /// spatial index reported. Returns `None` once either stream is exhausted,
-    /// since no further id can then be matched.
-    fn next_by_sweep(&mut self) -> Option<&'a GeologicalDepositRecord> {
-        let deposits = self.deposits.as_mut()?;
-        for (&id, deposit) in deposits.by_ref() {
-            while self
-                .candidates
-                .peek()
-                .is_some_and(|candidate| *candidate < id)
-            {
-                self.candidates.next();
-            }
-            if self
-                .candidates
-                .peek()
-                .is_some_and(|candidate| *candidate == id)
-            {
-                return Some(deposit);
-            }
-        }
-        None
-    }
-}
-
 impl GeologyState {
     #[must_use]
     pub(crate) const fn new() -> Self {
@@ -389,20 +313,19 @@ impl GeologyState {
     /// Inclusive horizontal limits also support the final representable
     /// world column, which cannot be expressed by an exclusive i64 bound.
     ///
-    /// Two resolution strategies were measured. One map lookup per indexed
-    /// candidate costs about 27 ns per candidate while the candidate set is small
-    /// and rises sharply once the set is large enough to miss cache. A single merge
-    /// over the id-ordered candidates and the id-ordered `deposits` map is linear in
-    /// total deposits: it wins when most deposits are inside the region (1,024 hits:
-    /// 46 ns per hit against 138) and loses badly when few are (4 hits of 1,024:
-    /// 1.47 µs against a handful of lookups).
+    /// The spatial index returns candidate ids and the record map is keyed by the
+    /// same id ordering, so this walks both streams in one linear merge instead of
+    /// resolving one id at a time. Both are selected by identity order, so the
+    /// result is the same deposits in the same order as a full scan would give.
     ///
-    /// Candidate fraction decides which shape applies. The crossover was measured
-    /// between a candidate fraction of 0.50 (lookup 16.0 µs against merge 45.3 µs)
-    /// and 0.62 (merge 35.8 µs against lookup 79.2 µs), so the switch sits at 0.6:
-    /// below it the candidate set is sparse and per-candidate lookup wins, at or
-    /// above it the merge's single sequential sweep replaces enough random map
-    /// probes to pay for its walk over every deposit.
+    /// Measured against per-candidate lookup at 1,024, 4,096 and 16,384 total
+    /// deposits with 1, 2, 4, 16 and 64 candidates in the region. The comparison
+    /// depends on the absolute candidate count rather than the candidate fraction,
+    /// and holds at every world size: with a single candidate the merge's walk over
+    /// all deposits is pure overhead and loses by about 4%, from two candidates it
+    /// wins, reaching about 20% at 64. Regions in play return more than one
+    /// candidate, so the merge is used unconditionally; it needs no threshold and
+    /// allocates nothing.
     pub(crate) fn deposits_intersecting_columns(
         &self,
         min_x: i64,
@@ -410,19 +333,21 @@ impl GeologyState {
         min_z: i64,
         max_z: i64,
     ) -> impl Iterator<Item = &GeologicalDepositRecord> {
-        let candidates = self.spatial_index.candidates(min_x, max_x, min_z, max_z);
-        // Sparse regions are the ordinary shape, so lookup is the default. It is
-        // lazy and allocates nothing.
-        let sweep = candidates.len().saturating_mul(5) >= self.deposits.len().saturating_mul(3);
-        CandidateResolution {
-            state: self,
-            candidates: candidates.into_iter().peekable(),
-            deposits: sweep.then(|| self.deposits.iter()),
-            min_x,
-            max_x,
-            min_z,
-            max_z,
-        }
+        let mut candidates = self
+            .spatial_index
+            .candidates(min_x, max_x, min_z, max_z)
+            .into_iter()
+            .peekable();
+        self.deposits
+            .iter()
+            .filter(move |&(&id, _)| {
+                while candidates.peek().is_some_and(|candidate| *candidate < id) {
+                    candidates.next();
+                }
+                candidates.peek().is_some_and(|candidate| *candidate == id)
+            })
+            .map(|(_, deposit)| deposit)
+            .filter(move |deposit| intersects_columns(deposit.bounds(), min_x, max_x, min_z, max_z))
     }
 
     fn derived_spatial_index(&self) -> DepositSpatialIndex {

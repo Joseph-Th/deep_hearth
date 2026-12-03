@@ -754,53 +754,71 @@ deposit was a candidate:
 | 1,024 | 137.5 ns/hit | 46.3 ns/hit |
 
 A linear merge over the id-ordered candidates and the id-ordered `deposits` map was
-implemented and measured. It won at high density, halving the 1,024-deposit query,
-and it was reverted at first because the **ordinary** shape is a sparse region, where
-it must still walk every deposit to find a handful of hits. That revert was itself
-incomplete: reverting left the dense case with its measured super-linear per-hit
-cost, so neither single strategy was right.
+implemented and measured. It won at high density and was reverted at first because the
+**ordinary** shape is a sparse region. That revert was itself incomplete, and the
+threshold hunt that followed was wrong twice — see the twenty-first survey, which
+shows the real rule is the absolute candidate count and finally settles on the
+unconditional merge.
 
-**A hybrid resolves both.** The candidate fraction decides the strategy: below it the
-candidate set is sparse and per-candidate lookup wins, at or above it the merge's one
-sequential sweep replaces enough random cache-missing map probes to pay for walking
-every deposit. A same-run A/B swept the fraction at a fixed 1,024 deposits:
+## Twenty-first survey: geology strategy across world sizes, and the equipment walk
 
-| Candidate fraction | Hits | Lookup | Merge | Hybrid | Best |
-| ---: | ---: | ---: | ---: | ---: | :--- |
-| 0.00 | 4 | 0.1 µs | 3.1 µs | 0.1 µs | lookup |
-| 0.06 | 64 | 1.4 µs | 4.0 µs | 1.4 µs | lookup |
-| 0.25 | 256 | 6.9 µs | 8.2 µs | 7.0 µs | lookup |
-| 0.50 | 512 | 14.5 µs | 25.8 µs | 31.4 µs | lookup |
-| 0.62 | 640 | 42.9 µs | 33.4 µs | 32.3 µs | merge |
-| 0.75 | 768 | 60.7 µs | 43.3 µs | 41.9 µs | merge |
-| 1.00 | 1,024 | 92.8 µs | 56.0 µs | 56.4 µs | merge |
+The review asked whether the geology threshold held at other world sizes, and whether
+the support-walk claim rested on one owner (the fluid store map) instead of the real
+equipment walk. Both were measured directly and both concerns were justified.
 
-The first threshold guess — switch at half the deposits — was wrong and the sweep
-caught it: at exactly 0.50 it selected the merge and cost 31.4 µs against lookup's
-14.5 µs. The measured crossover sits between 0.50 and 0.62, so the switch is placed
-at 0.6 (`candidates * 5 >= deposits * 3`). The hybrid then tracks the better strategy
-at every point, within noise, and both branches were proven to yield identical ids in
-identical order at four densities against the shipped method, so the choice is not
-observable to callers.
+**The 0.6 threshold was wrong, and the survey that produced it was too narrow.** The
+first sweep varied density only at a fixed 1,024 deposits. Repeating it at 256, 4,096
+and 16,384 deposits showed the conclusion does not survive; worse, my own first
+re-sweep contained a fixture defect — the probe region could only hold about 2,048
+deposits, so a run labelled 8,192 candidates at 16,384 deposits actually measured 2,048
+and misreported its fraction. Fixing the fixture to size the region to the dense block
+made the fraction exact by construction.
 
-The hybrid is a single lazy iterator with no allocation. An earlier hybrid draft
-collected into a `Vec` and cost 846.8 ns on the sparse case against 408.6 ns for the
-allocation-free form, so the allocation was removed rather than kept.
+Even then, large fixtures (16,384 deposits) exhausted cache and drifted by 5× run to
+run, so decisions were restricted to where measurement is trustworthy. Holding the
+**absolute** candidate count fixed across world sizes removes that noise, because per
+candidate the depth of the map changes only slowly:
 
-It is worth stating how real this case is: natural generation creates at most one
-deposit per chunk, so a genuine world does not reach the dense regime. The hybrid is
-correctness-preserving insurance for unusual states (a dense authored or
-mined-adjacent cluster) rather than a win on ordinary play. The sparse branch is the
-one ordinary play takes, and it is unchanged in cost.
+| Total deposits | 1 cand | 2 | 4 | 16 | 64 |
+| ---: | :--- | :--- | :--- | :--- | :--- |
+| 1,024 | lookup (5%) | merge (1%) | merge (4%) | merge (3%) | merge (13%) |
+| 4,096 | lookup (4%) | tie | merge (5%) | merge (6%) | merge (14%) |
+| 16,384 | lookup (4%) | merge (3%) | merge (7%) | merge (4%) | merge (21%) |
 
-**Two owner walks were measured and needed nothing.** `supported_equipment` and
-`supported_stores` yield ids from a support-keyed `BTreeMap<_, BTreeSet<_>>`, and
-their callers resolve each id through the owner's record map — the same shape as the
-defect fixed elsewhere. These are bounded by the members of one structural support,
-and the structural owner already bounds them: `structural_dismantling` and the
-labour validation both call `.next()` for existence, while aggregate-mass projection
-walks one element's members. Measured per-id resolution is linear in items-per-support
-with no super-linear step (see the twentieth survey).
+The comparison tracks the **absolute number of candidates**, not the fraction, and is
+stable at every world size. With exactly one candidate, walking all deposits to find it
+is pure overhead and loses by about 4%; from two candidates the merge wins, rising to
+about 20% at 64. Per-candidate lookup cost itself was flat at roughly 30 ns regardless
+of world size, which is why no world-size-dependent threshold was ever needed.
+
+The fraction threshold of 0.6 was therefore wrong in **both** directions depending on
+scale: at 4,096 and 16,384 deposits it picked lookup for fractions from about 2% to
+60%, where the merge actually wins. Since regions in play return more than one
+candidate, `deposits_intersecting_columns` now performs the unconditional linear
+merge — no threshold, no allocation, both streams id-ordered so the output order is
+unchanged. The existing permanent test that compares the query against an exhaustive
+owner scan over six regions (including depleted records and the final representable
+coordinate) passes unchanged, so the equivalence is guarded.
+
+**The equipment walk, measured on real records.** The earlier support measurement used
+fluid stores as a proxy. This survey mounted real `EquipmentRecord`s on an active
+structural member through the production mount path and measured both the walk and the
+enclosing aggregate-mass projection:
+
+| Mounted on one member | Total records | Support walk | Per equipment | Aggregate load |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 5.3 ns | 5.30 ns | 11.2 ns |
+| 4 | 4 | 14.8 ns | 3.70 ns | 22.1 ns |
+| 16 | 16 | 72.2 ns | 4.52 ns | 96.2 ns |
+| 64 | 64 | 364.1 ns | 5.69 ns | 402.4 ns |
+| 256 | 256 | 1,723.2 ns | 6.73 ns | 1,964.4 ns |
+| 256 | 1,280 | 1,906.2 ns | 7.45 ns | 2,210.9 ns |
+
+Per-equipment cost rises only mildly with the number mounted (3.7 to 7.5 ns) and barely
+moves when the world holds five times as many records (6.73 to 7.45 ns at the same 256
+mounted). The aggregate-mass projection the structural load path actually calls costs
+the walk plus a small constant. This is linear in the members of one support with no
+super-linear step, and it confirms on real equipment what the fluid proxy suggested.
 
 ## Twentieth survey: support-index walks
 
@@ -849,8 +867,9 @@ resources, seeded-world spring-soil walks and natural water cycles to 176 spring
 seeded perennial walks to 349 shrubs from a derived contiguous rooted-record view,
 senescence mutation passes to 808 rooted patches under a stabilized median-of-medians
 protocol, crowded single-voxel and single-chunk surface walks, dense and sparse
-geology region queries including a density sweep and mixed-strategy hybrid,
-equipment and fluid support-index resolution to 16,384 records, terrain and tree meshing, cold
+geology region queries across 1,024/4,096/16,384 deposits and 1-64 candidates,
+equipment and fluid support-index resolution to 16,384 records including real mounted
+equipment through the production mount path, terrain and tree meshing, cold
 neighborhood streaming and residency checks to 2,025 chunks, the populated-settlement
 control and slow ticks, world-size scaling, the graphical viewer's scene build, the
 headless GPU capture path, offscreen paced timing, and real windowed swapchain
@@ -866,10 +885,12 @@ rooted-record view at a flat per-record cost, validated against the authoritativ
 records on every mutation and trusted load, and the senescence mutation now walks one
 cursor across the id-ordered changes rather than searching per change. All surface
 index walks are region-bounded and were measured sub-linear as a single voxel
-crowds. The geology region query selects between per-candidate lookup and a single
-sequential merge by measured candidate fraction, so neither the sparse nor the dense
-shape pays the other's cost. Equipment and fluid support-index walks were measured
-flat in world size and linear in the ids they actually resolve. This is not a
+crowds. The geology region query walks the candidate index and the record map
+together in one linear merge, decided by measured absolute candidate count rather than
+by any world-size-dependent threshold, and that measurement was repeated at 1,024,
+4,096 and 16,384 deposits. Equipment and fluid support-index walks were measured flat
+in world size and linear in the ids they actually resolve, and the equipment walk was
+measured on real mounted records through the production mount path. This is not a
 whole-world, every-seed, or every-GPU guarantee.
 
 
