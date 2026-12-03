@@ -856,6 +856,61 @@ walk of the same records. A structural member holding thousands of individually 
 fluid stores or equipment instances does not arise in play. No change needed, and none
 was made.
 
+## Twenty-second survey: the merge is refuted on real query mixes
+
+The review asked for the actual candidate-count distribution of real callers rather
+than the assertion that "regions in play return more than one candidate". Measuring it
+refuted the shipped merge, and then refuted the count-switched fix as well.
+
+**Real distribution on a seeded world** (16×16 chunks, 92 natural deposits):
+
+| Caller shape | Zero | Exactly 1 | More than 1 | Max |
+| --- | ---: | ---: | ---: | ---: |
+| `loose_materials` (one chunk) | 64% | 36% | **0%** | **1** |
+| exposure (25×25 crop) | 36% | 48% | 16% | 3 |
+| prospecting (3×3 chunks) | 0% | 8% | 92% | 6 |
+
+The assumption was false. `loose_materials` runs on every chunk generation and
+**never** returns more than one candidate. A single candidate is the common case.
+
+**Why that matters is identity position.** Lookup costs one map probe per candidate
+and is flat in world size, about 80–320 ns per query. The merge walks both ordered
+streams, so its cost is set by how far the last candidate sits in identity order. The
+earlier sweeps missed this because they placed dense deposits at the *earliest* ids,
+where the merge finds them immediately. Placing one candidate at increasing positions:
+
+| Deposits | Position | Lookup | Merge |
+| ---: | --- | ---: | ---: |
+| 16,384 | first | 152 ns | 149 ns |
+| 16,384 | 50% | 285 ns | 39,766 ns |
+| 16,384 | last | 315 ns | 83,411 ns |
+
+A lone candidate at the end of identity order is **265× slower** by merge.
+
+**The count-switched rule also lost.** Switching to lookup at one candidate and merge
+above that still failed, because a region with several candidates in late positions
+merges the whole map to reach them: at 4,098 deposits with four candidates, merge cost
+6,808 ns against lookup's 318 ns. The count is not the right variable; the merge is
+wrong whenever the candidates are not near the front of identity order.
+
+**The decisive test was the real query mix.** Running every strategy over 2,857 real
+exposure and chunk-column queries on a seeded world, whose candidate positions are
+whatever nature produced:
+
+| Strategy | Full sweep |
+| --- | ---: |
+| Per-candidate lookup | 383.8 µs |
+| Unconditional merge | 597.2 µs (+55.6%) |
+| Count-switched (lookup at 1) | 545.4 µs (+42.1%) |
+
+Both alternatives are regressions. `deposits_intersecting_columns` is restored to plain
+per-candidate lookup, which is what `af12cc3` shipped; the code is identical and only
+the comment changed to record why. No new strategy ships from this survey.
+
+This closes the geology resolution question. Per-candidate lookup is optimal for the
+query shapes that actually occur, and three separate attempts to beat it — unconditional
+merge, density hybrid, count switch — were each measured slower and reverted.
+
 ## Scope and limits
 
 Measured paths: structural local queries, powered-worksite shaft discovery,chunk generation, world validation, save/load at 16–576 chunks both sparse and with
@@ -885,13 +940,12 @@ rooted-record view at a flat per-record cost, validated against the authoritativ
 records on every mutation and trusted load, and the senescence mutation now walks one
 cursor across the id-ordered changes rather than searching per change. All surface
 index walks are region-bounded and were measured sub-linear as a single voxel
-crowds. The geology region query walks the candidate index and the record map
-together in one linear merge, decided by measured absolute candidate count rather than
-by any world-size-dependent threshold, and that measurement was repeated at 1,024,
-4,096 and 16,384 deposits. Equipment and fluid support-index walks were measured flat
-in world size and linear in the ids they actually resolve, and the equipment walk was
-measured on real mounted records through the production mount path. This is not a
-whole-world, every-seed, or every-GPU guarantee.
+crowds. The geology region query resolves one map probe per indexed candidate, which
+was measured against two merge variants over 2,857 real seeded query mixes and won by
+42–56%. Equipment and fluid support-index walks were measured flat in world size and
+linear in the ids they actually resolve, and the equipment walk was measured on real
+mounted records through the production mount path. This is not a whole-world,
+every-seed, or every-GPU guarantee.
 
 
 Reviewed the structural index shape, its three query methods plus profile grouping, insertion/removal

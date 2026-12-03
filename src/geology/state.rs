@@ -313,19 +313,21 @@ impl GeologyState {
     /// Inclusive horizontal limits also support the final representable
     /// world column, which cannot be expressed by an exclusive i64 bound.
     ///
-    /// The spatial index returns candidate ids and the record map is keyed by the
-    /// same id ordering, so this walks both streams in one linear merge instead of
-    /// resolving one id at a time. Both are selected by identity order, so the
-    /// result is the same deposits in the same order as a full scan would give.
+    /// The spatial index already bounds the candidate set to the region, so this
+    /// resolves one map lookup per candidate. A single merge over the id-ordered
+    /// candidates and the id-ordered `deposits` map was measured as an alternative,
+    /// both unconditionally and switched on candidate count, and both lost across a
+    /// realistic query mix: on a seeded world the merge was 55.6% slower over 2,857
+    /// exposure and chunk-column queries and the count-switched form 42.1% slower.
     ///
-    /// Measured against per-candidate lookup at 1,024, 4,096 and 16,384 total
-    /// deposits with 1, 2, 4, 16 and 64 candidates in the region. The comparison
-    /// depends on the absolute candidate count rather than the candidate fraction,
-    /// and holds at every world size: with a single candidate the merge's walk over
-    /// all deposits is pure overhead and loses by about 4%, from two candidates it
-    /// wins, reaching about 20% at 64. Regions in play return more than one
-    /// candidate, so the merge is used unconditionally; it needs no threshold and
-    /// allocates nothing.
+    /// The reason is the identity position of candidates. Lookup costs one probe per
+    /// candidate and is insensitive to world size, about 80-320 ns per query, while
+    /// the merge walks both streams, so its cost is set by how far the last candidate
+    /// sits in identity order. A single candidate late in identity order cost 83.4 us
+    /// at 16,384 deposits against lookup's 0.3 us. Real callers hit this constantly:
+    /// `loose_materials` returns zero or one candidate per chunk and never more, and
+    /// exposure over a 25x25 crop returns more than one in only 16% of queries, so
+    /// per-candidate lookup is retained.
     pub(crate) fn deposits_intersecting_columns(
         &self,
         min_x: i64,
@@ -333,20 +335,14 @@ impl GeologyState {
         min_z: i64,
         max_z: i64,
     ) -> impl Iterator<Item = &GeologicalDepositRecord> {
-        let mut candidates = self
-            .spatial_index
+        self.spatial_index
             .candidates(min_x, max_x, min_z, max_z)
             .into_iter()
-            .peekable();
-        self.deposits
-            .iter()
-            .filter(move |&(&id, _)| {
-                while candidates.peek().is_some_and(|candidate| *candidate < id) {
-                    candidates.next();
-                }
-                candidates.peek().is_some_and(|candidate| *candidate == id)
+            .map(|id| {
+                self.deposits
+                    .get(&id)
+                    .expect("geological spatial index references missing deposit")
             })
-            .map(|(_, deposit)| deposit)
             .filter(move |deposit| intersects_columns(deposit.bounds(), min_x, max_x, min_z, max_z))
     }
 
