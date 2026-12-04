@@ -38,16 +38,19 @@ pub(crate) fn validate_loaded_fluid(
             || store.supported_by.is_some()
             || store.created_at > current
             || soil.soaked.is_zero() != soil.soaked_temperature.is_none()
-            || soil.root_zone.is_some_and(|water| {
-                water.fluid() != FLUID_WATER
-                    || water.volume().is_zero()
-                    || water.volume() > store.capacity
-                    || water.temperature() == Temperature::ZERO
-                    || registry
-                        .get_fluid(FLUID_WATER)
-                        .and_then(|fluid| fluid.minimum_modeled_temperature(materials))
-                        .is_some_and(|minimum| water.temperature() < minimum)
-            })
+            || [soil.root_zone, soil.deep_soil]
+                .into_iter()
+                .flatten()
+                .any(|water| {
+                    water.fluid() != FLUID_WATER
+                        || water.volume().is_zero()
+                        || water.volume() > store.capacity
+                        || water.temperature() == Temperature::ZERO
+                        || registry
+                            .get_fluid(FLUID_WATER)
+                            .and_then(|fluid| fluid.minimum_modeled_temperature(materials))
+                            .is_some_and(|minimum| water.temperature() < minimum)
+                })
             || soil.soaked_temperature.is_some_and(|temperature| {
                 temperature == Temperature::ZERO
                     || registry
@@ -96,6 +99,10 @@ pub(crate) fn validate_loaded_natural_spring_locations(
             })
             || soil.soaked
                 > super::super::soil_pores::spring_soil_capacity(registry, state, soil.position)
+            || soil.deep_soil.is_some_and(|water| {
+                water.volume()
+                    > super::super::soil_pores::deep_soil_capacity(registry, state, soil.position)
+            })
             || !seeded
             || !districts.insert(district)
         {

@@ -120,6 +120,9 @@ pub(crate) struct SpringSoilWater {
     /// Liquid withdrawn into the local root zone, unavailable until discharge.
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
     pub(crate) root_zone: Option<FluidContents>,
+    /// Liquid retained in the actual second soil horizon below the basin.
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    pub(crate) deep_soil: Option<FluidContents>,
     /// Cumulative liquid withdrawals funding woodland growth, not another volume owner.
     pub(crate) woodland_withdrawn_ul: u128,
 }
@@ -132,6 +135,7 @@ pub(crate) struct SpringSoilExchange {
     pub(crate) soaked: Volume,
     pub(crate) soaked_temperature: Option<Temperature>,
     pub(crate) root_zone: Option<FluidContents>,
+    pub(crate) deep_soil: Option<FluidContents>,
     pub(crate) woodland_withdrawn_ul: u128,
 }
 
@@ -271,6 +275,7 @@ impl FluidState {
                             soaked: Volume::ZERO,
                             soaked_temperature: None,
                             root_zone: None,
+                            deep_soil: None,
                             woodland_withdrawn_ul: 0,
                         },
                     )
@@ -299,6 +304,7 @@ impl FluidState {
             soil.soaked = change.soaked;
             soil.soaked_temperature = change.soaked_temperature;
             soil.root_zone = change.root_zone;
+            soil.deep_soil = change.deep_soil;
             soil.woodland_withdrawn_ul = change.woodland_withdrawn_ul;
             self.records
                 .get_mut(&change.store)

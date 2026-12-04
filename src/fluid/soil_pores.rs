@@ -1,4 +1,4 @@
-//! Physical pore capacity of the finite soil cell beneath a natural spring.
+//! Physical pore capacity of both finite soil horizons beneath a natural spring.
 //! The spring remains the fluid owner; no unrepresented subsurface water is minted.
 
 use crate::content::BLOCK_STATE_SOIL;
@@ -33,7 +33,24 @@ pub(super) fn spring_soil_capacity(
     state: &AppState,
     basin: VoxelCoord,
 ) -> Volume {
-    let Some(y) = basin.y().checked_sub(1) else {
+    horizon_capacity(registry, state, basin, 1)
+}
+
+pub(super) fn deep_soil_capacity(
+    registry: &WorldRegistry,
+    state: &AppState,
+    basin: VoxelCoord,
+) -> Volume {
+    horizon_capacity(registry, state, basin, 2)
+}
+
+fn horizon_capacity(
+    registry: &WorldRegistry,
+    state: &AppState,
+    basin: VoxelCoord,
+    depth: i64,
+) -> Volume {
+    let Some(y) = basin.y().checked_sub(depth) else {
         return Volume::ZERO;
     };
     let floor = VoxelCoord::new(basin.x(), y, basin.z());
@@ -63,12 +80,18 @@ pub(crate) fn spring_pore_cut_blocker(
     retained_capacity: Option<Volume>,
 ) -> Option<FluidStoreId> {
     let capacity = retained_capacity?;
-    let above = VoxelCoord::new(floor.x(), floor.y().checked_add(1)?, floor.z());
-    state.logistics().fluid_stores_at(above).find(|id| {
-        state
-            .fluid()
-            .spring_soil
-            .get(id)
-            .is_some_and(|soil| soil.position == above && soil.soaked > capacity)
+    (1..=2).find_map(|depth| {
+        let above = VoxelCoord::new(floor.x(), floor.y().checked_add(depth)?, floor.z());
+        state.logistics().fluid_stores_at(above).find(|id| {
+            state.fluid().spring_soil.get(id).is_some_and(|soil| {
+                let retained = if depth == 1 {
+                    soil.soaked
+                } else {
+                    soil.deep_soil
+                        .map_or(Volume::ZERO, super::FluidContents::volume)
+                };
+                soil.position == above && retained > capacity
+            })
+        })
     })
 }

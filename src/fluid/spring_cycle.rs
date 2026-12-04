@@ -1,4 +1,4 @@
-//! Conserved exchange of standing water and finite shallow catchment moisture.
+//! Conserved exchange of standing water and two physical soil horizons.
 
 use crate::core::quantity::Volume;
 use crate::core::state::AppState;
@@ -9,10 +9,35 @@ use crate::world::{SpringMoistureFlux, WEATHER_FRONT_TICKS, spring_moisture_flux
 use super::catchment::CatchmentWater;
 #[cfg(test)]
 use super::catchment::largest_exact_mixing_exchange;
-use super::soil_pores::spring_soil_capacity;
+use super::soil_pores::{deep_soil_capacity, spring_soil_capacity};
 use super::state::SpringSoilExchange;
 
 const WATER_PER_FRONT: Volume = Volume::from_microliters(250_000);
+const DEEP_WATER_PER_FRONT: Volume = Volume::from_microliters(62_500);
+
+fn exchange_horizons(
+    registries: &Registries,
+    state: &AppState,
+    water: &mut CatchmentWater,
+    direction: SpringMoistureFlux,
+) -> bool {
+    match direction {
+        SpringMoistureFlux::Drying => {
+            let shallow = spring_soil_capacity(registries.world(), state, water.position);
+            let deep = deep_soil_capacity(registries.world(), state, water.position);
+            let percolated = water.percolate(DEEP_WATER_PER_FRONT, WATER_PER_FRONT, deep);
+            let infiltrated = water.infiltrate(WATER_PER_FRONT, shallow);
+            !percolated.is_zero() || !infiltrated.is_zero()
+        }
+        SpringMoistureFlux::Returning => {
+            let shallow = spring_soil_capacity(registries.world(), state, water.position);
+            let discharged = water.discharge(WATER_PER_FRONT);
+            let recharged = water.recharge(DEEP_WATER_PER_FRONT, shallow);
+            !discharged.is_zero() || !recharged.is_zero()
+        }
+        SpringMoistureFlux::Balanced => false,
+    }
+}
 
 /// Checked finite-water exchange resolved against the final same-tick roof and world state.
 pub(crate) struct NaturalWaterCyclePlan {
@@ -42,15 +67,7 @@ pub(crate) fn decide_natural_water_cycle(
                 return None;
             }
             let direction = spring_moisture_flux(registries, state, water.position, at);
-            let moved = match direction {
-                SpringMoistureFlux::Drying => {
-                    let pores = spring_soil_capacity(registries.world(), state, water.position);
-                    water.infiltrate(WATER_PER_FRONT, pores)
-                }
-                SpringMoistureFlux::Returning => water.discharge(WATER_PER_FRONT),
-                SpringMoistureFlux::Balanced => Volume::ZERO,
-            };
-            (!moved.is_zero()).then(|| water.settle())
+            exchange_horizons(registries, state, &mut water, direction).then(|| water.settle())
         })
         .collect::<Vec<_>>();
     if changes.is_empty() {

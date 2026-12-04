@@ -74,6 +74,10 @@ pub fn calculate_fluid_volume_accounting(
     let catchments = state.fluid().spring_soil().flat_map(|(_, moisture)| {
         [
             moisture.soaked,
+            moisture.deep_soil.map_or(
+                crate::core::quantity::Volume::ZERO,
+                super::FluidContents::volume,
+            ),
             moisture.root_zone.map_or(
                 crate::core::quantity::Volume::ZERO,
                 super::FluidContents::volume,

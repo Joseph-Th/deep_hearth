@@ -6,7 +6,7 @@ use crate::registry::Registries;
 
 use super::{FluidContents, FluidDefinitionId, FluidState, FluidStoreId};
 
-/// Soil and root-zone compartments retain exact fluid volume and temperature.
+/// Both soil horizons and root-zone compartments retain exact fluid volume and temperature.
 pub(crate) fn project_retained_spring_water(
     state: &FluidState,
 ) -> impl Iterator<Item = (FluidStoreId, FluidContents)> + '_ {
@@ -16,7 +16,7 @@ pub(crate) fn project_retained_spring_water(
             volume: soil.soaked,
             temperature,
         });
-        [soaked, soil.root_zone]
+        [soaked, soil.root_zone, soil.deep_soil]
             .into_iter()
             .flatten()
             .map(move |contents| (id, contents))

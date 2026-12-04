@@ -1,4 +1,4 @@
-//! Exact liquid transfers between the three finite compartments of a natural spring.
+//! Exact liquid transfers between the four finite compartments of a natural spring.
 //! Root-zone custody represents temporarily withdrawn liquid, not atmospheric vapor.
 
 use crate::content::FLUID_WATER;
@@ -111,6 +111,7 @@ pub(super) struct CatchmentWater {
     surface: Option<FluidContents>,
     soil: Option<FluidContents>,
     roots: Option<FluidContents>,
+    deep: Option<FluidContents>,
     woodland_withdrawn_ul: u128,
 }
 
@@ -137,12 +138,13 @@ impl CatchmentWater {
                 temperature,
             }),
             roots: soil.root_zone,
+            deep: soil.deep_soil,
             woodland_withdrawn_ul: soil.woodland_withdrawn_ul,
         })
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.surface.is_none() && self.soil.is_none() && self.roots.is_none()
+        self.surface.is_none() && self.soil.is_none() && self.roots.is_none() && self.deep.is_none()
     }
 
     pub(super) fn available_fraction_ppm(&self) -> u32 {
@@ -159,6 +161,36 @@ impl CatchmentWater {
             &mut self.soil,
             maximum,
             self.capacity.min(pore_capacity),
+        )
+    }
+
+    /// Drain only shallow water above a retained film into the deeper
+    /// physical horizon. No water can cross an absent soil cell.
+    pub(super) fn percolate(
+        &mut self,
+        maximum: Volume,
+        retention: Volume,
+        deep_capacity: Volume,
+    ) -> Volume {
+        let mobile = volume(self.soil)
+            .checked_sub(retention)
+            .unwrap_or(Volume::ZERO);
+        exchange(
+            &mut self.soil,
+            &mut self.deep,
+            maximum.min(mobile),
+            self.capacity.min(deep_capacity),
+        )
+    }
+
+    /// Capillary return must fit the actual shallow horizon before it can
+    /// become standing water or fund rooted vegetation.
+    pub(super) fn recharge(&mut self, maximum: Volume, shallow_capacity: Volume) -> Volume {
+        exchange(
+            &mut self.deep,
+            &mut self.soil,
+            maximum,
+            self.capacity.min(shallow_capacity),
         )
     }
 
@@ -187,6 +219,7 @@ impl CatchmentWater {
             soaked: volume(self.soil),
             soaked_temperature: self.soil.map(FluidContents::temperature),
             root_zone: self.roots,
+            deep_soil: self.deep,
             woodland_withdrawn_ul: self.woodland_withdrawn_ul,
         }
     }

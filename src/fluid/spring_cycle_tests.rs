@@ -14,8 +14,14 @@ use crate::world::{
 };
 
 fn actual_natural_pool() -> (Registries, AppState, super::super::FluidStoreId, VoxelCoord) {
+    natural_pool_with(|_, _, _| true)
+}
+
+fn natural_pool_with(
+    accepts: impl Fn(&Registries, &AppState, VoxelCoord) -> bool,
+) -> (Registries, AppState, super::super::FluidStoreId, VoxelCoord) {
     let registries = build_registries();
-    for seed_number in 0..80_u64 {
+    for seed_number in 0..256_u64 {
         let seed = WorldGenerationSeed::new(seed_number);
         let mut state = AppState::new();
         validate_generate_chunk(
@@ -48,15 +54,240 @@ fn actual_natural_pool() -> (Registries, AppState, super::super::FluidStoreId, V
             .unwrap()
             .commit(&mut state)
             .unwrap();
-        let candidate = state
-            .fluid()
-            .spring_soil()
-            .find(|(_, soil)| state.world().has_rootable_soil_floor(soil.position));
+        let candidate = state.fluid().spring_soil().find(|(_, soil)| {
+            state.world().has_rootable_soil_floor(soil.position)
+                && accepts(&registries, &state, soil.position)
+        });
         if let Some((id, soil)) = candidate {
             return (registries, state, id, soil.position);
         }
     }
     panic!("sparse local wilderness never generated a natural water pocket");
+}
+
+fn deep_pool() -> (Registries, AppState, super::super::FluidStoreId, VoxelCoord) {
+    natural_pool_with(|registries, state, position| {
+        deep_soil_capacity(registries.world(), state, position) >= WATER_PER_FRONT
+    })
+}
+
+fn exchange_next_front(
+    registries: &Registries,
+    state: &mut AppState,
+    position: VoxelCoord,
+    direction: SpringMoistureFlux,
+) {
+    let current = state.tick().value() / WEATHER_FRONT_TICKS;
+    let at = (1..=500)
+        .map(|step| SimulationTick::new((current + step) * WEATHER_FRONT_TICKS))
+        .find(|at| spring_moisture_flux(registries, state, position, *at) == direction)
+        .unwrap();
+    crate::core::state::apply_clock_advance(state, at);
+    let plan = decide_natural_water_cycle(registries, state, at).unwrap();
+    apply_natural_water_cycle(state, plan);
+}
+
+fn restored_water_state(registries: &Registries, state: &AppState) -> AppState {
+    serde_json::from_slice::<LoadedSaveEnvelope>(
+        &serde_json::to_vec(&SaveEnvelope::new(registries, state)).unwrap(),
+    )
+    .unwrap()
+    .into_state(registries)
+    .unwrap()
+}
+
+#[test]
+fn second_soil_horizon_retains_and_returns_finite_water_with_exact_heat() {
+    let (registries, mut state, pool, position) = deep_pool();
+    let volume = calculate_fluid_volume_accounting(&state).unwrap();
+    let heat = calculate_explicit_energy_accounting(&registries, &state)
+        .unwrap()
+        .fluid_material_thermal();
+    let initial = state.fluid().get_store(pool).unwrap().stored_volume();
+    for _ in 0..3 {
+        exchange_next_front(
+            &registries,
+            &mut state,
+            position,
+            SpringMoistureFlux::Drying,
+        );
+    }
+    let soil = state.fluid().spring_soil.get(&pool).unwrap();
+    assert_eq!(soil.deep_soil.unwrap().volume(), DEEP_WATER_PER_FRONT);
+    assert_eq!(
+        soil.soaked.microliters(),
+        3 * WATER_PER_FRONT.microliters() - DEEP_WATER_PER_FRONT.microliters()
+    );
+    assert_eq!(
+        state
+            .fluid()
+            .get_store(pool)
+            .unwrap()
+            .stored_volume()
+            .microliters(),
+        initial.microliters() - 3 * WATER_PER_FRONT.microliters()
+    );
+    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), volume);
+    assert_eq!(
+        calculate_explicit_energy_accounting(&registries, &state)
+            .unwrap()
+            .fluid_material_thermal(),
+        heat
+    );
+    assert_eq!(state, restored_water_state(&registries, &state));
+    let mut loaded = restored_water_state(&registries, &state);
+    for _ in 0..3 {
+        for branch in [&mut state, &mut loaded] {
+            exchange_next_front(&registries, branch, position, SpringMoistureFlux::Returning);
+            assert_eq!(calculate_fluid_volume_accounting(branch).unwrap(), volume);
+            assert_eq!(
+                calculate_explicit_energy_accounting(&registries, branch)
+                    .unwrap()
+                    .fluid_material_thermal(),
+                heat
+            );
+            assert_eq!(validate_loaded_state(&registries, branch), Ok(()));
+        }
+        assert_eq!(state, loaded);
+    }
+    assert!(
+        state
+            .fluid()
+            .spring_soil
+            .get(&pool)
+            .unwrap()
+            .deep_soil
+            .is_none()
+    );
+    assert!(
+        state
+            .fluid()
+            .spring_soil
+            .get(&pool)
+            .unwrap()
+            .soaked
+            .is_zero()
+    );
+    assert_eq!(
+        state.fluid().get_store(pool).unwrap().stored_volume(),
+        initial
+    );
+}
+
+#[test]
+fn shallow_rock_and_partial_deep_soil_bound_percolation_and_excavation() {
+    use crate::content::BLOCK_STATE_SOIL;
+    use crate::core::quantity::Mass;
+    let (registries, mut state, pool, position) = deep_pool();
+    let deep = VoxelCoord::new(position.x(), position.y() - 2, position.z());
+    let full = registries
+        .world()
+        .represented_mass_for_state(BLOCK_STATE_SOIL)
+        .unwrap();
+    let mut rock = state.clone();
+    crate::world::set_generated_block_for_test(
+        registries.world(),
+        &mut rock,
+        deep,
+        BLOCK_STATE_STONE,
+    );
+    for _ in 0..3 {
+        exchange_next_front(&registries, &mut rock, position, SpringMoistureFlux::Drying);
+    }
+    assert!(
+        rock.fluid()
+            .spring_soil
+            .get(&pool)
+            .unwrap()
+            .deep_soil
+            .is_none()
+    );
+    assert_eq!(
+        rock.fluid()
+            .spring_soil
+            .get(&pool)
+            .unwrap()
+            .soaked
+            .microliters(),
+        3 * WATER_PER_FRONT.microliters()
+    );
+
+    // Retain a small but nonzero physical pore volume in the second horizon.
+    let retained = Mass::from_milligrams(full.milligrams() / 16_000);
+    let capacity = super::super::pore_capacity_for_mass(registries.world(), retained);
+    assert_eq!(capacity.microliters(), 25_000);
+    let revision = state.world().revision();
+    state.world_state_mut().apply_timed_excavated_cell_mass(
+        revision,
+        revision + 1,
+        deep,
+        BLOCK_STATE_SOIL,
+        full,
+        retained,
+        SimulationTick::ZERO,
+    );
+    let volume = calculate_fluid_volume_accounting(&state).unwrap();
+    for _ in 0..4 {
+        exchange_next_front(
+            &registries,
+            &mut state,
+            position,
+            SpringMoistureFlux::Drying,
+        );
+    }
+    assert_eq!(
+        state
+            .fluid()
+            .spring_soil
+            .get(&pool)
+            .unwrap()
+            .deep_soil
+            .unwrap()
+            .volume(),
+        capacity
+    );
+    assert_eq!(
+        super::super::spring_pore_cut_blocker(&state, deep, Some(Volume::ZERO)),
+        Some(pool)
+    );
+    assert_eq!(
+        super::super::spring_pore_cut_blocker(&state, deep, Some(capacity)),
+        None
+    );
+    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), volume);
+    assert_eq!(state, restored_water_state(&registries, &state));
+
+    let mut forged = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
+    let key = pool.value().to_string();
+    forged["state"]["systems"]["fluid"]["spring_soil"][&key]["deep_soil"]["volume"] =
+        serde_json::json!(capacity.microliters() + 1);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&registries)
+            .is_err()
+    );
+    exchange_next_front(
+        &registries,
+        &mut state,
+        position,
+        SpringMoistureFlux::Returning,
+    );
+    assert!(
+        state
+            .fluid()
+            .spring_soil
+            .get(&pool)
+            .unwrap()
+            .deep_soil
+            .is_none()
+    );
+    assert_eq!(
+        super::super::spring_pore_cut_blocker(&state, deep, Some(Volume::ZERO)),
+        None
+    );
+    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), volume);
+    assert_eq!(state, restored_water_state(&registries, &state));
 }
 
 #[test]
