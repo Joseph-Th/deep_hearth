@@ -1,4 +1,5 @@
 /target/
+/assets/screenshots/
 /saves/
 __pycache__/
 .pytest_cache/

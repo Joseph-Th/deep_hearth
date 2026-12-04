@@ -103,6 +103,36 @@ fn surface_palette_sample(uv: vec2<f32>, mip_level: i32, texture_key: u32, shade
     return vec4<f32>(rgb, original_color.a);
 }
 
+// Opaque terrain never needs the coverage-preservation lookup used by cutouts.
+fn terrain_palette_sample(uv: vec2<f32>, mip: i32, key: u32, shade_delta: i32) -> vec3<f32> {
+    let packed = textureLoad(
+        surface_indexed_textures, dh_indexed_texture_coordinate(uv, mip),
+        i32(key & 0xffffu), mip,
+    ).x;
+    let ramp = textureLoad(surface_palette_rows, vec2<i32>(i32(packed >> 4u), i32(key >> 16u)), 0).x;
+    let shade = clamp(i32(packed & 15u) + shade_delta, 0, 15);
+    return textureLoad(surface_palette_colors, vec2<i32>(shade, i32(ramp)), 0).rgb;
+}
+
+// Each projection is orthogonal, at a fixed two tiles per metre. Unlike the
+// old oblique vertex UV, no tile is sheared or compressed along a rock face.
+// Integer render-origin shifts preserve the phase of the periodic texture.
+fn terrain_triplanar(
+    p: vec3<f32>, weights: vec3<f32>, mips: vec3<i32>, key: u32, shade_delta: i32,
+) -> vec3<f32> {
+    var color = vec3<f32>(0.0);
+    if (weights.x > 0.0) {
+        color += weights.x * terrain_palette_sample(p.zy, mips.x, key, shade_delta);
+    }
+    if (weights.y > 0.0) {
+        color += weights.y * terrain_palette_sample(p.xz + vec2<f32>(0.25, 0.5), mips.y, key, shade_delta);
+    }
+    if (weights.z > 0.0) {
+        color += weights.z * terrain_palette_sample(p.xy + vec2<f32>(0.5, 0.25), mips.z, key, shade_delta);
+    }
+    return color;
+}
+
 fn surface_shadow_visibility(shadow_position: vec4<f32>, normal: vec3<f32>) -> f32 {
     let projected = shadow_position.xyz / max(abs(shadow_position.w), DH_EPSILON);
     let uv = projected.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
@@ -190,12 +220,50 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
     let block_light = dh_saturate(input.light.y);
     let ramp_light = max(sky_light * surface_frame.sun_direction_intensity.w, block_light);
     let shade_delta = i32(round((ramp_light - 0.5) * 5.0));
+    // Compute derivatives before divergent material/projection branches.
     let mip_level = dh_indexed_texture_mip_level(input.uv);
-    var pigment = surface_palette_sample(input.uv, mip_level, input.texture_key, shade_delta);
-    // Only opaque natural substrates carry a nonzero blend weight.
-    if (input.secondary_weight > 0.0 && input.secondary_texture_key != input.texture_key) {
-        let other = surface_palette_sample(input.uv, mip_level, input.secondary_texture_key, shade_delta);
-        pigment = mix(pigment, other, clamp(input.secondary_weight, 0.0, 1.0));
+    let p = input.world_position * 2.0;
+    let mips = vec3<i32>(
+        dh_indexed_texture_mip_level(p.zy),
+        dh_indexed_texture_mip_level(p.xz),
+        dh_indexed_texture_mip_level(p.xy),
+    );
+    // Rescale the derivatives before normalization: close-up pixel
+    // footprints can be far smaller than the general lighting epsilon.
+    let dx = dpdx(p);
+    let dy = dpdy(p);
+    let area = abs(cross(dx, dy));
+    let peak = max(area.x, max(area.y, area.z));
+    let geometric = select(abs(normal), dh_safe_normalize(area / max(peak, 1e-30)), peak > 1e-30);
+    // Reject grazing projections, even where rounded shading normals differ
+    // from the triangle plane. The remaining projections have square texels
+    // in world space; gently blend the overlap instead of creating hard seams.
+    var influence = max(geometric - vec3<f32>(0.22), vec3<f32>(0.0));
+    // At most two axes per fragment: two opaque materials, three indexed
+    // lookups per axis, plus four shadow taps fit the existing 16-read cap.
+    if (influence.x <= influence.y && influence.x <= influence.z) {
+        influence.x = 0.0;
+    } else if (influence.y <= influence.z) {
+        influence.y = 0.0;
+    } else {
+        influence.z = 0.0;
+    }
+    let power = influence * influence * influence;
+    let weights = power / max(dot(power, vec3<f32>(1.0)), DH_EPSILON);
+    var pigment: vec4<f32>;
+    if (input.secondary_texture_key != input.texture_key) {
+        let blend = clamp(input.secondary_weight, 0.0, 1.0);
+        var primary = vec3<f32>(0.0);
+        var secondary = vec3<f32>(0.0);
+        if (blend < 1.0) {
+            primary = terrain_triplanar(p, weights, mips, input.texture_key, shade_delta);
+        }
+        if (blend > 0.0) {
+            secondary = terrain_triplanar(p, weights, mips, input.secondary_texture_key, shade_delta);
+        }
+        pigment = vec4<f32>(mix(primary, secondary, blend), 1.0);
+    } else {
+        pigment = surface_palette_sample(input.uv, mip_level, input.texture_key, shade_delta);
     }
     let base = pigment * input.tint;
     if (base.a < DH_INDEXED_ALPHA_DISCARD_THRESHOLD) {

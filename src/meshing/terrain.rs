@@ -29,17 +29,10 @@ impl TerrainMaterial {
     }
 }
 
-// An oblique world projection has nonzero area on all six face orientations.
-// Every adjoining face therefore shares its edge UVs, including bends and
-// soil/stone transitions. Integer coefficients preserve the phase on rebasing.
-const U: [i128; 3] = [71, 41, 17];
-const V: [i128; 3] = [21, -65, 73];
-
 pub(super) struct TerrainSurface<'a> {
     volume: &'a PaddedVolume,
     minimum: [i64; 3],
     base: [f64; 3],
-    phase: [f64; 2],
     seed: Option<WorldGenerationSeed>,
 }
 
@@ -50,20 +43,10 @@ impl<'a> TerrainSurface<'a> {
         minimum: [i64; 3],
         base: [f64; 3],
     ) -> Self {
-        let origin: [i128; 3] = std::array::from_fn(|i| i128::from(minimum[i]) - base[i] as i128);
-        let phase = [U, V].map(|axis| {
-            axis.into_iter()
-                .zip(origin)
-                .map(|(a, b)| a * b)
-                .sum::<i128>()
-                .rem_euclid(100) as f64
-                / 100.0
-        });
         Self {
             volume,
             minimum,
             base,
-            phase,
             seed: world.generation_profile().map(|profile| profile.seed()),
         }
     }
@@ -76,7 +59,8 @@ impl<'a> TerrainSurface<'a> {
         let normal = corner.normal();
         let displacement = corner.displacement(noise(world, 10));
         let position = std::array::from_fn(|i| position[i] + displacement[i]);
-        let uv = self.texture_coordinates(position, world);
+        // Terrain pixels are projected in the fragment shader, not warped at vertices.
+        let uv = [position[0] as f32, position[2] as f32];
         let moisture = self.moisture(world);
         let variation = field_noise(world, 8, 5);
         let tint = terrain_tint(soil, normal, moisture, variation);
@@ -91,20 +75,6 @@ impl<'a> TerrainSurface<'a> {
             normal,
             secondary_weight,
         }
-    }
-
-    fn texture_coordinates(&self, position: [f64; 3], world: [i128; 3]) -> [f32; 2] {
-        let projected = [U, V].map(|axis| {
-            axis.into_iter()
-                .zip(position)
-                .map(|(a, b)| a as f64 * b / 100.0)
-                .sum::<f64>()
-        });
-        std::array::from_fn(|i| {
-            (projected[i] + self.phase[i]) as f32
-                + field_noise(world, i as u64, 3) * 0.42
-                + noise(world, i as u64 + 3) * 0.08
-        })
     }
 
     fn moisture(&self, world: [i128; 3]) -> f32 {

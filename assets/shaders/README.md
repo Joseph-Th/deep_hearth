@@ -34,35 +34,14 @@ Inspect the captured image when changing rendered output. The optional viewer
 uses a free camera over a generated world; it does not advance gameplay.
 Its seed and optional `--habitat damp-grove|mixed-woodland|dry-scrub` select a real starting
 district through the world owner's `generate_natural_world_start`. Natural soil and bedrock
-use bounded shared-lattice corner displacement, irregular world-aligned tile coordinates and
+use bounded shared-lattice corner displacement, fixed-density triplanar texture projection and
 moisture-dependent pigment. Shared normals and a continuous two-material blend conceal hard
 soil/rock seams. Collision and mining still use authoritative voxel cells. The initial eye
 height comes from the authored player locomotion definition; terrain and tree culling bounds
 enclose the actual opaque and cutout mesh vertices. Text play remains the gameplay interface.
 
-## Terrain screenshot gallery
-
-Native 1600 × 900 renderer captures, using distinct generated habitats and viewpoints.
-
-**Damp grove** — mossy ground and exposed stone at a low viewpoint.
-
-![Damp grove terrain](../screenshots/damp-grove.png)
-
-**Mixed woodland** — irregular rock ledges and shaded soil transitions.
-
-![Mixed woodland terrain](../screenshots/mixed-woodland.png)
-
-**Dry scrub** — warm, sparsely wooded hills at a wider viewpoint.
-
-![Dry scrub terrain](../screenshots/dry-scrub.png)
-
-Reproduce the captures with:
-
-```sh
-cargo run --locked --profile test --features graphics --bin hearth-view -- --seed 4909227005684505656 --habitat damp-grove --radius 5 --rise 4 --yaw 210 --pitch -10 --hour 3.5 --screenshot assets/screenshots/damp-grove.png
-cargo run --locked --profile test --features graphics --bin hearth-view -- --seed 41 --habitat mixed-woodland --radius 5 --rise 3 --yaw 110 --pitch -10 --hour 5 --screenshot assets/screenshots/mixed-woodland.png
-cargo run --locked --profile test --features graphics --bin hearth-view -- --seed 1 --habitat dry-scrub --radius 5 --rise 10 --yaw 230 --pitch -18 --hour 9 --screenshot assets/screenshots/dry-scrub.png
-```
+Keep generated screenshots under ignored `target/`; public captures belong on the
+[Deep Hearth website](https://ingenivel.com/games/deep-hearth/), not in this repository.
 
 ## Frame order
 
@@ -129,8 +108,10 @@ Surface vertex locations are:
 | 5 | secondary opaque texture key `u32` |
 | 6 | interpolated secondary material weight `f32` |
 
-Natural soil and stone share projected texture coordinates and complementary corner blend weights.
-All other surfaces use the primary texture only (zero blend weight); cutout coverage is unchanged.
+Natural soil and stone use distinct primary/secondary keys and complementary corner blend weights.
+The shader chooses at most two of three orthogonal world-space projections at two tiles per metre,
+rejecting grazing projections using the triangle normal. Integral render-origin changes preserve texture phase. Other
+surfaces keep their authored UV and equal keys (zero blend weight); cutout coverage is unchanged.
 
 The opaque shadow pass reads only world position and has no fragment stage. The cutout shadow pass
 reuses surface locations 0, 1, 3, and 4, including vertex tint alpha, and samples palette alpha,
@@ -168,7 +149,7 @@ so no viewport-dependent culling buffers or compute dispatch are required.
 
 | Program | Texture reads | Noise layers | Local lights | Largest loop |
 | --- | ---: | ---: | ---: | ---: |
-| surface | 12 | 0 | 32 | 32 |
+| surface | 16 | 0 | 32 | 32 |
 | light cull | 0 | 0 | 0 | 8 |
 | water | 2 | 1 | 0 | 0 |
 | smoke | 1 | 3 | 0 | 0 |
