@@ -220,6 +220,7 @@ fn trusted_load_rejects_a_transplanted_tree_forged_through_a_narrow_post() {
     world["trees"][0]["root"] = serde_json::to_value(to).unwrap();
     world["transplants"] = serde_json::json!([{
         "origin": from,
+        "born": 0,
         "from": from,
         "to": to,
         "transplanted_at": state.tick(),

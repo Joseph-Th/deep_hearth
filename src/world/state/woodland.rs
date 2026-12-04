@@ -133,7 +133,7 @@ impl WorldState {
                 .trees
                 .get_mut(&TreeSpatialKey::from(receipt.root))
                 .expect("planned living tree");
-            assert_eq!(tree.origin_root(), receipt.origin);
+            assert_eq!(tree.identity(), receipt.identity());
             *tree = tree
                 .with_water_uptake(receipt.at, receipt.water)
                 .expect("planned water growth");
@@ -160,7 +160,7 @@ impl WorldState {
                 .trees
                 .get_mut(&TreeSpatialKey::from(receipt.root))
                 .expect("planned living tree");
-            assert_eq!(tree.origin_root(), receipt.origin);
+            assert_eq!(tree.identity(), receipt.identity());
             *tree = tree
                 .with_nutrient_uptake(receipt.at, receipt.minerals)
                 .expect("planned nutrient growth");
@@ -177,9 +177,20 @@ impl WorldState {
 
     pub(in crate::world) fn birth_at(
         &self,
-        origin: VoxelCoord,
+        identity: crate::world::trees::TreeIdentity,
     ) -> Option<&crate::world::woodland_population::TreeBirthRecord> {
-        self.woodland_births.get(&origin)
+        self.woodland_births.get(&identity)
+    }
+
+    /// Historical establishment is evidence of a viable microsite, not
+    /// permission to bypass current soil, occupancy or competition checks.
+    pub(in crate::world) fn previously_wooded_origin(&self, origin: VoxelCoord) -> bool {
+        use crate::core::time::SimulationTick;
+        use crate::world::trees::TreeIdentity;
+        let first = TreeIdentity::new(origin, SimulationTick::ZERO);
+        let last = TreeIdentity::new(origin, SimulationTick::new(u64::MAX));
+        self.felled_trees.contains_key(&first)
+            || self.woodland_births.range(first..=last).next().is_some()
     }
 
     pub(in crate::world) fn apply_woodland_births(
@@ -200,7 +211,11 @@ impl WorldState {
                     .insert(TreeSpatialKey::from(birth.origin), tree)
                     .is_none()
             );
-            assert!(self.woodland_births.insert(birth.origin, birth).is_none());
+            assert!(
+                self.woodland_births
+                    .insert(birth.identity(), birth)
+                    .is_none()
+            );
         }
         self.revision = revision;
     }
@@ -274,12 +289,8 @@ impl WorldState {
                 )
                 .is_none()
         );
-        self.transplants.push(TransplantedTreeRecord::new(
-            tree.origin_root(),
-            from,
-            to,
-            at,
-        ));
+        self.transplants
+            .push(TransplantedTreeRecord::new(tree.identity(), from, to, at));
         self.revision = next_revision;
     }
 
@@ -317,10 +328,8 @@ impl WorldState {
         let record = FelledTreeRecord::new(tree, at);
         let record = death.map_or(record, |death| record.with_natural_death(death));
         assert!(
-            self.felled_trees
-                .insert(tree.origin_root(), record)
-                .is_none(),
-            "one generated tree may only be felled once"
+            self.felled_trees.insert(tree.identity(), record).is_none(),
+            "one biological identity may only be removed once"
         );
         self.revision = next_revision;
     }

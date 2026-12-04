@@ -21,8 +21,8 @@ use crate::surface::{
 };
 
 use super::generation::{HabitatKind, habitat_at, rooting_soil, terrain_height};
-use super::trees::{TreeRecord, TreeSpecies, WOODLAND_SEASON_TICKS, seeded_tree_identity};
-use super::{ChunkCoord, WorldGenerationProfile, WorldGenerationSeed, WorldValidationError};
+use super::trees::{TreeIdentity, TreeRecord, TreeSpecies, WOODLAND_SEASON_TICKS};
+use super::{WorldGenerationProfile, WorldGenerationSeed, WorldValidationError};
 
 pub(super) const POPULATION_TICKS: u64 = super::decomposition::DECOMPOSITION_TICKS;
 pub(super) const RECRUITMENT_TICKS: u64 = WOODLAND_SEASON_TICKS * 4;
@@ -32,24 +32,23 @@ const STRESS_TICKS: u64 = WOODLAND_SEASON_TICKS;
 const PARENT_SOIL_PPM: u32 = 500_000;
 const REPRODUCTIVE_WOOD_MG: u64 = 150_000_000;
 const CROWN_CLEARANCE: i64 = 3;
-const DISPERSAL_OFFSETS: [(i64, i64); 16] = [
-    (4, 0),
-    (4, 4),
-    (0, 4),
-    (-4, 4),
-    (-4, 0),
-    (-4, -4),
-    (0, -4),
-    (4, -4),
-    (8, 0),
-    (8, 8),
-    (0, 8),
-    (-8, 8),
-    (-8, 0),
-    (-8, -8),
-    (0, -8),
-    (8, -8),
-];
+const DISPERSAL_RADIUS: i64 = 8;
+const DISPERSAL_SIDE: usize = (2 * DISPERSAL_RADIUS + 1) as usize;
+const DISPERSAL_CELLS: usize = DISPERSAL_SIDE * DISPERSAL_SIDE;
+
+/// A full permutation of the bounded 17 by 17 footprint. A stride of
+/// 37 is coprime to 289, so no lattice residue class is permanently sterile.
+fn dispersal_offset(start: usize, step: usize) -> (i64, i64) {
+    let index = (start + step * 37) % DISPERSAL_CELLS;
+    (
+        (index % DISPERSAL_SIDE) as i64 - DISPERSAL_RADIUS,
+        (index / DISPERSAL_SIDE) as i64 - DISPERSAL_RADIUS,
+    )
+}
+
+fn within_dispersal(dx: u64, dz: u64) -> bool {
+    (4..=DISPERSAL_RADIUS as u64).contains(&dx.max(dz))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MortalityCause {
@@ -70,12 +69,21 @@ pub(crate) struct NaturalDeath {
 pub(crate) struct TreeBirthRecord {
     pub(crate) origin: VoxelCoord,
     pub(crate) parent: VoxelCoord,
+    pub(crate) parent_born: SimulationTick,
     pub(crate) parent_root: VoxelCoord,
     pub(crate) at: SimulationTick,
     pub(crate) species: TreeSpecies,
 }
 
 impl TreeBirthRecord {
+    pub(super) const fn identity(self) -> TreeIdentity {
+        TreeIdentity::new(self.origin, self.at)
+    }
+
+    pub(super) const fn parent_identity(self) -> TreeIdentity {
+        TreeIdentity::new(self.parent, self.parent_born)
+    }
+
     pub(super) fn error(self) -> WorldValidationError {
         WorldValidationError::InvalidTreeBirth {
             origin: self.origin,
@@ -232,19 +240,18 @@ fn surface_candidate(
 }
 
 /// Immutable birth-site eligibility, also reused by trusted replay. The
-/// existing origin identity is permanent: a recruit never impersonates an
-/// original seeded tree or a prior recruit even after that tree is removed.
+/// birth date distinguishes successive generations at one physical site.
 pub(super) fn valid_birth_site(profile: WorldGenerationProfile, birth: TreeBirthRecord) -> bool {
     let seed = profile.seed();
     let root = birth.origin;
-    root != birth.parent
+    birth.parent_born < birth.at
         && species_fits(birth.species, habitat_at(seed, root.x(), root.z()))
         && rooting_soil(seed, root.x(), root.z()).is_some()
-        && DISPERSAL_OFFSETS
-            .into_iter()
-            .any(|offset| surface_candidate(seed, birth.parent_root, offset) == Some(root))
-        && seeded_tree_identity(profile, ChunkCoord::containing(root))
-            .is_none_or(|tree| tree.root() != root)
+        && within_dispersal(
+            root.x().abs_diff(birth.parent_root.x()),
+            root.z().abs_diff(birth.parent_root.z()),
+        )
+        && terrain_height(seed, root.x(), root.z()).checked_add(1) == Some(root.y())
 }
 
 fn physical_birth_site(
@@ -294,28 +301,40 @@ fn choose_birth(
     let offset = super::generation::terrain::mix64(
         profile.seed().value()
             ^ at.value()
+            ^ parent.sprouted_at().value().rotate_left(19)
             ^ (origin.x() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
             ^ origin.z() as u64,
     ) as usize
-        % DISPERSAL_OFFSETS.len();
-    (0..DISPERSAL_OFFSETS.len()).find_map(|step| {
-        let site = surface_candidate(
-            profile.seed(),
-            root,
-            DISPERSAL_OFFSETS[(offset + step) % DISPERSAL_OFFSETS.len()],
-        )?;
+        % DISPERSAL_CELLS;
+    let mut fallback = None;
+    let preferred = (0..DISPERSAL_CELLS).find_map(|step| {
+        let candidate = dispersal_offset(offset, step);
+        if !within_dispersal(candidate.0.unsigned_abs(), candidate.1.unsigned_abs()) {
+            return None;
+        }
+        let site = surface_candidate(profile.seed(), root, candidate)?;
         let birth = TreeBirthRecord {
             origin: site,
             parent: origin,
+            parent_born: parent.sprouted_at(),
             parent_root: root,
             at,
             species: parent.species(),
         };
-        (state.world().birth_at(site).is_none()
+        let proven = state.world().previously_wooded_origin(site);
+        if (proven || fallback.is_none())
+            && state.world().birth_at(birth.identity()).is_none()
             && valid_birth_site(profile, birth)
-            && physical_birth_site(registries, state, site, planned))
-        .then_some(birth)
-    })
+            && physical_birth_site(registries, state, site, planned)
+        {
+            if proven {
+                return Some(birth);
+            }
+            fallback = Some(birth);
+        }
+        None
+    });
+    preferred.or(fallback)
 }
 
 fn settle_recruitment(registries: &Registries, state: &mut AppState, at: SimulationTick) {
@@ -329,13 +348,13 @@ fn settle_recruitment(registries: &Registries, state: &mut AppState, at: Simulat
         .world()
         .woodland_births()
         .filter(|birth| birth.at == at)
-        .map(|birth| birth.parent)
+        .map(|birth| birth.parent_identity())
         .collect::<BTreeSet<_>>();
     let mut planned = BTreeSet::new();
     let mut births = Vec::new();
     // Spatial order makes competition for one eligible clearing deterministic.
     for parent in state.world().trees().copied() {
-        if previous.contains(&parent.origin_root()) || active_chopping(state, parent.root()) {
+        if previous.contains(&parent.identity()) || active_chopping(state, parent.root()) {
             continue;
         }
         if let Some(birth) = choose_birth(registries, state, profile, parent, at, &planned) {

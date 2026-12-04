@@ -35,6 +35,7 @@ const HUMUS_PER_MINERAL_MG: u64 = 100;
 #[serde(deny_unknown_fields)]
 pub(crate) struct WoodlandNutrientReceipt {
     pub(crate) origin: VoxelCoord,
+    pub(crate) born: SimulationTick,
     pub(crate) root: VoxelCoord,
     pub(crate) site: VoxelCoord,
     pub(crate) source: SurfaceResourceId,
@@ -46,6 +47,10 @@ pub(crate) struct WoodlandNutrientReceipt {
 }
 
 impl WoodlandNutrientReceipt {
+    pub(super) fn identity(self) -> super::trees::TreeIdentity {
+        super::trees::TreeIdentity::new(self.origin, self.born)
+    }
+
     pub(crate) fn processed(self) -> Option<Mass> {
         self.minerals
             .milligrams()
@@ -257,6 +262,7 @@ pub(crate) fn apply_natural_woodland_nutrient_cycle(
         .zip(creation.resource_ids())
         .map(|(plan, residue)| WoodlandNutrientReceipt {
             origin: plan.tree.origin_root(),
+            born: plan.tree.sprouted_at(),
             root: plan.tree.root(),
             site: plan.site,
             source: plan.source,

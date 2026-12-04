@@ -362,8 +362,10 @@ eligible for the normal fungal decomposition cycle after aging.
 
 At the beginning of each subsequent 360-day calendar year, a surviving
 adult with at least 150 kg of wood, at least half its root soil and an open
-crown can establish at most one recruit. Seed- and year-ordered candidate
-offsets are four or eight voxels along cardinal or diagonal directions.
+crown can establish at most one recruit. Seed, birth identity and year order
+a full permutation of the 240 surface cells at Chebyshev distances four
+through eight. Eligible microsites with recorded establishment take priority over
+new ones; history never overrides present-day physical clearance.
 The candidate must be on the actual generated natural surface, have a
 species-compatible habitat, full root-floor soil, two clear trunk cells and
 open sky, no conflicting actors, structures, resources, rooted vegetation
@@ -376,10 +378,14 @@ ordinary growth and later felling continue under the same accounting.
 No seed inventory or intermediate seed flight is represented. Births retain
 parent identity and residence; trusted load checks the adult's historical
 growth, parentage, compatible candidate, historical soil, birth time and
-nonoverlapping residence alongside transplant and felling histories. Birth
-origins cannot reuse a seeded origin or a previous recruit's origin, even
-after felling. Recruitment fills new clearings but is not yet indefinitely
-renewable at the same origin; no ungenerated forest population is advanced.
+nonoverlapping residence alongside transplant and felling histories. The
+biological identity is the pair (origin coordinate, birth tick), with tick zero
+reserved for seeded trees. Births, parentage, transplants, felling, and funded
+water and mineral growth receipts use this identity; successive generations
+can establish on a vacated woodland origin after the tree and its obstructing
+material are removed. The new tree has independent biomass, growth and resource
+history. The world retains every generation's reproductive input even after
+felling. No ungenerated forest population is advanced.
 Seed-derived moisture and elevation create damp groves, mixed woodland and dry scrub.
 Living woodland includes alder/willow in damp groves, oak/birch in mixed woods,
 and pinyon/juniper in scrub, plus young pioneer trees. Initial species derive from

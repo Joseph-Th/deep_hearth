@@ -212,6 +212,20 @@ impl SiteGrowth {
     }
 }
 
+/// A biological identity includes the birth date, not just a planting site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TreeIdentity {
+    pub(crate) origin: VoxelCoord,
+    pub(crate) born: SimulationTick,
+}
+
+impl TreeIdentity {
+    pub(crate) const fn new(origin: VoxelCoord, born: SimulationTick) -> Self {
+        Self { origin, born }
+    }
+}
+
 /// One rooted, living tree. Standing wood remains owned by the world until felled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -243,6 +257,7 @@ pub struct TreeRecord {
 pub(crate) struct FelledTreeRecord {
     root: VoxelCoord,
     origin: VoxelCoord,
+    born: SimulationTick,
     felled_at: SimulationTick,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
     natural_death: Option<super::woodland_population::NaturalDeath>,
@@ -254,6 +269,7 @@ pub(crate) struct FelledTreeRecord {
 #[serde(deny_unknown_fields)]
 pub(crate) struct TransplantedTreeRecord {
     origin: VoxelCoord,
+    born: SimulationTick,
     from: VoxelCoord,
     to: VoxelCoord,
     transplanted_at: SimulationTick,
@@ -262,13 +278,14 @@ pub(crate) struct TransplantedTreeRecord {
 impl TransplantedTreeRecord {
     #[must_use]
     pub(crate) const fn new(
-        origin: VoxelCoord,
+        identity: TreeIdentity,
         from: VoxelCoord,
         to: VoxelCoord,
         transplanted_at: SimulationTick,
     ) -> Self {
         Self {
-            origin,
+            origin: identity.origin,
+            born: identity.born,
             from,
             to,
             transplanted_at,
@@ -278,6 +295,10 @@ impl TransplantedTreeRecord {
     #[must_use]
     pub(crate) const fn origin(self) -> VoxelCoord {
         self.origin
+    }
+
+    pub(crate) const fn identity(self) -> TreeIdentity {
+        TreeIdentity::new(self.origin, self.born)
     }
     #[must_use]
     pub(crate) const fn from(self) -> VoxelCoord {
@@ -320,6 +341,7 @@ impl FelledTreeRecord {
         Self {
             root: tree.root,
             origin: tree.origin,
+            born: tree.sprouted_at,
             felled_at,
             natural_death: None,
         }
@@ -328,6 +350,10 @@ impl FelledTreeRecord {
     #[must_use]
     pub(crate) const fn origin_root(self) -> VoxelCoord {
         self.origin
+    }
+
+    pub(crate) const fn identity(self) -> TreeIdentity {
+        TreeIdentity::new(self.origin_root(), self.born)
     }
 }
 
@@ -341,6 +367,10 @@ impl TreeRecord {
     #[must_use]
     pub const fn origin_root(self) -> VoxelCoord {
         self.origin
+    }
+
+    pub(crate) const fn identity(self) -> TreeIdentity {
+        TreeIdentity::new(self.origin, self.sprouted_at)
     }
 
     pub(super) fn transplanted_to(

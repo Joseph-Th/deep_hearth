@@ -9,7 +9,7 @@ use super::super::forage_cycle::moisture::{
     BASIN_ROOT_REACH_VOXELS, BASIN_ROOT_VERTICAL_REACH_VOXELS, RootMoisture, RootMoistureSurvey,
     rooted_soil_footprint,
 };
-use super::super::trees::WOODLAND_WATER_TICKS;
+use super::super::trees::{TreeIdentity, WOODLAND_WATER_TICKS};
 use super::super::woodland_nutrients::{
     NUTRIENT_REACH, WOODLAND_NUTRIENT_TICKS, WoodlandNutrientReceipt, nutrient_path_ppm,
 };
@@ -81,7 +81,7 @@ struct AuditedReceipt<'a> {
 }
 
 pub(super) struct GrowthHistory<'a> {
-    receipts: BTreeMap<VoxelCoord, Vec<AuditedReceipt<'a>>>,
+    receipts: BTreeMap<TreeIdentity, Vec<AuditedReceipt<'a>>>,
 }
 
 impl<'a> GrowthHistory<'a> {
@@ -90,7 +90,7 @@ impl<'a> GrowthHistory<'a> {
         state: &'a WorldState,
         soil: &SoilHistory<'_>,
     ) -> Result<Self, WorldValidationError> {
-        let mut receipts = BTreeMap::<VoxelCoord, Vec<AuditedReceipt<'a>>>::new();
+        let mut receipts = BTreeMap::<TreeIdentity, Vec<AuditedReceipt<'a>>>::new();
         let mut previous = None;
         // Historical path caches live only for one terrain epoch. A later
         // cut may destroy a route without invalidating its earlier uptake.
@@ -98,7 +98,7 @@ impl<'a> GrowthHistory<'a> {
         let mut surveys = BTreeMap::<VoxelCoord, RootMoistureSurvey>::new();
         for receipt in state.woodland_water() {
             let order = (receipt.at, receipt.root);
-            let history = receipts.entry(receipt.origin).or_default();
+            let history = receipts.entry(receipt.identity()).or_default();
             if receipt.at.value() == 0
                 || !receipt.at.value().is_multiple_of(WOODLAND_WATER_TICKS)
                 || receipt.water.is_zero()
@@ -156,15 +156,15 @@ impl<'a> GrowthHistory<'a> {
         Ok(Self { receipts })
     }
 
-    pub(super) fn origins(&self) -> impl Iterator<Item = &VoxelCoord> {
+    pub(super) fn origins(&self) -> impl Iterator<Item = &TreeIdentity> {
         self.receipts.keys()
     }
 
-    pub(super) fn orphan_error(&self, origin: VoxelCoord) -> WorldValidationError {
+    pub(super) fn orphan_error(&self, origin: TreeIdentity) -> WorldValidationError {
         self.receipts[&origin][0].record.error()
     }
 
-    pub(super) fn last_at(&self, origin: VoxelCoord) -> SimulationTick {
+    pub(super) fn last_at(&self, origin: TreeIdentity) -> SimulationTick {
         self.receipts
             .get(&origin)
             .and_then(|history| history.last())
@@ -181,7 +181,7 @@ impl<'a> GrowthHistory<'a> {
         soil: &SoilHistory<'_>,
         until: SimulationTick,
     ) -> Result<TreeRecord, WorldValidationError> {
-        let origin = tree.origin_root();
+        let origin = tree.identity();
         if let Some(history) = self.receipts.get(&origin) {
             let last = (tree.last_water_at(), 0).max((tree.last_nutrient_at(), 1));
             let start = history.partition_point(|receipt| receipt.record.key() <= last);
@@ -207,7 +207,7 @@ fn audit_nutrients<'a>(
     registry: &WorldRegistry,
     state: &'a WorldState,
     soil: &SoilHistory<'_>,
-    receipts: &mut BTreeMap<VoxelCoord, Vec<AuditedReceipt<'a>>>,
+    receipts: &mut BTreeMap<TreeIdentity, Vec<AuditedReceipt<'a>>>,
 ) -> Result<(), WorldValidationError> {
     let mut previous = None;
     let mut cuts = state.soil_cuts().peekable();
@@ -245,7 +245,7 @@ fn audit_nutrients<'a>(
             .get(&VoxelCoord::new(receipt.site.x(), y, receipt.site.z()))
             .ok_or_else(|| record.error())?;
         receipts
-            .entry(receipt.origin)
+            .entry(receipt.identity())
             .or_default()
             .push(AuditedReceipt {
                 record,

@@ -21,11 +21,18 @@ use super::trees::WOODLAND_WATER_TICKS;
 #[serde(deny_unknown_fields)]
 pub(crate) struct WoodlandWaterReceipt {
     pub(crate) origin: VoxelCoord,
+    pub(crate) born: SimulationTick,
     pub(crate) root: VoxelCoord,
     pub(crate) basin: VoxelCoord,
     pub(crate) store: FluidStoreId,
     pub(crate) at: SimulationTick,
     pub(crate) water: Volume,
+}
+
+impl WoodlandWaterReceipt {
+    pub(super) fn identity(self) -> super::trees::TreeIdentity {
+        super::trees::TreeIdentity::new(self.origin, self.born)
+    }
 }
 
 /// Once per day, after the weather exchange and forage settlement, living
@@ -100,6 +107,7 @@ pub(crate) fn apply_natural_woodland_water_cycle(
         if !water.is_zero() {
             receipts.push(WoodlandWaterReceipt {
                 origin: tree.origin_root(),
+                born: tree.sprouted_at(),
                 root,
                 basin,
                 store,

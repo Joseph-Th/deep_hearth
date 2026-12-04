@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::core::time::SimulationTick;
 use crate::spatial::VoxelCoord;
 
-use super::super::trees::{SiteGrowth, seeded_tree_identity};
+use super::super::trees::{SiteGrowth, TreeIdentity, seeded_tree_identity};
 use super::super::woodland_population::{
     death_is_due, is_recruitment_front, reproductive_parent, valid_birth_site,
 };
@@ -14,22 +14,23 @@ use super::WorldValidationError;
 use super::growth_history::GrowthHistory;
 use super::soil_history::SoilHistory;
 
-type TransplantPaths = BTreeMap<VoxelCoord, Vec<(TreeRecord, SimulationTick)>>;
+type TransplantPaths = BTreeMap<TreeIdentity, Vec<(TreeRecord, SimulationTick)>>;
 
-fn original_tree(state: &WorldState, origin: VoxelCoord) -> Option<TreeRecord> {
+fn original_tree(state: &WorldState, identity: TreeIdentity) -> Option<TreeRecord> {
     let profile = state.generation_profile()?;
-    state
-        .birth_at(origin)
-        .map(|birth| birth.initial_tree(profile.seed()))
-        .or_else(|| {
-            seeded_tree_identity(profile, ChunkCoord::containing(origin))
-                .filter(|tree| tree.root() == origin)
-        })
+    if identity.born == SimulationTick::ZERO {
+        seeded_tree_identity(profile, ChunkCoord::containing(identity.origin))
+            .filter(|tree| tree.root() == identity.origin)
+    } else {
+        state
+            .birth_at(identity)
+            .map(|birth| birth.initial_tree(profile.seed()))
+    }
 }
 
 fn last_transplant(
     paths: &TransplantPaths,
-    origin: VoxelCoord,
+    origin: TreeIdentity,
 ) -> Option<(TreeRecord, SimulationTick)> {
     paths
         .get(&origin)
@@ -45,11 +46,11 @@ fn validate_births(
     soil: &SoilHistory<'_>,
     growth: &GrowthHistory<'_>,
     paths: &TransplantPaths,
-    occupied: &BTreeSet<VoxelCoord>,
+    occupied: &BTreeSet<TreeIdentity>,
 ) -> Result<(), WorldValidationError> {
     let felled = state
         .felled_trees()
-        .map(|record| (record.origin_root(), record))
+        .map(|record| (record.identity(), record))
         .collect::<BTreeMap<_, _>>();
     let mut parents = BTreeSet::new();
     for birth in state.woodland_births() {
@@ -57,13 +58,13 @@ fn validate_births(
         let profile = state.generation_profile().ok_or_else(|| error.clone())?;
         if !is_recruitment_front(birth.at)
             || !valid_birth_site(profile, *birth)
-            || !occupied.contains(&birth.origin)
-            || !occupied.contains(&birth.parent)
-            || !parents.insert((birth.at, birth.parent))
+            || !occupied.contains(&birth.identity())
+            || !occupied.contains(&birth.parent_identity())
+            || !parents.insert((birth.at, birth.parent_identity()))
             || state
                 .get_chunk(ChunkCoord::containing(birth.origin))
                 .is_none()
-            || felled.get(&birth.parent).is_some_and(|record| {
+            || felled.get(&birth.parent_identity()).is_some_and(|record| {
                 record.felled_at() < birth.at
                     || (record.felled_at() == birth.at && record.natural_death().is_some())
             })
@@ -83,11 +84,11 @@ fn validate_births(
         if soil.historical_resistance(registry, state, floor, before) != Some(1) {
             return Err(error);
         }
-        let parent = original_tree(state, birth.parent).ok_or_else(|| error.clone())?;
+        let parent = original_tree(state, birth.parent_identity()).ok_or_else(|| error.clone())?;
         // A direct transplant later on the same slow tick cannot rewrite
         // the parent site at the earlier annual front.
         let parent = paths
-            .get(&birth.parent)
+            .get(&birth.parent_identity())
             .and_then(|history| {
                 let end = history.partition_point(|(_, at)| *at < birth.at);
                 end.checked_sub(1).map(|index| history[index].0)
@@ -114,7 +115,7 @@ pub(super) fn validate_loaded_woodland(
     let mut occupied_seed_origins = BTreeSet::new();
     for tree in state.trees() {
         let root = tree.root();
-        let origin = tree.origin_root();
+        let origin = tree.identity();
         let expected = last_transplant(&transplant_paths, origin)
             .map(|(tree, _)| tree)
             .or_else(|| original_tree(state, origin))
@@ -122,7 +123,9 @@ pub(super) fn validate_loaded_woodland(
             .transpose()?;
         let valid = expected == Some(*tree)
             && tree.root_soil_ppm() == soil.actual_fraction(registry, state, root)
-            && state.get_chunk(ChunkCoord::containing(origin)).is_some()
+            && state
+                .get_chunk(ChunkCoord::containing(origin.origin))
+                .is_some()
             && occupied_seed_origins.insert(origin)
             && tree.initial_wood().milligrams() > 0
             && tree.initial_wood().milligrams() <= 1_600_000_000
@@ -142,13 +145,13 @@ pub(super) fn validate_loaded_woodland(
     let mut verified_input = 0u128;
     for record in state.felled_trees() {
         let root = record.root();
-        let origin = record.origin_root();
+        let origin = record.identity();
         let Some(original) = original_tree(state, origin) else {
             return Err(WorldValidationError::InvalidFelledTree { root });
         };
         let (current, last_at) = last_transplant(&transplant_paths, origin)
             .unwrap_or((original, original.sprouted_at()));
-        if original.root() != origin
+        if original.identity() != origin
             || current.root() != root
             || last_at > record.felled_at()
             || growth.last_at(origin) > record.felled_at()
@@ -186,7 +189,9 @@ pub(super) fn validate_loaded_woodland(
     }
     for origin in transplant_paths.keys() {
         if !occupied_seed_origins.contains(origin) {
-            return Err(WorldValidationError::InvalidTreeTransplant { origin: *origin });
+            return Err(WorldValidationError::InvalidTreeTransplant {
+                origin: origin.origin,
+            });
         }
     }
     for origin in growth.origins() {
@@ -218,21 +223,25 @@ fn validate_transplant_paths(
     let mut paths = TransplantPaths::new();
     let mut previous_tick = None;
     for record in state.transplants() {
-        let origin = record.origin();
+        let origin = record.identity();
         let from = record.from();
         let to = record.to();
         let at = record.transplanted_at();
         let Some(profile) = state.generation_profile() else {
-            return Err(WorldValidationError::InvalidTreeTransplant { origin });
+            return Err(WorldValidationError::InvalidTreeTransplant {
+                origin: origin.origin,
+            });
         };
         let Some(current) = last_transplant(&paths, origin)
             .map(|(tree, _)| tree)
             .or_else(|| original_tree(state, origin))
         else {
-            return Err(WorldValidationError::InvalidTreeTransplant { origin });
+            return Err(WorldValidationError::InvalidTreeTransplant {
+                origin: origin.origin,
+            });
         };
         let current = growth.replay(current, soil, at)?;
-        let valid = current.origin_root() == origin
+        let valid = current.identity() == origin
             && at >= current.sprouted_at()
             && current.root() == from
             && current.wood_at(at).milligrams() < 10_000_000
@@ -243,11 +252,15 @@ fn validate_transplant_paths(
                 .abs_diff(to.x())
                 .checked_add(from.z().abs_diff(to.z()))
                 == Some(2)
-            && state.get_chunk(ChunkCoord::containing(origin)).is_some()
+            && state
+                .get_chunk(ChunkCoord::containing(origin.origin))
+                .is_some()
             && state.get_chunk(ChunkCoord::containing(from)).is_some()
             && state.get_chunk(ChunkCoord::containing(to)).is_some();
         if !valid {
-            return Err(WorldValidationError::InvalidTreeTransplant { origin });
+            return Err(WorldValidationError::InvalidTreeTransplant {
+                origin: origin.origin,
+            });
         }
         paths.entry(origin).or_default().push((
             current.transplanted_to(
@@ -269,7 +282,7 @@ fn validate_transplant_paths(
 /// tree that did not leave until a later tick.
 #[derive(Clone, Copy)]
 struct SiteVisit {
-    origin: VoxelCoord,
+    origin: TreeIdentity,
     arrived: SimulationTick,
     departed: Option<SimulationTick>,
     felled_here: bool,
@@ -282,32 +295,31 @@ fn validate_tree_site_history(state: &WorldState) -> Result<(), WorldValidationE
     if state.transplants().next().is_none() && state.woodland_births().next().is_none() {
         return Ok(());
     }
-    let mut current_sites = BTreeMap::<VoxelCoord, (VoxelCoord, SimulationTick)>::new();
+    let mut current_sites = BTreeMap::<TreeIdentity, (VoxelCoord, SimulationTick)>::new();
     for tree in state.trees() {
-        current_sites.insert(tree.origin_root(), (tree.origin_root(), tree.sprouted_at()));
+        current_sites.insert(tree.identity(), (tree.origin_root(), tree.sprouted_at()));
     }
     for felled in state.felled_trees() {
         current_sites.insert(
-            felled.origin_root(),
-            (
-                felled.origin_root(),
-                state
-                    .birth_at(felled.origin_root())
-                    .map_or(SimulationTick::ZERO, |birth| birth.at),
-            ),
+            felled.identity(),
+            (felled.origin_root(), felled.identity().born),
         );
     }
 
     let mut visits = BTreeMap::<VoxelCoord, Vec<SiteVisit>>::new();
     let mut moved_origins = BTreeSet::new();
     for transplant in state.transplants() {
-        let origin = transplant.origin();
+        let origin = transplant.identity();
         moved_origins.insert(origin);
         let Some((site, arrived)) = current_sites.get_mut(&origin) else {
-            return Err(WorldValidationError::InvalidTreeTransplant { origin });
+            return Err(WorldValidationError::InvalidTreeTransplant {
+                origin: origin.origin,
+            });
         };
         if *site != transplant.from() || *arrived > transplant.transplanted_at() {
-            return Err(WorldValidationError::InvalidTreeTransplant { origin });
+            return Err(WorldValidationError::InvalidTreeTransplant {
+                origin: origin.origin,
+            });
         }
         visits.entry(*site).or_default().push(SiteVisit {
             origin,
@@ -320,7 +332,7 @@ fn validate_tree_site_history(state: &WorldState) -> Result<(), WorldValidationE
     }
 
     for tree in state.trees() {
-        let origin = tree.origin_root();
+        let origin = tree.identity();
         let (site, arrived) = current_sites[&origin];
         visits.entry(site).or_default().push(SiteVisit {
             origin,
@@ -330,7 +342,7 @@ fn validate_tree_site_history(state: &WorldState) -> Result<(), WorldValidationE
         });
     }
     for felled in state.felled_trees() {
-        let origin = felled.origin_root();
+        let origin = felled.identity();
         let (site, arrived) = current_sites[&origin];
         visits.entry(site).or_default().push(SiteVisit {
             origin,
@@ -351,17 +363,17 @@ fn validate_tree_site_history(state: &WorldState) -> Result<(), WorldValidationE
 fn validate_site_visits(
     site: VoxelCoord,
     intervals: &mut [SiteVisit],
-    moved_origins: &BTreeSet<VoxelCoord>,
+    moved_origins: &BTreeSet<TreeIdentity>,
 ) -> Result<(), WorldValidationError> {
     // A natural tree that never moved continuously occupied its seeded
     // root from world origin. A second tree cannot even briefly pass through
     // it before the natural tree leaves or is felled.
     if let Some(natural) = intervals.iter().find(|visit| {
-        visit.origin == site
+        visit.origin == TreeIdentity::new(site, SimulationTick::ZERO)
             && visit.arrived == SimulationTick::ZERO
-            && !moved_origins.contains(&site)
+            && !moved_origins.contains(&visit.origin)
     }) && let Some(other) = intervals.iter().find(|visit| {
-        visit.origin != site
+        visit.origin != natural.origin
             && natural
                 .departed
                 .is_none_or(|departure| visit.arrived < departure)
@@ -370,7 +382,7 @@ fn validate_site_visits(
             WorldValidationError::InvalidFelledTree { root: site }
         } else {
             WorldValidationError::InvalidTreeTransplant {
-                origin: other.origin,
+                origin: other.origin.origin,
             }
         });
     }
@@ -394,7 +406,7 @@ fn validate_site_visits(
                 WorldValidationError::InvalidFelledTree { root: site }
             } else {
                 WorldValidationError::InvalidTreeTransplant {
-                    origin: pair[1].origin,
+                    origin: pair[1].origin.origin,
                 }
             });
         }

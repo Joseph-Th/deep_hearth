@@ -282,7 +282,8 @@ impl WorldChunk {
 // and felled trees by immutable seed origin. Different trees may occupy and later be
 // felled at the same physical site; their biological histories must not collide.
 trait TreeIndexRecord {
-    fn index_key(&self) -> VoxelCoord;
+    type Key: Copy + Ord;
+    fn index_key(&self) -> Self::Key;
 }
 
 /// A standing trunk is discovered by horizontal proximity. Keep X and Z
@@ -318,20 +319,23 @@ impl crate::spatial::OrderedVoxelKey for TreeSpatialKey {
 }
 
 impl TreeIndexRecord for TreeRecord {
-    fn index_key(&self) -> VoxelCoord {
-        (*self).root()
+    type Key = TreeSpatialKey;
+    fn index_key(&self) -> Self::Key {
+        TreeSpatialKey::from(self.root())
     }
 }
 
 impl TreeIndexRecord for super::woodland_population::TreeBirthRecord {
-    fn index_key(&self) -> VoxelCoord {
-        self.origin
+    type Key = super::trees::TreeIdentity;
+    fn index_key(&self) -> Self::Key {
+        self.identity()
     }
 }
 
 impl TreeIndexRecord for FelledTreeRecord {
-    fn index_key(&self) -> VoxelCoord {
-        (*self).origin_root()
+    type Key = super::trees::TreeIdentity;
+    fn index_key(&self) -> Self::Key {
+        self.identity()
     }
 }
 
@@ -344,8 +348,8 @@ fn serialize_tree_index<K: Ord, T: Serialize, S: Serializer>(
 
 fn deserialize_btree_map_no_duplicates_tree_index<
     'de,
-    K: Copy + Ord + From<VoxelCoord>,
-    T: Deserialize<'de> + TreeIndexRecord,
+    K: Copy + Ord,
+    T: Deserialize<'de> + TreeIndexRecord<Key = K>,
     D: Deserializer<'de>,
 >(
     deserializer: D,
@@ -354,7 +358,7 @@ fn deserialize_btree_map_no_duplicates_tree_index<
     let mut index = BTreeMap::new();
     let mut previous = None;
     for record in records {
-        let key = K::from(record.index_key());
+        let key = record.index_key();
         if previous.is_some_and(|previous| previous >= key) {
             return Err(serde::de::Error::custom(
                 "tree records must have strictly increasing identities without duplicates",
@@ -397,7 +401,7 @@ pub struct WorldState {
         serialize_with = "serialize_tree_index",
         deserialize_with = "deserialize_btree_map_no_duplicates_tree_index"
     )]
-    felled_trees: BTreeMap<VoxelCoord, FelledTreeRecord>,
+    felled_trees: BTreeMap<super::trees::TreeIdentity, FelledTreeRecord>,
     /// Append-only authoritative path of seed-origin-preserving sapling relocations.
     transplants: Vec<TransplantedTreeRecord>,
     /// Soil removal receipts support deterministic replay of root productivity.
@@ -408,7 +412,8 @@ pub struct WorldState {
         serialize_with = "serialize_tree_index",
         deserialize_with = "deserialize_btree_map_no_duplicates_tree_index"
     )]
-    woodland_births: BTreeMap<VoxelCoord, super::woodland_population::TreeBirthRecord>,
+    woodland_births:
+        BTreeMap<super::trees::TreeIdentity, super::woodland_population::TreeBirthRecord>,
 }
 
 /// Public diagnostics must not reveal the deterministic generation seed. It

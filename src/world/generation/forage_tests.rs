@@ -667,7 +667,7 @@ fn juvenile_transplant_cannot_replace_harvested_seeded_roots() {
         .find(|record| record["root"] == serde_json::to_value(from).unwrap())
         .unwrap()["root"] = serde_json::to_value(to).unwrap();
     world["transplants"] = serde_json::json!([{
-        "origin": from, "from": from, "to": to,
+        "origin": from, "born": SimulationTick::ZERO, "from": from, "to": to,
         "transplanted_at": state.tick(),
     }]);
     assert_eq!(
