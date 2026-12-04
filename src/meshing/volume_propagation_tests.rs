@@ -35,7 +35,12 @@ fn recorded_sky_front_matches_a_full_cell_rescan() {
     // Force mixed sky paths: a stone roof with open sides and an excavated shaft.
     let surface = (crate::world::WORLD_MIN_Y..crate::world::WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(1, y, 1)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(1, y, 1))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     for x in 4..=12 {
         for z in 4..=12 {

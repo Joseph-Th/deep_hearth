@@ -1381,7 +1381,12 @@ fn generated_grounded_player_at(x: i64, z: i64) -> (Registries, AppState, i64) {
     .unwrap_or_else(|error| panic!("horizontal-motion terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(x, *y, z)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(x, *y, z))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("horizontal-motion terrain column has no solid surface"));
     let floor_y = surface_y + 1;
     validate_admit_player(&registries, &state, VoxelCoord::new(x, floor_y, z))
@@ -1534,7 +1539,12 @@ fn generated_airborne_player(clearance_voxels: i64) -> (Registries, AppState, i6
     .unwrap_or_else(|error| panic!("body-motion terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("body-motion terrain column has no solid surface"));
     let floor_y = surface_y + 1;
     let spawn_y = floor_y

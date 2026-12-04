@@ -661,11 +661,17 @@ fn build_generated_chunk(
     let surface_lode_site = mineral_enabled
         .then(|| seeded_surface_lode_for_chunk(profile.seed(), coord, mineral_states))
         .flatten();
+    let soil_mass = (profile.solid_state() == crate::content::BLOCK_STATE_STONE)
+        .then(|| registry.represented_mass_for_state(crate::content::BLOCK_STATE_SOIL))
+        .flatten();
     for (local_z, row) in surface_heights.iter().enumerate() {
         for (local_x, &surface) in row.iter().enumerate() {
             let x = min_x + local_x as i64;
             let z = min_z + local_z as i64;
             let surface_lode = surface_lode_site.and_then(|site| site.at(local_x, local_z));
+            let soil_depth = soil_mass
+                .and_then(|_| rooting_soil(profile.seed(), x, z))
+                .map_or(0, RootingSoil::depth);
             for y in WORLD_MIN_Y..=surface {
                 let position = VoxelCoord::new(x, y, z);
                 if temple.is_some_and(|site| site.surface_seal(surface, position)) {
@@ -711,12 +717,12 @@ fn build_generated_chunk(
                     chunk.set_block(position, ore, crate::core::quantity::Mass::ZERO, mass);
                     continue;
                 }
-                chunk.set_block(
-                    position,
-                    profile.solid_state(),
-                    crate::core::quantity::Mass::ZERO,
-                    solid_mass,
-                );
+                let (state, mass) = soil_mass
+                    .filter(|_| y > surface - soil_depth)
+                    .map_or((profile.solid_state(), solid_mass), |mass| {
+                        (crate::content::BLOCK_STATE_SOIL, mass)
+                    });
+                chunk.set_block(position, state, crate::core::quantity::Mass::ZERO, mass);
             }
         }
     }

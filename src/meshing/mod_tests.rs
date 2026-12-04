@@ -211,8 +211,11 @@ fn soil_cover_controls_tree_generation_and_rendered_ground() {
     let soil = VoxelCoord::new(root.x(), root.y() - 1, root.z());
     assert!(state.world().tree_at(root).is_some());
     assert_eq!(state.world().trees().count(), 1);
-    for floor in [soil, bare] {
-        assert_eq!(state.world().block_at(floor), Some(BLOCK_STATE_STONE));
+    for (floor, substrate) in [
+        (soil, crate::content::BLOCK_STATE_SOIL),
+        (bare, BLOCK_STATE_STONE),
+    ] {
+        assert_eq!(state.world().block_at(floor), Some(substrate));
         assert_eq!(
             state
                 .world()
@@ -220,9 +223,9 @@ fn soil_cover_controls_tree_generation_and_rendered_ground() {
             Some(BlockStateId::AIR)
         );
     }
-    assert!(state.world().rooting_soil_at(soil).is_some());
+    let depth = state.world().rooting_soil_at(soil).unwrap().depth();
     assert!(state.world().rooting_soil_at(bare).is_none());
-    let buried = VoxelCoord::new(soil.x(), soil.y() - 1, soil.z());
+    let buried = VoxelCoord::new(soil.x(), soil.y() - depth, soil.z());
     assert_eq!(state.world().block_at(buried), Some(BLOCK_STATE_STONE));
     assert!(state.world().rooting_soil_at(buried).is_none());
     assert_eq!(

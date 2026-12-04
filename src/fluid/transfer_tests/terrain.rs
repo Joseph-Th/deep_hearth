@@ -206,7 +206,10 @@ fn known_generated_stone_blocks_gravity_delivery_without_consuming_water() {
             let ground = VoxelCoord::new(0, y, 0);
             let feet = VoxelCoord::new(0, y + 1, 0);
             let head = VoxelCoord::new(0, y + 2, 0);
-            (state.world().block_at(ground) == Some(BLOCK_STATE_STONE)
+            (state
+                .world()
+                .block_at(ground)
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
                 && state.world().block_at(feet) == Some(BlockStateId::AIR)
                 && state.world().block_at(head) == Some(BlockStateId::AIR))
             .then_some((feet, ground))

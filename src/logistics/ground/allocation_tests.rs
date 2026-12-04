@@ -31,7 +31,12 @@ fn falling_player_cannot_allocate_a_floating_ground_cache_and_can_store_after_la
     .unwrap();
     let floor = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let high = VoxelCoord::new(5, floor + 4, 5);
     let carried = validate_admit_player(&registries, &state, high)
@@ -129,7 +134,12 @@ fn validated_ground_cache_rejects_removed_footing_before_commit() {
     .unwrap();
     let floor_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     validate_admit_player(&registries, &state, VoxelCoord::new(5, floor_y + 1, 5))
         .unwrap()
@@ -397,7 +407,12 @@ fn ground_cache_cannot_be_filled_after_its_empty_site_loses_footing() {
     .unwrap();
     let floor_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let position = VoxelCoord::new(5, floor_y + 1, 5);
     let carried = validate_admit_player(&registries, &state, position)

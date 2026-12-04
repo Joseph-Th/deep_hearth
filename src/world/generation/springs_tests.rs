@@ -27,6 +27,7 @@ fn a_natural_spring_retains_its_last_collidable_stone_footing() {
     let store = state.logistics().fluid_stores_at(position).next().unwrap();
     let original_player = state.logistics().player().unwrap().position();
     let floor = VoxelCoord::new(position.x(), position.y() - 1, position.z());
+    let substrate = state.world().block_at(floor).unwrap();
     let full = state
         .world()
         .represented_mass_at(registries.world(), floor)
@@ -58,7 +59,7 @@ fn a_natural_spring_retains_its_last_collidable_stone_footing() {
         revision,
         revision + 1,
         floor,
-        BLOCK_STATE_STONE,
+        substrate,
         full,
         Mass::from_milligrams(1),
     );
@@ -86,7 +87,7 @@ fn a_natural_spring_retains_its_last_collidable_stone_footing() {
         revision,
         revision + 1,
         floor,
-        BLOCK_STATE_STONE,
+        substrate,
         Mass::from_milligrams(1),
         Mass::ZERO,
     );
@@ -392,13 +393,15 @@ fn regional_spring_is_real_finite_water_and_drinking_preserves_total_volume() {
     assert!(!original.is_zero());
     assert!(state.world().has_generated_terrain_at(position));
     assert_eq!(state.world().block_at(position), Some(BlockStateId::AIR));
-    assert_eq!(
-        state.world().block_at(VoxelCoord::new(
-            position.x(),
-            position.y() - 1,
-            position.z()
-        )),
-        Some(BLOCK_STATE_STONE)
+    assert!(
+        state
+            .world()
+            .block_at(VoxelCoord::new(
+                position.x(),
+                position.y() - 1,
+                position.z()
+            ))
+            .is_some_and(BlockStateId::is_natural_ground)
     );
     assert!(
         matches!(

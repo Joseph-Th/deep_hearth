@@ -35,7 +35,9 @@ pub(super) fn natural_site_is_clear(
         return false;
     };
     ChunkCoord::containing(position) == chunk.coord()
-        && chunk.block_at(VoxelCoord::new(x, floor_y, z)) == crate::content::BLOCK_STATE_STONE
+        && chunk
+            .block_at(VoxelCoord::new(x, floor_y, z))
+            .is_natural_ground()
         && chunk.block_at(position) == BlockStateId::AIR
         && chunk.block_at(VoxelCoord::new(x, head_y, z)) == BlockStateId::AIR
         && !tree.is_some_and(|tree| tree.occupies_trunk(position))

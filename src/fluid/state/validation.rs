@@ -2,7 +2,6 @@
 
 use std::collections::BTreeSet;
 
-use crate::content::BLOCK_STATE_STONE;
 use crate::content::FLUID_WATER;
 use crate::core::quantity::Temperature;
 use crate::core::state::AppState;
@@ -75,11 +74,14 @@ pub(crate) fn validate_loaded_natural_spring_locations(
             || !state.world().has_generated_terrain_at(soil.position)
             || state.structures().blocks_full_cell(soil.position)
             || !soil.position.y().checked_sub(1).is_some_and(|floor_y| {
-                state.world().block_at(VoxelCoord::new(
-                    soil.position.x(),
-                    floor_y,
-                    soil.position.z(),
-                )) == Some(BLOCK_STATE_STONE)
+                state
+                    .world()
+                    .block_at(VoxelCoord::new(
+                        soil.position.x(),
+                        floor_y,
+                        soil.position.z(),
+                    ))
+                    .is_some_and(crate::world::BlockStateId::is_natural_ground)
             })
             || !seeded
             || !districts.insert(district)

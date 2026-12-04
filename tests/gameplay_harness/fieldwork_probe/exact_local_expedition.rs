@@ -121,7 +121,10 @@ fn generated_level_field_run(
             let start_x = min_x.checked_add(local_x)?;
             let z = min_z.checked_add(local_z)?;
             let support_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE).rev().find(|&y| {
-                state.world().block_at(VoxelCoord::new(start_x, y, z)) == Some(BLOCK_STATE_STONE)
+                state
+                    .world()
+                    .block_at(VoxelCoord::new(start_x, y, z))
+                    .is_some_and(BlockStateId::is_natural_ground)
             })?;
             let stand_y = support_y.checked_add(1)?;
             let positions = (0..length_i64)
@@ -134,11 +137,14 @@ fn generated_level_field_run(
             positions
                 .iter()
                 .all(|position| {
-                    state.world().block_at(VoxelCoord::new(
-                        position.x(),
-                        position.y() - 1,
-                        position.z(),
-                    )) == Some(BLOCK_STATE_STONE)
+                    state
+                        .world()
+                        .block_at(VoxelCoord::new(
+                            position.x(),
+                            position.y() - 1,
+                            position.z(),
+                        ))
+                        .is_some_and(BlockStateId::is_natural_ground)
                         && state.world().block_at(*position) == Some(BlockStateId::AIR)
                         && state.world().block_at(VoxelCoord::new(
                             position.x(),

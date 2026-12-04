@@ -195,7 +195,12 @@ fn resting_forecast_charges_unsettled_control_exertion_at_the_first_boundary() {
     .unwrap();
     let floor = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(8, y, 8)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(8, y, 8))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let position = VoxelCoord::new(8, floor + 1, 8);
     assert!(

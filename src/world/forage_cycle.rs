@@ -5,9 +5,7 @@
 //! underground biomass into another fresh, locally gatherable crop. This is
 //! transfer, not a photosynthetic source or loot respawn.
 
-use crate::content::{
-    BLOCK_STATE_STONE, MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS,
-};
+use crate::content::{MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS};
 use crate::core::arithmetic::checked_mul_div_with_remainder;
 use crate::core::quantity::Mass;
 use crate::core::state::AppState;
@@ -180,7 +178,7 @@ fn ripening_site_shade(
         source.position().y().checked_sub(1)?,
         source.position().z(),
     );
-    if state.world().block_at(at_floor) != Some(BLOCK_STATE_STONE)
+    if state.world().rooting_soil_at(at_floor).is_none()
         || state.structures().blocks_full_cell(source.position())
         || state.has_enclosed_stockpile_at(source.position())
     {

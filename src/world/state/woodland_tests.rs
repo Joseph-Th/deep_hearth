@@ -13,7 +13,11 @@ fn trunk_clearance_matches_canonical_root_scan_across_all_axes() {
             let root = VoxelCoord::new(x, (x + 2 * z) % 3, z);
             world.trees.insert(
                 TreeSpatialKey::from(root),
-                TreeRecord::new(root, Mass::from_milligrams(8_000_000)),
+                TreeRecord::new(
+                    root,
+                    Mass::from_milligrams(8_000_000),
+                    crate::world::trees::SiteGrowth::Favorable,
+                ),
             );
         }
     }
@@ -27,7 +31,11 @@ fn trunk_clearance_matches_canonical_root_scan_across_all_axes() {
     ] {
         world.trees.insert(
             TreeSpatialKey::from(root),
-            TreeRecord::new(root, Mass::from_milligrams(8_000_000)),
+            TreeRecord::new(
+                root,
+                Mass::from_milligrams(8_000_000),
+                crate::world::trees::SiteGrowth::Favorable,
+            ),
         );
     }
     let compare = |bounds: VoxelBounds| {
@@ -115,7 +123,11 @@ fn standing_tree_index_bounds_both_horizontal_axes_and_roundtrips_canonically() 
         VoxelCoord::new(i64::MAX, 0, i64::MAX),
     ]);
     for root in roots {
-        let tree = TreeRecord::new(root, Mass::from_milligrams(8_000_000));
+        let tree = TreeRecord::new(
+            root,
+            Mass::from_milligrams(8_000_000),
+            crate::world::trees::SiteGrowth::Favorable,
+        );
         assert!(
             world
                 .trees

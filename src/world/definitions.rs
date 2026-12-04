@@ -39,6 +39,15 @@ pub struct BlockStateId(u16);
 impl BlockStateId {
     pub const AIR: Self = Self(1);
 
+    /// Natural soil or bedrock, excluding constructed and mineral blocks.
+    #[must_use]
+    pub fn is_natural_ground(self) -> bool {
+        matches!(
+            self,
+            crate::content::BLOCK_STATE_STONE | crate::content::BLOCK_STATE_SOIL
+        )
+    }
+
     #[must_use]
     pub const fn new(value: u16) -> Self {
         assert!(value != 0, "block state id must be nonzero");

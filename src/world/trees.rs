@@ -136,6 +136,37 @@ pub fn available_visible_generated_trees(
     nearby.into_iter()
 }
 
+/// Long-term growth potential from the seeded climate and soil horizon.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum SiteGrowth {
+    Poor,
+    Moderate,
+    Favorable,
+}
+
+impl SiteGrowth {
+    pub(super) fn at_root(seed: super::WorldGenerationSeed, root: VoxelCoord) -> Self {
+        use super::generation::{
+            HabitatKind, RootingSoil, habitat_at, rooting_soil, terrain_height,
+        };
+        let deep = root.y() == terrain_height(seed, root.x(), root.z()).saturating_add(1)
+            && rooting_soil(seed, root.x(), root.z()) == Some(RootingSoil::Deep);
+        match (habitat_at(seed, root.x(), root.z()), deep) {
+            (HabitatKind::DampGrove, true) => Self::Favorable,
+            (HabitatKind::DampGrove, false) | (HabitatKind::MixedWoodland, true) => Self::Moderate,
+            _ => Self::Poor,
+        }
+    }
+
+    const fn quarters_per_tick(self) -> u128 {
+        match self {
+            Self::Poor => 2,
+            Self::Moderate => 3,
+            Self::Favorable => 4,
+        }
+    }
+}
+
 /// One rooted, living tree. Standing wood remains owned by the world until felled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -145,6 +176,9 @@ pub struct TreeRecord {
     origin: VoxelCoord,
     sprouted_at: SimulationTick,
     initial_wood: Mass,
+    growth_site: SiteGrowth,
+    growth_checkpoint: SimulationTick,
+    growth_quarters: u128,
 }
 
 /// One settled felling event. Seed-derived identity makes its biomass receipt auditable.
@@ -238,13 +272,26 @@ impl TreeRecord {
         self.origin
     }
 
-    pub(super) fn transplanted_to(self, destination: VoxelCoord) -> Self {
+    pub(super) fn transplanted_to(
+        self,
+        destination: VoxelCoord,
+        site: SiteGrowth,
+        at: SimulationTick,
+    ) -> Self {
         Self {
             root: destination,
-            origin: self.origin,
-            sprouted_at: self.sprouted_at,
-            initial_wood: self.initial_wood,
+            growth_site: site,
+            growth_checkpoint: at,
+            growth_quarters: self.effective_growth_quarters(at),
+            ..self
         }
+    }
+
+    fn effective_growth_quarters(self, now: SimulationTick) -> u128 {
+        let elapsed = u128::from(now.value().saturating_sub(self.growth_checkpoint.value()));
+        self.growth_quarters
+            .saturating_add(elapsed * self.growth_site.quarters_per_tick())
+            .min(u128::from(now.value().max(self.growth_checkpoint.value())) * 4)
     }
 
     #[must_use]
@@ -279,14 +326,15 @@ impl TreeRecord {
 
     /// Exact whole-milligram wood accumulation across four biological phases.
     /// Age is resolved analytically in constant time; no per-tree scheduled updates.
+    /// Queries before the latest transplant return the biomass at that checkpoint.
     #[must_use]
     pub fn wood_at(self, now: SimulationTick) -> Mass {
         let (numerator, denominator) = self.species().growth_clock_ratio();
         // The fixed point scale is divisible by every species ratio's
         // denominator. Stage-crossing fractional ticks remain exact; the
         // long-lived tree never loses or duplicates fractional growth.
-        let mut remaining_time = u128::from(now.value().saturating_sub(self.sprouted_at.value()))
-            * (GROWTH_TIME_UNITS_PER_TICK / u128::from(denominator))
+        let mut remaining_time = self.effective_growth_quarters(now)
+            * (GROWTH_TIME_UNITS_PER_TICK / (4 * u128::from(denominator)))
             * u128::from(numerator);
         let mut mass = u128::from(self.initial_wood.milligrams());
         for (ceiling, annual_growth) in GROWTH_STAGES {
@@ -340,12 +388,15 @@ impl TreeRecord {
         }
     }
 
-    pub(super) const fn new(root: VoxelCoord, initial_wood: Mass) -> Self {
+    pub(super) const fn new(root: VoxelCoord, initial_wood: Mass, growth_site: SiteGrowth) -> Self {
         Self {
             root,
             origin: root,
             sprouted_at: SimulationTick::ZERO,
             initial_wood,
+            growth_site,
+            growth_checkpoint: SimulationTick::ZERO,
+            growth_quarters: 0,
         }
     }
 }
@@ -360,7 +411,7 @@ pub(crate) fn generated_tree(
     let root = tree.root();
     let floor_y = root.y().checked_sub(1)?;
     let (x, z) = (root.x(), root.z());
-    if chunk.block_at(VoxelCoord::new(x, floor_y, z)) != profile.solid_state()
+    if chunk.block_at(VoxelCoord::new(x, floor_y, z)) != crate::content::BLOCK_STATE_SOIL
         || chunk.block_at(root) != BlockStateId::AIR
         || chunk.block_at(VoxelCoord::new(x, root.y().checked_add(1)?, z)) != BlockStateId::AIR
     {
@@ -400,9 +451,11 @@ pub(super) fn seeded_tree_identity(
             280_000_000 + (mixed >> 24) % 180_000_000
         }
     };
+    let root = VoxelCoord::new(x, root_y, z);
     Some(TreeRecord::new(
-        VoxelCoord::new(x, root_y, z),
+        root,
         Mass::from_milligrams(initial),
+        SiteGrowth::at_root(profile.seed(), root),
     ))
 }
 

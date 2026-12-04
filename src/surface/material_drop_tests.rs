@@ -35,7 +35,12 @@ fn falling_player_cannot_freeze_a_loose_parcel_in_air_but_can_drop_after_landing
     .unwrap();
     let floor = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let falling_from = VoxelCoord::new(5, floor + 5, 5);
     let carried = validate_admit_player(&registries, &state, falling_from)
@@ -244,7 +249,12 @@ fn an_adjacent_ledge_under_the_body_cannot_support_stationary_custody_in_an_open
     .unwrap();
     let floor = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let spawn = VoxelCoord::new(5, floor + 1, 5);
     let carried = validate_admit_player(&registries, &state, spawn)

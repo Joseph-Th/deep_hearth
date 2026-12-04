@@ -107,7 +107,12 @@ fn generated_scout_return_cargo_matches_neutral_control_boundary() {
     .unwrap();
     let surface = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(8, y, 8)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(8, y, 8))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let spawn = VoxelCoord::new(8, surface + 1, 8);
     validate_generate_initial_wilderness(&registries, &state, seed, spawn)

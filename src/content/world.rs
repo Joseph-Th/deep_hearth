@@ -11,14 +11,14 @@ use crate::world::{
 use super::materials::{
     FORM_BLOCK, FORM_CHIP, FORM_ORE, FORM_SCRAP, MATERIAL_CASSITERITE, MATERIAL_COPPER,
     MATERIAL_GALENA, MATERIAL_GRAPHITE, MATERIAL_HEMATITE, MATERIAL_IRON, MATERIAL_MAGNETITE,
-    MATERIAL_PYRITE, MATERIAL_QUARTZ, MATERIAL_SPHALERITE, MATERIAL_STONE, MATERIAL_TIN,
-    MATERIAL_ZINC,
+    MATERIAL_PYRITE, MATERIAL_QUARTZ, MATERIAL_SOIL, MATERIAL_SPHALERITE, MATERIAL_STONE,
+    MATERIAL_TIN, MATERIAL_ZINC,
 };
 use super::textures::{
     BLOCK_CASSITERITE_ORE, BLOCK_COPPER, BLOCK_GALENA_ORE, BLOCK_GRAPHITE_ORE, BLOCK_HEMATITE_ORE,
-    BLOCK_HOST_ROCK, BLOCK_MAGNETITE_ORE, BLOCK_PYRITE_ORE, BLOCK_QUARTZ_ORE, BLOCK_SPHALERITE_ORE,
-    BLOCK_TEMPLE_BEARING_HOUSING, BLOCK_TEMPLE_CORROSION_PANEL, BLOCK_TEMPLE_DATA_PLATE,
-    BLOCK_TEMPLE_REFRACTORY_FIXTURE,
+    BLOCK_HOST_ROCK, BLOCK_MAGNETITE_ORE, BLOCK_PYRITE_ORE, BLOCK_QUARTZ_ORE, BLOCK_SOIL,
+    BLOCK_SPHALERITE_ORE, BLOCK_TEMPLE_BEARING_HOUSING, BLOCK_TEMPLE_CORROSION_PANEL,
+    BLOCK_TEMPLE_DATA_PLATE, BLOCK_TEMPLE_REFRACTORY_FIXTURE,
 };
 
 pub const WORLD_BLOCK_STONE: BlockDefinitionId = BlockDefinitionId::new(2);
@@ -41,6 +41,7 @@ pub const WORLD_BLOCK_GRADED_CASSITERITE_ORE: BlockDefinitionId = BlockDefinitio
 pub const WORLD_BLOCK_GRADED_MAGNETITE_ORE: BlockDefinitionId = BlockDefinitionId::new(19);
 pub const WORLD_BLOCK_GRADED_GALENA_ORE: BlockDefinitionId = BlockDefinitionId::new(20);
 pub const WORLD_BLOCK_GRADED_HEMATITE_ORE: BlockDefinitionId = BlockDefinitionId::new(21);
+pub const WORLD_BLOCK_SOIL: BlockDefinitionId = BlockDefinitionId::new(22);
 
 pub const BLOCK_STATE_STONE: BlockStateId = BlockStateId::new(2);
 pub const BLOCK_STATE_TEMPLE_ARCHIVE: BlockStateId = BlockStateId::new(3);
@@ -62,6 +63,7 @@ pub const BLOCK_STATE_GRADED_CASSITERITE_ORE: BlockStateId = BlockStateId::new(1
 pub const BLOCK_STATE_GRADED_MAGNETITE_ORE: BlockStateId = BlockStateId::new(19);
 pub const BLOCK_STATE_GRADED_GALENA_ORE: BlockStateId = BlockStateId::new(20);
 pub const BLOCK_STATE_GRADED_HEMATITE_ORE: BlockStateId = BlockStateId::new(21);
+pub const BLOCK_STATE_SOIL: BlockStateId = BlockStateId::new(22);
 
 pub(crate) fn build_world_registry(materials: &MaterialRegistry) -> WorldRegistry {
     WorldRegistry::new(
@@ -89,6 +91,23 @@ pub(crate) fn build_world_registry(materials: &MaterialRegistry) -> WorldRegistr
                     Temperature::from_millikelvin(293_150),
                 )),
                 Some(BLOCK_HOST_ROCK),
+            ),
+            BlockDefinition::new(
+                WORLD_BLOCK_SOIL,
+                "weathered soil",
+                BLOCK_STATE_SOIL,
+                BlockPhysicalDefinition::new(
+                    Some(CommodityKey::new(MATERIAL_SOIL, FORM_BLOCK)),
+                    full_cube_mass(materials, MATERIAL_SOIL),
+                    BlockCollisionShape::FullCube,
+                    true,
+                )
+                .with_excavation(BlockExcavationDefinition::new(
+                    Pressure::from_pascals(2_000_000),
+                    CommodityKey::new(MATERIAL_SOIL, FORM_CHIP),
+                    Temperature::from_millikelvin(293_150),
+                )),
+                Some(BLOCK_SOIL),
             ),
             // Buried servant-era devices are physically present but no longer powered.
             // Breaking them yields conserved copper scrap, not instant working machinery.
@@ -444,6 +463,7 @@ pub(crate) fn build_world_registry(materials: &MaterialRegistry) -> WorldRegistr
         [
             BlockStateDefinition::new(BlockStateId::AIR, BlockDefinitionId::AIR),
             BlockStateDefinition::new(BLOCK_STATE_STONE, WORLD_BLOCK_STONE),
+            BlockStateDefinition::new(BLOCK_STATE_SOIL, WORLD_BLOCK_SOIL),
             BlockStateDefinition::new(BLOCK_STATE_TEMPLE_ARCHIVE, WORLD_BLOCK_TEMPLE_ARCHIVE),
             BlockStateDefinition::new(BLOCK_STATE_TEMPLE_DRIVE, WORLD_BLOCK_TEMPLE_DRIVE),
             BlockStateDefinition::new(BLOCK_STATE_TEMPLE_SEAL, WORLD_BLOCK_TEMPLE_SEAL),

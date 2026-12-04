@@ -98,8 +98,10 @@ impl Session {
                 if state.world().block_at(foot) != Some(BlockStateId::AIR)
                     || state.world().block_at(VoxelCoord::new(x, y + 1, z))
                         != Some(BlockStateId::AIR)
-                    || state.world().block_at(VoxelCoord::new(x, y - 1, z))
-                        != Some(BLOCK_STATE_STONE)
+                    || !state
+                        .world()
+                        .block_at(VoxelCoord::new(x, y - 1, z))
+                        .is_some_and(BlockStateId::is_natural_ground)
                 {
                     continue;
                 }

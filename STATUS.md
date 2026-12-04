@@ -18,7 +18,7 @@ Progression:
 | Power | Crank, treadle, flywheels, buffers and straight timber shafts (50 W; 20% loss/roller). No gears or electric networks. |
 | Processing | Ore dressing, local crusher batch choices and unattended work; casting, PbS+Fe smelting, kiln firing and finite cooling. No general reduction or passive cooling. |
 | Opening wilderness acquisition | Scouts forage, drink, steal and warn; thirst limits raids. Firelight/boxes deter theft; loot is recoverable. Tracks, sounds and staggers; injuries scenario-only. |
-| Natural starts | Random dry/mixed/damp hills, ore and raw matter, species-specific tree growth, four wild foods and seasonal fungal mycelia; no guaranteed supplies. |
+| Natural starts | Seeded hills, ore, raw matter, species/site-dependent trees, soil horizons, four wild foods and seasonal fungi; no guaranteed supplies. |
 | Structures | Timed carried-stack posts, framing and a 6.5 kg cover panel; activation on completion. |
 
 ## Current integration frontier
@@ -40,7 +40,7 @@ Missing ordinary edges:
 
 ## Implemented infrastructure
 
-These canonical owners may lack ordinary acquisition.
+Canonical owners may lack ordinary acquisition.
 
 | Area | Implemented capability |
 | --- | --- |
@@ -53,12 +53,12 @@ These canonical owners may lack ordinary acquisition.
 | Energy and fluids | Finite energy/losses, shafts, campfire, drinking; exact local/downhill pouring forbids bare-hand fluid >353.15 K at touched ends. |
 | Storage recovery | Timed dismantling of material-backed storage with preservation checkpointing and exact body recovery. |
 | Structures | Support/load/failure; timed posts, framing, cover and grounded timber roller; timed primary-break recovery. |
-| Block world | Terrain, mineral provinces, biome trees, shrubs, finite tubers and seasonal fungal fruiting, springs, ruins, excavation; finite water. |
+| Block world | Excavatable soil and bedrock, mineral provinces, biome trees, rooted forage, springs, ruins; finite water. |
 | Spatial and presentation | Checked coordinates, baked textures/shaders, terrain and seasonal tree meshes; read-only desktop preview, daylight, shadows and PNG capture. Text play supports gameplay and saves. |
 
 ## Capability-only evaluation
 
-These surfaces execute canonically after controlled setup but are not ordinarily acquirable.
+Canonical execution after controlled setup, not ordinary acquisition.
 
 | Surface | Evaluated capability |
 | --- | --- |
@@ -79,7 +79,7 @@ These surfaces execute canonically after controlled setup but are not ordinarily
 | Maintenance/structures | Maintenance tools, broader panels/shapes, cascade salvage, bending/shear/torsion/buckling, and terrain support. |
 | Power networks | Shaft branches, belts, gearing, electrical distribution/protection, steam and transmission beyond straight contiguous timber roller runs. |
 | Hydrology | General fluid transport, surface/ground water, channels, pumps, irrigation, wastewater, sanitation, chemical blending/contamination, and pressure-dependent behavior. |
-| Ecology and society | Tree planting, agriculture, lethal combat, mobile armed pursuit, temple physiology, relics, recruitment, settlements, trade, migration, breached enclosures and extended raids. |
+| Ecology and society | Seed planting, dynamic soil nutrients and moisture, tree reproduction, agriculture, lethal combat, mobile armed pursuit, temple physiology, relics, recruitment, settlements, trade, migration, breached enclosures and extended raids. |
 | Industrial acquisition | Ordinary acquisition for industrial machinery, industrial energy systems, and supporting infrastructure. |
 | General save storage adapters | Beyond text-play JSON save/load: platform save browser, atomic durability, compression and cloud storage. |
 

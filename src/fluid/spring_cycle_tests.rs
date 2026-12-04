@@ -32,8 +32,10 @@ fn actual_natural_pool() -> (Registries, AppState, super::super::FluidStoreId, V
             .find(|y| {
                 state.world().block_at(VoxelCoord::new(0, *y, 0))
                     == Some(crate::world::BlockStateId::AIR)
-                    && state.world().block_at(VoxelCoord::new(0, *y - 1, 0))
-                        == Some(BLOCK_STATE_STONE)
+                    && state
+                        .world()
+                        .block_at(VoxelCoord::new(0, *y - 1, 0))
+                        .is_some_and(crate::world::BlockStateId::is_natural_ground)
             })
             .unwrap();
         let spawn = VoxelCoord::new(0, surface, 0);

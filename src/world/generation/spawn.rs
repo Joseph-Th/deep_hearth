@@ -140,7 +140,7 @@ fn is_grounded_spawn_site(registries: &Registries, state: &AppState, foot: Voxel
         && state
             .world()
             .block_at(VoxelCoord::new(foot.x(), floor_y, foot.z()))
-            == Some(BLOCK_STATE_STONE)
+            .is_some_and(BlockStateId::is_natural_ground)
         && validate_admit_player(registries, state, foot).is_ok()
 }
 

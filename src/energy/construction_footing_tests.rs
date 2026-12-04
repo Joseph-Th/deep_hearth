@@ -34,7 +34,12 @@ fn falling_player_cannot_assemble_stationary_power_store_until_landing() {
     .unwrap();
     let floor = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let initial = VoxelCoord::new(5, floor + 3, 5);
     let carried = validate_admit_player(&registries, &state, initial)
@@ -130,7 +135,12 @@ fn validated_power_store_assembly_rejects_removed_footing_before_commit() {
     .unwrap();
     let floor = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let carried = validate_admit_player(&registries, &state, VoxelCoord::new(5, floor + 1, 5))
         .unwrap()

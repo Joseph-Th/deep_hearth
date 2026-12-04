@@ -2169,7 +2169,12 @@ fn secondary_use_sets_supported_timber_member_on_pointed_active_post_face() {
     .unwrap_or_else(|error| panic!("supported timber terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("supported timber terrain has no solid surface"));
     let foot_y = surface_y + 1;
     for x in 1..=3 {
@@ -2530,7 +2535,12 @@ fn selected_boards_build_material_backed_overhead_cover_that_reduces_exposure() 
     .unwrap_or_else(|error| panic!("cover terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("cover terrain has no solid surface"));
     let foot_y = surface_y + 1;
     let player_position = VoxelCoord::new(0, foot_y, 0);
@@ -3411,7 +3421,12 @@ fn secondary_use_places_selected_storage_body_through_canonical_storage_placemen
     .unwrap_or_else(|error| panic!("secondary placement terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("secondary placement terrain has no solid surface"));
     let player_position = VoxelCoord::new(0, surface_y + 1, 0);
     let eye_y = player_position.y() + 1;
@@ -3700,7 +3715,12 @@ fn explicit_multimaterial_spoil_bay_places_in_generated_world_without_losing_mat
     .unwrap_or_else(|error| panic!("multi-material storage terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("multi-material storage terrain has no surface"));
     let actor = VoxelCoord::new(0, surface_y + 1, 0);
     let eye_y = actor.y() + 1;
@@ -3795,7 +3815,12 @@ fn secondary_storage_placement_rejects_the_player_body_voxel() {
     .unwrap_or_else(|error| panic!("body-overlap placement terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("body-overlap placement terrain has no solid surface"));
     let player_position = VoxelCoord::new(0, surface_y + 1, 0);
     let carried = admit_player(&registries, &mut state, player_position);
@@ -3862,7 +3887,12 @@ fn impossible_self_placement_does_not_prevent_fueling_a_local_campfire() {
     .unwrap();
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(8, *y, 8)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(8, *y, 8))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let position = VoxelCoord::new(8, surface_y + 1, 8);
     let carried = admit_player(&registries, &mut state, position);
@@ -4000,7 +4030,12 @@ fn secondary_use_sets_one_grounded_timber_post_on_pointed_terrain_top_face() {
     .unwrap_or_else(|error| panic!("timber-post terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("timber-post terrain has no solid surface"));
     let player_position = VoxelCoord::new(0, surface_y + 1, 0);
     let target = VoxelCoord::new(1, surface_y, 0);

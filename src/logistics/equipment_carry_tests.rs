@@ -392,7 +392,12 @@ fn portable_tool_cannot_be_left_suspended_by_an_airborne_player() {
     .unwrap();
     let floor = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     relocate_player_for_test(&mut state, VoxelCoord::new(5, floor + 3, 5));
     let _ = advance_control_tick(&registries, &mut state).unwrap();
@@ -467,7 +472,12 @@ fn validated_equipment_drop_rejects_removed_footing_before_commit() {
     .unwrap();
     let floor_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     relocate_player_for_test(&mut state, VoxelCoord::new(5, floor_y + 1, 5));
     assert!(player_body_is_grounded(&registries, &state));

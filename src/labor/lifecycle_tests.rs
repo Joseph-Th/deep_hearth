@@ -179,7 +179,12 @@ fn slow_player_work_requires_ground_contact_in_generated_world() {
     .unwrap_or_else(|error| panic!("airborne-work terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("airborne-work terrain column has no surface"));
     validate_admit_player(&registries, &state, VoxelCoord::new(0, surface_y + 10, 0))
         .unwrap_or_else(|error| panic!("airborne-work player admission failed: {error}"))
@@ -216,7 +221,12 @@ fn slow_player_work_requires_body_to_stop() {
     .unwrap_or_else(|error| panic!("moving-work terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("moving-work terrain column has no surface"));
     validate_admit_player(&registries, &state, VoxelCoord::new(0, surface_y + 1, 0))
         .unwrap_or_else(|error| panic!("moving-work player admission failed: {error}"))
@@ -269,7 +279,12 @@ fn slow_player_work_rejects_grounded_upward_velocity_from_persisted_state() {
     .unwrap_or_else(|error| panic!("vertical-work terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("vertical-work terrain column has no surface"));
     validate_admit_player(&registries, &state, VoxelCoord::new(0, surface_y + 1, 0))
         .unwrap_or_else(|error| panic!("vertical-work player admission failed: {error}"))

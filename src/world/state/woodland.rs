@@ -122,9 +122,14 @@ impl WorldState {
             .trees
             .remove(&TreeSpatialKey::from(from))
             .expect("validated sapling disappeared");
+        let seed = self
+            .generation_profile()
+            .expect("transplant requires generated terrain")
+            .seed();
+        let site = crate::world::trees::SiteGrowth::at_root(seed, to);
         assert!(
             self.trees
-                .insert(TreeSpatialKey::from(to), tree.transplanted_to(to))
+                .insert(TreeSpatialKey::from(to), tree.transplanted_to(to, site, at))
                 .is_none()
         );
         self.transplants.push(TransplantedTreeRecord::new(

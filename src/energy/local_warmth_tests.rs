@@ -67,7 +67,10 @@ fn warmth_requires_authoritative_air_across_a_generated_boundary() {
                 .find(|&y| left.chunk().block_at(VoxelCoord::new(-1, y, z)) != BlockStateId::AIR)?;
             let source = VoxelCoord::new(-1, floor_y + 1, z);
             let observer = VoxelCoord::new(0, floor_y + 1, z);
-            (right.chunk().block_at(VoxelCoord::new(0, floor_y, z)) == BLOCK_STATE_STONE
+            (right
+                .chunk()
+                .block_at(VoxelCoord::new(0, floor_y, z))
+                .is_natural_ground()
                 && right.chunk().block_at(observer) == BlockStateId::AIR
                 && right.chunk().block_at(VoxelCoord::new(0, floor_y + 2, z)) == BlockStateId::AIR)
                 .then_some((source, observer))

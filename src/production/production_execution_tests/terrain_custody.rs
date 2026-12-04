@@ -62,7 +62,9 @@ fn powered_heating_fixture() -> (
                     [x, x + 1]
                         .into_iter()
                         .all(|xx| {
-                            chunk.block_at(VoxelCoord::new(xx, y - 1, 0)) == BLOCK_STATE_STONE
+                            chunk
+                                .block_at(VoxelCoord::new(xx, y - 1, 0))
+                                .is_natural_ground()
                                 && chunk.block_at(VoxelCoord::new(xx, y, 0)) == BlockStateId::AIR
                                 && chunk.block_at(VoxelCoord::new(xx, y + 1, 0))
                                     == BlockStateId::AIR
@@ -436,7 +438,12 @@ fn supported_production_output_to_generated_air_remains_valid_and_round_trips() 
 fn ground_location(state: &AppState) -> VoxelCoord {
     let floor_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     VoxelCoord::new(5, floor_y + 1, 5)
 }

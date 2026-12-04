@@ -135,7 +135,7 @@ fn generated_forage_is_one_local_physical_opportunity_not_an_infinite_refill() {
             position.y() - 1,
             position.z()
         )),
-        Some(BLOCK_STATE_STONE)
+        Some(crate::content::BLOCK_STATE_SOIL)
     );
     let total_before = calculate_matter_accounting(&state).unwrap().total();
 

@@ -360,7 +360,12 @@ fn airborne_death_avoids_a_second_fall_when_a_nearby_supported_respawn_exists() 
     .unwrap();
     let floor_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(0, y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap()
         + 1;
     for x in 0..=2 {
@@ -510,7 +515,12 @@ fn void_death_recovers_carried_matter_at_supported_respawn_instead_of_in_open_ai
     .unwrap();
     let floor_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(0, y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap()
         + 1;
     let spawn = VoxelCoord::new(0, floor_y, 0);
@@ -597,7 +607,12 @@ fn generated_world_respawn_uses_the_death_cache_landing_or_rejects_without_a_flo
     .unwrap();
     let floor_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(0, y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap()
         + 1;
     let spawn = VoxelCoord::new(0, floor_y, 0);
@@ -703,7 +718,12 @@ fn blocked_spawn_can_recover_on_supported_ground_directly_above_its_old_anchor()
     .unwrap();
     let floor_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(0, y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap()
         + 1;
     for x in [0, 4] {
@@ -784,7 +804,12 @@ fn respawn_fallback_after_spawn_damage(obstruct_with_stone: bool) {
     .unwrap_or_else(|error| panic!("respawn fallback terrain commit failed: {error}"));
     let surface = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("respawn fallback terrain has no surface"));
     let floor_y = surface + 1;
     for x in 0..=1 {

@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::core::time::SimulationTick;
 use crate::spatial::VoxelCoord;
 
-use super::super::{BlockStateId, ChunkCoord, WorldState};
+use super::super::trees::SiteGrowth;
+use super::super::{BlockStateId, ChunkCoord, TreeRecord, WorldState};
 use super::WorldValidationError;
 
 pub(super) fn validate_loaded_woodland(state: &WorldState) -> Result<(), WorldValidationError> {
@@ -14,17 +15,18 @@ pub(super) fn validate_loaded_woodland(state: &WorldState) -> Result<(), WorldVa
     for tree in state.trees() {
         let root = tree.root();
         let origin = tree.origin_root();
-        let valid = state
-            .generation_profile()
-            .and_then(|profile| {
-                super::super::trees::seeded_tree_identity(profile, ChunkCoord::containing(origin))
-            })
-            .map(|original| original.transplanted_to(root))
-            == Some(*tree)
-            && transplant_paths
-                .get(&origin)
-                .is_none_or(|(last, _)| *last == root)
-            && (transplant_paths.contains_key(&origin) || root == origin)
+        let expected = transplant_paths
+            .get(&origin)
+            .map(|(tree, _)| *tree)
+            .or_else(|| {
+                state.generation_profile().and_then(|profile| {
+                    super::super::trees::seeded_tree_identity(
+                        profile,
+                        ChunkCoord::containing(origin),
+                    )
+                })
+            });
+        let valid = expected == Some(*tree)
             && state.get_chunk(ChunkCoord::containing(origin)).is_some()
             && occupied_seed_origins.insert(origin)
             && tree.initial_wood().milligrams() > 0
@@ -51,18 +53,20 @@ pub(super) fn validate_loaded_woodland(state: &WorldState) -> Result<(), WorldVa
         }) else {
             return Err(WorldValidationError::InvalidFelledTree { root });
         };
+        let (current, last_at) = transplant_paths
+            .get(&origin)
+            .copied()
+            .unwrap_or((original, SimulationTick::ZERO));
         if original.root() != origin
-            || transplant_paths
-                .get(&origin)
-                .is_some_and(|(last, at)| *last != root || *at > record.felled_at())
-            || (!transplant_paths.contains_key(&origin) && root != origin)
+            || current.root() != root
+            || last_at > record.felled_at()
             || !occupied_seed_origins.insert(origin)
             || state.get_chunk(ChunkCoord::containing(root)).is_none()
             || previous_felled.is_some_and(|previous| previous >= origin)
         {
             return Err(WorldValidationError::InvalidFelledTree { root });
         }
-        let grown = original
+        let grown = current
             .wood_at(record.felled_at())
             .milligrams()
             .checked_sub(original.initial_wood().milligrams())
@@ -87,29 +91,26 @@ pub(super) fn validate_loaded_woodland(state: &WorldState) -> Result<(), WorldVa
 /// cannot authorize a decoded move or felling receipt.
 fn validate_transplant_paths(
     state: &WorldState,
-) -> Result<
-    BTreeMap<
-        crate::spatial::VoxelCoord,
-        (
-            crate::spatial::VoxelCoord,
-            crate::core::time::SimulationTick,
-        ),
-    >,
-    WorldValidationError,
-> {
-    let mut paths = BTreeMap::new();
+) -> Result<BTreeMap<VoxelCoord, (TreeRecord, SimulationTick)>, WorldValidationError> {
+    let mut paths = BTreeMap::<VoxelCoord, (TreeRecord, SimulationTick)>::new();
     let mut previous_tick = None;
     for record in state.transplants() {
         let origin = record.origin();
         let from = record.from();
         let to = record.to();
         let at = record.transplanted_at();
-        let original = state.generation_profile().and_then(|profile| {
+        let Some(profile) = state.generation_profile() else {
+            return Err(WorldValidationError::InvalidTreeTransplant { origin });
+        };
+        let Some(current) = paths.get(&origin).map(|(tree, _)| *tree).or_else(|| {
             super::super::trees::seeded_tree_identity(profile, ChunkCoord::containing(origin))
-        });
-        let valid = original.is_some_and(|tree| {
-            tree.root() == origin && tree.wood_at(at).milligrams() < 10_000_000
-        }) && previous_tick.is_none_or(|previous| previous <= at)
+        }) else {
+            return Err(WorldValidationError::InvalidTreeTransplant { origin });
+        };
+        let valid = current.origin_root() == origin
+            && current.root() == from
+            && current.wood_at(at).milligrams() < 10_000_000
+            && previous_tick.is_none_or(|previous| previous <= at)
             && from.y() == to.y()
             && from
                 .x()
@@ -118,13 +119,17 @@ fn validate_transplant_paths(
                 == Some(2)
             && state.get_chunk(ChunkCoord::containing(origin)).is_some()
             && state.get_chunk(ChunkCoord::containing(from)).is_some()
-            && state.get_chunk(ChunkCoord::containing(to)).is_some()
-            && paths.get(&origin).is_none_or(|(last, _)| *last == from)
-            && (paths.contains_key(&origin) || from == origin);
+            && state.get_chunk(ChunkCoord::containing(to)).is_some();
         if !valid {
             return Err(WorldValidationError::InvalidTreeTransplant { origin });
         }
-        paths.insert(origin, (to, at));
+        paths.insert(
+            origin,
+            (
+                current.transplanted_to(to, SiteGrowth::at_root(profile.seed(), to), at),
+                at,
+            ),
+        );
         previous_tick = Some(at);
     }
     Ok(paths)

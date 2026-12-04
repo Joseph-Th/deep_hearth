@@ -88,6 +88,7 @@ pub const BLOCK_HOST_ROCK: BlockAppearanceId = BlockAppearanceId::new(17);
 pub const BLOCK_FOLIAGE: BlockAppearanceId = BlockAppearanceId::new(18);
 /// Living trunk presentation: bark sides around cut-ring ends.
 pub const BLOCK_TREE_TRUNK: BlockAppearanceId = BlockAppearanceId::new(19);
+pub const BLOCK_SOIL: BlockAppearanceId = BlockAppearanceId::new(20);
 
 pub const OBJECT_LOG: ObjectAppearanceId = ObjectAppearanceId::new(1);
 pub const OBJECT_COPPER_ORE: ObjectAppearanceId = ObjectAppearanceId::new(3);
@@ -656,6 +657,7 @@ fn build_block_appearances() -> Vec<BlockAppearanceDefinition> {
         ),
         BlockAppearanceDefinition::uniform(BLOCK_QUARTZ_ORE, "quartz ore", TEXTURE_QUARTZ_ORE),
         BlockAppearanceDefinition::uniform(BLOCK_HOST_ROCK, "host rock", TEXTURE_HOST_ROCK),
+        BlockAppearanceDefinition::uniform(BLOCK_SOIL, "weathered soil", TEXTURE_CLAY_EARTH),
         BlockAppearanceDefinition::uniform(BLOCK_FOLIAGE, "tree foliage", TEXTURE_FOLIAGE),
         BlockAppearanceDefinition::top_side_bottom(
             BLOCK_TREE_TRUNK,

@@ -28,7 +28,12 @@ fn seed_plausible_forage_cannot_load_from_an_ungenerated_chunk() {
     .unwrap();
     let floor = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| partial.world().block_at(VoxelCoord::new(0, y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            partial
+                .world()
+                .block_at(VoxelCoord::new(0, y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     validate_admit_player(&registries, &partial, VoxelCoord::new(0, floor + 1, 0))
         .unwrap()

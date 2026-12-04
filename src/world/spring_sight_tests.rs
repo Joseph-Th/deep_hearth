@@ -36,8 +36,10 @@ fn dry_natural_basin_remains_known_only_at_the_players_feet_after_water_is_spent
             .ok()?;
             let y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE - 1).find(|&y| {
                 state.world().block_at(VoxelCoord::new(0, y, 0)) == Some(BlockStateId::AIR)
-                    && state.world().block_at(VoxelCoord::new(0, y - 1, 0))
-                        == Some(BLOCK_STATE_STONE)
+                    && state
+                        .world()
+                        .block_at(VoxelCoord::new(0, y - 1, 0))
+                        .is_some_and(crate::world::BlockStateId::is_natural_ground)
             })?;
             let spawn = VoxelCoord::new(0, y, 0);
             validate_admit_player(&registries, &state, spawn)

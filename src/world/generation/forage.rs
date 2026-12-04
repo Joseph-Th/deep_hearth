@@ -86,6 +86,7 @@ fn seeded_forage_candidates(
             let (hash, base_x, base_z) = origin?;
             let x = base_x.checked_add(dx)?;
             let z = base_z.checked_add(dz)?;
+            super::rooting_soil(profile.seed(), x, z)?;
             let y = terrain_height(profile.seed(), x, z).checked_add(1)?;
             let (commodity, mass) = seeded_food(profile, hash, x, z);
             Some((VoxelCoord::new(x, y, z), commodity, mass))
@@ -136,7 +137,10 @@ pub(super) fn seeded_forage_spec(
     }
     let tree = super::super::generated_tree(profile, chunk);
     for (position, commodity, mass) in seeded_forage_candidates(profile, coord) {
-        if !natural_site_is_clear(state, chunk, tree, position, &[]) {
+        let floor = VoxelCoord::new(position.x(), position.y() - 1, position.z());
+        if chunk.block_at(floor) != crate::content::BLOCK_STATE_SOIL
+            || !natural_site_is_clear(state, chunk, tree, position, &[])
+        {
             continue;
         }
         if !registries.materials().has_commodity(commodity) {

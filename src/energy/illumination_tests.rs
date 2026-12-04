@@ -51,7 +51,7 @@ fn finite_local_light_cannot_pass_through_a_living_tree_trunk() {
                 && state
                     .world()
                     .block_at(VoxelCoord::new(cell.x(), cell.y() - 1, cell.z()))
-                    == Some(BLOCK_STATE_STONE)
+                    .is_some_and(crate::world::BlockStateId::is_natural_ground)
         })
         .expect("generated tree has nearby solid ground for the light fixture");
     assert_eq!(state.world().block_at(trunk), Some(BlockStateId::AIR));
@@ -409,7 +409,7 @@ fn finite_campfire_light_appears_only_while_stored_heat_exists() {
             state
                 .world()
                 .block_at(VoxelCoord::new(horizontal.x(), y, horizontal.z()))
-                == Some(BLOCK_STATE_STONE)
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
         })
         .unwrap_or_else(|| panic!("light fixture generated column has no surface"));
     let origin = VoxelCoord::new(horizontal.x(), surface_y + 1, horizontal.z());

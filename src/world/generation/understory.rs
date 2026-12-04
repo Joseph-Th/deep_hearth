@@ -85,6 +85,7 @@ fn seeded_understory_candidates(
             let (hash, base_x, base_z) = origin?;
             let x = base_x.checked_add(dx)?;
             let z = base_z.checked_add(dz)?;
+            super::rooting_soil(profile.seed(), x, z)?;
             let y = terrain_height(profile.seed(), x, z).checked_add(1)?;
             let (commodity, mass) = understory_crop(super::habitat_at(profile.seed(), x, z), hash)?;
             Some((VoxelCoord::new(x, y, z), commodity, mass))
@@ -121,7 +122,10 @@ pub(super) fn seeded_understory_spec(
 ) -> Option<SurfaceResourceSpec> {
     let tree = super::super::generated_tree(profile, chunk);
     for (position, commodity, mass) in seeded_understory_candidates(profile, chunk.coord()) {
-        if !natural_site_is_clear(state, chunk, tree, position, reserved) {
+        let floor = VoxelCoord::new(position.x(), position.y() - 1, position.z());
+        if chunk.block_at(floor) != crate::content::BLOCK_STATE_SOIL
+            || !natural_site_is_clear(state, chunk, tree, position, reserved)
+        {
             continue;
         }
         if !registries.materials().has_commodity(commodity) {

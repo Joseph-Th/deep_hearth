@@ -14,7 +14,7 @@ mod volume;
 use crate::core::time::{CalendarDefinition, SimulationTick};
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
-use crate::texture::{BakedBlockAppearance, BakedTextureArray, BakedTextureDescriptor};
+use crate::texture::{BakedBlockAppearance, BakedTextureArray};
 use crate::world::{BlockStateId, ChunkCoord, WorldRegistry, WorldState};
 
 pub use vertex::{
@@ -31,7 +31,6 @@ struct StateLook {
 struct StateLooks<'a> {
     registry: &'a WorldRegistry,
     looks: Vec<Option<StateLook>>,
-    soil: Option<BakedTextureDescriptor>,
 }
 
 impl<'a> StateLooks<'a> {
@@ -52,11 +51,7 @@ impl<'a> StateLooks<'a> {
                     .and_then(|appearance| textures.get_block(appearance)),
             });
         }
-        Self {
-            registry,
-            looks,
-            soil: textures.get_descriptor(crate::content::TEXTURE_CLAY_EARTH),
-        }
+        Self { registry, looks }
     }
 
     const fn registry(&self) -> &'a WorldRegistry {

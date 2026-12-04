@@ -2,7 +2,7 @@
 
 use crate::spatial::VoxelCoord;
 use crate::texture::TextureAlphaMode;
-use crate::world::{ChunkCoord, RootingSoil, SECTION_SIDE, WORLD_MIN_Y, WorldState};
+use crate::world::{ChunkCoord, SECTION_SIDE, WORLD_MIN_Y, WorldState};
 
 use super::StateLooks;
 use super::quad::{CornerShade, FaceAxes, Quad};
@@ -17,7 +17,6 @@ struct FaceKey {
     texture_key: u32,
     cutout: bool,
     shade: CornerShade,
-    soil: Option<RootingSoil>,
 }
 
 type FaceMask = [Option<FaceKey>; SIDE * SIDE];
@@ -49,9 +48,6 @@ pub(super) fn mesh_section(
     for axes in FaceAxes::ALL {
         for slice in 0..SIDE_I64 {
             let mut mask = face_mask(looks, &volume, axes, slice);
-            if axes.face == crate::spatial::CubeFace::Top {
-                apply_soil_cover(looks, world, [min_x, min_y, min_z], slice, axes, &mut mask);
-            }
             emit_greedy(&mut mesh, axes, slice, &mut mask, base);
         }
     }
@@ -149,29 +145,7 @@ fn face_key(
         texture_key: texture.gpu_key(),
         cutout: texture.alpha_mode() != TextureAlphaMode::Opaque,
         shade: corner_shade(volume, axes, outside),
-        soil: None,
     })
-}
-
-/// Render the exact same surface property that admits living roots.
-fn apply_soil_cover(
-    looks: &StateLooks<'_>,
-    world: &WorldState,
-    min: [i64; 3],
-    slice: i64,
-    axes: FaceAxes,
-    mask: &mut FaceMask,
-) {
-    let Some(texture) = looks.soil else { return };
-    for (index, face) in mask.iter_mut().enumerate() {
-        let Some(key) = face else { continue };
-        let cell = cell_at(axes, slice, index % SIDE, index / SIDE);
-        let floor = VoxelCoord::new(min[0] + cell[0], min[1] + cell[1], min[2] + cell[2]);
-        if let Some(soil) = world.rooting_soil_at(floor) {
-            key.texture_key = texture.gpu_key();
-            key.soil = Some(soil);
-        }
-    }
 }
 
 /// Classic voxel corner occlusion plus smooth skylight from the four cells meeting at each
@@ -243,11 +217,7 @@ fn emit_greedy(
                 height: height as u32,
                 texture_key: key.texture_key,
                 shade: key.shade,
-                tint: match key.soil {
-                    Some(RootingSoil::Thin) => [1.0, 0.96, 0.82, 1.0],
-                    Some(RootingSoil::Deep) => [0.75, 0.86, 0.68, 1.0],
-                    None => NEUTRAL_TINT,
-                },
+                tint: NEUTRAL_TINT,
             }
             .emit(mesh.pass_mut(key.cutout));
             i += width;

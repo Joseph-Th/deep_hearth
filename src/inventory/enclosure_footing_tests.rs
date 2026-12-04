@@ -39,7 +39,12 @@ fn placement_cannot_assemble_a_hanging_box_without_ground_support() {
     .unwrap();
     let floor = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let floating = VoxelCoord::new(5, floor + 3, 5);
     let carried = validate_admit_player(&registries, &state, floating)
@@ -134,7 +139,12 @@ fn both_enclosure_construction_paths_accept_fixed_built_footing_and_bind_structu
     .unwrap();
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let floor = VoxelCoord::new(5, surface_y + 1, 5);
     let at = VoxelCoord::new(5, surface_y + 2, 5);

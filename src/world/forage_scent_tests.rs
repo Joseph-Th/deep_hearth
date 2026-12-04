@@ -41,7 +41,10 @@ fn berry_patch_with_profile(
         .flat_map(|x| (5..11).map(move |z| (x, z)))
         .find_map(|(x, z)| {
             let floor_y = (-10..=5).rev().find(|&y| {
-                state.world().block_at(VoxelCoord::new(x, y, z)) == Some(BLOCK_STATE_STONE)
+                state
+                    .world()
+                    .block_at(VoxelCoord::new(x, y, z))
+                    .is_some_and(crate::world::BlockStateId::is_natural_ground)
             })?;
             let position = VoxelCoord::new(x, floor_y + 1, z);
             (state.world().block_at(position) == Some(BlockStateId::AIR)

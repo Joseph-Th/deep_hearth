@@ -682,7 +682,12 @@ fn distant_scout_patrol_does_not_block_player_neighborhood_streaming() {
     }
     let surface = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     validate_admit_player(&registries, &state, VoxelCoord::new(0, surface + 1, 0))
         .unwrap()
@@ -758,7 +763,10 @@ fn generated_night_scout_forage_transfers_more_finite_food_than_daytime() {
         .find_map(|(x, z)| {
             let floor = |xp: i64| {
                 (-20..=8).rev().find(|&y| {
-                    state.world().block_at(VoxelCoord::new(xp, y, z)) == Some(BLOCK_STATE_STONE)
+                    state
+                        .world()
+                        .block_at(VoxelCoord::new(xp, y, z))
+                        .is_some_and(crate::world::BlockStateId::is_natural_ground)
                 })
             };
             let y = floor(x)?;

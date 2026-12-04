@@ -33,7 +33,12 @@ fn dead_player_walk_load_forecast_rejects_liveness_before_overcapacity() {
     .unwrap();
     let floor = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(0, y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let at = VoxelCoord::new(0, floor + 1, 0);
     assert!(state.world().has_standing_clearance(registries.world(), at));
@@ -128,15 +133,20 @@ fn generated_two_cell_runway() -> (Registries, AppState, [VoxelCoord; 2]) {
     'sites: for z in 2..12 {
         for x in 2..12 {
             let Some(floor) = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE - 2).rev().find(|&y| {
-                world.world().block_at(VoxelCoord::new(x, y, z)) == Some(BLOCK_STATE_STONE)
+                world
+                    .world()
+                    .block_at(VoxelCoord::new(x, y, z))
+                    .is_some_and(crate::world::BlockStateId::is_natural_ground)
             }) else {
                 continue;
             };
             let y = floor + 1;
             if !(0..=2).all(|step| {
                 let position = VoxelCoord::new(x + step, y, z);
-                world.world().block_at(VoxelCoord::new(x + step, floor, z))
-                    == Some(BLOCK_STATE_STONE)
+                world
+                    .world()
+                    .block_at(VoxelCoord::new(x + step, floor, z))
+                    .is_some_and(crate::world::BlockStateId::is_natural_ground)
                     && world
                         .world()
                         .has_standing_clearance(registries.world(), position)
@@ -294,14 +304,19 @@ fn walk_projection_does_not_advertise_a_walk_across_missing_footing() {
     'sites: for z in 2..12 {
         for x in 2..12 {
             let Some(floor) = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE - 2).rev().find(|&y| {
-                world.world().block_at(VoxelCoord::new(x, y, z)) == Some(BLOCK_STATE_STONE)
+                world
+                    .world()
+                    .block_at(VoxelCoord::new(x, y, z))
+                    .is_some_and(crate::world::BlockStateId::is_natural_ground)
             }) else {
                 continue;
             };
             let y = floor + 1;
             if !(0..=2).all(|step| {
-                world.world().block_at(VoxelCoord::new(x + step, floor, z))
-                    == Some(BLOCK_STATE_STONE)
+                world
+                    .world()
+                    .block_at(VoxelCoord::new(x + step, floor, z))
+                    .is_some_and(crate::world::BlockStateId::is_natural_ground)
                     && world
                         .world()
                         .has_standing_clearance(registries.world(), VoxelCoord::new(x + step, y, z))

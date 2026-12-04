@@ -34,11 +34,11 @@ fn each_seeded_habitat_supports_two_mature_tree_species_and_pioneers() {
                 };
                 assert!(fits, "{habitat:?} has wrong mature {species:?}");
             }
-            let moved = tree.transplanted_to(VoxelCoord::new(
-                tree.root().x() + 2,
-                tree.root().y(),
-                tree.root().z(),
-            ));
+            let moved = tree.transplanted_to(
+                VoxelCoord::new(tree.root().x() + 2, tree.root().y(), tree.root().z()),
+                tree.growth_site,
+                SimulationTick::ZERO,
+            );
             assert_eq!(moved.species(), species);
         }
     }
@@ -100,6 +100,12 @@ fn native_species_accumulate_different_real_timber_at_exact_year_boundaries() {
             .get(&species)
             .unwrap_or_else(|| panic!("real generated world lacks a suitable {species:?}"));
         let grown = tree.wood_at(SimulationTick::new(BIOLOGICAL_YEAR_TICKS));
+        let quarters = tree.growth_site.quarters_per_tick() as u64;
+        let gain = if species == TreeSpecies::Pioneer {
+            2_000_000 + (quarters - 2) * 4_500_000
+        } else {
+            gain * quarters / 4
+        };
         assert_eq!(
             grown.checked_sub(tree.initial_wood()),
             Some(Mass::from_milligrams(gain)),
@@ -111,17 +117,32 @@ fn native_species_accumulate_different_real_timber_at_exact_year_boundaries() {
             Mass::from_milligrams(1_600_000_000),
             "all species must respect the finite standing-wood ceiling"
         );
-        let transplanted = tree.transplanted_to(VoxelCoord::new(
-            tree.root().x() + 1,
-            tree.root().y(),
-            tree.root().z() + 1,
-        ));
+        let transplanted = tree.transplanted_to(
+            VoxelCoord::new(tree.root().x() + 1, tree.root().y(), tree.root().z() + 1),
+            tree.growth_site,
+            SimulationTick::ZERO,
+        );
         assert_eq!(transplanted.species(), species);
         assert_eq!(
             transplanted.wood_at(SimulationTick::new(BIOLOGICAL_YEAR_TICKS)),
             grown
         );
     }
+}
+
+#[test]
+fn soil_growth_potential_changes_without_discarding_growth_at_transplant() {
+    let root = VoxelCoord::new(1, 2, 3);
+    let tree = TreeRecord::new(root, Mass::from_milligrams(8_000_000), SiteGrowth::Poor);
+    let half = SimulationTick::new(BIOLOGICAL_YEAR_TICKS / 2);
+    let year = SimulationTick::new(BIOLOGICAL_YEAR_TICKS);
+    let moved = tree.transplanted_to(VoxelCoord::new(3, 2, 3), SiteGrowth::Favorable, half);
+    assert_eq!(tree.wood_at(half).milligrams(), 9_000_000);
+    assert_eq!(moved.wood_at(half), tree.wood_at(half));
+    assert_eq!(tree.wood_at(year).milligrams(), 10_000_000);
+    assert_eq!(moved.wood_at(year).milligrams(), 14_500_000);
+    let remigrated = moved.transplanted_to(root, SiteGrowth::Poor, half);
+    assert_eq!(remigrated.wood_at(year), tree.wood_at(year));
 }
 
 #[test]
@@ -298,7 +319,10 @@ fn nearby_tree_remains_visible_when_only_lower_trunk_is_occluded() {
             || state.world().block_at(upper_face) != Some(BlockStateId::AIR)
             || state.world().block_at(from) != Some(BlockStateId::AIR)
             || state.world().block_at(head) != Some(BlockStateId::AIR)
-            || state.world().block_at(floor) != Some(BLOCK_STATE_STONE)
+            || !state
+                .world()
+                .block_at(floor)
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
         {
             continue;
         }

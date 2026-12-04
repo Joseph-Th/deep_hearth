@@ -415,7 +415,7 @@ fn depleted_perennial_roots_still_need_stone_footing() {
         revision,
         revision + 1,
         floor,
-        BLOCK_STATE_STONE,
+        crate::content::BLOCK_STATE_SOIL,
         full_mass,
         Mass::from_milligrams(2),
     );

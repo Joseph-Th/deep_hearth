@@ -168,6 +168,50 @@ fn locally_transplanted_sapling_keeps_its_growth_clock_and_exact_wood() {
 }
 
 #[test]
+fn elapsed_transplant_growth_replays_and_felling_preserves_mass() {
+    use crate::core::state::apply_clock_advance;
+    use crate::core::time::SimulationTick;
+    let (registries, mut state, from, to) = sapling_fixture();
+    let at = SimulationTick::new(trees::BIOLOGICAL_YEAR_TICKS / 8);
+    apply_clock_advance(&mut state, at);
+    let wood = state.world().tree_at(from).unwrap().wood_at(at);
+    let moved = validate_transplant_juvenile(&registries, &state, from, to)
+        .unwrap()
+        .commit(&registries, &mut state)
+        .unwrap();
+    assert_eq!(moved.wood(), wood);
+    let later = SimulationTick::new(trees::BIOLOGICAL_YEAR_TICKS);
+    apply_clock_advance(&mut state, later);
+    let grown = state.world().tree_at(to).unwrap().wood_at(later);
+    assert!(grown > wood);
+    let saved = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut forged = saved.clone();
+    forged["state"]["systems"]["world"]["trees"][0]["growth_quarters"] = serde_json::json!(0);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&registries)
+            .is_err()
+    );
+    let mut replay = serde_json::from_value::<LoadedSaveEnvelope>(saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(state, replay);
+    let before = calculate_matter_accounting(&state).unwrap().total();
+    for branch in [&mut state, &mut replay] {
+        let felled = validate_fell_tree(&registries, branch, to)
+            .unwrap()
+            .commit(branch)
+            .unwrap();
+        assert_eq!(felled.wood(), grown);
+        assert_eq!(calculate_matter_accounting(branch).unwrap().total(), before);
+        assert_eq!(validate_loaded_state(&registries, branch), Ok(()));
+    }
+    assert_eq!(state, replay);
+}
+
+#[test]
 fn sapling_transplant_prechecks_blockers_and_stale_revisions_without_mutating() {
     let (registries, mut state, from, to) = sapling_fixture();
     let blocked = validate_transplant_juvenile(&registries, &state, from, from);
@@ -628,6 +672,29 @@ fn trusted_load_rejects_intermediate_transplant_overlap_after_both_trees_move_aw
     history[4]["transplanted_at"] = serde_json::json!(1);
     let first_departure = history.remove(2);
     history.push(first_departure);
+    // Reconstruct the forged clock as well: occupancy must independently reject
+    // the overlapping residences even when the biomass checkpoint is consistent.
+    let profile = WorldGenerationProfile::new(seed, BLOCK_STATE_STONE);
+    let initial = trees::seeded_tree_identity(profile, ChunkCoord::new(1, 0)).unwrap();
+    let at = crate::core::time::SimulationTick::new(1);
+    let intermediate = VoxelCoord::new(17, 3, 7);
+    let shared = VoxelCoord::new(15, 3, 7);
+    let altered = initial
+        .transplanted_to(
+            intermediate,
+            trees::SiteGrowth::at_root(seed, intermediate),
+            at,
+        )
+        .transplanted_to(shared, trees::SiteGrowth::at_root(seed, shared), at);
+    let living = forged["state"]["systems"]["world"]["trees"]
+        .as_array_mut()
+        .unwrap();
+    let shared_record = serde_json::to_value(altered).unwrap();
+    let entry = living
+        .iter_mut()
+        .find(|tree| tree["root"] == shared_record["root"])
+        .unwrap();
+    *entry = shared_record;
     let loaded = serde_json::from_value::<LoadedSaveEnvelope>(forged)
         .unwrap()
         .into_state(&registries);

@@ -74,7 +74,10 @@ pub(super) fn generated_wilderness_surface_spawn(
             let x = min_x.checked_add(local_x)?;
             let z = min_z.checked_add(local_z)?;
             let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE).rev().find(|&y| {
-                state.world().block_at(VoxelCoord::new(x, y, z)) == Some(BLOCK_STATE_STONE)
+                state
+                    .world()
+                    .block_at(VoxelCoord::new(x, y, z))
+                    .is_some_and(deep_hearth::world::BlockStateId::is_natural_ground)
             })?;
             let spawn = VoxelCoord::new(x, surface_y.checked_add(1)?, z);
             validate_generate_initial_wilderness(registries, state, seed, spawn)

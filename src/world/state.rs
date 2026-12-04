@@ -539,17 +539,19 @@ impl WorldState {
             && self.tree_trunk_at(head).is_none()
     }
 
-    /// Soil cover belongs to original natural surface rock, not exposed ore,
-    /// excavated bedrock, built floors or living trunks.
+    /// The actual remaining rootable terrain, including newly exposed subsoil.
     pub(crate) fn rooting_soil_at(&self, floor: VoxelCoord) -> Option<super::RootingSoil> {
-        let profile = self.generation_profile()?;
-        if profile.solid_state() != crate::content::BLOCK_STATE_STONE
-            || self.block_at(floor) != Some(crate::content::BLOCK_STATE_STONE)
-            || floor.y() != super::generation::terrain_height(profile.seed(), floor.x(), floor.z())
-        {
+        if self.block_at(floor) != Some(crate::content::BLOCK_STATE_SOIL) {
             return None;
         }
-        super::generation::rooting_soil(profile.seed(), floor.x(), floor.z())
+        let below = VoxelCoord::new(floor.x(), floor.y().checked_sub(1)?, floor.z());
+        Some(
+            if self.block_at(below) == Some(crate::content::BLOCK_STATE_SOIL) {
+                super::RootingSoil::Deep
+            } else {
+                super::RootingSoil::Thin
+            },
+        )
     }
 
     /// Woodland requires a rootable natural floor, not just collision support.

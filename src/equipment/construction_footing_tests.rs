@@ -34,7 +34,12 @@ fn generated_assembly_fixture(airborne: bool) -> (Registries, AppState, Stockpil
     .unwrap();
     let floor = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(5, y, 5)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let position = VoxelCoord::new(5, floor + if airborne { 3 } else { 1 }, 5);
     let carried = validate_admit_player(&registries, &state, position)

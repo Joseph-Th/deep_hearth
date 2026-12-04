@@ -12,7 +12,7 @@ use crate::player::{PlayerAdmissionState, player_admission_state};
 use crate::registry::{Registries, RegistrySchemaVersion};
 
 /// Save schema emitted and accepted by this build.
-pub const CURRENT_SAVE_SCHEMA_VERSION: u32 = 138;
+pub const CURRENT_SAVE_SCHEMA_VERSION: u32 = 139;
 
 /// Borrowed versioned save payload suitable for any Serde encoding adapter.
 ///

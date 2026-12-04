@@ -79,7 +79,12 @@ fn generated_sky_has_morning_afternoon_evening_and_night_but_no_light_in_old_gra
     .unwrap();
     let floor = (-20..=8)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(2, y, 2)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(2, y, 2))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let outside = VoxelCoord::new(2, floor + 1, 2);
     assert_eq!(state.world().block_at(outside), Some(BlockStateId::AIR));
@@ -148,7 +153,12 @@ fn night_hides_real_surface_food_from_player_sight_without_erasing_custody() {
     .unwrap();
     let floor = (-20..=8)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(2, y, 2)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(2, y, 2))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let patch = VoxelCoord::new(2, floor + 1, 2);
     let carried = validate_admit_player(&registries, &state, patch)
@@ -598,7 +608,10 @@ fn physical_roof_and_tree_trunk_block_daylight_but_not_adjacent_outdoors() {
         .flat_map(|x| (3..13).map(move |z| (x, z)))
         .find_map(|(x, z)| {
             let floor = (-20..=8).rev().find(|&y| {
-                state.world().block_at(VoxelCoord::new(x, y, z)) == Some(BLOCK_STATE_STONE)
+                state
+                    .world()
+                    .block_at(VoxelCoord::new(x, y, z))
+                    .is_some_and(crate::world::BlockStateId::is_natural_ground)
             })?;
             let at = VoxelCoord::new(x, floor + 1, z);
             (state.world().block_at(at) == Some(BlockStateId::AIR)

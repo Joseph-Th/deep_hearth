@@ -224,7 +224,12 @@ fn natural_districts_expose_all_four_materials_without_guaranteeing_any_one_at_s
                 record.position().y() - 1,
                 record.position().z(),
             );
-            assert_eq!(state.world().block_at(floor), Some(BLOCK_STATE_STONE));
+            assert!(
+                state
+                    .world()
+                    .block_at(floor)
+                    .is_some_and(BlockStateId::is_natural_ground)
+            );
             assert!(record.remaining_mass() > Mass::ZERO);
         }
         if current == 0 {

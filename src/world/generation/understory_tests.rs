@@ -212,7 +212,7 @@ fn natural_understory_is_player_gatherable_conserved_and_survives_save_replay() 
             position.y() - 1,
             position.z()
         )),
-        Some(BLOCK_STATE_STONE),
+        Some(crate::content::BLOCK_STATE_SOIL)
     );
     let total = calculate_matter_accounting(&state).unwrap().total();
     crate::logistics::relocate_player_for_test(&mut state, position);

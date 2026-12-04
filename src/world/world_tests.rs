@@ -843,9 +843,21 @@ fn generated_excavation_fixture() -> (
     .unwrap_or_else(|error| panic!("block excavation terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("block excavation terrain column has no solid surface"));
     let player_position = VoxelCoord::new(0, surface_y + 1, 0);
+    // This fixture exercises stone excavation, including the player's footing.
+    set_generated_block_for_test(
+        registries.world(),
+        &mut state,
+        VoxelCoord::new(0, surface_y, 0),
+        BLOCK_STATE_STONE,
+    );
     let eye_y = player_position.y() + 1;
     for x in 1..=4 {
         set_generated_block_for_test(
@@ -946,7 +958,12 @@ fn generated_targeting_player_at(x: i64, z: i64) -> (crate::registry::Registries
         .unwrap_or_else(|error| panic!("targeting terrain commit failed: {error}"));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(x, *y, z)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(x, *y, z))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("targeting terrain column has no solid surface"));
     let floor_y = surface_y + 1;
     validate_admit_player(&registries, &state, VoxelCoord::new(x, floor_y, z))
@@ -1248,6 +1265,83 @@ fn chunk_generation_preserves_active_excavation_world_revision_headroom() {
         Some(ChunkGenerationError::WorldRevisionExhausted)
     );
     assert_eq!(state, before);
+}
+
+#[test]
+fn excavating_generated_soil_recovers_its_own_finite_material() {
+    use crate::content::{BLOCK_STATE_SOIL, MATERIAL_SOIL};
+    use crate::logistics::relocate_player_for_test;
+
+    let (registries, mut state, pick, _) = generated_excavation_fixture();
+    let target = (0..16)
+        .flat_map(|x| (0..16).map(move |z| (x, z)))
+        .find_map(|(x, z)| {
+            let soil = VoxelCoord::new(x, generation::terrain_height(SEED, x, z), z);
+            let above = VoxelCoord::new(x, soil.y() + 1, z);
+            (state.world().block_at(soil) == Some(BLOCK_STATE_SOIL)
+                && state
+                    .world()
+                    .has_standing_clearance(registries.world(), above))
+            .then_some(soil)
+        })
+        .expect("generated terrain must have accessible physical soil");
+    relocate_player_for_test(
+        &mut state,
+        VoxelCoord::new(target.x(), target.y() + 1, target.z()),
+    );
+    let original = state
+        .world()
+        .represented_mass_at(registries.world(), target)
+        .unwrap();
+    assert_eq!(original, Mass::from_milligrams(1_450_000_000));
+    let before = calculate_matter_accounting(&state).unwrap().total();
+    let batch = Mass::from_milligrams(200_000);
+    let down = ViewDirection::new(0, -VIEW_DIRECTION_PARTS_PER_MILLION, 0).unwrap();
+    let work = validate_start_player_block_excavation(
+        &registries,
+        &state,
+        BlockExcavationRequest::new(down, MINING_METHOD_HAND_PICK, pick, batch),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    assert_eq!(work.target(), target);
+    let mut completion = None;
+    while state.control_tick() < work.completes_at() {
+        if let Some(result) = advance_control_tick(&registries, &mut state)
+            .unwrap()
+            .block_excavation()
+        {
+            completion = Some(result);
+        }
+    }
+    let receipt = completion.unwrap();
+    let BlockExcavationOutputReceipt::Carried { lot } = receipt.output() else {
+        panic!("small soil batch must fit carried custody");
+    };
+    let output = state.inventory().get_lot(lot).unwrap();
+    assert_eq!(
+        output.commodity(),
+        CommodityKey::new(MATERIAL_SOIL, FORM_CHIP)
+    );
+    assert_eq!(output.mass(), batch);
+    assert_eq!(
+        state
+            .world()
+            .represented_mass_at(registries.world(), target),
+        original.checked_sub(batch)
+    );
+    assert_eq!(state.world().block_at(target), Some(BLOCK_STATE_SOIL));
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), before);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap(),
+        state
+    );
 }
 
 #[test]
@@ -2527,7 +2621,12 @@ fn player_chunk_demand_requires_profile_then_generates_missing_neighborhood_once
     generate(&mut state, ChunkCoord::new(0, 0));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("demand terrain column has no solid surface"));
     validate_admit_player(&registries, &state, VoxelCoord::new(0, surface_y + 1, 0))
         .unwrap_or_else(|error| panic!("demand player admission failed: {error}"))
@@ -2570,7 +2669,12 @@ fn player_chunk_demand_commit_is_world_revision_bound() {
     generate(&mut state, ChunkCoord::new(0, 0));
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|y| state.world().block_at(VoxelCoord::new(0, *y, 0)) == Some(BLOCK_STATE_STONE))
+        .find(|y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, *y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap_or_else(|| panic!("stale-demand terrain column has no solid surface"));
     validate_admit_player(&registries, &state, VoxelCoord::new(0, surface_y + 1, 0))
         .unwrap_or_else(|error| panic!("stale-demand player admission failed: {error}"))

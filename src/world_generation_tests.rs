@@ -280,7 +280,12 @@ fn supported_loose_ground_matter_remains_available_after_generation_and_load() {
         validate_generate_chunk(&registries, &state, seed, chunk, BLOCK_STATE_STONE).unwrap();
     let floor_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| preview.chunk().block_at(VoxelCoord::new(5, y, 5)) == BLOCK_STATE_STONE)
+        .find(|&y| {
+            preview
+                .chunk()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_natural_ground()
+        })
         .unwrap();
     let at = VoxelCoord::new(5, floor_y + 1, 5);
     let amount = Mass::from_milligrams(250_000);
@@ -846,7 +851,12 @@ fn terrain_generation_preserves_completed_enclosure_on_supported_ground() {
     .unwrap();
     let floor_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| preview.chunk().block_at(VoxelCoord::new(5, y, 5)) == BLOCK_STATE_STONE)
+        .find(|&y| {
+            preview
+                .chunk()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_natural_ground()
+        })
         .unwrap();
     let at = VoxelCoord::new(5, floor_y + 1, 5);
     validate_admit_player(&registries, &state, VoxelCoord::new(6, 100, 5))
@@ -1466,7 +1476,12 @@ fn grounded_foundation_preserves_a_real_terrain_anchored_member() {
     .unwrap();
     let floor_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| preview.chunk().block_at(VoxelCoord::new(5, y, 5)) == BLOCK_STATE_STONE)
+        .find(|&y| {
+            preview
+                .chunk()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_natural_ground()
+        })
         .unwrap();
     let at = VoxelCoord::new(5, floor_y + 1, 5);
     let member = materialize_grounded_post_at(&registries, &mut state, at);
@@ -1548,7 +1563,7 @@ fn terrain_backed_wilderness_generation_selects_only_standable_opening_layout() 
             state
                 .world()
                 .block_at(VoxelCoord::new(horizontal.x(), y, horizontal.z()))
-                == Some(BLOCK_STATE_STONE)
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
         })
         .unwrap_or_else(|| panic!("terrain-backed wilderness spawn column has no solid surface"));
     let spawn = VoxelCoord::new(horizontal.x(), surface_y + 1, horizontal.z());
@@ -1632,7 +1647,12 @@ fn opening_generation_never_places_residents_inside_embodied_full_footprint_pane
     .unwrap();
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(8, y, 8)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(8, y, 8))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let spawn = VoxelCoord::new(8, surface_y + 1, 8);
     let layout = generated_opening_layout_matching(seed, spawn, |position| {
@@ -1686,7 +1706,12 @@ fn opening_generation_commit_rejects_construction_added_after_clearance_admissio
     .unwrap();
     let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(8, y, 8)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(8, y, 8))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let spawn = VoxelCoord::new(8, surface_y + 1, 8);
     let layout = generated_opening_layout_matching(seed, spawn, |position| {

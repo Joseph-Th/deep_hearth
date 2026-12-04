@@ -32,13 +32,25 @@ fn transplant_destination_rejects_clear_bare_rock_and_excavated_bedrock() {
     let x = 84;
     let z = 116;
     let floor_y = crate::world::generation::terrain_height(seed, x, z);
-    let floor = VoxelCoord::new(x, floor_y, z);
-    assert_eq!(state.world().block_at(floor), Some(BLOCK_STATE_STONE));
-    crate::world::set_generated_block_for_test(
-        registries.world(),
-        &mut state,
-        floor,
-        BlockStateId::AIR,
+    let top = VoxelCoord::new(x, floor_y, z);
+    let depth = state.world().rooting_soil_at(top).unwrap().depth();
+    for dy in 0..depth {
+        let soil = VoxelCoord::new(x, floor_y - dy, z);
+        assert_eq!(
+            state.world().block_at(soil),
+            Some(crate::content::BLOCK_STATE_SOIL)
+        );
+        crate::world::set_generated_block_for_test(
+            registries.world(),
+            &mut state,
+            soil,
+            BlockStateId::AIR,
+        );
+    }
+    let floor = VoxelCoord::new(x, floor_y - depth + 1, z);
+    assert_eq!(
+        state.world().block_at(VoxelCoord::new(x, floor.y() - 1, z)),
+        Some(BLOCK_STATE_STONE)
     );
     assert!(
         state

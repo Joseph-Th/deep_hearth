@@ -1170,11 +1170,14 @@ fn generated_outdoor_source() -> (Registries, AppState, FluidStoreId, VoxelCoord
                     let tip = VoxelCoord::new(x + 2, y, z);
                     let water = VoxelCoord::new(x + 1, y, z + 1);
                     if ![den, junction, tip, water].iter().all(|&position| {
-                        state.world().block_at(VoxelCoord::new(
-                            position.x(),
-                            position.y() - 1,
-                            position.z(),
-                        )) == Some(BLOCK_STATE_STONE)
+                        state
+                            .world()
+                            .block_at(VoxelCoord::new(
+                                position.x(),
+                                position.y() - 1,
+                                position.z(),
+                            ))
+                            .is_some_and(crate::world::BlockStateId::is_natural_ground)
                             && state
                                 .world()
                                 .has_standing_clearance(registries.world(), position)

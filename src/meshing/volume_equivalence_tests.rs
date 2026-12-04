@@ -38,7 +38,12 @@ fn shaped_volume_gather_matches_canonical_block_reads() {
     // A roof and an excavated hole force mixed sections and altered sky paths.
     let surface = (crate::world::WORLD_MIN_Y..crate::world::WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(1, y, 1)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(1, y, 1))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     for x in -2..=2 {
         for z in -2..=2 {

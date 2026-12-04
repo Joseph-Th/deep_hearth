@@ -267,13 +267,18 @@ full-cell opaque wall: player bodies and campfires may share its voxel, and
 finite light, sound, sight, and sky visibility retain their actual terrain
 and materialized-structure occlusion rules.
 
-Standard stone-terrain chunks may also generate one deterministic, seed-positioned living tree
-record when its natural surface has rootable soil cover and its two-cell trunk is free.
-Rooting cover is derived from terrain relief and habitat: steep rock has no cover,
-dry or stepped surfaces have thin cover, and moist level surfaces have deeper cover.
-The same site rule applies to natural generation, transplantation, trusted standing
-trees and terrain-top meshing; ore, excavated bedrock and built floors are not soil.
-Cover is a derived surface property, not separately represented soil matter.
+Standard stone-terrain chunks contain persistent weathered-soil blocks above bedrock.
+Seeded terrain relief and habitat resolve the horizon: steep rock has no soil,
+dry or stepped ground has one soil cell, and moist level ground has two. Temple
+structures and shallow ore exposures retain their actual material. Soil is a
+distinct material with density 1,450 kg/m³ and excavation resistance 2 MPa.
+Excavation transfers finite soil mass to loose soil, not stone or pottery clay.
+The renderer resolves exposed soil faces from the stored block state.
+A chunk may generate one deterministic, seed-positioned living tree when its
+actual floor is soil and its two-cell trunk is free. Natural shrubs, tubers and
+fungi also require soil; perennial regrowth and juvenile relocation inspect the
+remaining substrate. Exposed subsoil can support roots; bedrock, ore and built
+floors cannot. The whole-cell collision model is retained.
 The world owner persists these
 sorted roots in one X/Z/Y-ordered spatial index (serialized as canonical arrays with
 duplicate-strict loading). Local skylight and canopy queries bound both horizontal
@@ -289,10 +294,17 @@ of 4 kg/year for juveniles, 18 kg/year for saplings, 40 kg/year for pole trees
 and 22 kg/year approaching maturity, up to 1,600 kg dry wood. Species scale
 those rates with exact rational clocks: willow 1.5x, alder/birch 1.25x,
 oak 0.75x, pinyon 0.5x and juniper 0.4x; young pioneer trees use 1x.
-Stage boundaries retain exact sub-tick time in one common integer scale,
-so species-dependent growth never discards fractional time at phase transitions.
-Growth is derived from immutable identity and elapsed time, without per-tick
-updates, scheduled random checks or leaf-block churn.
+Site potential further scales biological time to 50%, 75% or 100% according to
+seed-derived habitat and the natural soil horizon at the planting elevation.
+Damp deep sites are favorable, damp thin and mixed deep sites moderate,
+and remaining sites poor. These are long-term authored potential factors,
+not a dynamic nutrient or soil-water balance. A transplant records accumulated
+effective quarter-ticks and starts accumulating at the destination rate.
+Trusted load reconstructs the growth checkpoints and felling receipts from
+the original seed and ordered transplant history. Stage boundaries retain
+exact sub-tick time in one common integer scale, so growth never discards
+fractional time at stage transitions or relocations. Growth remains analytic
+without per-tick tree updates or leaf-block churn.
 A biological year is 365 physical days.
 Seed-derived moisture and elevation create damp groves, mixed woodland and dry scrub.
 Living woodland includes alder/willow in damp groves, oak/birch in mixed woods,
@@ -318,13 +330,13 @@ reproduction and planting are not yet simulated. A bounded
 `validate_transplant_juvenile` capability relocates an existing natural sapling below 10 kg
 between two soil-supported, collision-free locations adjacent to the same living,
 grounded, motionless player with no active work or prepared strike. Transplanting preserves the complete tree's wood, original seed-derived identity,
-sprouting timestamp and growth clock, with one atomic world revision; it creates no new
+sprouting timestamp and accumulated biological growth, with one atomic world revision; it creates no new
 sapling, seed, log parcel or inventory item. Both admission and commit check local
 obstructions, including harvested-but-living perennial roots, actor position, time,
 combat and owner revisions. The surface root-position index makes that check
 local even when the surface retains many depleted historical parcels.
-No ordinary planting input, digging,
-nutrient response or timed uprooting work is modeled. The canopy radius
+No ordinary seed planting, nutrient response, root-volume model or timed
+uprooting work is modeled. The canopy radius
 attenuates direct skylight but does not create a leaf collision body. Overlapping
 crowns accumulate diffuse shade up to the full 15-level skylight scale.
 Attenuation remains strongest in the trunk's nearest ring, concealing adjacent

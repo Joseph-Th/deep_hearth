@@ -52,6 +52,7 @@ fn repair_parcel_footing_and_load_replay(
     registries: &crate::Registries,
     state: &mut AppState,
     floor: VoxelCoord,
+    substrate: crate::world::BlockStateId,
 ) -> AppState {
     let expected = crate::core::state::validate_loaded_state(registries, state).unwrap_err();
     assert!(matches!(
@@ -67,12 +68,7 @@ fn repair_parcel_footing_and_load_replay(
             .into_state(registries),
         Err(crate::persistence::LoadError::InvalidState(expected))
     );
-    crate::world::set_generated_block_for_test(
-        registries.world(),
-        state,
-        floor,
-        crate::content::BLOCK_STATE_STONE,
-    );
+    crate::world::set_generated_block_for_test(registries.world(), state, floor, substrate);
     assert_eq!(
         crate::core::state::validate_loaded_state(registries, state),
         Ok(())
@@ -152,6 +148,7 @@ fn undermined_generated_den_preserves_fresh_ration_until_scout_has_footing() {
         total
     );
 
+    let original_floor = state.world().block_at(den_floor).unwrap();
     set_generated_block_for_test(registries.world(), &mut state, den_floor, BlockStateId::AIR);
     assert!(
         !state
@@ -172,7 +169,8 @@ fn undermined_generated_den_preserves_fresh_ration_until_scout_has_footing() {
         calculate_matter_accounting(&state).unwrap().total(),
         unsupported_total
     );
-    let mut replay = repair_parcel_footing_and_load_replay(&registries, &mut state, den_floor);
+    let mut replay =
+        repair_parcel_footing_and_load_replay(&registries, &mut state, den_floor, original_floor);
     for actor in [&mut state, &mut replay] {
         advance_to_tick(&registries, actor, 585);
         assert_eq!(
@@ -235,6 +233,7 @@ fn undermined_generated_scout_cannot_consume_local_water_until_footing_returns()
         "a supported resident drinks its due 60 mL from the actual local vessel"
     );
     let floor = VoxelCoord::new(current.x(), current.y() - 1, current.z());
+    let original_floor = state.world().block_at(floor).unwrap();
     set_generated_block_for_test(registries.world(), &mut state, floor, BlockStateId::AIR);
     assert!(
         !state
@@ -258,7 +257,8 @@ fn undermined_generated_scout_cannot_consume_local_water_until_footing_returns()
         calculate_fluid_volume_accounting(&state).unwrap(),
         fluid_before
     );
-    let mut replay = repair_parcel_footing_and_load_replay(&registries, &mut state, floor);
+    let mut replay =
+        repair_parcel_footing_and_load_replay(&registries, &mut state, floor, original_floor);
     for actor in [&mut state, &mut replay] {
         advance_to_tick(&registries, actor, 985);
         assert_eq!(
@@ -320,6 +320,7 @@ fn undermined_generated_junction_cannot_fit_a_pry_tool_until_footing_returns() {
         "an actual grounded junction work visit starts the tool fitting"
     );
 
+    let original_floor = state.world().block_at(floor).unwrap();
     set_generated_block_for_test(registries.world(), &mut state, floor, BlockStateId::AIR);
     assert!(
         !state
@@ -338,7 +339,8 @@ fn undermined_generated_junction_cannot_fit_a_pry_tool_until_footing_returns() {
         calculate_matter_accounting(&state).unwrap().total(),
         matter_stranded
     );
-    let mut replay = repair_parcel_footing_and_load_replay(&registries, &mut state, floor);
+    let mut replay =
+        repair_parcel_footing_and_load_replay(&registries, &mut state, floor, original_floor);
     for actor in [&mut state, &mut replay] {
         advance_to_tick(&registries, actor, 190);
         assert!(colony(actor).pry_fitting.is_some());
@@ -781,6 +783,7 @@ fn unsupported_scout_retains_exact_stolen_cargo_until_its_real_return_edge_is_re
     assert_eq!(state.surface().get(parcel).unwrap().position(), junction);
 
     let floor = VoxelCoord::new(junction.x(), junction.y() - 1, junction.z());
+    let original_floor = state.world().block_at(floor).unwrap();
     set_generated_block_for_test(registries.world(), &mut state, floor, BlockStateId::AIR);
     // The test-only terrain mutation intentionally removes the stone's represented
     // mass. Compare the same physical world while the floor stays excavated.
@@ -793,7 +796,8 @@ fn unsupported_scout_retains_exact_stolen_cargo_until_its_real_return_edge_is_re
         calculate_matter_accounting(&state).unwrap().total(),
         matter_without_floor
     );
-    let mut replay = repair_parcel_footing_and_load_replay(&registries, &mut state, floor);
+    let mut replay =
+        repair_parcel_footing_and_load_replay(&registries, &mut state, floor, original_floor);
     advance_to_tick(&registries, &mut state, 200);
     advance_to_tick(&registries, &mut replay, 200);
     assert_eq!(replay, state);
@@ -873,6 +877,7 @@ fn undermined_generated_den_cannot_discard_food_across_an_unwalkable_exit() {
         "ordinary den care should discard the real inedible parcel over its clear exit"
     );
 
+    let original_floor = state.world().block_at(den_floor).unwrap();
     set_generated_block_for_test(registries.world(), &mut state, den_floor, BlockStateId::AIR);
     assert!(
         !state
@@ -891,7 +896,8 @@ fn undermined_generated_den_cannot_discard_food_across_an_unwalkable_exit() {
         calculate_matter_accounting(&state).unwrap().total(),
         stranded_mass
     );
-    let mut replay = repair_parcel_footing_and_load_replay(&registries, &mut state, den_floor);
+    let mut replay =
+        repair_parcel_footing_and_load_replay(&registries, &mut state, den_floor, original_floor);
     for actor in [&mut state, &mut replay] {
         advance_to_tick(&registries, actor, 585);
     }
@@ -940,7 +946,12 @@ fn generated_night_conceals_residents_until_finite_light_restores_sight() {
     // authored route fixture cannot supply generated-world light semantics.
     let floor = (-20..=8)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(2, y, 2)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(2, y, 2))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let den = VoxelCoord::new(2, floor + 1, 2);
     assert_eq!(state.world().block_at(den), Some(BlockStateId::AIR));
@@ -1295,7 +1306,12 @@ fn scout_event_at_dusk_does_not_use_the_previous_ticks_daylight() {
     .unwrap();
     let floor_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
         .rev()
-        .find(|&y| state.world().block_at(VoxelCoord::new(6, y, 6)) == Some(BLOCK_STATE_STONE))
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(6, y, 6))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
         .unwrap();
     let standing_y = floor_y + 1;
     let den = VoxelCoord::new(6, standing_y, 6);
@@ -1594,7 +1610,7 @@ fn opaque_terrain_conceals_a_close_scout_until_line_of_sight_is_cleared() {
             state
                 .world()
                 .block_at(VoxelCoord::new(anchor.x(), y, anchor.z()))
-                == Some(BLOCK_STATE_STONE)
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
         })
         .expect("generated stone floor exists");
     let spawn = VoxelCoord::new(anchor.x(), surface_y + 1, anchor.z());
@@ -1699,7 +1715,7 @@ fn opaque_wall_hides_a_moving_scout_event_without_blocking_its_actual_route() {
             state
                 .world()
                 .block_at(VoxelCoord::new(anchor.x(), y, anchor.z()))
-                == Some(BLOCK_STATE_STONE)
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
         })
         .unwrap();
     let spawn = VoxelCoord::new(anchor.x(), surface_y + 1, anchor.z());
@@ -1832,7 +1848,7 @@ fn a_diagonal_scout_sighting_does_not_peek_through_an_opaque_corner() {
             state
                 .world()
                 .block_at(VoxelCoord::new(anchor.x(), y, anchor.z()))
-                == Some(BLOCK_STATE_STONE)
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
         })
         .unwrap();
     let spawn = VoxelCoord::new(anchor.x(), surface_y + 1, anchor.z());
@@ -2032,7 +2048,7 @@ fn terrain_scout_waits_for_floor_and_head_clearance_and_resumes_after_repair() {
                 state
                     .world()
                     .block_at(VoxelCoord::new(horizontal.x(), y, horizontal.z()))
-                    == Some(BLOCK_STATE_STONE)
+                    .is_some_and(crate::world::BlockStateId::is_natural_ground)
             })
             .unwrap_or_else(|| panic!("patrol terrain surface missing"));
         let spawn = VoxelCoord::new(horizontal.x(), surface_y + 1, horizontal.z());

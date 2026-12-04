@@ -374,7 +374,11 @@ fn trunk_bounds_queries_find_exact_cells_and_stop_after_felling() {
 #[test]
 fn woodland_growth_is_lazy_deterministic_bounded_and_not_control_rate() {
     let root = VoxelCoord::new(12, 1, 12);
-    let tree = TreeRecord::new(root, Mass::from_milligrams(300_000));
+    let tree = TreeRecord::new(
+        root,
+        Mass::from_milligrams(300_000),
+        trees::SiteGrowth::Favorable,
+    );
     assert_eq!(tree.wood_at(SimulationTick::ZERO), tree.initial_wood());
     assert_eq!(
         tree.wood_at(SimulationTick::new(BIOLOGICAL_YEAR_TICKS)),
@@ -401,7 +405,11 @@ fn woodland_growth_is_lazy_deterministic_bounded_and_not_control_rate() {
 #[test]
 fn woodland_stage_growth_crosses_thresholds_continuously_and_slows_with_maturity() {
     let origin = VoxelCoord::new(1, 2, 3);
-    let sapling = TreeRecord::new(origin, Mass::from_milligrams(8_000_000));
+    let sapling = TreeRecord::new(
+        origin,
+        Mass::from_milligrams(8_000_000),
+        trees::SiteGrowth::Favorable,
+    );
     assert_eq!(
         sapling.wood_at(SimulationTick::new(BIOLOGICAL_YEAR_TICKS)),
         Mass::from_milligrams(19_000_000)
@@ -410,13 +418,21 @@ fn woodland_stage_growth_crosses_thresholds_continuously_and_slows_with_maturity
         sapling.canopy_radius_voxels(SimulationTick::new(BIOLOGICAL_YEAR_TICKS)),
         1
     );
-    let pole = TreeRecord::new(origin, Mass::from_milligrams(300_000_000));
+    let pole = TreeRecord::new(
+        origin,
+        Mass::from_milligrams(300_000_000),
+        trees::SiteGrowth::Favorable,
+    );
     assert_eq!(pole.species(), TreeSpecies::Oak);
     assert_eq!(
         pole.wood_at(SimulationTick::new(BIOLOGICAL_YEAR_TICKS)),
         Mass::from_milligrams(330_000_000)
     );
-    let near_mature = TreeRecord::new(origin, Mass::from_milligrams(599_999_999));
+    let near_mature = TreeRecord::new(
+        origin,
+        Mass::from_milligrams(599_999_999),
+        trees::SiteGrowth::Favorable,
+    );
     assert_eq!(near_mature.species(), TreeSpecies::Alder);
     let at = SimulationTick::new(BIOLOGICAL_YEAR_TICKS);
     assert!(near_mature.wood_at(at).milligrams() >= 627_499_980);
@@ -447,7 +463,11 @@ fn woodland_stage_growth_crosses_thresholds_continuously_and_slows_with_maturity
 
 #[test]
 fn woodland_stage_transition_preserves_fractional_tick_growth_in_the_next_stage() {
-    let sapling = TreeRecord::new(VoxelCoord::new(1, 2, 3), Mass::from_milligrams(8_000_000));
+    let sapling = TreeRecord::new(
+        VoxelCoord::new(1, 2, 3),
+        Mass::from_milligrams(8_000_000),
+        trees::SiteGrowth::Favorable,
+    );
     // Juvenile: 2 kg / 4 kg per year = half a year.
     // Sapling: 140 kg / 18 kg per year = 7 + 7/9 years.
     // The pole phase therefore starts one third of a tick into its
@@ -725,7 +745,11 @@ fn trusted_load_rejects_malformed_tree_mass_and_unsupported_roots() {
 
 #[test]
 fn juvenile_wood_growth_crosses_stage_exactly_and_saturates_at_max_clock() {
-    let tree = trees::TreeRecord::new(VoxelCoord::new(0, 1, 0), Mass::from_milligrams(8_000_000));
+    let tree = trees::TreeRecord::new(
+        VoxelCoord::new(0, 1, 0),
+        Mass::from_milligrams(8_000_000),
+        trees::SiteGrowth::Favorable,
+    );
     let quarter_year = BIOLOGICAL_YEAR_TICKS / 4;
     for (tick, expected) in [
         (0, 8_000_000),

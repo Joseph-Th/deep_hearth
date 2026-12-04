@@ -32,7 +32,10 @@ fn generated_plant() -> (Registries, AppState, crate::surface::SurfaceResourceId
         .find(|y| {
             state.world().block_at(VoxelCoord::new(0, *y, 0))
                 == Some(crate::world::BlockStateId::AIR)
-                && state.world().block_at(VoxelCoord::new(0, *y - 1, 0)) == Some(BLOCK_STATE_STONE)
+                && state
+                    .world()
+                    .block_at(VoxelCoord::new(0, *y - 1, 0))
+                    .is_some_and(crate::world::BlockStateId::is_natural_ground)
         })
         .unwrap();
     validate_admit_player(&registries, &state, VoxelCoord::new(0, spawn_y, 0))
