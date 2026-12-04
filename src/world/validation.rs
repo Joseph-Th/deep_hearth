@@ -8,7 +8,7 @@ use super::{
 };
 
 mod error;
-mod soil_history;
+pub(super) mod soil_history;
 mod water_history;
 mod woodland;
 

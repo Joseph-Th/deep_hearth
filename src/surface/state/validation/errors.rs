@@ -16,6 +16,9 @@ use super::super::SurfaceResourceId;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SurfaceResourceValidationError {
     InvalidLocationIndex,
+    InvalidDecompositionHistory {
+        resource: SurfaceResourceId,
+    },
     InvalidPerennialBudget {
         resource: SurfaceResourceId,
     },
@@ -172,6 +175,11 @@ impl Display for SurfaceResourceValidationError {
                 previous.value(),
                 chunk.x(),
                 chunk.z()
+            ),
+            Self::InvalidDecompositionHistory { resource } => write!(
+                formatter,
+                "organic decomposition history for surface resource {} does not conserve its substrate or biomass",
+                resource.value()
             ),
             Self::InvalidLocationIndex => formatter.write_str(
                 "surface resource position index does not match available parcel custody",
@@ -361,6 +369,7 @@ impl Error for SurfaceResourceValidationError {
             Self::InvalidPhaseState { error, .. } => Some(error),
             Self::InvalidParticleSizeState { error, .. } => Some(error),
             Self::InvalidLocationIndex
+            | Self::InvalidDecompositionHistory { .. }
             | Self::InvalidPerennialBudget { .. }
             | Self::PerennialSiteNotGenerated { .. }
             | Self::PerennialRequiresSoil { .. }

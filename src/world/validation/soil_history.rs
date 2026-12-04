@@ -12,7 +12,7 @@ use super::super::trees::root_soil_fraction;
 use super::super::{BlockStateId, TreeRecord, WorldRegistry, WorldState};
 use super::WorldValidationError;
 
-pub(super) struct SoilHistory<'a> {
+pub(in crate::world) struct SoilHistory<'a> {
     full: Mass,
     cuts: BTreeMap<VoxelCoord, Vec<&'a SoilCutRecord>>,
 }
@@ -26,7 +26,7 @@ fn floor(root: VoxelCoord) -> Option<VoxelCoord> {
 }
 
 impl<'a> SoilHistory<'a> {
-    pub(super) fn validate(
+    pub(in crate::world) fn validate(
         registry: &WorldRegistry,
         state: &'a WorldState,
     ) -> Result<Self, WorldValidationError> {
@@ -77,7 +77,7 @@ impl<'a> SoilHistory<'a> {
     /// Excavation is monotone: recover the represented soil mass before
     /// a historical cut even if that cell is now air. Unknown or rock cells
     /// without a soil removal record remain nonconductive.
-    pub(super) fn historical_resistance(
+    pub(in crate::world) fn historical_resistance(
         &self,
         registry: &WorldRegistry,
         state: &WorldState,

@@ -182,7 +182,7 @@ const FACES: [(i64, i64, i64); 6] = [
 /// Resistance is an integer path cost relative to one full soil cell.
 /// Tiny remnants do not become infinite-capacity conduits just because
 /// collision geometry still represents their occupied cell.
-fn soil_step_cost(
+pub(in crate::world) fn soil_step_cost(
     registry: &WorldRegistry,
     world: &WorldState,
     full: Mass,
@@ -209,6 +209,7 @@ fn admit_soil_step(
     queue: &mut SoilFront,
     cell: VoxelCoord,
     previous: u8,
+    max_distance: u8,
     step_cost: &impl Fn(VoxelCoord) -> Option<u8>,
 ) {
     // Every traversable cell costs at least one. Skip a redundant terrain
@@ -222,9 +223,7 @@ fn admit_soil_step(
     let Some(cost) = step_cost(cell).and_then(|step| previous.checked_add(step)) else {
         return;
     };
-    if u64::from(cost) > BASIN_ROOT_REACH_VOXELS
-        || distances.get(&cell).is_some_and(|&old| old <= cost)
-    {
+    if cost > max_distance || distances.get(&cell).is_some_and(|&old| old <= cost) {
         return;
     }
     distances.insert(cell, cost);
@@ -235,26 +234,64 @@ fn connected_soil(
     basin: VoxelCoord,
     step_cost: &impl Fn(VoxelCoord) -> Option<u8>,
 ) -> SoilDistances {
+    // Water contacts the floor and four banks, never the air above it.
+    let contacts = FACES
+        .into_iter()
+        .filter(|&(_, dy, _)| dy <= 0)
+        .filter_map(|(dx, dy, dz)| offset(basin, dx, dy, dz));
+    walk_connected_soil(
+        contacts,
+        basin.y().saturating_sub(1),
+        BASIN_ROOT_REACH_VOXELS as u8,
+        step_cost,
+    )
+}
+
+/// Fungi extend a bounded network from their actual root floor, not from
+/// every neighboring air or rock cell. This reuses the hydraulic path cost
+/// and face-connected traversal rather than inventing a second soil model.
+pub(in crate::world) fn rooted_soil_footprint(
+    root: VoxelCoord,
+    reach: u8,
+    step_cost: &impl Fn(VoxelCoord) -> Option<u8>,
+) -> BTreeMap<VoxelCoord, u8> {
+    walk_connected_soil(
+        offset(root, 0, -1, 0),
+        root.y().saturating_sub(1),
+        reach,
+        step_cost,
+    )
+}
+
+fn walk_connected_soil(
+    contacts: impl IntoIterator<Item = VoxelCoord>,
+    floor_y: i64,
+    max_distance: u8,
+    step_cost: &impl Fn(VoxelCoord) -> Option<u8>,
+) -> SoilDistances {
     let mut distances = BTreeMap::new();
     let mut queue = BinaryHeap::new();
-    // Water contacts the floor and four banks, never the air above it.
-    for (dx, dy, dz) in FACES.into_iter().filter(|&(_, dy, _)| dy <= 0) {
-        if let Some(cell) = offset(basin, dx, dy, dz) {
-            admit_soil_step(&mut distances, &mut queue, cell, 0, step_cost);
-        }
+    for cell in contacts {
+        admit_soil_step(&mut distances, &mut queue, cell, 0, max_distance, step_cost);
     }
     // A longer intact route may conduct better than a short excavated one.
     while let Some(Reverse((distance, cell))) = queue.pop() {
-        if u64::from(distance) >= BASIN_ROOT_REACH_VOXELS || distances.get(&cell) != Some(&distance)
-        {
+        if distance >= max_distance || distances.get(&cell) != Some(&distance) {
             continue;
         }
         for (dx, dy, dz) in FACES {
             let Some(next) = offset(cell, dx, dy, dz) else {
                 continue;
             };
-            if next.y().abs_diff(basin.y().saturating_sub(1)) <= BASIN_ROOT_VERTICAL_REACH_VOXELS {
-                admit_soil_step(&mut distances, &mut queue, next, distance, step_cost);
+            if next.y().abs_diff(floor_y) <= BASIN_ROOT_VERTICAL_REACH_VOXELS {
+                admit_soil_step(
+                    &mut distances,
+                    &mut queue,
+                    next,
+                    distance,
+                    max_distance,
+                    step_cost,
+                );
             }
         }
     }

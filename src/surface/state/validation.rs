@@ -114,6 +114,13 @@ fn validate_perennial_budget(
             || record.created_at() != SimulationTick::ZERO
             || original == 0
             || expected_total != Some(record.initial_mass().milligrams())
+            || (record.commodity().material() != crate::content::MATERIAL_EDIBLE_FUNGI
+                && !plant.assimilated.is_zero())
+            || u128::from(plant.harvested.milligrams())
+                + u128::from(plant.root_reserve.milligrams())
+                + u128::from(record.remaining_mass().milligrams())
+                != u128::from(record.initial_mass().milligrams())
+                    + u128::from(plant.assimilated.milligrams())
             || plant.root_reserve > record.initial_mass()
             || record.remaining_mass().milligrams() > original
             || record
@@ -394,6 +401,7 @@ pub(crate) fn validate_loaded_surface_resources(
         }
         validate_surface_resource_physical_position(registries, app, record, None)?;
     }
+    super::decomposition::validate_decomposition_history(registries, app)?;
     if !state.has_valid_derived_indexes() {
         return Err(SurfaceResourceValidationError::InvalidLocationIndex);
     }

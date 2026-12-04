@@ -1,5 +1,6 @@
 //! Persistent block-world definitions, compact chunk storage, generation, and trusted-load validation.
 
+mod decomposition;
 mod definitions;
 mod excavation;
 mod felling;
@@ -19,6 +20,10 @@ mod validation;
 mod weather;
 mod woodland_water;
 
+pub(crate) use decomposition::{
+    DECOMPOSITION_TICKS, OrganicDecayReceipt, apply_natural_decomposition_cycle, is_natural_wood,
+    validate_decay_path_history,
+};
 pub(crate) use definitions::mixed_full_cube_mass;
 pub use definitions::{
     BlockCollisionShape, BlockDefinition, BlockDefinitionId, BlockExcavationDefinition,

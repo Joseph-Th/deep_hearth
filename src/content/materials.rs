@@ -43,6 +43,8 @@ pub const MATERIAL_WILD_TUBERS: MaterialId = MaterialId::new(27);
 pub const MATERIAL_EDIBLE_FUNGI: MaterialId = MaterialId::new(28);
 /// Weathered mineral soil including its pore space, distinct from clay feedstock or bedrock.
 pub const MATERIAL_SOIL: MaterialId = MaterialId::new(29);
+/// Decomposed organic residue, physically distinct from mineral soil.
+pub const MATERIAL_HUMUS: MaterialId = MaterialId::new(30);
 pub(crate) const COPPER_MELTING_POINT: Temperature = Temperature::from_millikelvin(1_357_770);
 pub(crate) const IRON_MELTING_POINT: Temperature = Temperature::from_millikelvin(1_811_000);
 pub(crate) const TIN_MELTING_POINT: Temperature = Temperature::from_millikelvin(505_080);
@@ -479,6 +481,11 @@ fn register_materials(registry: &mut MaterialRegistry) {
             "weathered soil",
             MaterialProperties::new(1_450, ThermalProperties::new(900, None), None),
         ),
+        MaterialDefinition::new(
+            MATERIAL_HUMUS,
+            "organic humus",
+            MaterialProperties::new(500, ThermalProperties::new(1_500, None), None),
+        ),
     ] {
         registry.register_material(definition);
     }
@@ -736,6 +743,10 @@ fn register_commodities(registry: &mut MaterialRegistry) {
         (CommodityKey::new(MATERIAL_STONE, FORM_LUMP), "stone"),
         (CommodityKey::new(MATERIAL_SOIL, FORM_BLOCK), "in-situ soil"),
         (CommodityKey::new(MATERIAL_SOIL, FORM_CHIP), "loose soil"),
+        (
+            CommodityKey::new(MATERIAL_HUMUS, FORM_CHIP),
+            "organic humus",
+        ),
         (CommodityKey::new(MATERIAL_FLINT, FORM_LUMP), "flint nodule"),
         (
             CommodityKey::new(MATERIAL_FLINT, FORM_TOOL),

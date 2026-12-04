@@ -144,11 +144,11 @@ fn seed_progression_corridor(registries: &Registries, state: &mut AppState) {
         );
     }
     for x in WORKSHOP.x()..=CORRIDOR_MAX_X {
-        assert_eq!(
+        assert!(
             state
                 .world()
-                .block_at(VoxelCoord::new(x, PROGRESSION_CORRIDOR_Y - 1, WORKSHOP.z(),)),
-            Some(BLOCK_STATE_STONE),
+                .block_at(VoxelCoord::new(x, PROGRESSION_CORRIDOR_Y - 1, WORKSHOP.z()))
+                .is_some_and(BlockStateId::is_natural_ground),
             "exact-local progression terrain seed must support every corridor voxel"
         );
         assert_eq!(

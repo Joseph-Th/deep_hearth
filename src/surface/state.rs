@@ -49,6 +49,8 @@ pub(crate) struct PerennialForage {
     pub(crate) root_reserve: Mass,
     pub(crate) original_fruit: Mass,
     pub(crate) ripened_at: SimulationTick,
+    pub(crate) harvested: Mass,
+    pub(crate) assimilated: Mass,
 }
 
 /// Exact physical/provenance parcel retained while finite loose matter is in surface custody.
@@ -113,6 +115,8 @@ impl SurfaceResourceRecord {
             root_reserve: perennial_reserve,
             original_fruit: visible,
             ripened_at: created_at,
+            harvested: Mass::ZERO,
+            assimilated: Mass::ZERO,
         });
         Self {
             id,
@@ -256,6 +260,8 @@ pub struct SurfaceResourceState {
     next_resource_id: u32,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_btree_map_no_duplicates")]
     resources: BTreeMap<SurfaceResourceId, SurfaceResourceRecord>,
+    /// Exact wood-to-mycelium and humus transfer history.
+    decomposition: Vec<crate::world::OrganicDecayReceipt>,
     /// Rebuilt from persisted resource keys after decoding; never independent custody.
     #[serde(skip)]
     available_by_position: BTreeMap<VoxelCoord, BTreeSet<SurfaceResourceId>>,
@@ -294,12 +300,14 @@ where
         revision: u64,
         next_resource_id: u32,
         resources: &'state BTreeMap<SurfaceResourceId, SurfaceResourceRecord>,
+        decomposition: &'state [crate::world::OrganicDecayReceipt],
     }
 
     PersistentSurfaceResourceState {
         revision: state.revision,
         next_resource_id: state.next_resource_id,
         resources: &state.resources,
+        decomposition: &state.decomposition,
     }
     .serialize(serializer)
 }
@@ -312,6 +320,7 @@ impl SurfaceResourceState {
             revision: self.revision,
             next_resource_id: self.next_resource_id,
             resources: self.resources.clone(),
+            decomposition: self.decomposition.clone(),
             available_by_position: self.available_by_position.clone(),
             perennial_ids: self.perennial_ids.clone(),
             perennial_records: self.perennial_records.clone(),
@@ -325,6 +334,7 @@ impl SurfaceResourceState {
             revision: 0,
             next_resource_id: 1,
             resources: BTreeMap::new(),
+            decomposition: Vec::new(),
             available_by_position: BTreeMap::new(),
             perennial_ids: BTreeSet::new(),
             perennial_records: Vec::new(),
@@ -623,6 +633,16 @@ impl SurfaceResourceState {
         next_revision: u64,
     ) {
         assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        self.remove_surface_mass(resource, gathered, gathered_at);
+        self.revision = next_revision;
+    }
+
+    fn remove_surface_mass(
+        &mut self,
+        resource: SurfaceResourceId,
+        gathered: Mass,
+        gathered_at: SimulationTick,
+    ) {
         let (position_to_release, updated_rooted) = {
             let record = self.resources.get_mut(&resource).unwrap_or_else(|| {
                 panic!("validated surface resource disappeared without revision change")
@@ -636,6 +656,12 @@ impl SurfaceResourceState {
                 .checked_sub(gathered)
                 .unwrap_or_else(|| panic!("surface gathering exceeded remaining resource mass"));
             record.remaining_mass = remaining;
+            if let Some(plant) = &mut record.perennial {
+                plant.harvested = plant
+                    .harvested
+                    .checked_add(gathered)
+                    .expect("bounded perennial lifetime harvest");
+            }
             let mut position_to_release = None;
             if remaining.is_zero() {
                 record.lifecycle = SurfaceResourceLifecycle::Depleted;
@@ -660,7 +686,6 @@ impl SurfaceResourceState {
         {
             *entry = updated;
         }
-        self.revision = next_revision;
     }
 
     /// Conserved field senescence and fruit ripening under one surface revision.
@@ -729,6 +754,58 @@ impl SurfaceResourceState {
         self.revision = next_revision;
     }
 
+    pub(crate) fn decomposition_receipts(&self) -> &[crate::world::OrganicDecayReceipt] {
+        &self.decomposition
+    }
+
+    /// Creation has already installed the matching humus parcels in this
+    /// slow transaction. Settle every donor and the corresponding living
+    /// root reserve in one further revision, preserving surface indexes.
+    pub(crate) fn apply_organic_decay(
+        &mut self,
+        receipts: Vec<crate::world::OrganicDecayReceipt>,
+        next_revision: u64,
+    ) {
+        assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        assert!(!receipts.is_empty());
+        let mut changes = Vec::with_capacity(receipts.len());
+        for receipt in &receipts {
+            assert_eq!(
+                self.resources
+                    .get(&receipt.wood)
+                    .expect("planned donor")
+                    .remaining_mass,
+                receipt.wood_before
+            );
+            self.remove_surface_mass(receipt.wood, receipt.decomposed, receipt.at);
+            let fungus = self
+                .resources
+                .get(&receipt.fungus)
+                .expect("planned living mycelium");
+            let mut plant = fungus.perennial.expect("planned perennial");
+            assert_eq!(plant.root_reserve, receipt.root_before);
+            assert_eq!(fungus.remaining_mass, receipt.fruit_before);
+            let assimilated = receipt.assimilated();
+            plant.root_reserve = plant
+                .root_reserve
+                .checked_add(assimilated)
+                .expect("planned biomass headroom");
+            plant.assimilated = plant
+                .assimilated
+                .checked_add(assimilated)
+                .expect("bounded lifetime assimilation");
+            changes.push((
+                receipt.fungus,
+                plant,
+                fungus.remaining_mass,
+                fungus.lifecycle,
+                fungus.depleted_at,
+            ));
+        }
+        self.apply_perennial_cycle(changes, next_revision);
+        self.decomposition.extend(receipts);
+    }
+
     /// The single-sweep cursor above requires the changes to arrive in the same
     /// ascending id order as the derived rooted view.
     fn assert_ascending_id_order(
@@ -760,6 +837,7 @@ impl SurfaceResourceState {
     }
 }
 
+mod decomposition;
 pub(super) mod validation;
 
 pub use validation::SurfaceResourceValidationError;

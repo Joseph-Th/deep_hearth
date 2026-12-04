@@ -390,6 +390,9 @@ fn advance_simulation_tick_unstaged(
     // Woodland shares the post-forage finite water balance. Daily uptake is
     // optional and never consumes revision space reserved for admitted work.
     crate::world::apply_natural_woodland_water_cycle(registries, state, next_tick);
+    // Organic substrate settlement follows crop/water allocation. Replenished
+    // mycelium can fruit on a later front, not retroactively on this one.
+    crate::world::apply_natural_decomposition_cycle(registries, state, next_tick);
     let (kobold_scout, kobold_alarm_pulses) = apply_kobold_scout_tick(registries, state, next_tick);
     if player_dead_after_tick {
         // Raised weapons cannot survive a fatal survival transition or grant a charged respawn hit.
