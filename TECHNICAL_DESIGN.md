@@ -342,9 +342,33 @@ microliter actually withdrawn buys one million effective sixteenth-ticks
 of growth credit, an authored coefficient rather than plant physiology.
 Water stays in finite root-zone liquid custody, not wood mass; subsequent
 discharge uses the shared fluid owner. Without water or spare owner revision
-capacity, trees retain ordinary dry growth. Both owners settle one batch
+capacity, trees retain ordinary dry growth subject to accumulated hydric stress. Both owners settle one batch
 under their own revision. Baseline growth remains analytic across
 undiscovered terrain; daily bonuses accrue only in generated woodland.
+A monthly hydric observation follows actual water and mineral allocation,
+before mortality, recruitment and the next light sample. Only trees that
+have demonstrated sufficient delivered spring saturation become reliant on
+that represented supply; a tree without such evidence retains its dry-site
+baseline. Delivered saturation uses the same finite surface and soil liquid
+and weighted soil paths as the growth-water survey, excluding liquid already
+in root-zone custody. A connected empty basin delivers zero. Losing the path
+does not reset established reliance, and transplanting retains accumulated
+stress. Authored species thresholds on the delivered saturation scale are
+300,000 ppm for willow, 250,000 for alder, 180,000 for birch, 140,000 for oak,
+60,000 for pioneer, 50,000 for pinyon and 40,000 for juniper. Summer demand
+is 150% of the threshold; winter evergreen demand is 50%, while dormant
+deciduous trees neither accumulate nor relieve stress. A deficient active
+month adds one stress unit, or two below a quarter of demand. Sufficient
+delivery recovers two units, down to zero. The integer stress scale is
+bounded at eight: each unit reduces subsequent light-weighted biological
+productivity by one eighth, including funded growth ceilings, and stress
+above two prevents recruitment. At eight units the tree is eligible for
+drought mortality in the same monthly settlement; ordinary custody and
+work reservations can defer removal. Recovery is prospective and does not
+restore missing biomass. Observations only change future growth, reserve
+one world revision per nonempty front, and skip active chopping. No water
+is withdrawn merely for an observation. This is a spring-dependent stress
+approximation, not a whole-landscape soil-water or transpiration budget.
 Monthly mineral uptake adds a second funded contribution to woodland growth.
 Living trees in connected soil can process a real loose humus parcel at least
 30 days old. One percent of the processed mass is the authored available
@@ -365,12 +389,13 @@ both standing and felled wood, preserving net initial-system matter. Both
 surface revisions, the residue IDs and one world revision are reserved
 before mutation; monthly uptake follows daily water and organic decay.
 Trusted load reconstructs seed growth, cuts, transplants and interleaved
-water, nutrient and light transitions (in that order at equal ticks), and
+water, nutrient, hydric and light transitions (in that order at equal ticks), and
 verifies actual humus losses, residue identities and spring-owned withdrawal
 totals. Light receipts identify the sampled crown, blocked column bitmask
 and contributing neighbor identities, residences, radii and leaf habit.
 Replay checks the neighbor trees' actual historical growth and residence,
 calendar exposure arithmetic, chronology and resulting growth checkpoints.
+Hydric receipts record the biological identity, root, observed spring identity, available and delivered saturation and the resulting stress state. Replay checks the seasonal/species transition, historical soil-path upper bound, spring creation date and location, chronology and exact growth state. Historical saturation is retained observation evidence, not a complete replay of intervening fluid transfers.
 The overhead obstruction mask is retained observation evidence; the world
 does not reconstruct every historical structural roof or unknown column.
 Stage boundaries retain fractional time in one integer scale, including
@@ -381,7 +406,7 @@ physiology, elemental chemistry or distributed soil nutrient transport.
 Woodland population fronts follow funded growth. Every 30 days, a tree with
 at most ten percent of its root-floor soil remaining for at least one
 90-day season can die; any intervening soil change or transplant restarts
-that conservative stress interval. Senescence uses species-specific authored
+that conservative stress interval. Severe hydric stress also admits drought mortality. Senescence uses species-specific authored
 lifetimes (70–300 calendar years, varied deterministically by ±10%) and an
 approximate initial age of one year per 20 kg of seeded wood. A natural death
 removes the two-cell trunk and canopy, transfers its exact existing wood into

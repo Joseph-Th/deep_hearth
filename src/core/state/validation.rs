@@ -176,6 +176,8 @@ fn validate_tree_integrations(
         .map_err(StateValidationError::World)?;
     crate::world::validate_woodland_population_custody(state)
         .map_err(StateValidationError::World)?;
+    crate::world::validate_woodland_hydric_observations(state)
+        .map_err(StateValidationError::World)?;
     crate::world::validate_woodland_light_observations(registries, state)
         .map_err(StateValidationError::World)?;
     for cut in state.world().soil_cuts() {

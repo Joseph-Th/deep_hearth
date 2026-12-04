@@ -10,6 +10,7 @@ use super::super::forage_cycle::moisture::{
     rooted_soil_footprint,
 };
 use super::super::trees::{TreeIdentity, WOODLAND_WATER_TICKS};
+use super::super::woodland_drought::HydricReceipt;
 use super::super::woodland_light::TreeLightReceipt;
 use super::super::woodland_nutrients::{
     NUTRIENT_REACH, WOODLAND_NUTRIENT_TICKS, WoodlandNutrientReceipt, nutrient_path_ppm,
@@ -23,6 +24,7 @@ use super::soil_history::SoilHistory;
 enum PaidGrowth<'a> {
     Water(&'a WoodlandWaterReceipt),
     Nutrient(&'a WoodlandNutrientReceipt),
+    Hydric(&'a HydricReceipt),
     Light(&'a TreeLightReceipt),
 }
 
@@ -31,7 +33,8 @@ impl PaidGrowth<'_> {
         match self {
             Self::Water(receipt) => (receipt.at, 0),
             Self::Nutrient(receipt) => (receipt.at, 1),
-            Self::Light(receipt) => (receipt.at, 2),
+            Self::Hydric(receipt) => (receipt.at, 2),
+            Self::Light(receipt) => (receipt.at, 3),
         }
     }
 
@@ -41,6 +44,7 @@ impl PaidGrowth<'_> {
                 origin: receipt.origin,
             },
             Self::Nutrient(receipt) => receipt.error(),
+            Self::Hydric(receipt) => receipt.error(),
             Self::Light(receipt) => receipt.error(),
         }
     }
@@ -75,6 +79,7 @@ impl PaidGrowth<'_> {
                 tree.with_nutrient_uptake(receipt.at, receipt.minerals)
                     .ok_or(error)
             }
+            Self::Hydric(receipt) => receipt.replay(tree),
             Self::Light(receipt) => receipt.replay(tree),
         }
     }
@@ -149,6 +154,7 @@ impl<'a> GrowthHistory<'a> {
             previous = Some(order);
         }
         audit_nutrients(registry, state, soil, &mut receipts)?;
+        audit_hydric(registry, state, soil, &mut receipts)?;
         let mut previous_light = None;
         for receipt in state.woodland_light() {
             let order = (receipt.at, receipt.root);
@@ -164,7 +170,7 @@ impl<'a> GrowthHistory<'a> {
                 });
             previous_light = Some(order);
         }
-        // Water and mineral uptake settle before the prospective light sample.
+        // Water and mineral uptake settle before hydric stress, population and light.
         for history in receipts.values_mut() {
             history.sort_unstable_by_key(|receipt| receipt.record.key());
             for pair in history.windows(2) {
@@ -205,7 +211,8 @@ impl<'a> GrowthHistory<'a> {
         if let Some(history) = self.receipts.get(&origin) {
             let last = (tree.last_water_at(), 0)
                 .max((tree.last_nutrient_at(), 1))
-                .max((tree.last_light_at(), 2));
+                .max((tree.last_hydric_at(), 2))
+                .max((tree.last_light_at(), 3));
             let start = history.partition_point(|receipt| receipt.record.key() <= last);
             let end = history.partition_point(|receipt| receipt.record.key().0 <= until);
             if start < end {
@@ -223,6 +230,54 @@ impl<'a> GrowthHistory<'a> {
         }
         Ok(soil.replay(tree, until))
     }
+}
+
+fn audit_hydric<'a>(
+    registry: &WorldRegistry,
+    state: &'a WorldState,
+    soil: &SoilHistory<'_>,
+    receipts: &mut BTreeMap<TreeIdentity, Vec<AuditedReceipt<'a>>>,
+) -> Result<(), WorldValidationError> {
+    let mut previous = None;
+    let mut cuts = state.soil_cuts().peekable();
+    let mut surveys = BTreeMap::new();
+    for receipt in state.woodland_hydric() {
+        let order = (receipt.at, receipt.root);
+        if !receipt.valid_transition() || previous.is_some_and(|prior| prior >= order) {
+            return Err(receipt.error());
+        }
+        while cuts.peek().is_some_and(|cut| cut.at < receipt.at) {
+            let _ = cuts.next();
+            surveys.clear();
+        }
+        if let Some(source) = receipt.source {
+            let before = SimulationTick::new(receipt.at.value() - 1);
+            let survey = surveys
+                .entry((source.basin, source.available_ppm))
+                .or_insert_with(|| {
+                    RootMoistureSurvey::from_springs([(source.basin, source.available_ppm)])
+                });
+            let (RootMoisture::Basin { fraction_ppm }, Some(_)) = survey
+                .best_with_cost(receipt.root, |cell| {
+                    soil.historical_resistance(registry, state, cell, before)
+                })
+            else {
+                return Err(receipt.error());
+            };
+            if source.delivered_ppm > fraction_ppm {
+                return Err(receipt.error());
+            }
+        }
+        receipts
+            .entry(receipt.identity)
+            .or_default()
+            .push(AuditedReceipt {
+                record: PaidGrowth::Hydric(receipt),
+                maximum_path_ppm: 0,
+            });
+        previous = Some(order);
+    }
+    Ok(())
 }
 
 fn audit_nutrients<'a>(

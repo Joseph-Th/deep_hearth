@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::core::time::SimulationTick;
 use crate::spatial::VoxelCoord;
 
-use super::super::trees::{SiteGrowth, TreeIdentity, seeded_tree_identity};
+use super::super::trees::{FelledTreeRecord, SiteGrowth, TreeIdentity, seeded_tree_identity};
 use super::super::woodland_population::{
     death_is_due, is_recruitment_front, reproductive_parent, valid_birth_site,
 };
@@ -157,6 +157,37 @@ fn validate_births(
     Ok(())
 }
 
+/// Natural death follows the hydric observation and precedes the light sample.
+fn validate_natural_death(
+    record: FelledTreeRecord,
+    current: TreeRecord,
+    settled: TreeRecord,
+    last_at: SimulationTick,
+    growth: &GrowthHistory<'_>,
+    soil: &SoilHistory<'_>,
+) -> Result<(), WorldValidationError> {
+    let Some(death) = record.natural_death() else {
+        return Ok(());
+    };
+    let at = record.felled_at();
+    let error = WorldValidationError::InvalidNaturalTreeDeath {
+        root: record.root(),
+    };
+    if last_at >= at || settled.last_light_at() == at || death.wood != settled.wood_at(at) {
+        return Err(error);
+    }
+    let evidence = if death.cause == super::super::woodland_population::MortalityCause::Drought {
+        settled
+    } else {
+        let before = SimulationTick::new(at.value().checked_sub(1).ok_or_else(|| error.clone())?);
+        growth.replay(current, soil, before)?
+    };
+    if !death_is_due(evidence, at, death.cause) {
+        return Err(error);
+    }
+    Ok(())
+}
+
 pub(super) fn validate_loaded_woodland(
     registry: &WorldRegistry,
     state: &WorldState,
@@ -214,26 +245,7 @@ pub(super) fn validate_loaded_woodland(
             return Err(WorldValidationError::InvalidFelledTree { root });
         }
         let settled = growth.replay(current, &soil, record.felled_at())?;
-        if let Some(death) = record.natural_death() {
-            let error = WorldValidationError::InvalidNaturalTreeDeath { root };
-            if last_at >= record.felled_at()
-                || settled.last_light_at() == record.felled_at()
-                || death.wood != settled.wood_at(record.felled_at())
-            {
-                return Err(error);
-            }
-            let before = SimulationTick::new(
-                record
-                    .felled_at()
-                    .value()
-                    .checked_sub(1)
-                    .ok_or_else(|| error.clone())?,
-            );
-            let prior = growth.replay(current, &soil, before)?;
-            if !death_is_due(prior, record.felled_at(), death.cause) {
-                return Err(error);
-            }
-        }
+        validate_natural_death(*record, current, settled, last_at, &growth, &soil)?;
         let grown = settled
             .accumulated_growth_input(record.felled_at())
             .ok_or(WorldValidationError::InvalidFelledTree { root })?;

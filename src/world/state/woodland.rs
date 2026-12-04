@@ -169,6 +169,28 @@ impl WorldState {
         self.revision = next_revision;
     }
 
+    pub(crate) fn woodland_hydric(&self) -> &[crate::world::woodland_drought::HydricReceipt] {
+        &self.woodland_hydric
+    }
+
+    pub(in crate::world) fn apply_woodland_hydric(
+        &mut self,
+        receipts: Vec<crate::world::woodland_drought::HydricReceipt>,
+        next_revision: u64,
+    ) {
+        assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        assert!(!receipts.is_empty());
+        for receipt in receipts {
+            let tree = self
+                .trees
+                .get_mut(&TreeSpatialKey::from(receipt.root))
+                .expect("sampled living tree");
+            *tree = receipt.replay(*tree).expect("planned hydric transition");
+            self.woodland_hydric.push(receipt);
+        }
+        self.revision = next_revision;
+    }
+
     pub(crate) fn woodland_light(&self) -> &[crate::world::woodland_light::TreeLightReceipt] {
         &self.woodland_light
     }

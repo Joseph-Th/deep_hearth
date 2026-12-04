@@ -53,6 +53,7 @@ fn within_dispersal(dx: u64, dz: u64) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MortalityCause {
     RootLoss,
+    Drought,
     Senescence,
 }
 
@@ -132,6 +133,7 @@ pub(super) fn death_is_due(tree: TreeRecord, at: SimulationTick, cause: Mortalit
             tree.root_soil_ppm() <= CRITICAL_SOIL_PPM
                 && at.value().saturating_sub(tree.root_changed_at().value()) >= STRESS_TICKS
         }
+        MortalityCause::Drought => tree.hydric().is_lethal(),
         MortalityCause::Senescence => {
             let initial_years = if tree.sprouted_at() == SimulationTick::ZERO {
                 tree.initial_wood().milligrams() / 20_000_000
@@ -145,9 +147,13 @@ pub(super) fn death_is_due(tree: TreeRecord, at: SimulationTick, cause: Mortalit
 }
 
 fn due_cause(tree: TreeRecord, at: SimulationTick) -> Option<MortalityCause> {
-    [MortalityCause::RootLoss, MortalityCause::Senescence]
-        .into_iter()
-        .find(|cause| death_is_due(tree, at, *cause))
+    [
+        MortalityCause::RootLoss,
+        MortalityCause::Drought,
+        MortalityCause::Senescence,
+    ]
+    .into_iter()
+    .find(|cause| death_is_due(tree, at, *cause))
 }
 
 fn active_chopping(state: &AppState, root: VoxelCoord) -> bool {
@@ -216,6 +222,7 @@ pub(super) fn reproductive_parent(tree: TreeRecord, at: SimulationTick, soil_ppm
     is_recruitment_front(at)
         && at.value().saturating_sub(tree.sprouted_at().value()) >= RECRUITMENT_TICKS
         && soil_ppm >= PARENT_SOIL_PPM
+        && tree.hydric().can_reproduce()
         && tree.wood_at(at).milligrams() >= REPRODUCTIVE_WOOD_MG
 }
 

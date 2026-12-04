@@ -244,6 +244,8 @@ pub struct TreeRecord {
     root_changed_at: SimulationTick,
     light_ppm: u32,
     last_light_at: SimulationTick,
+    hydric: super::woodland_drought::HydricState,
+    last_hydric_at: SimulationTick,
     /// Effective sixteenth-ticks in millionths, retaining fractional soil
     /// support and seasonal activity without rounding at checkpoints.
     growth_credit: u128,
@@ -441,6 +443,40 @@ impl TreeRecord {
         })
     }
 
+    pub(super) const fn hydric(self) -> super::woodland_drought::HydricState {
+        self.hydric
+    }
+
+    pub(super) const fn last_hydric_at(self) -> SimulationTick {
+        self.last_hydric_at
+    }
+
+    pub(super) fn with_hydric(
+        self,
+        at: SimulationTick,
+        next: super::woodland_drought::HydricState,
+    ) -> Option<Self> {
+        if at <= self.last_hydric_at
+            || at < self.sprouted_at
+            || at < self.growth_checkpoint
+            || next == self.hydric
+            || !next.valid()
+        {
+            return None;
+        }
+        Some(Self {
+            hydric: next,
+            last_hydric_at: at,
+            growth_checkpoint: at,
+            growth_credit: self.effective_growth_credit(at),
+            ..self
+        })
+    }
+
+    fn light_and_hydric_ppm(self) -> u128 {
+        u128::from(self.light_ppm) * u128::from(self.hydric.productivity_ppm()) / ROOT_SOIL_PPM
+    }
+
     pub(super) const fn last_water_at(self) -> SimulationTick {
         self.last_water_at
     }
@@ -455,7 +491,7 @@ impl TreeRecord {
         let seasonal = seasonal_growth_ticks(self.species(), at)
             - seasonal_growth_ticks(self.species(), start);
         u64::try_from(
-            seasonal * self.growth_site.quarters_per_tick() * u128::from(self.light_ppm)
+            seasonal * self.growth_site.quarters_per_tick() * self.light_and_hydric_ppm()
                 / (4 * ROOT_SOIL_PPM),
         )
         .expect("one day has bounded biological time")
@@ -530,7 +566,7 @@ impl TreeRecord {
         let seasonal = seasonal_growth_ticks(self.species(), at)
             - seasonal_growth_ticks(self.species(), start);
         u64::try_from(
-            seasonal * self.growth_site.quarters_per_tick() * u128::from(self.light_ppm)
+            seasonal * self.growth_site.quarters_per_tick() * self.light_and_hydric_ppm()
                 / (4 * NUTRIENT_CREDIT_PER_MG * ROOT_SOIL_PPM),
         )
         .expect("bounded monthly biological time")
@@ -605,7 +641,7 @@ impl TreeRecord {
         // Splitting an interval at a checkpoint must not discard fractions
         // of an effective tick.
         let productive_ppm =
-            u128::from(self.root_soil_ppm) * u128::from(self.light_ppm) / ROOT_SOIL_PPM;
+            u128::from(self.root_soil_ppm) * self.light_and_hydric_ppm() / ROOT_SOIL_PPM;
         self.growth_credit
             .saturating_add(elapsed * self.growth_site.quarters_per_tick() * productive_ppm)
             .min(
@@ -759,6 +795,8 @@ impl TreeRecord {
             root_changed_at: SimulationTick::ZERO,
             light_ppm: ROOT_SOIL_PPM as u32,
             last_light_at: SimulationTick::ZERO,
+            hydric: super::woodland_drought::HydricState::UNOBSERVED,
+            last_hydric_at: SimulationTick::ZERO,
             growth_credit: 0,
             water_uptake_ul: 0,
             last_water_at: SimulationTick::ZERO,

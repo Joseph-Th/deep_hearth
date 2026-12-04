@@ -521,3 +521,198 @@ fn roof_winter_and_reserved_world_revision_block_optional_water_growth() {
     assert_eq!(exhausted, before);
     assert_eq!(exhausted.world().block_at(root), Some(BlockStateId::AIR));
 }
+
+#[test]
+fn finite_spring_depletion_causes_recoverable_stress_and_then_exact_mortality() {
+    use super::super::woodland_drought::apply_natural_woodland_hydric_cycle;
+    use super::super::woodland_population::{MortalityCause, POPULATION_TICKS};
+    let (registries, mut wet, root, _, basin, store) = rooted_tree();
+    let first = SimulationTick::new(POPULATION_TICKS);
+    let initial = *wet.world().tree_at(root).unwrap();
+    apply_clock_advance(&mut wet, first);
+    apply_natural_woodland_hydric_cycle(&registries, &mut wet, first);
+    let healthy = *wet.world().tree_at(root).unwrap();
+    assert!(
+        healthy.hydric().reliant,
+        "adequate finite spring must establish reliance"
+    );
+    assert_eq!(healthy.hydric().stress, 0);
+    assert_eq!(healthy.wood_at(first), initial.wood_at(first));
+    assert_eq!(wet, replay(&registries, &wet));
+
+    let volume = calculate_fluid_volume_accounting(&wet).unwrap();
+    let matter = calculate_matter_accounting(&wet).unwrap().total();
+    let energy = calculate_explicit_energy_accounting(&registries, &wet)
+        .unwrap()
+        .fluid_material_thermal();
+    let mut dry = wet.clone();
+    let (vessel, stored) = drain(&registries, &mut dry, basin, store);
+    let second = SimulationTick::new(2 * POPULATION_TICKS);
+    for state in [&mut wet, &mut dry] {
+        apply_clock_advance(state, SimulationTick::new(second.value() - 1));
+        let mut control = replay(&registries, state);
+        let _ = advance_tick(&registries, state).unwrap();
+        for _ in 0..crate::core::time::CONTROL_TICKS_PER_SIMULATION_TICK {
+            let _ = advance_control_tick(&registries, &mut control).unwrap();
+        }
+        assert_eq!(*state, control);
+        assert_eq!(calculate_fluid_volume_accounting(state).unwrap(), volume);
+        assert_eq!(calculate_matter_accounting(state).unwrap().total(), matter);
+        assert_eq!(
+            calculate_explicit_energy_accounting(&registries, state)
+                .unwrap()
+                .fluid_material_thermal(),
+            energy
+        );
+    }
+    let stressed = *dry.world().tree_at(root).unwrap();
+    let wet_tree = *wet.world().tree_at(root).unwrap();
+    assert_eq!(stressed.hydric().stress, 2);
+    assert_eq!(wet_tree.hydric().stress, 0);
+    assert_eq!(stressed.hydric().productivity_ppm(), 750_000);
+    let third = SimulationTick::new(3 * POPULATION_TICKS);
+    let full_rate = stressed.with_hydric(second, wet_tree.hydric());
+    assert!(full_rate.is_none(), "a sample cannot rewrite its own tick");
+    assert!(stressed.wood_at(third) < wet_tree.wood_at(third));
+    assert!(stressed.wanted_water(third, 1_000_000) < wet_tree.wanted_water(third, 1_000_000));
+
+    // The same finite water can be returned by an ordinary local transfer;
+    // no source is spawned and previously missed growth is not awarded.
+    let mut recovered = dry.clone();
+    let position = recovered.logistics().player().unwrap().position();
+    relocate_player_for_test(&mut recovered, basin);
+    let _ = validate_transfer_fluid_between_local_stores(
+        &registries,
+        &recovered,
+        vessel,
+        store,
+        stored,
+    )
+    .unwrap()
+    .commit(&mut recovered)
+    .unwrap();
+    relocate_player_for_test(&mut recovered, position);
+    apply_clock_advance(&mut recovered, third);
+    let wood = recovered.world().tree_at(root).unwrap().wood_at(third);
+    apply_natural_woodland_hydric_cycle(&registries, &mut recovered, third);
+    let tree = *recovered.world().tree_at(root).unwrap();
+    assert_eq!(tree.hydric().stress, 0);
+    assert_eq!(tree.wood_at(third), wood);
+    assert_eq!(
+        calculate_fluid_volume_accounting(&recovered).unwrap(),
+        volume
+    );
+    assert_eq!(recovered, replay(&registries, &recovered));
+
+    for month in 3..=5 {
+        let at = SimulationTick::new(month * POPULATION_TICKS);
+        apply_clock_advance(&mut dry, at);
+        apply_natural_woodland_hydric_cycle(&registries, &mut dry, at);
+        let tree = *dry.world().tree_at(root).unwrap();
+        assert_eq!(tree.hydric().stress, ((month - 1) * 2) as u8);
+        let before = tree.wood_at(at);
+        super::super::apply_natural_woodland_population_cycle(&registries, &mut dry, at);
+        if month < 5 {
+            assert!(dry.world().tree_at(root).is_some());
+        } else {
+            assert!(dry.world().tree_at(root).is_none());
+            let record = dry
+                .world()
+                .felled_trees()
+                .find(|record| record.root() == root)
+                .unwrap();
+            let death = record.natural_death().unwrap();
+            assert_eq!(death.cause, MortalityCause::Drought);
+            assert_eq!(death.wood, before);
+            assert_eq!(
+                dry.surface().get(death.drop).unwrap().remaining_mass(),
+                before
+            );
+        }
+        assert_eq!(calculate_fluid_volume_accounting(&dry).unwrap(), volume);
+        assert_eq!(calculate_matter_accounting(&dry).unwrap().total(), matter);
+        assert_eq!(dry, replay(&registries, &dry));
+    }
+
+    let saved = serde_json::to_value(SaveEnvelope::new(&registries, &dry)).unwrap();
+    let index = dry
+        .world()
+        .woodland_hydric()
+        .iter()
+        .position(|receipt| receipt.root == root)
+        .unwrap();
+    for (field, value) in [
+        ("delivered_ppm", serde_json::json!(1_000_001)),
+        ("store", serde_json::json!(u64::MAX)),
+        ("available_ppm", serde_json::json!(0)),
+    ] {
+        let mut forged = saved.clone();
+        forged["state"]["systems"]["world"]["woodland_hydric"][index]["source"][field] = value;
+        assert!(
+            serde_json::from_value::<LoadedSaveEnvelope>(forged)
+                .unwrap()
+                .into_state(&registries)
+                .is_err(),
+            "{field}"
+        );
+    }
+    let mut forged = saved;
+    forged["state"]["systems"]["world"]["woodland_hydric"]
+        .as_array_mut()
+        .unwrap()
+        .remove(index);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&registries)
+            .is_err()
+    );
+}
+
+#[test]
+fn lost_soil_connectivity_does_not_erase_established_water_dependency() {
+    use super::super::woodland_drought::apply_natural_woodland_hydric_cycle;
+    use super::super::woodland_population::POPULATION_TICKS;
+    let (registries, mut state, root, _, _, _) = rooted_tree();
+    let first = SimulationTick::new(POPULATION_TICKS);
+    apply_clock_advance(&mut state, first);
+    apply_natural_woodland_hydric_cycle(&registries, &mut state, first);
+    assert!(state.world().tree_at(root).unwrap().hydric().reliant);
+    let floor = VoxelCoord::new(root.x(), root.y() - 1, root.z());
+    let full = registries
+        .world()
+        .represented_mass_for_state(BLOCK_STATE_SOIL)
+        .unwrap();
+    for (dx, dy, dz) in [(-1, 0, 0), (1, 0, 0), (0, 0, -1), (0, 0, 1), (0, -1, 0)] {
+        let cell = VoxelCoord::new(floor.x() + dx, floor.y() + dy, floor.z() + dz);
+        if state.world().block_at(cell) == Some(BLOCK_STATE_SOIL) {
+            let revision = state.world().revision();
+            state.world_state_mut().apply_timed_excavated_cell_mass(
+                revision,
+                revision + 1,
+                cell,
+                BLOCK_STATE_SOIL,
+                full,
+                Mass::from_milligrams(1),
+                first,
+            );
+        }
+    }
+    let second = SimulationTick::new(2 * POPULATION_TICKS);
+    apply_clock_advance(&mut state, second);
+    apply_natural_woodland_hydric_cycle(&registries, &mut state, second);
+    let tree = state.world().tree_at(root).unwrap();
+    assert_eq!(tree.root_soil_ppm(), 1_000_000);
+    assert_eq!(tree.hydric().stress, 2);
+    let receipt = state
+        .world()
+        .woodland_hydric()
+        .iter()
+        .find(|r| r.root == root && r.at == second)
+        .unwrap();
+    assert!(receipt.source.is_none());
+    assert_eq!(state, replay(&registries, &state));
+    let once = state.clone();
+    apply_natural_woodland_hydric_cycle(&registries, &mut state, second);
+    assert_eq!(state, once);
+}

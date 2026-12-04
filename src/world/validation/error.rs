@@ -19,6 +19,9 @@ pub enum WorldValidationError {
         root: crate::spatial::VoxelCoord,
     },
     InvalidPhotosyntheticAccounting,
+    InvalidTreeHydricHistory {
+        origin: crate::spatial::VoxelCoord,
+    },
     InvalidTreeLightHistory {
         origin: crate::spatial::VoxelCoord,
     },
@@ -161,6 +164,13 @@ impl Display for WorldValidationError {
                 root.x(),
                 root.y(),
                 root.z()
+            ),
+            Self::InvalidTreeHydricHistory { origin } => write!(
+                formatter,
+                "woodland hydric history at ({},{},{}) has invalid spring exposure or stress transition",
+                origin.x(),
+                origin.y(),
+                origin.z()
             ),
             Self::InvalidTreeLightHistory { origin } => write!(
                 formatter,
