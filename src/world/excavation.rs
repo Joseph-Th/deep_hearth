@@ -14,7 +14,7 @@ pub(crate) use runtime::{
 pub use runtime::{BlockExcavationOutcome, BlockExcavationOutputReceipt};
 pub(crate) use selection::validate_start_player_block_excavation_active;
 
-use crate::core::quantity::Mass;
+use crate::core::quantity::{Mass, Volume};
 use crate::core::state::AppState;
 use crate::core::time::ControlTick;
 use crate::equipment::{EquipmentId, resolve_available_equipment_provider};
@@ -108,6 +108,7 @@ pub struct ValidatedPlayerBlockExcavationStart {
     expected_logistics_revision: u64,
     expected_equipment_revision: u64,
     expected_state: BlockStateId,
+    retained_soil_pore_capacity: Option<Volume>,
     reservation: Option<ValidatedInboundReservation>,
     expected_surface_revision: Option<u64>,
     expected_surface_resource_id: Option<u32>,
@@ -184,6 +185,16 @@ impl ValidatedPlayerBlockExcavationStart {
             && let Some(owner) = FixedFootingOwner::at(state, self.work.target())
         {
             return Err(owner.commit_error(self.work.target()));
+        }
+        if let Some(store) = crate::fluid::spring_pore_cut_blocker(
+            state,
+            self.work.target(),
+            self.retained_soil_pore_capacity,
+        ) {
+            return Err(BlockExcavationCommitError::SaturatedSoilRequiresRetention {
+                target: self.work.target(),
+                store,
+            });
         }
         let Some(equipment) = state.equipment().get_equipment(self.work.equipment()) else {
             return Err(BlockExcavationCommitError::EquipmentChanged);
@@ -268,6 +279,23 @@ fn validate_start_player_block_excavation_targeted(
     {
         return Err(BlockExcavationError::StandingTreeRequiresFloor {
             target: target.voxel(),
+        });
+    }
+    let retained_soil_pore_capacity =
+        (target.state() == crate::content::BLOCK_STATE_SOIL).then(|| {
+            crate::fluid::pore_capacity_for_mass(
+                registries.world(),
+                source_mass
+                    .checked_sub(request.mass)
+                    .expect("validated cut is bounded"),
+            )
+        });
+    if let Some(store) =
+        crate::fluid::spring_pore_cut_blocker(state, target.voxel(), retained_soil_pore_capacity)
+    {
+        return Err(BlockExcavationError::SaturatedSoilRequiresRetention {
+            target: target.voxel(),
+            store,
         });
     }
     let method = registries.mining().get_method(request.method).ok_or(
@@ -400,6 +428,7 @@ fn validate_start_player_block_excavation_targeted(
         expected_logistics_revision: state.logistics().revision(),
         expected_equipment_revision: state.equipment().revision(),
         expected_state: target.state(),
+        retained_soil_pore_capacity,
         reservation,
         expected_surface_revision,
         expected_surface_resource_id,

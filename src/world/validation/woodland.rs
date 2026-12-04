@@ -31,7 +31,7 @@ pub(super) fn validate_loaded_woodland(state: &WorldState) -> Result<(), WorldVa
             && occupied_seed_origins.insert(origin)
             && tree.initial_wood().milligrams() > 0
             && tree.initial_wood().milligrams() <= 1_600_000_000
-            && state.has_tree_root_terrain_floor(root)
+            && state.has_rootable_soil_floor(root)
             && state.block_at(root) == Some(BlockStateId::AIR)
             && root.y().checked_add(1).is_some_and(|head| {
                 state.block_at(crate::spatial::VoxelCoord::new(root.x(), head, root.z()))

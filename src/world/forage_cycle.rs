@@ -21,7 +21,7 @@ use super::weather::weather_at;
 
 mod moisture;
 #[cfg(test)]
-use moisture::{BASIN_ROOT_REACH_VOXELS, BASIN_ROOT_VERTICAL_REACH_VOXELS};
+use moisture::BASIN_ROOT_REACH_VOXELS;
 use moisture::{RootMoisture, RootMoistureSurvey};
 
 /// One check per regional front, not one vegetation scan per physics step.
@@ -173,12 +173,7 @@ fn ripening_site_shade(
     }) {
         return None;
     }
-    let at_floor = crate::spatial::VoxelCoord::new(
-        source.position().x(),
-        source.position().y().checked_sub(1)?,
-        source.position().z(),
-    );
-    if state.world().rooting_soil_at(at_floor).is_none()
+    if !state.world().has_rootable_soil_floor(source.position())
         || state.structures().blocks_full_cell(source.position())
         || state.has_enclosed_stockpile_at(source.position())
     {
@@ -253,7 +248,7 @@ pub(crate) fn apply_natural_forage_cycle(
                 ripened_fungal_crop(
                     plant.root_reserve,
                     plant.original_fruit,
-                    moisture.at(source.position()),
+                    moisture.at(state.world(), source.position()),
                     shade,
                 )
             } else {
@@ -261,7 +256,7 @@ pub(crate) fn apply_natural_forage_cycle(
                     registries.core().calendar(),
                     plant.root_reserve,
                     plant.original_fruit,
-                    moisture.at(source.position()),
+                    moisture.at(state.world(), source.position()),
                     shade,
                 )
             };

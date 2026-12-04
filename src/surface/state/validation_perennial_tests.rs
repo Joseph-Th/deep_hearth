@@ -101,3 +101,67 @@ fn seed_plausible_forage_cannot_load_from_an_ungenerated_chunk() {
         Ok(generated),
     );
 }
+#[test]
+fn living_perennial_cannot_load_on_collidable_bedrock_instead_of_soil() {
+    let registries = build_registries();
+    let seed = WorldGenerationSeed::new(0x46_4F_52_41_47_45_57);
+    let mut state = AppState::new();
+    validate_generate_chunk(
+        &registries,
+        &state,
+        seed,
+        ChunkCoord::new(0, 0),
+        BLOCK_STATE_STONE,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
+        .rev()
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(0, y, 0))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
+        .unwrap();
+    validate_admit_player(&registries, &state, VoxelCoord::new(0, y + 1, 0))
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    validate_generate_player_neighborhood(&registries, &state)
+        .unwrap()
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let plant = state.surface().perennial_resources().next().unwrap();
+    let (resource, position) = (plant.id(), plant.position());
+    let floor = VoxelCoord::new(position.x(), position.y() - 1, position.z());
+    assert_eq!(
+        state.world().block_at(floor),
+        Some(crate::content::BLOCK_STATE_SOIL)
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    crate::world::set_generated_block_for_test(
+        registries.world(),
+        &mut state,
+        floor,
+        BLOCK_STATE_STONE,
+    );
+    let expected =
+        StateValidationError::Surface(SurfaceResourceValidationError::PerennialRequiresSoil {
+            resource,
+            position,
+        });
+    assert_eq!(
+        validate_loaded_state(&registries, &state),
+        Err(expected.clone())
+    );
+    let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
+            .unwrap()
+            .into_state(&registries),
+        Err(LoadError::InvalidState(expected))
+    );
+}

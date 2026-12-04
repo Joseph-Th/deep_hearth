@@ -8,6 +8,7 @@ use crate::registry::Registries;
 use crate::world::{SpringMoistureFlux, WEATHER_FRONT_TICKS, spring_moisture_flux};
 
 use super::physics::exact_mixed_temperature;
+use super::soil_pores::spring_soil_capacity;
 use super::state::{FluidContents, SpringSoilExchange};
 
 const WATER_PER_FRONT: Volume = Volume::from_microliters(250_000);
@@ -104,7 +105,12 @@ pub(crate) fn decide_natural_water_cycle(
             let direction = spring_moisture_flux(registries, state, catchment.position, at);
             match direction {
                 SpringMoistureFlux::Drying => {
-                    let space = record.capacity().checked_sub(catchment.soaked)?;
+                    let pore_capacity =
+                        spring_soil_capacity(registries.world(), state, catchment.position);
+                    let space = record
+                        .capacity()
+                        .min(pore_capacity)
+                        .checked_sub(catchment.soaked)?;
                     let maximum = surface.min(WATER_PER_FRONT).min(space);
                     let incoming_temperature = record.contents()?.temperature();
                     let existing_temperature = if catchment.soaked.is_zero() {

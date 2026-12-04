@@ -554,8 +554,8 @@ impl WorldState {
         )
     }
 
-    /// Woodland requires a rootable natural floor, not just collision support.
-    pub(crate) fn has_tree_root_terrain_floor(&self, root: VoxelCoord) -> bool {
+    /// Living rooted vegetation needs actual soil, not just collision support.
+    pub(crate) fn has_rootable_soil_floor(&self, root: VoxelCoord) -> bool {
         root.y().checked_sub(1).is_some_and(|floor_y| {
             self.rooting_soil_at(VoxelCoord::new(root.x(), floor_y, root.z()))
                 .is_some()

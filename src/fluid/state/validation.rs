@@ -56,6 +56,7 @@ pub(crate) fn validate_loaded_fluid(
 /// even when its water is exhausted. A district cannot gain a second spring through a
 /// forged record: generation chooses at most one candidate for each two-by-two district.
 pub(crate) fn validate_loaded_natural_spring_locations(
+    registry: &crate::world::WorldRegistry,
     state: &AppState,
 ) -> Result<(), FluidValidationError> {
     let mut districts = BTreeSet::new();
@@ -83,6 +84,8 @@ pub(crate) fn validate_loaded_natural_spring_locations(
                     ))
                     .is_some_and(crate::world::BlockStateId::is_natural_ground)
             })
+            || soil.soaked
+                > super::super::soil_pores::spring_soil_capacity(registry, state, soil.position)
             || !seeded
             || !districts.insert(district)
         {

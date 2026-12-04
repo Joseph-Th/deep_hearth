@@ -68,6 +68,10 @@ pub enum BlockExcavationError {
         target: VoxelCoord,
         store: FluidStoreId,
     },
+    SaturatedSoilRequiresRetention {
+        target: VoxelCoord,
+        store: FluidStoreId,
+    },
     OpeningResidentRequiresFloor {
         target: VoxelCoord,
     },
@@ -182,9 +186,14 @@ impl Display for BlockExcavationError {
                 target.z(),
                 equipment.value()
             ),
+            Self::SaturatedSoilRequiresRetention { target, store } => write!(
+                formatter,
+                "cannot excavate soil at ({},{},{}): spring {} still holds water in its pores",
+                target.x(), target.y(), target.z(), store.value()
+            ),
             Self::NaturalSpringRequiresFloor { target, store } => write!(
                 formatter,
-                "cannot remove block at ({},{},{}): natural spring {} requires its stone hollow",
+                "cannot remove block at ({},{},{}): natural spring {} requires its hollow",
                 target.x(),
                 target.y(),
                 target.z(),
@@ -270,6 +279,7 @@ impl Error for BlockExcavationError {
             | Self::EnergyStoreRequiresFloor { .. }
             | Self::StationaryEquipmentRequiresFloor { .. }
             | Self::NaturalSpringRequiresFloor { .. }
+            | Self::SaturatedSoilRequiresRetention { .. }
             | Self::OpeningResidentRequiresFloor { .. }
             | Self::GroundedStructureRequiresFloor { .. }
             | Self::RetainedProductionSiteRequiresFloor { .. }
@@ -341,6 +351,10 @@ pub enum BlockExcavationCommitError {
         equipment: EquipmentId,
     },
     NaturalSpringRequiresFloor {
+        target: VoxelCoord,
+        store: FluidStoreId,
+    },
+    SaturatedSoilRequiresRetention {
         target: VoxelCoord,
         store: FluidStoreId,
     },
@@ -440,6 +454,14 @@ impl Display for BlockExcavationCommitError {
                 target.z(),
                 equipment.value()
             ),
+            Self::SaturatedSoilRequiresRetention { target, store } => write!(
+                formatter,
+                "cannot excavate soil at ({},{},{}): spring {} still holds water in its pores",
+                target.x(),
+                target.y(),
+                target.z(),
+                store.value()
+            ),
             Self::NaturalSpringRequiresFloor { target, store } => write!(
                 formatter,
                 "block excavation cannot remove floor ({},{},{}): natural spring {} requires its hollow",
@@ -503,6 +525,7 @@ impl Error for BlockExcavationCommitError {
             | Self::EnergyStoreRequiresFloor { .. }
             | Self::StationaryEquipmentRequiresFloor { .. }
             | Self::NaturalSpringRequiresFloor { .. }
+            | Self::SaturatedSoilRequiresRetention { .. }
             | Self::OpeningResidentRequiresFloor { .. }
             | Self::GroundedStructureRequiresFloor { .. }
             | Self::RetainedProductionSiteRequiresFloor { .. }

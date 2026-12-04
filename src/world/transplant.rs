@@ -147,7 +147,7 @@ fn destination_clear(registries: &Registries, state: &AppState, root: VoxelCoord
     if !state
         .world()
         .has_standing_clearance(registries.world(), root)
-        || !state.world().has_tree_root_terrain_floor(root)
+        || !state.world().has_rootable_soil_floor(root)
     {
         return false;
     }

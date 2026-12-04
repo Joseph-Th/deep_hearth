@@ -7,6 +7,7 @@ mod egress;
 mod fixture_execution;
 mod generation;
 mod physics;
+mod soil_pores;
 mod spring_cycle;
 mod state;
 mod structural_integration;
@@ -39,6 +40,7 @@ pub(crate) use generation::{
 pub(crate) use physics::{
     FluidMassProjectionError, project_fluid_material_mass, project_soaked_spring_water,
 };
+pub(crate) use soil_pores::{pore_capacity_for_mass, spring_pore_cut_blocker};
 pub(crate) use spring_cycle::{
     NaturalWaterCycleError, apply_natural_water_cycle, decide_natural_water_cycle,
 };

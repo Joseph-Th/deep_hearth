@@ -14,7 +14,7 @@ use crate::matter::calculate_matter_accounting;
 use crate::persistence::{LoadedSaveEnvelope, SaveEnvelope};
 use crate::player::validate_admit_player;
 use crate::spatial::VoxelCoord;
-use crate::surface::{SurfaceResourceId, SurfaceResourceKind};
+use crate::surface::SurfaceResourceId;
 use crate::world::{
     ChunkCoord, WorldGenerationSeed, validate_generate_chunk, validate_generate_player_neighborhood,
 };
@@ -41,31 +41,79 @@ fn spring_survey_selects_the_wettest_reachable_basin_at_spatial_boundaries() {
     }
     let survey = RootMoistureSurvey::from_springs(springs);
     assert_eq!(
-        survey.at(VoxelCoord::new(0, 0, 0)),
+        survey.at_with_soil(VoxelCoord::new(0, 0, 0), |_| true),
         RootMoisture::Basin {
-            fraction_ppm: 700_000
+            fraction_ppm: 400_000
         },
-        "a twelve-cell root radius excludes farther diagonals and vertical separation"
+        "a long soil path cannot outrank a nearer source with greater delivered potential"
     );
     assert_eq!(
-        survey.at(VoxelCoord::new(0, 4, 0)),
+        survey.at_with_soil(VoxelCoord::new(0, 4, 0), |_| true),
         RootMoisture::Basin {
             fraction_ppm: 900_000
         },
     );
     assert_eq!(
-        survey.at(VoxelCoord::new(i64::MIN, 0, 0)),
+        survey.at_with_soil(VoxelCoord::new(i64::MIN, 0, 0), |_| true),
         RootMoisture::Basin {
             fraction_ppm: 300_000
         },
     );
     assert_eq!(
-        survey.at(VoxelCoord::new(i64::MAX, 0, 0)),
+        survey.at_with_soil(VoxelCoord::new(i64::MAX, 0, 0), |_| true),
         RootMoisture::Basin {
             fraction_ppm: 600_000
         },
     );
-    assert_eq!(survey.at(VoxelCoord::new(50, 0, 0)), RootMoisture::NoBasin);
+    assert_eq!(
+        survey.at_with_soil(VoxelCoord::new(50, 0, 0), |_| true),
+        RootMoisture::NoBasin
+    );
+}
+
+#[test]
+fn soil_path_attenuates_moisture_and_cannot_cross_rock_or_unknown_cells() {
+    let basin = VoxelCoord::new(0, 1, 0);
+    let source = || RootMoistureSurvey::from_springs([(basin, 1_000_000)]);
+    let soil = |cell: VoxelCoord| {
+        cell.y() == 0 && (0..=10).contains(&cell.x()) && (0..=1).contains(&cell.z())
+    };
+    let plant = |x| VoxelCoord::new(x, 1, 0);
+    let survey = source();
+    assert_eq!(
+        survey.at_with_soil(plant(0), soil),
+        RootMoisture::Basin {
+            fraction_ppm: 1_000_000
+        }
+    );
+    assert_eq!(
+        survey.at_with_soil(plant(3), soil),
+        RootMoisture::Basin {
+            fraction_ppm: 750_000
+        }
+    );
+    assert_eq!(
+        survey.at_with_soil(plant(6), soil),
+        RootMoisture::Basin {
+            fraction_ppm: 500_000
+        }
+    );
+    let detour = |cell: VoxelCoord| soil(cell) && cell != VoxelCoord::new(2, 0, 0);
+    assert_eq!(
+        source().at_with_soil(plant(3), detour),
+        RootMoisture::Basin {
+            fraction_ppm: 583_333
+        }
+    );
+    let disconnected = |cell: VoxelCoord| soil(cell) && cell.x() != 2;
+    assert_eq!(
+        source().at_with_soil(plant(3), disconnected),
+        RootMoisture::NoBasin
+    );
+    assert_eq!(
+        source().at_with_soil(plant(3), |_| false),
+        RootMoisture::NoBasin
+    );
 }
 
 #[test]
@@ -136,31 +184,28 @@ fn rooted_basin() -> (
             .commit(&mut state)
             .unwrap();
 
-        let moisture = RootMoistureSurvey::observe(&state);
         let mut found = None;
-        'scan: for source in state.surface().resources() {
-            if source.kind() != SurfaceResourceKind::Opportunity
-                || source.commodity().material() != MATERIAL_BERRIES
-                || source.perennial.is_none()
-            {
+        for source in state.surface().perennial_resources() {
+            if source.commodity().material() != MATERIAL_BERRIES {
                 continue;
             }
-            if moisture.at(source.position())
-                != (RootMoisture::Basin {
-                    fraction_ppm: 1_000_000,
-                })
-            {
-                continue;
-            }
-            for (id, soil) in state.fluid().spring_soil() {
-                if source.position().x().abs_diff(soil.position.x()) <= BASIN_ROOT_REACH_VOXELS
-                    && source.position().z().abs_diff(soil.position.z()) <= BASIN_ROOT_REACH_VOXELS
-                    && source.position().y().abs_diff(soil.position.y())
-                        <= BASIN_ROOT_VERTICAL_REACH_VOXELS
-                {
-                    found = Some((source.id(), id));
-                    break 'scan;
+            let mut connected = state.fluid().spring_soil().filter_map(|(id, soil)| {
+                let survey = RootMoistureSurvey::from_springs([(soil.position, 1_000_000)]);
+                match survey.at(state.world(), source.position()) {
+                    RootMoisture::Basin { fraction_ppm } if fraction_ppm > 0 => Some(id),
+                    _ => None,
                 }
+            });
+            if let Some(id) = connected.next()
+                && connected.next().is_none()
+                && state
+                    .fluid()
+                    .spring_soil
+                    .get(&id)
+                    .is_some_and(|soil| state.world().has_rootable_soil_floor(soil.position))
+            {
+                found = Some((source.id(), id));
+                break;
             }
         }
         if let Some((source, id)) = found {
@@ -206,12 +251,14 @@ fn moving_actual_spring_water_to_a_container_reduces_neighboring_fruit_yield() {
         .unwrap()
         .1
         .position;
-    assert_eq!(
-        RootMoistureSurvey::observe(&watered).at(plant),
-        RootMoisture::Basin {
-            fraction_ppm: 1_000_000
-        }
-    );
+    let full_potential = RootMoistureSurvey::observe(&watered).at(watered.world(), plant);
+    let RootMoisture::Basin {
+        fraction_ppm: full_ppm,
+    } = full_potential
+    else {
+        panic!("a generated connected root must have a physical seepage path");
+    };
+    assert!(full_ppm > 0 && full_ppm < 1_000_000);
 
     let first_crop = watered.surface().get(source).unwrap().remaining_mass();
     let next_revision = watered.surface().revision() + 1;
@@ -248,7 +295,7 @@ fn moving_actual_spring_water_to_a_container_reduces_neighboring_fruit_yield() {
         Volume::ZERO
     );
     assert_eq!(
-        RootMoistureSurvey::observe(&drought).at(plant),
+        RootMoistureSurvey::observe(&drought).at(drought.world(), plant),
         RootMoisture::Basin { fraction_ppm: 0 }
     );
     assert_eq!(
@@ -274,10 +321,8 @@ fn moving_actual_spring_water_to_a_container_reduces_neighboring_fruit_yield() {
     .unwrap();
     let _ = returned.commit(&mut refilled).unwrap();
     assert_eq!(
-        RootMoistureSurvey::observe(&refilled).at(plant),
-        RootMoisture::Basin {
-            fraction_ppm: 1_000_000
-        }
+        RootMoistureSurvey::observe(&refilled).at(refilled.world(), plant),
+        full_potential
     );
     let mut half_full = drought.clone();
     let half = Volume::from_microliters(standing.microliters() / 2);
@@ -290,11 +335,12 @@ fn moving_actual_spring_water_to_a_container_reduces_neighboring_fruit_yield() {
     )
     .unwrap();
     let _ = partial.commit(&mut half_full).unwrap();
-    let RootMoisture::Basin { fraction_ppm } = RootMoistureSurvey::observe(&half_full).at(plant)
+    let RootMoisture::Basin { fraction_ppm } =
+        RootMoistureSurvey::observe(&half_full).at(half_full.world(), plant)
     else {
         panic!("half-filled spring must retain its original natural basin identity");
     };
-    assert!((499_000..=500_000).contains(&fraction_ppm));
+    assert!(fraction_ppm.abs_diff(full_ppm / 2) <= 1);
 
     let watered_crop = ready_crop(&registries, &mut watered, source);
     let drought_crop = ready_crop(&registries, &mut drought, source);
@@ -355,6 +401,7 @@ fn water_stored_beneath_a_dry_looking_spring_remains_available_to_roots() {
                 )
         })
         .expect("actual seeded weather should provide a drying front");
+    let original_potential = RootMoistureSurvey::observe(&state).at(state.world(), location);
     let original_water = calculate_fluid_volume_accounting(&state).unwrap();
     let previous = state.fluid().get_store(basin).unwrap().stored_volume();
     crate::core::state::apply_clock_advance(&mut state, drying_front);
@@ -380,10 +427,8 @@ fn water_stored_beneath_a_dry_looking_spring_remains_available_to_roots() {
         Volume::from_microliters(250_000)
     );
     assert_eq!(
-        RootMoistureSurvey::observe(&state).at(location),
-        RootMoisture::Basin {
-            fraction_ppm: 1_000_000
-        }
+        RootMoistureSurvey::observe(&state).at(state.world(), location),
+        original_potential
     );
     assert_eq!(
         calculate_fluid_volume_accounting(&state).unwrap(),

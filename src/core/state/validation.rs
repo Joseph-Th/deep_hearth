@@ -93,7 +93,8 @@ pub fn validate_loaded_state(
     )
     .map_err(StateValidationError::Inventory)?;
     validate_loaded_logistics(registries, state).map_err(StateValidationError::Logistics)?;
-    validate_loaded_natural_spring_locations(state).map_err(StateValidationError::Fluid)?;
+    validate_loaded_natural_spring_locations(registries.world(), state)
+        .map_err(StateValidationError::Fluid)?;
     validate_tree_integrations(registries, state)?;
     crate::combat::validate_loaded_combat_references(registries.equipment(), state)
         .map_err(StateValidationError::Combat)?;

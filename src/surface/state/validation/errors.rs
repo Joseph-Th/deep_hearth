@@ -23,6 +23,10 @@ pub enum SurfaceResourceValidationError {
         resource: SurfaceResourceId,
         position: VoxelCoord,
     },
+    PerennialRequiresSoil {
+        resource: SurfaceResourceId,
+        position: VoxelCoord,
+    },
     DuplicateSeededPerennial {
         resource: SurfaceResourceId,
         previous: SurfaceResourceId,
@@ -144,6 +148,14 @@ impl Display for SurfaceResourceValidationError {
             Self::PerennialSiteNotGenerated { resource, position } => write!(
                 formatter,
                 "perennial {} claims a site ({},{},{}) whose terrain has not been generated",
+                resource.value(),
+                position.x(),
+                position.y(),
+                position.z()
+            ),
+            Self::PerennialRequiresSoil { resource, position } => write!(
+                formatter,
+                "living perennial {} at ({},{},{}) requires actual soil",
                 resource.value(),
                 position.x(),
                 position.y(),
@@ -351,6 +363,7 @@ impl Error for SurfaceResourceValidationError {
             Self::InvalidLocationIndex
             | Self::InvalidPerennialBudget { .. }
             | Self::PerennialSiteNotGenerated { .. }
+            | Self::PerennialRequiresSoil { .. }
             | Self::DuplicateSeededPerennial { .. }
             | Self::EmbeddedInSolidWorld { .. }
             | Self::EmbeddedInSolidStructure { .. }

@@ -48,7 +48,10 @@ fn actual_natural_pool() -> (Registries, AppState, super::super::FluidStoreId, V
             .unwrap()
             .commit(&mut state)
             .unwrap();
-        let candidate = state.fluid().spring_soil().next();
+        let candidate = state
+            .fluid()
+            .spring_soil()
+            .find(|(_, soil)| state.world().has_rootable_soil_floor(soil.position));
         if let Some((id, soil)) = candidate {
             return (registries, state, id, soil.position);
         }
@@ -559,6 +562,251 @@ fn tampered_catchment_coordinates_and_impossible_storage_are_rejected() {
         .unwrap()
         .remove("soaked_temperature");
     assert!(serde_json::from_value::<LoadedSaveEnvelope>(old_shape).is_err());
+}
+
+#[test]
+fn spring_infiltration_is_limited_by_actual_remaining_soil_pores() {
+    use crate::content::BLOCK_STATE_SOIL;
+    use crate::core::quantity::Mass;
+    use crate::core::state::apply_clock_advance;
+    use crate::world::set_generated_block_for_test;
+    let (registries, mut state, pool, position) = actual_natural_pool();
+    let floor = VoxelCoord::new(position.x(), position.y() - 1, position.z());
+    let full = state
+        .world()
+        .represented_mass_at(registries.world(), floor)
+        .unwrap();
+    assert_eq!(state.world().block_at(floor), Some(BLOCK_STATE_SOIL));
+    let retained = Mass::from_milligrams(full.milligrams() / 4_000);
+    let expected = super::super::pore_capacity_for_mass(registries.world(), retained);
+    assert_eq!(expected.microliters(), 100_000);
+    let dry = (1..500)
+        .map(|front| SimulationTick::new(front * WEATHER_FRONT_TICKS))
+        .find(|&at| {
+            spring_moisture_flux(&registries, &state, position, at) == SpringMoistureFlux::Drying
+        })
+        .unwrap();
+    let mut rock = state.clone();
+    set_generated_block_for_test(registries.world(), &mut rock, floor, BLOCK_STATE_STONE);
+    let rock_before = rock.fluid().get_store(pool).unwrap().stored_volume();
+    let plan = decide_natural_water_cycle(&registries, &rock, dry).unwrap();
+    apply_natural_water_cycle(&mut rock, plan);
+    assert_eq!(
+        rock.fluid().get_store(pool).unwrap().stored_volume(),
+        rock_before
+    );
+    assert!(
+        rock.fluid()
+            .spring_soil
+            .get(&pool)
+            .unwrap()
+            .soaked
+            .is_zero()
+    );
+
+    let revision = state.world().revision();
+    state.world_state_mut().apply_excavated_cell_mass(
+        revision,
+        revision + 1,
+        floor,
+        BLOCK_STATE_SOIL,
+        full,
+        retained,
+    );
+    apply_clock_advance(&mut state, dry);
+    let volume_before = calculate_fluid_volume_accounting(&state).unwrap();
+    let heat_before = calculate_explicit_energy_accounting(&registries, &state)
+        .unwrap()
+        .fluid_material_thermal();
+    let visible_before = state.fluid().get_store(pool).unwrap().stored_volume();
+    let plan = decide_natural_water_cycle(&registries, &state, dry).unwrap();
+    apply_natural_water_cycle(&mut state, plan);
+    assert_eq!(
+        state.fluid().spring_soil.get(&pool).unwrap().soaked,
+        expected
+    );
+    assert_eq!(
+        state.fluid().get_store(pool).unwrap().stored_volume(),
+        visible_before.checked_sub(expected).unwrap()
+    );
+    assert_eq!(
+        calculate_fluid_volume_accounting(&state).unwrap(),
+        volume_before
+    );
+    assert_eq!(
+        calculate_explicit_energy_accounting(&registries, &state)
+            .unwrap()
+            .fluid_material_thermal(),
+        heat_before
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+
+    // Partial soil removal, not just total block removal, can strand water.
+    crate::logistics::relocate_player_for_test(&mut state, position);
+    let down =
+        crate::spatial::ViewDirection::new(0, -crate::spatial::VIEW_DIRECTION_PARTS_PER_MILLION, 0)
+            .unwrap();
+    let cut = crate::world::BlockExcavationRequest::new(
+        down,
+        crate::content::MINING_METHOD_HAND_PICK,
+        crate::equipment::EquipmentId::new(1),
+        Mass::from_milligrams(10_000),
+    );
+    let before = state.clone();
+    assert_eq!(
+        crate::world::validate_start_player_block_excavation(&registries, &state, cut).err(),
+        Some(
+            crate::world::BlockExcavationError::SaturatedSoilRequiresRetention {
+                target: floor,
+                store: pool
+            }
+        )
+    );
+    assert_eq!(state, before);
+
+    let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap(),
+        state
+    );
+    // The same soaked volume on less soil is not a physically valid saved world.
+    let mut forged = state.clone();
+    let revision = forged.world().revision();
+    forged.world_state_mut().apply_excavated_cell_mass(
+        revision,
+        revision + 1,
+        floor,
+        BLOCK_STATE_SOIL,
+        full,
+        Mass::from_milligrams(1),
+    );
+    assert_eq!(
+        validate_loaded_state(&registries, &forged),
+        Err(crate::core::state::StateValidationError::Fluid(
+            crate::fluid::FluidValidationError::InvalidNaturalSpring { store: pool }
+        ))
+    );
+}
+
+#[test]
+fn excavation_reserves_pores_against_later_water_exchange() {
+    use crate::content::{
+        BLOCK_STATE_SOIL, EQUIPMENT_STONE_PICK, FORM_HANDLE, FORM_TOOL, MATERIAL_STONE,
+        MATERIAL_WOOD, MINING_METHOD_HAND_PICK,
+    };
+    use crate::core::quantity::{Mass, Temperature};
+    use crate::core::state::apply_clock_advance;
+    use crate::equipment::validate_assemble_equipment;
+    use crate::inventory::deposit_lot_for_test;
+    use crate::logistics::{relocate_player_for_test, validate_pickup_equipment};
+    use crate::material::CommodityKey;
+    use crate::spatial::{VIEW_DIRECTION_PARTS_PER_MILLION, ViewDirection};
+    use crate::world::{
+        BlockExcavationCommitError, BlockExcavationRequest, validate_start_player_block_excavation,
+    };
+
+    let (registries, mut state, pool, position) = actual_natural_pool();
+    relocate_player_for_test(&mut state, position);
+    let floor = VoxelCoord::new(position.x(), position.y() - 1, position.z());
+    let full = state
+        .world()
+        .represented_mass_at(registries.world(), floor)
+        .unwrap();
+    let retained = Mass::from_milligrams(full.milligrams() / 4_000);
+    let starting = Mass::from_milligrams(retained.milligrams() + 100_000);
+    let revision = state.world().revision();
+    state.world_state_mut().apply_excavated_cell_mass(
+        revision,
+        revision + 1,
+        floor,
+        BLOCK_STATE_SOIL,
+        full,
+        starting,
+    );
+    let source = state.logistics().player().unwrap().carried_stockpile();
+    for (commodity, mass) in [
+        (
+            CommodityKey::new(MATERIAL_STONE, FORM_TOOL),
+            Mass::from_milligrams(800_000),
+        ),
+        (
+            CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE),
+            Mass::from_milligrams(200_000),
+        ),
+    ] {
+        deposit_lot_for_test(
+            &registries,
+            &mut state,
+            source,
+            commodity,
+            mass,
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    let pick = validate_assemble_equipment(&registries, &state, EQUIPMENT_STONE_PICK, source)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    validate_pickup_equipment(&registries, &state, pick)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let dry = (1..500)
+        .map(|front| SimulationTick::new(front * WEATHER_FRONT_TICKS))
+        .find(|&at| {
+            spring_moisture_flux(&registries, &state, position, at) == SpringMoistureFlux::Drying
+        })
+        .unwrap();
+    apply_clock_advance(&mut state, dry);
+    let down = ViewDirection::new(0, -VIEW_DIRECTION_PARTS_PER_MILLION, 0).unwrap();
+    let cut = BlockExcavationRequest::new(
+        down,
+        MINING_METHOD_HAND_PICK,
+        pick,
+        starting.checked_sub(retained).unwrap(),
+    );
+    let mut pending = state.clone();
+    let stale = validate_start_player_block_excavation(&registries, &state, cut).unwrap();
+    let plan = decide_natural_water_cycle(&registries, &state, dry).unwrap();
+    apply_natural_water_cycle(&mut state, plan);
+    let before = state.clone();
+    assert_eq!(
+        stale.commit(&mut state),
+        Err(BlockExcavationCommitError::SaturatedSoilRequiresRetention {
+            target: floor,
+            store: pool
+        })
+    );
+    assert_eq!(state, before);
+
+    let _ = validate_start_player_block_excavation(&registries, &pending, cut)
+        .unwrap()
+        .commit(&mut pending)
+        .unwrap();
+    let volume_before = calculate_fluid_volume_accounting(&pending).unwrap();
+    let plan = decide_natural_water_cycle(&registries, &pending, dry).unwrap();
+    apply_natural_water_cycle(&mut pending, plan);
+    assert_eq!(
+        pending.fluid().spring_soil.get(&pool).unwrap().soaked,
+        Volume::from_microliters(100_000)
+    );
+    assert_eq!(
+        calculate_fluid_volume_accounting(&pending).unwrap(),
+        volume_before
+    );
+    assert_eq!(validate_loaded_state(&registries, &pending), Ok(()));
+    let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &pending)).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap(),
+        pending
+    );
 }
 
 #[test]

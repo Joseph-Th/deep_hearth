@@ -53,6 +53,7 @@ fn batch_size_can_resolve(error: &BlockExcavationError) -> bool {
             | BlockExcavationError::EnergyStoreRequiresFloor { .. }
             | BlockExcavationError::StationaryEquipmentRequiresFloor { .. }
             | BlockExcavationError::NaturalSpringRequiresFloor { .. }
+            | BlockExcavationError::SaturatedSoilRequiresRetention { .. }
             | BlockExcavationError::StandingTreeRequiresFloor { .. }
             | BlockExcavationError::OpeningResidentRequiresFloor { .. }
             | BlockExcavationError::GroundedStructureRequiresFloor { .. }

@@ -323,6 +323,20 @@ reserve. After their first fruit withers or is harvested, cool spring and autumn
 weather fronts can transfer more stored fungal biomass into new mushrooms.
 Shade and natural spring moisture improve yield without minting nutrients,
 food or water; fungi can fruit beneath a canopy or roof without daylight.
+Moisture potential uses a bounded face-connected search through actual generated
+soil from each spring's floor and banks (maximum 12 steps and three cells of
+vertical separation). Rock, air and unloaded terrain interrupt connectivity;
+the shortest soil path attenuates the spring's finite stored-water fraction.
+The strongest reachable potential is used, rather than summing overlapping
+sources. Footprints are derived lazily within a single immutable cycle, not saved.
+Living perennials also require soil beneath them during trusted-load validation.
+Spring infiltration occupies actual remaining floor-soil pore capacity, modeled
+as 40% of a full cubic metre scaled by remaining dry soil mass and capped by the
+basin capacity. Solid rock has no modeled pores. Excavation cannot strand stored
+water: partial cuts check retained capacity at admission and commit, and active
+cuts reserve their post-cut capacity against subsequent infiltration. Exact water
+and thermal custody remain in the fluid owner. This is a bounded moisture-potential
+model, not distributed water transport, precipitation or plant water consumption.
 Opaque overhead geometry counts as complete shade for fungal yield.
 Late exploration discovers already-senesced first mushrooms, not free fresh food.
 Soil nutrients, rain-driven growth, actual foliage geometry, wildlife,

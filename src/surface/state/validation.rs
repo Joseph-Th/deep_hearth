@@ -315,6 +315,18 @@ pub(in crate::surface) fn validate_surface_resource_physical_position(
             record.position(),
             felled_root,
         )?;
+        // Prospective generation checks the incoming chunk itself. Existing
+        // terrain must already contain a rootable floor; trusted load also
+        // separately requires a generated origin for every perennial.
+        if record.rooted_biomass_occupies_site()
+            && state.world().has_generated_terrain_at(record.position())
+            && !state.world().has_rootable_soil_floor(record.position())
+        {
+            return Err(SurfaceResourceValidationError::PerennialRequiresSoil {
+                resource: record.id(),
+                position: record.position(),
+            });
+        }
     }
     Ok(())
 }
