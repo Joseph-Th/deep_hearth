@@ -29,6 +29,7 @@ pub(crate) struct BlockExcavationTickPlan {
     settlement: BlockExcavationSettlementPlan,
     next_world_revision: u64,
     next_equipment_revision: u64,
+    produced_at: SimulationTick,
 }
 
 impl BlockExcavationTickPlan {
@@ -214,6 +215,7 @@ pub(crate) fn decide_block_excavation_completion(
         settlement,
         next_world_revision,
         next_equipment_revision,
+        produced_at,
     }))
 }
 
@@ -261,13 +263,14 @@ pub(crate) fn apply_block_excavation_tick(
         plan.next_equipment_revision,
     );
     let expected_world_revision = state.world().revision();
-    state.world_state_mut().apply_excavated_cell_mass(
+    state.world_state_mut().apply_timed_excavated_cell_mass(
         expected_world_revision,
         plan.next_world_revision,
         plan.work.target(),
         plan.work.state(),
         default_mass,
         remaining_mass,
+        plan.produced_at,
     );
     Some(BlockExcavationOutcome {
         target: plan.work.target(),

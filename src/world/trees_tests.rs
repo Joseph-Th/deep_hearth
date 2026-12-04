@@ -372,6 +372,206 @@ fn trunk_bounds_queries_find_exact_cells_and_stop_after_felling() {
 }
 
 #[test]
+fn standing_tree_soil_damage_checkpoints_growth_and_felled_biomass() {
+    use crate::content::{
+        BLOCK_STATE_SOIL, EQUIPMENT_STONE_PICK, FORM_HANDLE, FORM_TOOL, MATERIAL_STONE,
+        MINING_METHOD_HAND_PICK,
+    };
+    use crate::core::quantity::Temperature;
+    use crate::core::state::apply_clock_advance;
+    use crate::equipment::validate_assemble_equipment;
+    use crate::inventory::deposit_lot_for_test;
+    use crate::logistics::{PlayerControlInput, validate_pickup_equipment};
+    use crate::simulation::advance_control_tick_with_input;
+
+    let registries = build_registries();
+    // A lower adjacent cell exposes the side of the tree's physical floor
+    // to a crouched actor, rather than aiming through the standing trunk.
+    let (mut state, root, floor, aim) = (0..512_u64)
+        .find_map(|number| {
+            let seed = WorldGenerationSeed::new(number);
+            let profile = WorldGenerationProfile::new(seed, BLOCK_STATE_STONE);
+            let tree = trees::seeded_tree_identity(profile, ChunkCoord::new(0, 0))?;
+            let root = tree.root();
+            let neighbors = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+            if !neighbors.into_iter().any(|(dx, dz)| {
+                generation::terrain_height(seed, root.x() + dx, root.z() + dz) == root.y() - 1
+            }) {
+                return None;
+            }
+            let neighbor =
+                neighbors.into_iter().find_map(|(dx, dz)| {
+                    let x = root.x() + dx;
+                    let z = root.z() + dz;
+                    (generation::terrain_height(seed, x, z) == root.y() - 2)
+                        .then_some(VoxelCoord::new(x, root.y() - 1, z))
+                })?;
+            let mut state = AppState::new();
+            validate_generate_chunk(
+                &registries,
+                &state,
+                seed,
+                ChunkCoord::new(0, 0),
+                BLOCK_STATE_STONE,
+            )
+            .ok()?
+            .commit(&mut state)
+            .ok()?;
+            state.world().tree_at(root)?;
+            validate_admit_player(&registries, &state, neighbor)
+                .ok()?
+                .commit(&mut state)
+                .ok()?;
+            apply_clock_advance(
+                &mut state,
+                SimulationTick::new(trees::WOODLAND_SEASON_TICKS / 4),
+            );
+            let _ = advance_control_tick_with_input(
+                &registries,
+                &mut state,
+                PlayerControlInput::NEUTRAL.with_crouch(true),
+            )
+            .ok()?;
+            let floor = VoxelCoord::new(root.x(), root.y() - 1, root.z());
+            let aim = aim_player_at_voxel(&registries, &state, floor).ok()?;
+            (raycast_player_block(&registries, &state, aim)
+                .ok()??
+                .voxel()
+                == floor)
+                .then_some((state, root, floor, aim))
+        })
+        .expect("a natural tree floor must have an accessible exposed side");
+    // Return to a slow boundary with crouch retained before starting timed work.
+    while !state.control_tick().is_simulation_boundary() {
+        let _ = advance_control_tick_with_input(
+            &registries,
+            &mut state,
+            PlayerControlInput::NEUTRAL.with_crouch(true),
+        )
+        .unwrap();
+    }
+    let original = *state.world().tree_at(root).unwrap();
+    let full = state
+        .world()
+        .represented_mass_at(registries.world(), floor)
+        .unwrap();
+    assert_eq!(state.world().block_at(floor), Some(BLOCK_STATE_SOIL));
+    let carried = state.logistics().player().unwrap().carried_stockpile();
+    for (commodity, mass) in [
+        (CommodityKey::new(MATERIAL_STONE, FORM_TOOL), 800_000),
+        (CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE), 200_000),
+    ] {
+        deposit_lot_for_test(
+            &registries,
+            &mut state,
+            carried,
+            commodity,
+            Mass::from_milligrams(mass),
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    let pick = validate_assemble_equipment(&registries, &state, EQUIPMENT_STONE_PICK, carried)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    validate_pickup_equipment(&registries, &state, pick)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let before_matter = calculate_matter_accounting(&state).unwrap().total();
+    let before_assimilation = state.world().assimilated_wood_at(state.tick()).unwrap();
+    let amount = Mass::from_milligrams(200_000);
+    let start = validate_start_player_block_excavation(
+        &registries,
+        &state,
+        BlockExcavationRequest::new(aim, MINING_METHOD_HAND_PICK, pick, amount),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    assert_eq!(start.target(), floor);
+    assert_eq!(state.world().tree_at(root), Some(&original));
+    // Settle through the actual control-rate work boundary, then audit the
+    // exact soil and wood ledgers rather than relying on a mock growth rate.
+    while state.control_tick() < start.completes_at() {
+        let _ = advance_control_tick_with_input(
+            &registries,
+            &mut state,
+            PlayerControlInput::NEUTRAL.with_crouch(true),
+        )
+        .unwrap();
+    }
+    let cut = *state.world().soil_cuts().last().unwrap();
+    assert_eq!(cut.cell, floor);
+    assert_eq!(cut.before, full);
+    assert_eq!(cut.remaining, full.checked_sub(amount).unwrap());
+    assert_eq!(cut.at, state.tick());
+    let damaged = *state.world().tree_at(root).unwrap();
+    assert_eq!(damaged.wood_at(cut.at), original.wood_at(cut.at));
+    assert!(damaged.root_soil_ppm() < original.root_soil_ppm());
+    let assimilation = state.world().assimilated_wood_at(state.tick()).unwrap();
+    assert!(assimilation > before_assimilation);
+    // The conservation total already deducts photosynthetic input.
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        before_matter
+    );
+    let later = SimulationTick::new(cut.at.value() + BIOLOGICAL_YEAR_TICKS);
+    assert!(damaged.wood_at(later) < original.wood_at(later));
+    assert!(damaged.wood_at(later) > damaged.wood_at(cut.at));
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    let saved = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
+    for field in ["before", "remaining", "at"] {
+        let mut forged = saved.clone();
+        forged["state"]["systems"]["world"]["soil_cuts"][0][field] = serde_json::json!(u64::MAX);
+        let decoded: LoadedSaveEnvelope = serde_json::from_value(forged).unwrap();
+        assert!(
+            decoded.into_state(&registries).is_err(),
+            "forged soil cut {field}"
+        );
+    }
+    let mut missing = saved.clone();
+    missing["state"]["systems"]["world"]["soil_cuts"] = serde_json::json!([]);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(missing)
+            .unwrap()
+            .into_state(&registries)
+            .is_err()
+    );
+    let mut replay = serde_json::from_value::<LoadedSaveEnvelope>(saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(replay, state);
+
+    // Felling needs same-height reach. Move the test actor onto a real
+    // neighboring level cell, then settle the grown timber canonically.
+    let position = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+        .into_iter()
+        .map(|(dx, dz)| VoxelCoord::new(root.x() + dx, root.y(), root.z() + dz))
+        .find(|&position| {
+            state
+                .world()
+                .has_standing_clearance(registries.world(), position)
+        });
+    let position = position.expect("fixture has a level felling approach");
+    for branch in [&mut state, &mut replay] {
+        apply_clock_advance(branch, later);
+        crate::logistics::relocate_player_for_test(branch, position);
+        let matter = calculate_matter_accounting(branch).unwrap().total();
+        let receipt = validate_fell_tree(&registries, branch, root)
+            .unwrap()
+            .commit(branch)
+            .unwrap();
+        assert_eq!(receipt.wood(), damaged.wood_at(later));
+        assert_eq!(calculate_matter_accounting(branch).unwrap().total(), matter);
+        assert_eq!(validate_loaded_state(&registries, branch), Ok(()));
+    }
+    assert_eq!(state, replay);
+}
+
+#[test]
 fn woodland_growth_is_lazy_deterministic_bounded_and_not_control_rate() {
     let root = VoxelCoord::new(12, 1, 12);
     let tree = TreeRecord::new(
@@ -382,11 +582,11 @@ fn woodland_growth_is_lazy_deterministic_bounded_and_not_control_rate() {
     assert_eq!(tree.wood_at(SimulationTick::ZERO), tree.initial_wood());
     assert_eq!(
         tree.wood_at(SimulationTick::new(BIOLOGICAL_YEAR_TICKS)),
-        Mass::from_milligrams(4_300_000)
+        Mass::from_milligrams(4_327_397)
     );
     assert_eq!(
         tree.wood_at(SimulationTick::new(BIOLOGICAL_YEAR_TICKS / 2)),
-        Mass::from_milligrams(2_300_000)
+        Mass::from_milligrams(3_286_301)
     );
     assert_eq!(
         tree.wood_at(SimulationTick::new(u64::MAX)),
@@ -412,7 +612,7 @@ fn woodland_stage_growth_crosses_thresholds_continuously_and_slows_with_maturity
     );
     assert_eq!(
         sapling.wood_at(SimulationTick::new(BIOLOGICAL_YEAR_TICKS)),
-        Mass::from_milligrams(19_000_000)
+        Mass::from_milligrams(19_123_287)
     );
     assert_eq!(
         sapling.canopy_radius_voxels(SimulationTick::new(BIOLOGICAL_YEAR_TICKS)),
@@ -426,7 +626,7 @@ fn woodland_stage_growth_crosses_thresholds_continuously_and_slows_with_maturity
     assert_eq!(pole.species(), TreeSpecies::Oak);
     assert_eq!(
         pole.wood_at(SimulationTick::new(BIOLOGICAL_YEAR_TICKS)),
-        Mass::from_milligrams(330_000_000)
+        Mass::from_milligrams(330_205_479)
     );
     let near_mature = TreeRecord::new(
         origin,
@@ -435,8 +635,7 @@ fn woodland_stage_growth_crosses_thresholds_continuously_and_slows_with_maturity
     );
     assert_eq!(near_mature.species(), TreeSpecies::Alder);
     let at = SimulationTick::new(BIOLOGICAL_YEAR_TICKS);
-    assert!(near_mature.wood_at(at).milligrams() >= 627_499_980);
-    assert!(near_mature.wood_at(at).milligrams() <= 627_500_010);
+    assert_eq!(near_mature.wood_at(at).milligrams(), 627_688_355);
     for candidate in [sapling, pole, near_mature] {
         let checkpoints = [
             0,
@@ -468,16 +667,17 @@ fn woodland_stage_transition_preserves_fractional_tick_growth_in_the_next_stage(
         Mass::from_milligrams(8_000_000),
         trees::SiteGrowth::Favorable,
     );
-    // Juvenile: 2 kg / 4 kg per year = half a year.
-    // Sapling: 140 kg / 18 kg per year = 7 + 7/9 years.
-    // The pole phase therefore starts one third of a tick into its
-    // boundary tick, leaving two thirds at 40 kg/year, or 3 whole mg.
-    let juvenile_ticks = BIOLOGICAL_YEAR_TICKS / 2;
-    let sapling_ticks_rounded_up = (140_u64 * BIOLOGICAL_YEAR_TICKS).div_ceil(18);
-    let transition = juvenile_ticks + sapling_ticks_rounded_up;
+    // The effective growth clock needs half a biological year followed by
+    // 70/9 years. Eight full 360-day calendar cycles pass first; the
+    // remaining effective time accrues at 3/2 speed in spring and summer.
+    // Retain the exact ninth-tick fraction when locating the boundary.
+    let elapsed = 8 * 4 * trees::WOODLAND_SEASON_TICKS;
+    let needed_ninths = 9 * BIOLOGICAL_YEAR_TICKS / 2 + 70 * BIOLOGICAL_YEAR_TICKS;
+    let remaining_ninths = needed_ninths - elapsed * 9;
+    let transition = elapsed + (remaining_ninths * 2).div_ceil(27);
     assert_eq!(
         sapling.wood_at(SimulationTick::new(transition)),
-        Mass::from_milligrams(150_000_003),
+        Mass::from_milligrams(150_000_005),
         "stage transition must not erase a fractional tick of photosynthetic mass"
     );
     assert_eq!(
@@ -751,13 +951,15 @@ fn juvenile_wood_growth_crosses_stage_exactly_and_saturates_at_max_clock() {
         trees::SiteGrowth::Favorable,
     );
     let quarter_year = BIOLOGICAL_YEAR_TICKS / 4;
+    // The first two seasons grow at 3/2 of the average annual rate.
+    let transition = BIOLOGICAL_YEAR_TICKS / 3;
     for (tick, expected) in [
         (0, 8_000_000),
-        (quarter_year, 9_000_000),
-        (quarter_year * 2 - 1, 9_999_999),
-        (quarter_year * 2, 10_000_000),
-        (quarter_year * 2 + 1, 10_000_002),
-        (BIOLOGICAL_YEAR_TICKS, 19_000_000),
+        (quarter_year, 9_500_000),
+        (transition - 1, 9_999_999),
+        (transition, 10_000_000),
+        (transition + 1, 10_000_003),
+        (BIOLOGICAL_YEAR_TICKS, 19_123_287),
     ] {
         assert_eq!(
             tree.wood_at(SimulationTick::new(tick)),

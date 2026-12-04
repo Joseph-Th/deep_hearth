@@ -6,11 +6,16 @@ use crate::core::time::SimulationTick;
 use crate::spatial::VoxelCoord;
 
 use super::super::trees::SiteGrowth;
-use super::super::{BlockStateId, ChunkCoord, TreeRecord, WorldState};
+use super::super::{BlockStateId, ChunkCoord, TreeRecord, WorldRegistry, WorldState};
 use super::WorldValidationError;
+use super::soil_history::SoilHistory;
 
-pub(super) fn validate_loaded_woodland(state: &WorldState) -> Result<(), WorldValidationError> {
-    let transplant_paths = validate_transplant_paths(state)?;
+pub(super) fn validate_loaded_woodland(
+    registry: &WorldRegistry,
+    state: &WorldState,
+) -> Result<(), WorldValidationError> {
+    let soil = SoilHistory::validate(registry, state)?;
+    let transplant_paths = validate_transplant_paths(state, &soil)?;
     let mut occupied_seed_origins = BTreeSet::new();
     for tree in state.trees() {
         let root = tree.root();
@@ -25,8 +30,10 @@ pub(super) fn validate_loaded_woodland(state: &WorldState) -> Result<(), WorldVa
                         ChunkCoord::containing(origin),
                     )
                 })
-            });
+            })
+            .map(|tree| soil.replay(tree, SimulationTick::new(u64::MAX)));
         let valid = expected == Some(*tree)
+            && tree.root_soil_ppm() == soil.actual_fraction(registry, state, root)
             && state.get_chunk(ChunkCoord::containing(origin)).is_some()
             && occupied_seed_origins.insert(origin)
             && tree.initial_wood().milligrams() > 0
@@ -66,7 +73,8 @@ pub(super) fn validate_loaded_woodland(state: &WorldState) -> Result<(), WorldVa
         {
             return Err(WorldValidationError::InvalidFelledTree { root });
         }
-        let grown = current
+        let grown = soil
+            .replay(current, record.felled_at())
             .wood_at(record.felled_at())
             .milligrams()
             .checked_sub(original.initial_wood().milligrams())
@@ -91,6 +99,7 @@ pub(super) fn validate_loaded_woodland(state: &WorldState) -> Result<(), WorldVa
 /// cannot authorize a decoded move or felling receipt.
 fn validate_transplant_paths(
     state: &WorldState,
+    soil: &SoilHistory<'_>,
 ) -> Result<BTreeMap<VoxelCoord, (TreeRecord, SimulationTick)>, WorldValidationError> {
     let mut paths = BTreeMap::<VoxelCoord, (TreeRecord, SimulationTick)>::new();
     let mut previous_tick = None;
@@ -107,6 +116,7 @@ fn validate_transplant_paths(
         }) else {
             return Err(WorldValidationError::InvalidTreeTransplant { origin });
         };
+        let current = soil.replay(current, at);
         let valid = current.origin_root() == origin
             && current.root() == from
             && current.wood_at(at).milligrams() < 10_000_000
@@ -126,7 +136,12 @@ fn validate_transplant_paths(
         paths.insert(
             origin,
             (
-                current.transplanted_to(to, SiteGrowth::at_root(profile.seed(), to), at),
+                current.transplanted_to(
+                    to,
+                    SiteGrowth::at_root(profile.seed(), to),
+                    soil.fraction_at(to, at),
+                    at,
+                ),
                 at,
             ),
         );

@@ -13,9 +13,10 @@ use crate::spatial::VoxelCoord;
 
 use super::{BlockStateId, CHUNK_SIDE, WorldChunk, WorldGenerationProfile};
 
-/// Biological time is independent of the abbreviated four-season game calendar.
-/// 24,000 slow ticks represent 24 hours, and one biological year is 365 such days.
-pub const BIOLOGICAL_YEAR_TICKS: u64 = 24_000 * 365;
+/// Authored annual biomass rates are expressed per 365 physical days.
+/// Seasonal activity follows the shared 360-day built-in calendar instead.
+pub const BIOLOGICAL_YEAR_TICKS: u64 = crate::content::DEFAULT_TICKS_PER_DAY * 365;
+pub(super) const WOODLAND_SEASON_TICKS: u64 = crate::content::DEFAULT_SEASON_TICKS;
 const MAX_WOOD_MASS_MG: u64 = 1_600_000_000;
 /// Dry-wood accumulation across juvenile, sapling, pole and mature phases.
 /// Larger crowns assimilate more carbon until mature growth slows.
@@ -29,6 +30,20 @@ const GROWTH_STAGES: [(u64, u64); 4] = [
 /// fractional simulation tick, so each phase transition can be represented
 /// exactly without rounding a fraction of a tick away.
 const GROWTH_TIME_UNITS_PER_TICK: u128 = 3_960_000_000;
+const ROOT_SOIL_PPM: u128 = 1_000_000;
+
+/// The top rooting cell's remaining represented soil fraction. No rounding
+/// may improve the actual remaining support. A tiny remnant may be dormant.
+pub(super) fn root_soil_fraction(remaining: Mass, full: Mass) -> u32 {
+    if full.is_zero() {
+        return 0;
+    }
+    u32::try_from(
+        u128::from(remaining.min(full).milligrams()) * ROOT_SOIL_PPM
+            / u128::from(full.milligrams()),
+    )
+    .expect("bounded soil fraction")
+}
 const _: () = {
     let mut index = 0;
     while index < GROWTH_STAGES.len() {
@@ -73,6 +88,17 @@ impl TreeSpecies {
         matches!(self, Self::Pinyon | Self::Juniper)
     }
 
+    /// Relative seasonal photosynthetic activity in quarters of the annual
+    /// average. Both profiles sum to 16, preserving average rates across
+    /// complete calendar cycles. Deciduous wood is dormant in winter.
+    const fn seasonal_weights(self) -> [u64; 4] {
+        if self.evergreen() {
+            [5, 5, 4, 2]
+        } else {
+            [6, 6, 4, 0]
+        }
+    }
+
     /// Whole biological time-scale ratios, not changing the persisted wood
     /// budget or introducing per-tick growth events. Damp pioneer woods grow
     /// faster than slow dry-land conifers; oak matures more slowly than birch.
@@ -87,6 +113,21 @@ impl TreeSpecies {
             Self::Pioneer => (1, 1),
         }
     }
+}
+
+/// Exact integral of a species' seasonal weights since world origin. The
+/// number of visited years never affects cost or fractional precision.
+fn seasonal_growth_ticks(species: TreeSpecies, at: SimulationTick) -> u128 {
+    let season = WOODLAND_SEASON_TICKS;
+    let year = season * 4;
+    let mut total = u128::from(at.value() / year) * u128::from(season) * 16;
+    let mut remainder = at.value() % year;
+    for weight in species.seasonal_weights() {
+        let duration = remainder.min(season);
+        total += u128::from(duration) * u128::from(weight);
+        remainder -= duration;
+    }
+    total
 }
 
 /// Local standing-tree evidence, not a remote vegetation registry.
@@ -178,7 +219,10 @@ pub struct TreeRecord {
     initial_wood: Mass,
     growth_site: SiteGrowth,
     growth_checkpoint: SimulationTick,
-    growth_quarters: u128,
+    root_soil_ppm: u32,
+    /// Effective sixteenth-ticks in millionths, retaining fractional soil
+    /// support and seasonal activity without rounding at checkpoints.
+    growth_credit: u128,
 }
 
 /// One settled felling event. Seed-derived identity makes its biomass receipt auditable.
@@ -276,22 +320,44 @@ impl TreeRecord {
         self,
         destination: VoxelCoord,
         site: SiteGrowth,
+        soil_ppm: u32,
         at: SimulationTick,
     ) -> Self {
         Self {
             root: destination,
             growth_site: site,
             growth_checkpoint: at,
-            growth_quarters: self.effective_growth_quarters(at),
+            root_soil_ppm: soil_ppm,
+            growth_credit: self.effective_growth_credit(at),
             ..self
         }
     }
 
-    fn effective_growth_quarters(self, now: SimulationTick) -> u128 {
-        let elapsed = u128::from(now.value().saturating_sub(self.growth_checkpoint.value()));
-        self.growth_quarters
-            .saturating_add(elapsed * self.growth_site.quarters_per_tick())
-            .min(u128::from(now.value().max(self.growth_checkpoint.value())) * 4)
+    pub(super) fn with_root_soil(self, soil_ppm: u32, at: SimulationTick) -> Self {
+        if self.root_soil_ppm == soil_ppm {
+            return self;
+        }
+        self.transplanted_to(self.root, self.growth_site, soil_ppm, at)
+    }
+
+    pub(super) const fn growth_checkpoint(self) -> SimulationTick {
+        self.growth_checkpoint
+    }
+    pub(super) const fn root_soil_ppm(self) -> u32 {
+        self.root_soil_ppm
+    }
+
+    fn effective_growth_credit(self, now: SimulationTick) -> u128 {
+        let species = self.species();
+        let elapsed = seasonal_growth_ticks(species, now)
+            .saturating_sub(seasonal_growth_ticks(species, self.growth_checkpoint));
+        self.growth_credit
+            .saturating_add(
+                elapsed * self.growth_site.quarters_per_tick() * u128::from(self.root_soil_ppm),
+            )
+            .min(
+                seasonal_growth_ticks(species, now.max(self.growth_checkpoint)) * 4 * ROOT_SOIL_PPM,
+            )
     }
 
     #[must_use]
@@ -326,15 +392,15 @@ impl TreeRecord {
 
     /// Exact whole-milligram wood accumulation across four biological phases.
     /// Age is resolved analytically in constant time; no per-tree scheduled updates.
-    /// Queries before the latest transplant return the biomass at that checkpoint.
+    /// Queries before the latest soil disturbance or transplant return biomass at that checkpoint.
     #[must_use]
     pub fn wood_at(self, now: SimulationTick) -> Mass {
         let (numerator, denominator) = self.species().growth_clock_ratio();
         // The fixed point scale is divisible by every species ratio's
         // denominator. Stage-crossing fractional ticks remain exact; the
         // long-lived tree never loses or duplicates fractional growth.
-        let mut remaining_time = self.effective_growth_quarters(now)
-            * (GROWTH_TIME_UNITS_PER_TICK / (4 * u128::from(denominator)))
+        let mut remaining_time = self.effective_growth_credit(now)
+            * (GROWTH_TIME_UNITS_PER_TICK / (16 * u128::from(denominator)))
             * u128::from(numerator);
         let mut mass = u128::from(self.initial_wood.milligrams());
         for (ceiling, annual_growth) in GROWTH_STAGES {
@@ -349,10 +415,13 @@ impl TreeRecord {
             // in scaled ticks, even when it falls between simulation ticks.
             let time_to_ceiling = required
                 * u128::from(BIOLOGICAL_YEAR_TICKS)
-                * (GROWTH_TIME_UNITS_PER_TICK / annual_growth);
+                * (GROWTH_TIME_UNITS_PER_TICK / annual_growth)
+                * ROOT_SOIL_PPM;
             if remaining_time < time_to_ceiling {
                 mass += annual_growth * remaining_time
-                    / (u128::from(BIOLOGICAL_YEAR_TICKS) * GROWTH_TIME_UNITS_PER_TICK);
+                    / (u128::from(BIOLOGICAL_YEAR_TICKS)
+                        * GROWTH_TIME_UNITS_PER_TICK
+                        * ROOT_SOIL_PPM);
                 break;
             }
             mass = ceiling;
@@ -396,7 +465,8 @@ impl TreeRecord {
             initial_wood,
             growth_site,
             growth_checkpoint: SimulationTick::ZERO,
-            growth_quarters: 0,
+            root_soil_ppm: ROOT_SOIL_PPM as u32,
+            growth_credit: 0,
         }
     }
 }

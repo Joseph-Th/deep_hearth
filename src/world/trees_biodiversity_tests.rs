@@ -37,6 +37,7 @@ fn each_seeded_habitat_supports_two_mature_tree_species_and_pioneers() {
             let moved = tree.transplanted_to(
                 VoxelCoord::new(tree.root().x() + 2, tree.root().y(), tree.root().z()),
                 tree.growth_site,
+                tree.root_soil_ppm(),
                 SimulationTick::ZERO,
             );
             assert_eq!(moved.species(), species);
@@ -99,12 +100,17 @@ fn native_species_accumulate_different_real_timber_at_exact_year_boundaries() {
         let tree = *examples
             .get(&species)
             .unwrap_or_else(|| panic!("real generated world lacks a suitable {species:?}"));
-        let grown = tree.wood_at(SimulationTick::new(BIOLOGICAL_YEAR_TICKS));
+        let year = SimulationTick::new(4 * WOODLAND_SEASON_TICKS);
+        let grown = tree.wood_at(year);
         let quarters = tree.growth_site.quarters_per_tick() as u64;
+        let effective_day_quarters = 360 * quarters;
         let gain = if species == TreeSpecies::Pioneer {
-            2_000_000 + (quarters - 2) * 4_500_000
+            // 2 kg of juvenile growth requires 182.5 effective days.
+            let juvenile = effective_day_quarters.min(730);
+            4_000_000 * juvenile / (4 * 365)
+                + 18_000_000 * (effective_day_quarters - juvenile) / (4 * 365)
         } else {
-            gain * quarters / 4
+            gain * effective_day_quarters / (4 * 365)
         };
         assert_eq!(
             grown.checked_sub(tree.initial_wood()),
@@ -120,13 +126,11 @@ fn native_species_accumulate_different_real_timber_at_exact_year_boundaries() {
         let transplanted = tree.transplanted_to(
             VoxelCoord::new(tree.root().x() + 1, tree.root().y(), tree.root().z() + 1),
             tree.growth_site,
+            tree.root_soil_ppm(),
             SimulationTick::ZERO,
         );
         assert_eq!(transplanted.species(), species);
-        assert_eq!(
-            transplanted.wood_at(SimulationTick::new(BIOLOGICAL_YEAR_TICKS)),
-            grown
-        );
+        assert_eq!(transplanted.wood_at(year), grown);
     }
 }
 
@@ -136,13 +140,76 @@ fn soil_growth_potential_changes_without_discarding_growth_at_transplant() {
     let tree = TreeRecord::new(root, Mass::from_milligrams(8_000_000), SiteGrowth::Poor);
     let half = SimulationTick::new(BIOLOGICAL_YEAR_TICKS / 2);
     let year = SimulationTick::new(BIOLOGICAL_YEAR_TICKS);
-    let moved = tree.transplanted_to(VoxelCoord::new(3, 2, 3), SiteGrowth::Favorable, half);
-    assert_eq!(tree.wood_at(half).milligrams(), 9_000_000);
+    let moved = tree.transplanted_to(
+        VoxelCoord::new(3, 2, 3),
+        SiteGrowth::Favorable,
+        1_000_000,
+        half,
+    );
+    assert_eq!(tree.wood_at(half).milligrams(), 9_493_150);
     assert_eq!(moved.wood_at(half), tree.wood_at(half));
-    assert_eq!(tree.wood_at(year).milligrams(), 10_000_000);
-    assert_eq!(moved.wood_at(year).milligrams(), 14_500_000);
-    let remigrated = moved.transplanted_to(root, SiteGrowth::Poor, half);
+    assert_eq!(tree.wood_at(year).milligrams(), 10_061_643);
+    assert_eq!(moved.wood_at(year).milligrams(), 12_404_109);
+    let remigrated = moved.transplanted_to(root, SiteGrowth::Poor, 1_000_000, half);
     assert_eq!(remigrated.wood_at(year), tree.wood_at(year));
+}
+
+#[test]
+fn seasonal_growth_is_aligned_with_calendar_and_evergreen_activity_survives_winter() {
+    let registries = build_registries();
+    let calendar = registries.core().calendar();
+    let season = WOODLAND_SEASON_TICKS;
+    let at = |index| SimulationTick::new(index * season);
+    use crate::core::time::Season;
+    assert_eq!(calendar.season_at(at(0)), Season::Spring);
+    assert_eq!(calendar.season_at(at(1)), Season::Summer);
+    assert_eq!(calendar.season_at(at(2)), Season::Autumn);
+    assert_eq!(calendar.season_at(at(3)), Season::Winter);
+    assert_eq!(calendar.season_at(at(4)), Season::Spring);
+
+    let deciduous = TreeRecord::new(
+        VoxelCoord::new(1, 2, 3),
+        Mass::from_milligrams(300_000_000),
+        SiteGrowth::Favorable,
+    );
+    let evergreen = TreeRecord::new(
+        VoxelCoord::new(1, 2, 3),
+        Mass::from_milligrams(200_000_000),
+        SiteGrowth::Favorable,
+    );
+    assert_eq!(deciduous.species(), TreeSpecies::Oak);
+    assert!(evergreen.species().evergreen());
+    assert_eq!(deciduous.wood_at(at(3)), deciduous.wood_at(at(4)));
+    assert!(deciduous.wood_at(at(5)) > deciduous.wood_at(at(4)));
+    let gain = |tree: TreeRecord, from, to| {
+        tree.wood_at(at(to)).milligrams() - tree.wood_at(at(from)).milligrams()
+    };
+    assert!(gain(deciduous, 0, 1) > gain(deciduous, 2, 3));
+    assert!(gain(evergreen, 0, 1) > gain(evergreen, 3, 4));
+    assert!(gain(evergreen, 3, 4) > 0);
+    // Every complete seasonal cycle preserves the authored mean rate.
+    for species in [deciduous.species(), evergreen.species()] {
+        assert_eq!(
+            seasonal_growth_ticks(species, at(4)),
+            16 * u128::from(season)
+        );
+        assert_eq!(
+            seasonal_growth_ticks(species, at(4000)),
+            16_000 * u128::from(season)
+        );
+    }
+    // Repeated checkpoints, including an idle winter, cannot accumulate
+    // rounding error or duplicate fractional biological time.
+    let mut checkpointed = deciduous;
+    for n in 1..=5 {
+        checkpointed = checkpointed.transplanted_to(
+            deciduous.root(),
+            deciduous.growth_site,
+            deciduous.root_soil_ppm(),
+            at(n),
+        );
+    }
+    assert_eq!(checkpointed.wood_at(at(7)), deciduous.wood_at(at(7)));
 }
 
 #[test]

@@ -171,6 +171,13 @@ fn validate_tree_integrations(
     registries: &Registries,
     state: &AppState,
 ) -> Result<(), StateValidationError> {
+    for cut in state.world().soil_cuts() {
+        if cut.at > state.tick() {
+            return Err(StateValidationError::World(
+                crate::world::WorldValidationError::InvalidSoilCutHistory { cell: cut.cell },
+            ));
+        }
+    }
     for transplant in state.world().transplants() {
         if transplant.transplanted_at() > state.tick() {
             return Err(StateValidationError::World(

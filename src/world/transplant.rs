@@ -125,6 +125,7 @@ impl ValidatedSaplingTransplant {
         }
         let state_tick = state.tick();
         state.world_state_mut().transplant_tree(
+            registries.world(),
             self.from,
             self.to,
             self.expected_world_revision,

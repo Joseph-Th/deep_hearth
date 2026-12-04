@@ -6,6 +6,7 @@ use std::fmt::{Debug, Formatter};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::core::quantity::Mass;
+use crate::core::time::SimulationTick;
 use crate::spatial::VoxelCoord;
 
 use super::WorldRegistry;
@@ -359,6 +360,15 @@ fn deserialize_btree_map_no_duplicates_tree_index<
     Ok(index)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SoilCutRecord {
+    pub(crate) cell: VoxelCoord,
+    pub(crate) at: SimulationTick,
+    pub(crate) before: Mass,
+    pub(crate) remaining: Mass,
+}
+
 /// Authoritative generated block-world storage. Chunk absence means not generated/loaded as world
 /// truth, while section absence inside a present chunk means canonical air.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -384,6 +394,8 @@ pub struct WorldState {
     felled_trees: BTreeMap<VoxelCoord, FelledTreeRecord>,
     /// Append-only authoritative path of seed-origin-preserving sapling relocations.
     transplants: Vec<TransplantedTreeRecord>,
+    /// Soil removal receipts support deterministic replay of root productivity.
+    soil_cuts: Vec<SoilCutRecord>,
 }
 
 /// Public diagnostics must not reveal the deterministic generation seed. It
@@ -410,6 +422,7 @@ impl WorldState {
             assimilated_wood_milligrams: 0,
             felled_trees: BTreeMap::new(),
             transplants: Vec::new(),
+            soil_cuts: Vec::new(),
         }
     }
 
@@ -628,6 +641,7 @@ impl WorldState {
         self.revision = next_revision;
     }
 
+    #[cfg(test)]
     pub(crate) fn apply_excavated_cell_mass(
         &mut self,
         expected_revision: u64,
@@ -636,6 +650,27 @@ impl WorldState {
         expected_state: BlockStateId,
         default_mass: Mass,
         remaining_mass: Mass,
+    ) {
+        self.apply_timed_excavated_cell_mass(
+            expected_revision,
+            next_revision,
+            voxel,
+            expected_state,
+            default_mass,
+            remaining_mass,
+            SimulationTick::ZERO,
+        );
+    }
+
+    pub(crate) fn apply_timed_excavated_cell_mass(
+        &mut self,
+        expected_revision: u64,
+        next_revision: u64,
+        voxel: VoxelCoord,
+        expected_state: BlockStateId,
+        default_mass: Mass,
+        remaining_mass: Mass,
+        at: SimulationTick,
     ) {
         assert_eq!(self.revision, expected_revision);
         assert_eq!(expected_revision.checked_add(1), Some(next_revision));
@@ -654,6 +689,20 @@ impl WorldState {
             Some(expected_state),
             "excavation target state changed after validation"
         );
+        if expected_state == crate::content::BLOCK_STATE_SOIL {
+            let before = self.chunks[chunk_index].sections[section_index]
+                .mass_override_at_index(local_index(voxel))
+                .unwrap_or(default_mass);
+            self.record_soil_cut(
+                SoilCutRecord {
+                    cell: voxel,
+                    at,
+                    before,
+                    remaining: remaining_mass,
+                },
+                default_mass,
+            );
+        }
         if remaining_mass.is_zero() {
             self.chunks[chunk_index].set_block(voxel, BlockStateId::AIR, default_mass, Mass::ZERO);
             self.chunks[chunk_index].canonicalize_section_at(voxel);

@@ -250,12 +250,14 @@ pub use world::{
 };
 
 const DEFAULT_GRAVITY_MICROMETERS_PER_SECOND_SQUARED: u64 = 9_806_650;
-const DEFAULT_TICKS_PER_DAY: u64 = 24_000;
+pub(crate) const DEFAULT_TICKS_PER_DAY: u64 = 24_000;
 const DEFAULT_PHYSICAL_SECONDS_PER_DAY: u32 = 86_400;
 // Three thirty-day months per season: ninety days to prepare for winter.
 const DEFAULT_DAYS_PER_MONTH: u16 = 30;
 const DEFAULT_MONTHS_PER_YEAR: u16 = 12;
-const REGISTRY_SCHEMA_VERSION: RegistrySchemaVersion = RegistrySchemaVersion::new(164);
+pub(crate) const DEFAULT_SEASON_TICKS: u64 =
+    DEFAULT_TICKS_PER_DAY * DEFAULT_DAYS_PER_MONTH as u64 * (DEFAULT_MONTHS_PER_YEAR as u64 / 4);
+const REGISTRY_SCHEMA_VERSION: RegistrySchemaVersion = RegistrySchemaVersion::new(165);
 
 fn build_core_definitions() -> CoreDefinitions {
     CoreDefinitions::new(

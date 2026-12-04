@@ -8,6 +8,7 @@ use super::{
 };
 
 mod error;
+mod soil_history;
 mod woodland;
 
 pub use error::WorldValidationError;
@@ -25,7 +26,7 @@ pub fn validate_loaded_world(
         previous_chunk = Some(chunk.coord());
         validate_chunk(registry, chunk)?;
     }
-    validate_loaded_woodland(state)
+    validate_loaded_woodland(registry, state)
 }
 
 fn validate_generation_profile(

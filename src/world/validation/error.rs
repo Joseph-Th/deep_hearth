@@ -19,6 +19,9 @@ pub enum WorldValidationError {
         root: crate::spatial::VoxelCoord,
     },
     InvalidPhotosyntheticAccounting,
+    InvalidSoilCutHistory {
+        cell: crate::spatial::VoxelCoord,
+    },
     GenerationProfileWithoutChunks,
     ChunksWithoutGenerationProfile,
     UnknownGenerationSolidState {
@@ -143,6 +146,13 @@ impl Display for WorldValidationError {
                 root.x(),
                 root.y(),
                 root.z()
+            ),
+            Self::InvalidSoilCutHistory { cell } => write!(
+                formatter,
+                "soil cut history at ({},{},{}) disagrees with represented terrain or chronology",
+                cell.x(),
+                cell.y(),
+                cell.z()
             ),
             Self::InvalidPhotosyntheticAccounting => formatter.write_str(
                 "world photosynthetic input is inconsistent with represented physical matter",

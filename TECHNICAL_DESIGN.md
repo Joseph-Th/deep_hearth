@@ -294,18 +294,26 @@ of 4 kg/year for juveniles, 18 kg/year for saplings, 40 kg/year for pole trees
 and 22 kg/year approaching maturity, up to 1,600 kg dry wood. Species scale
 those rates with exact rational clocks: willow 1.5x, alder/birch 1.25x,
 oak 0.75x, pinyon 0.5x and juniper 0.4x; young pioneer trees use 1x.
-Site potential further scales biological time to 50%, 75% or 100% according to
+Site potential scales biological time to 50%, 75% or 100% according to
 seed-derived habitat and the natural soil horizon at the planting elevation.
 Damp deep sites are favorable, damp thin and mixed deep sites moderate,
-and remaining sites poor. These are long-term authored potential factors,
-not a dynamic nutrient or soil-water balance. A transplant records accumulated
-effective quarter-ticks and starts accumulating at the destination rate.
-Trusted load reconstructs the growth checkpoints and felling receipts from
-the original seed and ordered transplant history. Stage boundaries retain
-exact sub-tick time in one common integer scale, so growth never discards
-fractional time at stage transitions or relocations. Growth remains analytic
-without per-tick tree updates or leaf-block churn.
-A biological year is 365 physical days.
+and remaining sites poor. Seasonal weights for deciduous species and pioneers
+are 150%, 150%, 100% and 0% (spring through winter); evergreen species use
+125%, 125%, 100% and 50%. The mean remains 100% over the 360-day game calendar.
+A biological year for physical growth rates is 365 days.
+The remaining represented mass of the actual root-floor soil further scales
+growth in parts per million. Completed excavation checkpoints affected trees
+before applying the reduced fraction; accumulated wood is invariant at the cut.
+Transplanting likewise settles prior growth and derives the new fraction from
+the actual destination soil. Near-empty soil can leave a rooted tree dormant.
+Trusted load checks chronological soil removal receipts against represented
+terrain and reconstructs growth and felling from seed, cuts and transplants.
+Stage boundaries retain fractional time in a common exact integer scale,
+including during dormancy and relocation. Seasonal integration is analytic
+without per-tick tree updates or leaf-block churn. Soil history storage grows
+with completed soil cuts. Root-floor mass is a local productivity proxy,
+not a resolved root network or dynamic tree nutrient and water budget;
+mortality and reproduction remain unmodeled.
 Seed-derived moisture and elevation create damp groves, mixed woodland and dry scrub.
 Living woodland includes alder/willow in damp groves, oak/birch in mixed woods,
 and pinyon/juniper in scrub, plus young pioneer trees. Species are derived from

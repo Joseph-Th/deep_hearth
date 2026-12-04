@@ -1,7 +1,8 @@
 //! Indexed living woodland, finite biomass growth, and permanent tree history.
 
 use super::{
-    FelledTreeRecord, TransplantedTreeRecord, TreeRecord, TreeSpatialKey, VoxelCoord, WorldState,
+    FelledTreeRecord, SoilCutRecord, TransplantedTreeRecord, TreeRecord, TreeSpatialKey,
+    VoxelCoord, WorldRegistry, WorldState,
 };
 
 impl WorldState {
@@ -102,10 +103,34 @@ impl WorldState {
         Some(crate::core::quantity::AggregateMass::from_milligrams(total))
     }
 
+    pub(crate) fn soil_cuts(&self) -> impl Iterator<Item = &SoilCutRecord> {
+        self.soil_cuts.iter()
+    }
+
+    /// Update only a tree directly rooted in the excavated cell. The elapsed
+    /// interval is settled using the old rate before the physical cut changes it.
+    pub(super) fn record_soil_cut(
+        &mut self,
+        cut: SoilCutRecord,
+        full: crate::core::quantity::Mass,
+    ) {
+        assert!(cut.remaining < cut.before);
+        assert!(self.soil_cuts.last().is_none_or(|prior| prior.at <= cut.at));
+        if let Some(y) = cut.cell.y().checked_add(1) {
+            let root = VoxelCoord::new(cut.cell.x(), y, cut.cell.z());
+            if let Some(tree) = self.trees.get_mut(&TreeSpatialKey::from(root)) {
+                let fraction = crate::world::trees::root_soil_fraction(cut.remaining, full);
+                *tree = tree.with_root_soil(fraction, cut.at);
+            }
+        }
+        self.soil_cuts.push(cut);
+    }
+
     /// Move a juvenile's complete woody biomass without creating or consuming matter.
     /// The seed origin stays attached so future felling and trusted replay can audit it.
     pub(crate) fn transplant_tree(
         &mut self,
+        registry: &WorldRegistry,
         from: VoxelCoord,
         to: VoxelCoord,
         expected_revision: u64,
@@ -127,9 +152,24 @@ impl WorldState {
             .expect("transplant requires generated terrain")
             .seed();
         let site = crate::world::trees::SiteGrowth::at_root(seed, to);
+        let floor = VoxelCoord::new(
+            to.x(),
+            to.y().checked_sub(1).expect("validated root floor"),
+            to.z(),
+        );
+        let full = registry
+            .represented_mass_for_state(crate::content::BLOCK_STATE_SOIL)
+            .expect("validated soil definition");
+        let remaining = self
+            .represented_mass_at(registry, floor)
+            .expect("validated soil mass");
+        let fraction = crate::world::trees::root_soil_fraction(remaining, full);
         assert!(
             self.trees
-                .insert(TreeSpatialKey::from(to), tree.transplanted_to(to, site, at))
+                .insert(
+                    TreeSpatialKey::from(to),
+                    tree.transplanted_to(to, site, fraction, at)
+                )
                 .is_none()
         );
         self.transplants.push(TransplantedTreeRecord::new(
