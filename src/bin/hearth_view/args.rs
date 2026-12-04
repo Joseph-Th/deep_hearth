@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use deep_hearth::core::time::Season;
+use deep_hearth::world::HabitatKind;
 
 pub const USAGE: &str = "\
 hearth-view: render a generated Deep Hearth world
@@ -10,6 +11,7 @@ hearth-view: render a generated Deep Hearth world
 Usage: hearth-view [options]
 
   --seed <u64>          world seed (default 1)
+  --habitat <name>      damp-grove | mixed-woodland | dry-scrub (default any)
   --radius <chunks>     generated chunk radius around the spawn, 1-16 (default 6)
   --season <name>       spring | summer | autumn | winter (default summer)
   --hour <0-24>         hours since dawn on the simulation day cycle (default 4)
@@ -25,6 +27,7 @@ and sink, Shift to move faster, [ and ] to change the hour, T to let time run.";
 #[derive(Clone, Debug)]
 pub struct Options {
     pub seed: u64,
+    pub habitat: Option<HabitatKind>,
     pub radius: i64,
     pub season: Season,
     pub hour: f32,
@@ -40,6 +43,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             seed: 1,
+            habitat: None,
             radius: 6,
             season: Season::Summer,
             hour: 4.0,
@@ -75,6 +79,14 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Parsed, String> {
 fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
     match flag {
         "--seed" => options.seed = number(flag, value)?,
+        "--habitat" => {
+            options.habitat = Some(match value {
+                "damp-grove" => HabitatKind::DampGrove,
+                "mixed-woodland" => HabitatKind::MixedWoodland,
+                "dry-scrub" => HabitatKind::DryScrub,
+                _ => return Err(format!("unknown habitat {value:?}")),
+            })
+        }
         "--radius" => {
             options.radius = number(flag, value)?;
             if !(1..=16).contains(&options.radius) {

@@ -3,6 +3,17 @@
 use super::*;
 
 #[test]
+fn habitat_selection_accepts_named_biomes_and_rejects_unknown_names() {
+    for habitat in ["damp-grove", "mixed-woodland", "dry-scrub"] {
+        assert!(matches!(
+            parse(["--habitat", habitat].map(str::to_owned).into_iter()),
+            Ok(Parsed::Run(_))
+        ));
+    }
+    assert!(parse(["--habitat", "unknown"].map(str::to_owned).into_iter()).is_err());
+}
+
+#[test]
 fn nonfinite_camera_and_time_inputs_are_rejected() {
     for flag in ["--hour", "--yaw", "--pitch", "--rise"] {
         for value in ["NaN", "inf", "-inf"] {

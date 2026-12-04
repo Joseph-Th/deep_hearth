@@ -53,10 +53,13 @@ fn moisture_at(seed: WorldGenerationSeed, x: i64, z: i64) -> u32 {
     ((north * (span - fz) + south * fz) / (span * span)) as u32
 }
 
-pub(in crate::world) fn habitat_at(seed: WorldGenerationSeed, x: i64, z: i64) -> HabitatKind {
+pub(crate) fn terrain_moisture(seed: WorldGenerationSeed, x: i64, z: i64) -> u8 {
     let elevation = terrain_height(seed, x, z);
-    let moisture = (i64::from(moisture_at(seed, x, z)) - elevation * 9).clamp(0, 255);
-    match moisture {
+    (i64::from(moisture_at(seed, x, z)) - elevation * 9).clamp(0, 255) as u8
+}
+
+pub(in crate::world) fn habitat_at(seed: WorldGenerationSeed, x: i64, z: i64) -> HabitatKind {
+    match terrain_moisture(seed, x, z) {
         0..=87 => HabitatKind::DryScrub,
         178..=255 => HabitatKind::DampGrove,
         _ => HabitatKind::MixedWoodland,

@@ -12,8 +12,8 @@ mod patterns;
 
 use patterns::{
     aggregate_pattern, foliage_pattern, host_rock_pattern, molten_pattern, ore_pattern,
-    panel_pattern, refractory_pattern, screen_pattern, slag_pattern, wood_end_pattern,
-    wood_side_pattern, working_metal_pattern,
+    panel_pattern, refractory_pattern, screen_pattern, slag_pattern, soil_pattern,
+    wood_end_pattern, wood_side_pattern, working_metal_pattern,
 };
 
 const RAMP_WOOD: PaletteRampId = PaletteRampId::new(1);
@@ -417,10 +417,10 @@ fn build_textures() -> Vec<TextureDefinition> {
         ),
         texture(
             TEXTURE_CLAY_EARTH,
-            "compacted clay earth",
+            "weathered earth",
             &[RAMP_CLAY_EARTH, RAMP_STONE],
             TextureAlphaMode::Opaque,
-            aggregate_pattern(),
+            soil_pattern(),
         ),
         texture(
             TEXTURE_SCREEN_MESH,

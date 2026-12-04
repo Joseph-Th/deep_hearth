@@ -184,12 +184,14 @@ fn program(
     })
 }
 
-const SURFACE_FORMATS: [wgpu::VertexFormat; 5] = [
+const SURFACE_FORMATS: [wgpu::VertexFormat; 7] = [
     wgpu::VertexFormat::Float32x3,
     wgpu::VertexFormat::Float32x4,
     wgpu::VertexFormat::Float32x4,
     wgpu::VertexFormat::Uint32,
     wgpu::VertexFormat::Float32x4,
+    wgpu::VertexFormat::Uint32,
+    wgpu::VertexFormat::Float32,
 ];
 
 fn attributes(locations: &[u32]) -> Vec<wgpu::VertexAttribute> {
@@ -308,7 +310,7 @@ impl Pipelines {
             pipeline_layout(device, &[&layouts.shadow_frame, &layouts.textures]);
         let sky_layout = pipeline_layout(device, &[&layouts.sky_frame]);
         let post_layout = pipeline_layout(device, &[&layouts.post_frame, &layouts.post_textures]);
-        let all = [0, 1, 2, 3, 4];
+        let all = [0, 1, 2, 3, 4, 5, 6];
         let shadow_bias = wgpu::DepthBiasState {
             constant: 2,
             slope_scale: 2.0,

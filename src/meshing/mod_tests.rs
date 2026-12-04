@@ -82,20 +82,94 @@ fn exposed_faces(registries: &Registries, state: &AppState, chunk: ChunkCoord, y
     faces
 }
 
-/// Total unit-face area covered by a mesh's quads (each quad is four consecutive vertices).
+/// Lattice-face area before the bounded presentation displacement.
 fn covered_area(mesh: &SurfaceMesh) -> f32 {
     mesh.vertices()
         .as_chunks::<4>()
         .0
         .iter()
         .map(|quad| {
-            let [a, b, _, d] = quad.map(|v| v.position());
+            let [a, b, _, d] = quad.map(|v| v.position().map(f32::round));
             let edge = |p: [f32; 3], q: [f32; 3]| {
                 ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
             };
             edge(a, b) * edge(a, d)
         })
         .sum()
+}
+
+fn upward_lattice_face(quad: &[SurfaceVertex; 4]) -> bool {
+    let [a, b, c, d] = quad.map(|v| v.position().map(f32::round));
+    b[1] == a[1]
+        && c[1] == a[1]
+        && d[1] == a[1]
+        && (b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]) > 0.0
+}
+
+#[test]
+fn natural_terrain_shares_shape_and_material_across_chunk_seams() {
+    let (registries, state) = generated(&neighborhood());
+    let textures = bake(&registries);
+    let mesher = SectionMesher::new(&registries, &textures);
+    let soil_key = textures
+        .get_descriptor(crate::content::TEXTURE_CLAY_EARTH)
+        .unwrap()
+        .gpu_key();
+    let rock_key = textures
+        .get_descriptor(crate::content::TEXTURE_HOST_ROCK)
+        .unwrap()
+        .gpu_key();
+    let mut corners =
+        std::collections::BTreeMap::<[i32; 3], (usize, [f32; 3], [f32; 2], f32)>::new();
+    let mut shared = 0;
+    let mut blended = 0;
+    for (side, chunk) in [ChunkCoord::new(0, 0), ChunkCoord::new(1, 0)]
+        .into_iter()
+        .enumerate()
+    {
+        for y in section_ys(&state, chunk) {
+            let mesh = mesher.mesh_section(state.world(), chunk, y, VoxelCoord::new(0, 0, 0));
+            for vertex in mesh.opaque().vertices() {
+                let key = vertex.texture_key();
+                if key != soil_key && key != rock_key {
+                    continue;
+                }
+                let weight = if key == soil_key {
+                    1.0 - vertex.secondary_weight()
+                } else {
+                    vertex.secondary_weight()
+                };
+                assert!((0.0..=1.0).contains(&weight));
+                if weight > 0.0 && weight < 1.0 {
+                    blended += 1;
+                }
+                let pos = vertex.position();
+                let corner = pos.map(|v| v.round() as i32);
+                if corner[0] != SECTION_SIDE as i32 {
+                    continue;
+                }
+                if let Some(&(prior_side, prior_pos, prior_uv, prior_weight)) = corners.get(&corner)
+                {
+                    assert_eq!(pos, prior_pos);
+                    assert_eq!(vertex.uv(), prior_uv);
+                    assert!((weight - prior_weight).abs() < 0.0001_f32);
+                    if side != prior_side {
+                        shared += 1;
+                    }
+                } else {
+                    corners.insert(corner, (side, pos, vertex.uv(), weight));
+                }
+            }
+        }
+    }
+    assert!(
+        shared > 0,
+        "both chunks must contribute shared terrain corners"
+    );
+    assert!(
+        blended > 0,
+        "natural terrain must contain material transitions"
+    );
 }
 
 fn bake(registries: &Registries) -> BakedTextureArray {
@@ -124,8 +198,8 @@ fn boundary_chunk_mesh_does_not_wrap_or_overflow_lighting_margin() {
         let mesh = mesher.mesh_section(state.world(), chunk, y, origin);
         for vertex in mesh.opaque().vertices() {
             let [x, _, z] = vertex.position();
-            assert!((0.0..=side as f32).contains(&x));
-            assert!((0.0..=side as f32).contains(&z));
+            assert!((0.0..=side as f32).contains(&x.round()));
+            assert!((0.0..=side as f32).contains(&z.round()));
             vertices += 1;
         }
     }
@@ -134,13 +208,13 @@ fn boundary_chunk_mesh_does_not_wrap_or_overflow_lighting_margin() {
 }
 
 #[test]
-fn greedy_section_mesh_covers_exactly_the_exposed_terrain_faces() {
+fn shaped_section_mesh_covers_exactly_the_exposed_terrain_faces() {
     let (registries, state) = generated(&neighborhood());
     let textures = bake(&registries);
     let mesher = SectionMesher::new(&registries, &textures);
     let center = ChunkCoord::new(0, 0);
     let mut total_faces = 0;
-    let mut total_quads = 0;
+    let mut shaped_vertices = 0;
     for y in section_ys(&state, center) {
         let mesh = mesher.mesh_section(state.world(), center, y, VoxelCoord::new(0, 0, 0));
         let faces = exposed_faces(&registries, &state, center, y);
@@ -150,12 +224,22 @@ fn greedy_section_mesh_covers_exactly_the_exposed_terrain_faces() {
             "section {y}: mesh covers {area} faces but {faces} are exposed"
         );
         total_faces += faces;
-        total_quads += mesh.opaque().vertices().len() / 4;
+        shaped_vertices += mesh
+            .opaque()
+            .vertices()
+            .iter()
+            .filter(|vertex| {
+                vertex
+                    .position()
+                    .iter()
+                    .any(|value| *value != value.round())
+            })
+            .count();
     }
     assert!(total_faces > 0, "generated terrain must expose a surface");
     assert!(
-        total_quads < total_faces,
-        "greedy merging must emit fewer quads ({total_quads}) than unit faces ({total_faces})"
+        shaped_vertices > 0,
+        "natural terrain must have non-cubic corners"
     );
 }
 
@@ -257,11 +341,11 @@ fn soil_cover_controls_tree_generation_and_rendered_ground() {
             .0
             .iter()
             .find(|quad| {
-                quad.iter()
-                    .all(|v| v.normal() == [0.0, 1.0, 0.0] && v.position()[1] == 1.0)
+                upward_lattice_face(quad)
+                    && quad.iter().all(|v| v.position()[1].round() == 1.0)
                     && [0, 2].into_iter().all(|axis| {
-                        quad.iter().any(|v| v.position()[axis] <= 0.5)
-                            && quad.iter().any(|v| v.position()[axis] >= 0.5)
+                        quad.iter().any(|v| v.position()[axis].round() <= 0.5)
+                            && quad.iter().any(|v| v.position()[axis].round() >= 0.5)
                     })
             })
             .expect("the original terrain top remains visible");
@@ -306,16 +390,18 @@ fn a_roof_shades_the_ground_beneath_it_while_open_ground_stays_sky_lit() {
                 let covers = |axis: usize, value: i64| {
                     let low = quad
                         .iter()
-                        .map(|v| v.position()[axis])
+                        .map(|v| v.position()[axis].round())
                         .fold(f32::MAX, f32::min);
                     let high = quad
                         .iter()
-                        .map(|v| v.position()[axis])
+                        .map(|v| v.position()[axis].round())
                         .fold(f32::MIN, f32::max);
                     low <= value as f32 && (value + 1) as f32 <= high
                 };
-                quad[0].normal() == [0.0, 1.0, 0.0]
-                    && quad[0].position()[1] == (y + 1) as f32
+                upward_lattice_face(quad)
+                    && quad
+                        .iter()
+                        .all(|vertex| vertex.position()[1].round() == (y + 1) as f32)
                     && covers(0, x)
                     && covers(2, z)
             })

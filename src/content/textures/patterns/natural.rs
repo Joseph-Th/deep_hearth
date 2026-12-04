@@ -2,7 +2,7 @@
 
 use crate::texture::TEXTURE_SIDE;
 
-use super::{TexturePattern, base_noise_pattern, hash_2d, packed, varied_shade};
+use super::{TexturePattern, hash_2d, packed, varied_shade};
 
 /// Toroidal squared distance keeps every procedural feature seamless across tile edges.
 fn wrapped_squared_distance(x: usize, y: usize, center_x: usize, center_y: usize) -> usize {
@@ -13,47 +13,51 @@ fn wrapped_squared_distance(x: usize, y: usize, center_x: usize, center_y: usize
     dx * dx + dy * dy
 }
 
-/// Jittered feature points on a 3x3 lattice; nearest-two distances outline rock fractures.
-fn fracture_points() -> [(usize, usize); 9] {
+/// Seamless interpolated lattice noise, with independent horizontal and vertical scales.
+fn periodic_noise(seed: u32, x: usize, y: usize, sx: usize, sy: usize) -> i32 {
+    let (gx, gy) = (x / sx, y / sy);
+    let (px, py) = (TEXTURE_SIDE / sx, TEXTURE_SIDE / sy);
+    let (fx, fy) = ((x % sx) as i32, (y % sy) as i32);
+    let (sx, sy) = (sx as i32, sy as i32);
+    let sample = |a: usize, b: usize| (hash_2d(seed, a % px, b % py) & 255) as i32;
+    let north = sample(gx, gy) * (sx - fx) + sample(gx + 1, gy) * fx;
+    let south = sample(gx, gy + 1) * (sx - fx) + sample(gx + 1, gy + 1) * fx;
+    (north * (sy - fy) + south * fy) / (sx * sy)
+}
+
+/// Weathered bedrock with mineral grains and broken bedding rather than polygon outlines.
+pub(in crate::content::textures) fn host_rock_pattern() -> TexturePattern {
     std::array::from_fn(|index| {
-        let cell = TEXTURE_SIDE / 3;
-        let jitter = hash_2d(0x2c1b_3c6d, index, 7);
-        let x = (index % 3) * cell + (jitter as usize % cell);
-        let y = (index / 3) * cell + ((jitter >> 12) as usize % cell);
-        (x, y)
+        let (x, y) = (index % TEXTURE_SIDE, index / TEXTURE_SIDE);
+        let broad = periodic_noise(0x4b1d_9e27, x, y, 16, 8);
+        let bands = periodic_noise(0x77e1_2a0b, x, y, 8, 2);
+        let grain = hash_2d(0x3d9a_6c51, x, y);
+        let seam = (y as i32 * 3 + x as i32 + broad / 24).rem_euclid(32);
+        let shade = (8 + (broad - 128) / 50 + (bands - 128) / 48 + (grain % 5) as i32 - 2)
+            .clamp(2, 14) as u8;
+        if seam < 2 && bands < 135 {
+            packed(1, varied_shade(7, 2, grain))
+        } else {
+            packed(0, shade)
+        }
     })
 }
 
-/// Undressed host rock: broad mottling, faint bedding and a seamless fracture network.
-pub(in crate::content::textures) fn host_rock_pattern() -> TexturePattern {
-    let mut texels = base_noise_pattern(0x4b1d_9e27, 7, 3);
-    let points = fracture_points();
-    for y in 0..TEXTURE_SIDE {
-        let bedding = hash_2d(0x77e1_2a0b, 0, y / 5) % 3;
-        for x in 0..TEXTURE_SIDE {
-            let index = y * TEXTURE_SIDE + x;
-            let mut nearest = usize::MAX;
-            let mut second = usize::MAX;
-            for &(point_x, point_y) in &points {
-                let distance = wrapped_squared_distance(x, y, point_x, point_y);
-                if distance < nearest {
-                    second = nearest;
-                    nearest = distance;
-                } else if distance < second {
-                    second = distance;
-                }
-            }
-            let fine = hash_2d(0x3d9a_6c51, x, y);
-            if second - nearest <= 3 && !fine.is_multiple_of(4) {
-                texels[index] = packed(1, varied_shade(6, 1, fine));
-            } else if second - nearest <= 10 && fine.is_multiple_of(3) {
-                texels[index] = packed(0, varied_shade(6, 1, fine));
-            } else if bedding == 0 && fine.is_multiple_of(5) {
-                texels[index] = packed(0, varied_shade(10, 1, fine));
-            }
+/// Weathered soil with irregular clods, fine grains and sparse embedded grit.
+pub(in crate::content::textures) fn soil_pattern() -> TexturePattern {
+    std::array::from_fn(|index| {
+        let (x, y) = (index % TEXTURE_SIDE, index / TEXTURE_SIDE);
+        let broad = periodic_noise(0x1ed9_4bc7, x, y, 16, 16);
+        let clods = periodic_noise(0x38af_47d9, x, y, 4, 4);
+        let grain = hash_2d(0x8c5e_218f, x, y);
+        let shade = (8 + (broad - 128) / 52 + (clods - 128) / 43 + (grain % 5) as i32 - 2)
+            .clamp(2, 14) as u8;
+        if clods > 215 && grain.is_multiple_of(3) {
+            packed(1, varied_shade(7, 2, grain >> 8))
+        } else {
+            packed(0, shade)
         }
-    }
-    texels
+    })
 }
 
 /// Overlapping leaf clusters with open sky between them. Slot 0 is the transparent ramp.

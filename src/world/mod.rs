@@ -82,7 +82,7 @@ pub use generation::{
     assess_player_habitat, generate_natural_world_start, validate_generate_chunk,
     validate_generate_natural_chunk, validate_generate_player_neighborhood,
 };
-pub(crate) use generation::{RootingSoil, WorldGenerationProfile};
+pub(crate) use generation::{RootingSoil, WorldGenerationProfile, terrain_moisture};
 pub(crate) use local_visibility::{
     has_clear_two_step_sightline, nearby_two_step_cells, player_can_see_from_eye,
     player_can_see_from_eye_at, within_manhattan_reach,

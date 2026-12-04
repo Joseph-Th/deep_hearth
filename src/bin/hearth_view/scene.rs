@@ -11,8 +11,7 @@ use deep_hearth::shader::BakedShaderSet;
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::texture::BakedTextureArray;
 use deep_hearth::world::{
-    CHUNK_SIDE, ChunkCoord, SECTION_SIDE, WorldGenerationSeed, generate_natural_world_start,
-    validate_generate_natural_chunk,
+    ChunkCoord, WorldGenerationSeed, generate_natural_world_start, validate_generate_natural_chunk,
 };
 use deep_hearth::{AppState, Registries, build_registries};
 
@@ -47,7 +46,7 @@ impl Scene {
         let started = Instant::now();
         let registries = build_registries();
         let seed = WorldGenerationSeed::new(options.seed);
-        let (mut state, spawn) = generate_natural_world_start(&registries, seed, None)
+        let (mut state, spawn) = generate_natural_world_start(&registries, seed, options.habitat)
             .map_err(|error| error.to_string())?;
         let center = ChunkCoord::containing(spawn);
         let mut chunks = Vec::new();
@@ -119,23 +118,8 @@ impl Scene {
         let origin = self.origin;
         self.terrain = parallel_map(&jobs, |&(chunk, y)| {
             let mesh = mesher.mesh_section(world, chunk, y, origin);
-            let min = relative(
-                origin,
-                [
-                    chunk.x() * CHUNK_SIDE as i64,
-                    y * SECTION_SIDE as i64,
-                    chunk.z() * CHUNK_SIDE as i64,
-                ],
-            );
-            (!mesh.is_empty()).then(|| Placed {
-                min,
-                max: [
-                    min[0] + CHUNK_SIDE as f32,
-                    min[1] + SECTION_SIDE as f32,
-                    min[2] + CHUNK_SIDE as f32,
-                ],
-                mesh,
-            })
+            let (min, max) = mesh_bounds(&mesh)?;
+            Some(Placed { min, max, mesh })
         });
         let quads: usize = self
             .terrain
@@ -163,14 +147,6 @@ impl Scene {
             Some(Placed { min, max, mesh })
         });
     }
-}
-
-fn relative(origin: VoxelCoord, cell: [i64; 3]) -> [f32; 3] {
-    [
-        (cell[0] - origin.x()) as f32,
-        (cell[1] - origin.y()) as f32,
-        (cell[2] - origin.z()) as f32,
-    ]
 }
 
 fn mesh_bounds(mesh: &SectionMesh) -> Option<([f32; 3], [f32; 3])> {

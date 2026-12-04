@@ -100,12 +100,34 @@ pub(super) struct Quad {
     pub(super) tint: [f32; 4],
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct SurfaceSample {
+    pub(super) position: [f64; 3],
+    pub(super) uv: [f32; 2],
+    pub(super) tint: [f32; 4],
+    pub(super) normal: Option<[f32; 3]>,
+    pub(super) secondary_weight: f32,
+}
+
 impl Quad {
     pub(super) fn emit(self, mesh: &mut SurfaceMesh) {
+        self.emit_with(mesh, self.texture_key, |position, uv| SurfaceSample {
+            position,
+            uv,
+            tint: self.tint,
+            normal: None,
+            secondary_weight: 0.0,
+        });
+    }
+
+    pub(super) fn emit_with(
+        self,
+        mesh: &mut SurfaceMesh,
+        secondary_key: u32,
+        transform: impl Fn([f64; 3], [f32; 2]) -> SurfaceSample,
+    ) {
         let axes = self.axes;
-        let mut normal = [0.0_f32; 3];
-        normal[axes.normal_axis] = if axes.positive { 1.0 } else { -1.0 };
-        let corners: [SurfaceVertex; 4] = std::array::from_fn(|corner| {
+        let samples = std::array::from_fn::<_, 4, _>(|corner| {
             let (along_a, along_b) = match corner {
                 0 => (0.0, 0.0),
                 1 => (1.0, 0.0),
@@ -118,16 +140,23 @@ impl Quad {
             }
             position[axes.a] += along_a * f64::from(self.width);
             position[axes.b] += along_b * f64::from(self.height);
+            transform(position, face_uv(axes, position))
+        });
+        let face_normal = shaped_normal(samples.map(|sample| sample.position), axes);
+        let corners: [SurfaceVertex; 4] = std::array::from_fn(|corner| {
+            let sample = samples[corner];
+            let normal = mixed_normal(face_normal, sample.normal);
             let light = f32::from(self.shade.light[corner]) / CORNER_LIGHT_SCALE;
             SurfaceVertex::new(
-                position.map(|value| value as f32),
-                face_uv(axes, position),
+                sample.position.map(|value| value as f32),
+                sample.uv,
                 [light, 0.0],
                 normal,
                 AMBIENT_OCCLUSION_LEVELS[usize::from(self.shade.occlusion[corner])],
                 self.texture_key,
-                self.tint,
+                sample.tint,
             )
+            .with_blend(secondary_key, sample.secondary_weight)
         });
         // Canonical corners wind counter-clockwise around +normal; negative faces reverse.
         let order: [usize; 4] = if axes.positive {
@@ -139,6 +168,40 @@ impl Quad {
         let bright = order.map(|corner| self.shade.brightness(corner));
         let split_odd = bright[0] + bright[2] < bright[1] + bright[3];
         mesh.push_quad(oriented, split_odd);
+    }
+}
+
+/// Smooth shared corners while retaining a small amount of stone faceting.
+fn mixed_normal(face: [f32; 3], hint: Option<[f32; 3]>) -> [f32; 3] {
+    let Some(hint) = hint else {
+        return face;
+    };
+    if face.iter().zip(hint).map(|(a, b)| a * b).sum::<f32>() <= 0.0 {
+        return face;
+    }
+    let normal: [f32; 3] = std::array::from_fn(|i| face[i] * 0.20 + hint[i] * 0.80);
+    let length = normal.iter().map(|v| v * v).sum::<f32>().sqrt();
+    normal.map(|v| v / length)
+}
+
+/// Area-weighted normal of the possibly nonplanar quad.
+fn shaped_normal(positions: [[f64; 3]; 4], axes: FaceAxes) -> [f32; 3] {
+    let [a, b, c, d] = positions;
+    let u: [f64; 3] = std::array::from_fn(|i| c[i] - a[i]);
+    let v: [f64; 3] = std::array::from_fn(|i| d[i] - b[i]);
+    let cross = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let length = cross.iter().map(|value| value * value).sum::<f64>().sqrt();
+    let sign = if axes.positive { 1.0 } else { -1.0 };
+    if length > 0.0 {
+        cross.map(|value| (sign * value / length) as f32)
+    } else {
+        let mut normal = [0.0; 3];
+        normal[axes.normal_axis] = sign as f32;
+        normal
     }
 }
 

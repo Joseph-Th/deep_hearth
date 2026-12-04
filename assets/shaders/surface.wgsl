@@ -20,6 +20,8 @@ struct SurfaceVertexInput {
     @location(2) normal_ao: vec4<f32>,
     @location(3) texture_key: u32,
     @location(4) tint: vec4<f32>,
+    @location(5) secondary_texture_key: u32,
+    @location(6) secondary_weight: f32,
 }
 
 struct SurfaceVertexOutput {
@@ -31,6 +33,8 @@ struct SurfaceVertexOutput {
     @location(4) @interpolate(flat) texture_key: u32,
     @location(5) tint: vec4<f32>,
     @location(6) shadow_position: vec4<f32>,
+    @location(7) @interpolate(flat) secondary_texture_key: u32,
+    @location(8) secondary_weight: f32,
 }
 
 @group(0) @binding(0) var<uniform> surface_frame: SurfaceFrame;
@@ -54,14 +58,15 @@ fn surface_vs(input: SurfaceVertexInput) -> SurfaceVertexOutput {
     output.light = input.uv_light.zw;
     output.texture_key = input.texture_key;
     output.tint = input.tint;
+    output.secondary_texture_key = input.secondary_texture_key;
+    output.secondary_weight = input.secondary_weight;
     output.shadow_position = surface_frame.shadow_view_projection * world_position;
     return output;
 }
 
-fn surface_palette_sample(uv: vec2<f32>, texture_key: u32, shade_delta: i32) -> vec4<f32> {
+fn surface_palette_sample(uv: vec2<f32>, mip_level: i32, texture_key: u32, shade_delta: i32) -> vec4<f32> {
     let layer = i32(texture_key & 0xffffu);
     let palette_row = i32(texture_key >> 16u);
-    let mip_level = dh_indexed_texture_mip_level(uv);
     let texel_coordinate = dh_indexed_texture_coordinate(uv, mip_level);
     let packed = textureLoad(
         surface_indexed_textures,
@@ -185,7 +190,14 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
     let block_light = dh_saturate(input.light.y);
     let ramp_light = max(sky_light * surface_frame.sun_direction_intensity.w, block_light);
     let shade_delta = i32(round((ramp_light - 0.5) * 5.0));
-    let base = surface_palette_sample(input.uv, input.texture_key, shade_delta) * input.tint;
+    let mip_level = dh_indexed_texture_mip_level(input.uv);
+    var pigment = surface_palette_sample(input.uv, mip_level, input.texture_key, shade_delta);
+    // Only opaque natural substrates carry a nonzero blend weight.
+    if (input.secondary_weight > 0.0 && input.secondary_texture_key != input.texture_key) {
+        let other = surface_palette_sample(input.uv, mip_level, input.secondary_texture_key, shade_delta);
+        pigment = mix(pigment, other, clamp(input.secondary_weight, 0.0, 1.0));
+    }
+    let base = pigment * input.tint;
     if (base.a < DH_INDEXED_ALPHA_DISCARD_THRESHOLD) {
         discard;
     }

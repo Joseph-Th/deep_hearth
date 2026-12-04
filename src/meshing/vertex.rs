@@ -1,10 +1,10 @@
 //! Surface-shader vertex encoding shared by terrain and vegetation meshes.
 
 /// Bytes per encoded [`SurfaceVertex`], matching the surface vertex buffer layout.
-pub const SURFACE_VERTEX_STRIDE: usize = 64;
+pub const SURFACE_VERTEX_STRIDE: usize = 72;
 
-/// Byte offsets of surface vertex locations 0 through 4 inside one encoded vertex.
-pub const SURFACE_VERTEX_OFFSETS: [usize; 5] = [0, 12, 28, 44, 48];
+/// Byte offsets of surface vertex locations 0 through 6 inside one encoded vertex.
+pub const SURFACE_VERTEX_OFFSETS: [usize; 7] = [0, 12, 28, 44, 48, 64, 68];
 
 /// One vertex in the surface-shader layout documented by `assets/shaders/README.md`.
 ///
@@ -17,6 +17,8 @@ pub struct SurfaceVertex {
     normal_ao: [f32; 4],
     texture_key: u32,
     tint: [f32; 4],
+    secondary_texture_key: u32,
+    secondary_weight: f32,
 }
 
 impl SurfaceVertex {
@@ -36,7 +38,25 @@ impl SurfaceVertex {
             normal_ao: [normal[0], normal[1], normal[2], ambient_occlusion],
             texture_key,
             tint,
+            secondary_texture_key: texture_key,
+            secondary_weight: 0.0,
         }
+    }
+
+    pub(super) const fn with_blend(mut self, key: u32, weight: f32) -> Self {
+        self.secondary_texture_key = key;
+        self.secondary_weight = weight;
+        self
+    }
+
+    #[must_use]
+    pub const fn secondary_texture_key(&self) -> u32 {
+        self.secondary_texture_key
+    }
+
+    #[must_use]
+    pub const fn secondary_weight(&self) -> f32 {
+        self.secondary_weight
     }
 
     #[must_use]
@@ -89,6 +109,8 @@ impl SurfaceVertex {
         for value in &self.tint {
             out.extend_from_slice(&value.to_le_bytes());
         }
+        out.extend_from_slice(&self.secondary_texture_key.to_le_bytes());
+        out.extend_from_slice(&self.secondary_weight.to_le_bytes());
     }
 }
 

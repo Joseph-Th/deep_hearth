@@ -6,6 +6,7 @@ use crate::world::{ChunkCoord, SECTION_SIDE, WORLD_MIN_Y, WorldState};
 
 use super::StateLooks;
 use super::quad::{CornerShade, FaceAxes, Quad};
+use super::terrain::{TerrainMaterial, TerrainSurface};
 use super::vertex::SectionMesh;
 use super::volume::{PaddedVolume, SIDE};
 
@@ -15,8 +16,10 @@ const NEUTRAL_TINT: [f32; 4] = [1.0; 4];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct FaceKey {
     texture_key: u32,
+    secondary_key: u32,
     cutout: bool,
     shade: CornerShade,
+    terrain: Option<TerrainMaterial>,
 }
 
 type FaceMask = [Option<FaceKey>; SIDE * SIDE];
@@ -45,10 +48,11 @@ pub(super) fn mesh_section(
         relative(min_y, origin.y()),
         relative(min_z, origin.z()),
     ];
+    let surface = TerrainSurface::new(&volume, world, [min_x, min_y, min_z], base);
     for axes in FaceAxes::ALL {
         for slice in 0..SIDE_I64 {
             let mut mask = face_mask(looks, &volume, axes, slice);
-            emit_greedy(&mut mesh, axes, slice, &mut mask, base);
+            emit_greedy(&mut mesh, axes, slice, &mut mask, base, &surface);
         }
     }
     mesh
@@ -141,10 +145,19 @@ fn face_key(
         return None;
     }
     let texture = appearance.texture(axes.face);
+    let terrain =
+        TerrainMaterial::of(state).filter(|_| texture.alpha_mode() == TextureAlphaMode::Opaque);
+    let secondary = terrain
+        .and_then(|material| looks.look(material.other_state()))
+        .and_then(|look| look.appearance)
+        .map(|appearance| appearance.texture(axes.face))
+        .filter(|texture| texture.alpha_mode() == TextureAlphaMode::Opaque);
     Some(FaceKey {
         texture_key: texture.gpu_key(),
+        secondary_key: secondary.map_or(texture.gpu_key(), |other| other.gpu_key()),
         cutout: texture.alpha_mode() != TextureAlphaMode::Opaque,
         shade: corner_shade(volume, axes, outside),
+        terrain,
     })
 }
 
@@ -192,6 +205,7 @@ fn emit_greedy(
     slice: i64,
     mask: &mut FaceMask,
     base: [f64; 3],
+    surface: &TerrainSurface<'_>,
 ) {
     for j in 0..SIDE {
         let mut i = 0;
@@ -200,7 +214,7 @@ fn emit_greedy(
                 i += 1;
                 continue;
             };
-            let (width, height) = if key.shade.is_uniform() {
+            let (width, height) = if key.terrain.is_none() && key.shade.is_uniform() {
                 merged_extent(mask, i, j, key)
             } else {
                 (1, 1)
@@ -210,7 +224,7 @@ fn emit_greedy(
             }
             let local = cell_at(axes, slice, i, j);
             let cell = std::array::from_fn(|axis| base[axis] + local[axis] as f64);
-            Quad {
+            let quad = Quad {
                 axes,
                 cell,
                 width: width as u32,
@@ -218,8 +232,15 @@ fn emit_greedy(
                 texture_key: key.texture_key,
                 shade: key.shade,
                 tint: NEUTRAL_TINT,
+            };
+            let pass = mesh.pass_mut(key.cutout);
+            if let Some(material) = key.terrain {
+                quad.emit_with(pass, key.secondary_key, |position, _| {
+                    surface.sample(position, material)
+                });
+            } else {
+                quad.emit(pass);
             }
-            .emit(mesh.pass_mut(key.cutout));
             i += width;
         }
     }
