@@ -169,6 +169,31 @@ impl WorldState {
         self.revision = next_revision;
     }
 
+    pub(crate) fn woodland_light(&self) -> &[crate::world::woodland_light::TreeLightReceipt] {
+        &self.woodland_light
+    }
+
+    pub(in crate::world) fn apply_woodland_light(
+        &mut self,
+        receipts: Vec<crate::world::woodland_light::TreeLightReceipt>,
+        next_revision: u64,
+    ) {
+        assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        assert!(!receipts.is_empty());
+        for receipt in receipts {
+            let tree = self
+                .trees
+                .get_mut(&TreeSpatialKey::from(receipt.root))
+                .expect("sampled living tree");
+            assert_eq!(tree.identity(), receipt.identity);
+            *tree = tree
+                .with_light(receipt.at, receipt.light_ppm)
+                .expect("planned light transition");
+            self.woodland_light.push(receipt);
+        }
+        self.revision = next_revision;
+    }
+
     pub(crate) fn woodland_births(
         &self,
     ) -> impl Iterator<Item = &crate::world::woodland_population::TreeBirthRecord> {

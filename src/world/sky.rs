@@ -12,7 +12,7 @@ use crate::spatial::VoxelCoord;
 use super::{ChunkCoord, WORLD_MAX_Y_EXCLUSIVE, WORLD_MIN_Y};
 
 pub(super) const MAX_SKYLIGHT_LEVEL: u8 = 15;
-const MAX_CANOPY_RADIUS: i64 = 3;
+pub(super) const MAX_CANOPY_RADIUS: i64 = 3;
 const CANOPY_VERTICAL_REACH_ABOVE_ROOT: i64 = 5;
 
 /// Direct-sky brightness across four day phases. The same levels drive both
@@ -37,12 +37,29 @@ pub(super) fn daylight_exposure_after_canopy(calendar: CalendarDefinition, shade
 /// The crown core extends to neighboring cells; farther rings receive
 /// progressively more light without undoing the mature tree's proven
 /// dusk concealment immediately beside the trunk.
-fn crown_shade_at_distance(radius: u8, horizontal: u64) -> u8 {
+pub(super) fn crown_shade_at_distance(radius: u8, horizontal: u64) -> u8 {
     if radius == 0 || horizontal > u64::from(radius) {
         return 0;
     }
     u8::try_from((u64::from(radius) * 2).saturating_sub(horizontal.saturating_sub(1) * 2))
         .expect("bounded radius cannot exceed the 15-level shade scale")
+}
+
+pub(super) fn seasonal_crown_shade(
+    radius: u8,
+    horizontal: u64,
+    evergreen: bool,
+    season: Season,
+) -> u8 {
+    if season == Season::Winter && !evergreen {
+        return 0;
+    }
+    let shade = crown_shade_at_distance(radius, horizontal);
+    if season == Season::Summer {
+        shade
+    } else {
+        shade.div_ceil(2)
+    }
 }
 
 /// Grown crowns cast cumulative diffuse shade, not solid-block shadows.
@@ -62,9 +79,6 @@ pub(crate) fn living_canopy_shade_at(
         .world()
         .trees_near_horizontal(position, MAX_CANOPY_RADIUS)
         .filter_map(|tree| {
-            if season == Season::Winter && !tree.species().evergreen() {
-                return None;
-            }
             let root = tree.root();
             let radius = tree.canopy_radius_voxels(at);
             let horizontal = root
@@ -77,12 +91,12 @@ pub(crate) fn living_canopy_shade_at(
             {
                 return None;
             }
-            let attenuated = crown_shade_at_distance(radius, horizontal);
-            Some(if season == Season::Summer {
-                attenuated
-            } else {
-                attenuated.div_ceil(2)
-            })
+            Some(seasonal_crown_shade(
+                radius,
+                horizontal,
+                tree.species().evergreen(),
+                season,
+            ))
         })
         .fold(0_u8, u8::saturating_add)
         .min(MAX_SKYLIGHT_LEVEL)

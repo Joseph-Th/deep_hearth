@@ -19,6 +19,9 @@ pub enum WorldValidationError {
         root: crate::spatial::VoxelCoord,
     },
     InvalidPhotosyntheticAccounting,
+    InvalidTreeLightHistory {
+        origin: crate::spatial::VoxelCoord,
+    },
     InvalidTreeBirth {
         origin: crate::spatial::VoxelCoord,
     },
@@ -158,6 +161,13 @@ impl Display for WorldValidationError {
                 root.x(),
                 root.y(),
                 root.z()
+            ),
+            Self::InvalidTreeLightHistory { origin } => write!(
+                formatter,
+                "woodland light history at ({},{},{}) disagrees with crown exposure or growth",
+                origin.x(),
+                origin.y(),
+                origin.z()
             ),
             Self::InvalidTreeBirth { origin } => write!(
                 formatter,

@@ -130,7 +130,7 @@ pub(super) fn death_is_due(tree: TreeRecord, at: SimulationTick, cause: Mortalit
     match cause {
         MortalityCause::RootLoss => {
             tree.root_soil_ppm() <= CRITICAL_SOIL_PPM
-                && at.value().saturating_sub(tree.growth_checkpoint().value()) >= STRESS_TICKS
+                && at.value().saturating_sub(tree.root_changed_at().value()) >= STRESS_TICKS
         }
         MortalityCause::Senescence => {
             let initial_years = if tree.sprouted_at() == SimulationTick::ZERO {

@@ -306,6 +306,30 @@ growth in parts per million. Completed excavation checkpoints affected trees
 before applying the reduced fraction; accumulated wood is invariant at the cut.
 Transplanting likewise settles prior growth and derives the new fraction from
 the actual destination soil. Near-empty soil can leave a rooted tree dormant.
+Generated woodland samples crown exposure on each 30-day boundary, after
+daily water, organic turnover, mineral uptake and population settlement.
+For each living tree, the sampler observes the square footprint of its
+biomass- and species-dependent crown (1 to 49 columns, at root Y + 2 + radius).
+The ordinary physical sky query excludes opaque terrain, full-cell structural
+members, overlying trunks and unknown columns. Neighbor crowns at equal or
+greater height contribute the same distance- and season-dependent shade as
+the outdoor light field; the focal tree does not shade itself. Crown edges
+can overlap even when the trunk columns are outside each other's crowns.
+The daylight integral uses actual calendar phase durations and is averaged
+across the footprint, then expressed as a fraction in parts per million.
+The product of that fraction and remaining root soil scales the baseline
+growth clock; the same light fraction also scales daily water and monthly
+mineral growth ceilings. Complete darkness stops subsequent growth. A light
+transition preserves elapsed biological time, including fractional stages,
+and never shrinks or retroactively awards wood. All trees observe an immutable
+front snapshot; only changed fractions create receipts and a single world
+revision. Active chopping and reserved world revision capacity are protected.
+Newly materialized trees start with the seed-derived full-exposure clock
+until sampled; a transplanted tree retains its sampled fraction until the
+next front. Changes between fronts take effect at the next sample.
+A separate root-change timestamp preserves the root-damage stress duration
+across optical checkpoints. This is a bounded monthly direct-light
+approximation, not continuous ray-traced foliage or cloud transport.
 A daily moisture-backed contribution uses the same soil-connected spring
 survey and exact liquid withdrawal as rooted forage. Following weather
 exchange and forage settlement, trees within spring footprints compete in
@@ -313,7 +337,7 @@ stable root-coordinate order. Eligible trees require an open crown column,
 remaining root-floor soil, active seasonal growth and unused biomass
 capacity; an active chopping target retains its admitted growth schedule.
 The maximum contribution is 25% of one day's site- and season-weighted
-biological time, attenuated by soil mass and delivered saturation. Each
+biological time, attenuated by sampled light, soil mass and delivered saturation. Each
 microliter actually withdrawn buys one million effective sixteenth-ticks
 of growth credit, an authored coefficient rather than plant physiology.
 Water stays in finite root-zone liquid custody, not wood mass; subsequent
@@ -333,7 +357,7 @@ bounded by live humus footprints; root coordinates determine allocation
 order and each chooses the lowest-resistance reachable parcel, then ID,
 within six full-soil-equivalent steps. Ambient temperature must be 5-37 C.
 The monthly biological-time ceiling is another quarter of the ordinary
-site/season clock, scaled by remaining root soil and path resistance. Each
+site/season clock, scaled by sampled light, remaining root soil and path resistance. Each
 milligram of incorporated minerals funds 100 effective sixteenth-ticks.
 The actual new wood must accommodate the minerals even at the biomass cap.
 The atmospheric assimilation ledger deducts incorporated mineral mass from
@@ -341,8 +365,14 @@ both standing and felled wood, preserving net initial-system matter. Both
 surface revisions, the residue IDs and one world revision are reserved
 before mutation; monthly uptake follows daily water and organic decay.
 Trusted load reconstructs seed growth, cuts, transplants and interleaved
-water/nutrient receipts (water first at equal ticks), and verifies actual
-humus losses, residue identities and spring-owned withdrawal totals.
+water, nutrient and light transitions (in that order at equal ticks), and
+verifies actual humus losses, residue identities and spring-owned withdrawal
+totals. Light receipts identify the sampled crown, blocked column bitmask
+and contributing neighbor identities, residences, radii and leaf habit.
+Replay checks the neighbor trees' actual historical growth and residence,
+calendar exposure arithmetic, chronology and resulting growth checkpoints.
+The overhead obstruction mask is retained observation evidence; the world
+does not reconstruct every historical structural roof or unknown column.
 Stage boundaries retain fractional time in one integer scale, including
 during dormancy and relocation. Histories grow with actual events, not
 physics ticks. Root-floor mass, reachable water and the authored available

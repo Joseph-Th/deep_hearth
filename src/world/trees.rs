@@ -240,6 +240,10 @@ pub struct TreeRecord {
     growth_site: SiteGrowth,
     growth_checkpoint: SimulationTick,
     root_soil_ppm: u32,
+    // Root damage duration must not be restarted by a light checkpoint.
+    root_changed_at: SimulationTick,
+    light_ppm: u32,
+    last_light_at: SimulationTick,
     /// Effective sixteenth-ticks in millionths, retaining fractional soil
     /// support and seasonal activity without rounding at checkpoints.
     growth_credit: u128,
@@ -385,6 +389,7 @@ impl TreeRecord {
             growth_site: site,
             growth_checkpoint: at,
             root_soil_ppm: soil_ppm,
+            root_changed_at: at,
             growth_credit: self.effective_growth_credit(at),
             ..self
         }
@@ -404,6 +409,38 @@ impl TreeRecord {
         self.root_soil_ppm
     }
 
+    pub(super) const fn root_changed_at(self) -> SimulationTick {
+        self.root_changed_at
+    }
+
+    pub(super) const fn light_ppm(self) -> u32 {
+        self.light_ppm
+    }
+
+    pub(super) const fn last_light_at(self) -> SimulationTick {
+        self.last_light_at
+    }
+
+    /// A light change is prospective: settle the elapsed interval at its
+    /// old rate before installing the new one. No wood is removed.
+    pub(super) fn with_light(self, at: SimulationTick, light_ppm: u32) -> Option<Self> {
+        if at <= self.last_light_at
+            || at < self.sprouted_at
+            || at < self.growth_checkpoint
+            || light_ppm > ROOT_SOIL_PPM as u32
+            || light_ppm == self.light_ppm
+        {
+            return None;
+        }
+        Some(Self {
+            light_ppm,
+            last_light_at: at,
+            growth_checkpoint: at,
+            growth_credit: self.effective_growth_credit(at),
+            ..self
+        })
+    }
+
     pub(super) const fn last_water_at(self) -> SimulationTick {
         self.last_water_at
     }
@@ -417,8 +454,11 @@ impl TreeRecord {
         let start = SimulationTick::new(at.value() - WOODLAND_WATER_TICKS);
         let seasonal = seasonal_growth_ticks(self.species(), at)
             - seasonal_growth_ticks(self.species(), start);
-        u64::try_from(seasonal * self.growth_site.quarters_per_tick() / 4)
-            .expect("one day has bounded biological time")
+        u64::try_from(
+            seasonal * self.growth_site.quarters_per_tick() * u128::from(self.light_ppm)
+                / (4 * ROOT_SOIL_PPM),
+        )
+        .expect("one day has bounded biological time")
     }
 
     pub(super) fn wanted_water(self, at: SimulationTick, moisture_ppm: u32) -> Volume {
@@ -490,7 +530,8 @@ impl TreeRecord {
         let seasonal = seasonal_growth_ticks(self.species(), at)
             - seasonal_growth_ticks(self.species(), start);
         u64::try_from(
-            seasonal * self.growth_site.quarters_per_tick() / (4 * NUTRIENT_CREDIT_PER_MG),
+            seasonal * self.growth_site.quarters_per_tick() * u128::from(self.light_ppm)
+                / (4 * NUTRIENT_CREDIT_PER_MG * ROOT_SOIL_PPM),
         )
         .expect("bounded monthly biological time")
     }
@@ -560,10 +601,13 @@ impl TreeRecord {
         let species = self.species();
         let elapsed = seasonal_growth_ticks(species, now)
             .saturating_sub(seasonal_growth_ticks(species, self.growth_checkpoint));
+        // Round the combined site factor once, not the elapsed interval.
+        // Splitting an interval at a checkpoint must not discard fractions
+        // of an effective tick.
+        let productive_ppm =
+            u128::from(self.root_soil_ppm) * u128::from(self.light_ppm) / ROOT_SOIL_PPM;
         self.growth_credit
-            .saturating_add(
-                elapsed * self.growth_site.quarters_per_tick() * u128::from(self.root_soil_ppm),
-            )
+            .saturating_add(elapsed * self.growth_site.quarters_per_tick() * productive_ppm)
             .min(
                 seasonal_growth_ticks(species, now.max(self.growth_checkpoint)) * 4 * ROOT_SOIL_PPM,
             )
@@ -682,6 +726,7 @@ impl TreeRecord {
         Self {
             sprouted_at: at,
             growth_checkpoint: at,
+            root_changed_at: at,
             inherited_species: Some(species),
             ..Self::new(
                 root,
@@ -711,6 +756,9 @@ impl TreeRecord {
             growth_site,
             growth_checkpoint: SimulationTick::ZERO,
             root_soil_ppm: ROOT_SOIL_PPM as u32,
+            root_changed_at: SimulationTick::ZERO,
+            light_ppm: ROOT_SOIL_PPM as u32,
+            last_light_at: SimulationTick::ZERO,
             growth_credit: 0,
             water_uptake_ul: 0,
             last_water_at: SimulationTick::ZERO,

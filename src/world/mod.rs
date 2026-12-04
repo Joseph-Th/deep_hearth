@@ -18,6 +18,7 @@ mod transplant;
 mod trees;
 mod validation;
 mod weather;
+mod woodland_light;
 mod woodland_nutrients;
 mod woodland_population;
 mod woodland_water;
@@ -119,6 +120,9 @@ pub(crate) use weather::generated_air_at;
 pub(crate) use weather::wind_at_generated_position;
 pub use weather::{PlayerWeather, WindCondition, WindDirection, assess_player_weather};
 pub(crate) use weather::{SpringMoistureFlux, WEATHER_FRONT_TICKS, spring_moisture_flux};
+pub(crate) use woodland_light::{
+    apply_natural_woodland_light_cycle, validate_woodland_light_observations,
+};
 pub(crate) use woodland_nutrients::{
     WoodlandNutrientReceipt, apply_natural_woodland_nutrient_cycle, is_nutrient_substrate,
     validate_woodland_nutrient_custody,

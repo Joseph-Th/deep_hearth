@@ -10,6 +10,7 @@ use super::super::forage_cycle::moisture::{
     rooted_soil_footprint,
 };
 use super::super::trees::{TreeIdentity, WOODLAND_WATER_TICKS};
+use super::super::woodland_light::TreeLightReceipt;
 use super::super::woodland_nutrients::{
     NUTRIENT_REACH, WOODLAND_NUTRIENT_TICKS, WoodlandNutrientReceipt, nutrient_path_ppm,
 };
@@ -22,6 +23,7 @@ use super::soil_history::SoilHistory;
 enum PaidGrowth<'a> {
     Water(&'a WoodlandWaterReceipt),
     Nutrient(&'a WoodlandNutrientReceipt),
+    Light(&'a TreeLightReceipt),
 }
 
 impl PaidGrowth<'_> {
@@ -29,6 +31,7 @@ impl PaidGrowth<'_> {
         match self {
             Self::Water(receipt) => (receipt.at, 0),
             Self::Nutrient(receipt) => (receipt.at, 1),
+            Self::Light(receipt) => (receipt.at, 2),
         }
     }
 
@@ -38,6 +41,7 @@ impl PaidGrowth<'_> {
                 origin: receipt.origin,
             },
             Self::Nutrient(receipt) => receipt.error(),
+            Self::Light(receipt) => receipt.error(),
         }
     }
 
@@ -71,6 +75,7 @@ impl PaidGrowth<'_> {
                 tree.with_nutrient_uptake(receipt.at, receipt.minerals)
                     .ok_or(error)
             }
+            Self::Light(receipt) => receipt.replay(tree),
         }
     }
 }
@@ -144,7 +149,22 @@ impl<'a> GrowthHistory<'a> {
             previous = Some(order);
         }
         audit_nutrients(registry, state, soil, &mut receipts)?;
-        // Water settles before mineral uptake on shared monthly boundaries.
+        let mut previous_light = None;
+        for receipt in state.woodland_light() {
+            let order = (receipt.at, receipt.root);
+            if !receipt.valid_transition() || previous_light.is_some_and(|prior| prior >= order) {
+                return Err(receipt.error());
+            }
+            receipts
+                .entry(receipt.identity)
+                .or_default()
+                .push(AuditedReceipt {
+                    record: PaidGrowth::Light(receipt),
+                    maximum_path_ppm: 0,
+                });
+            previous_light = Some(order);
+        }
+        // Water and mineral uptake settle before the prospective light sample.
         for history in receipts.values_mut() {
             history.sort_unstable_by_key(|receipt| receipt.record.key());
             for pair in history.windows(2) {
@@ -183,7 +203,9 @@ impl<'a> GrowthHistory<'a> {
     ) -> Result<TreeRecord, WorldValidationError> {
         let origin = tree.identity();
         if let Some(history) = self.receipts.get(&origin) {
-            let last = (tree.last_water_at(), 0).max((tree.last_nutrient_at(), 1));
+            let last = (tree.last_water_at(), 0)
+                .max((tree.last_nutrient_at(), 1))
+                .max((tree.last_light_at(), 2));
             let start = history.partition_point(|receipt| receipt.record.key() <= last);
             let end = history.partition_point(|receipt| receipt.record.key().0 <= until);
             if start < end {

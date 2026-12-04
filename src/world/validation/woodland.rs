@@ -38,6 +38,60 @@ fn last_transplant(
         .copied()
 }
 
+/// Recover the tree's residence before direct actions on a slow tick.
+/// Growth pulses at that tick have already settled when crown light is sampled.
+fn tree_at_front(
+    state: &WorldState,
+    paths: &TransplantPaths,
+    growth: &GrowthHistory<'_>,
+    soil: &SoilHistory<'_>,
+    identity: TreeIdentity,
+    at: SimulationTick,
+) -> Result<Option<TreeRecord>, WorldValidationError> {
+    let initial = original_tree(state, identity);
+    let resident = paths
+        .get(&identity)
+        .and_then(|history| {
+            let end = history.partition_point(|(_, time)| *time < at);
+            end.checked_sub(1).map(|index| history[index].0)
+        })
+        .or(initial);
+    resident
+        .map(|tree| growth.replay(tree, soil, at))
+        .transpose()
+}
+
+/// Crown witnesses must refer to real historical trees with the sampled
+/// residence, species and biomass-derived radius. Roof geometry is recorded
+/// as a historical observation rather than inferred from present structures.
+fn validate_light_witnesses(
+    state: &WorldState,
+    soil: &SoilHistory<'_>,
+    growth: &GrowthHistory<'_>,
+    paths: &TransplantPaths,
+    occupied: &BTreeSet<TreeIdentity>,
+) -> Result<(), WorldValidationError> {
+    let felled = state
+        .felled_trees()
+        .map(|record| (record.identity(), record))
+        .collect::<BTreeMap<_, _>>();
+    for receipt in state.woodland_light() {
+        for witness in &receipt.neighbors {
+            if !occupied.contains(&witness.identity)
+                || felled.get(&witness.identity).is_some_and(|record| {
+                    record.felled_at() < receipt.at
+                        || (record.felled_at() == receipt.at && record.natural_death().is_some())
+                })
+                || !tree_at_front(state, paths, growth, soil, witness.identity, receipt.at)?
+                    .is_some_and(|tree| witness.matches(tree, receipt.at))
+            {
+                return Err(receipt.error());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Each recorded birth has a living adult parent at that point in its
 /// residence history, and cannot impersonate a seeded or earlier origin.
 fn validate_births(
@@ -84,17 +138,15 @@ fn validate_births(
         if soil.historical_resistance(registry, state, floor, before) != Some(1) {
             return Err(error);
         }
-        let parent = original_tree(state, birth.parent_identity()).ok_or_else(|| error.clone())?;
-        // A direct transplant later on the same slow tick cannot rewrite
-        // the parent site at the earlier annual front.
-        let parent = paths
-            .get(&birth.parent_identity())
-            .and_then(|history| {
-                let end = history.partition_point(|(_, at)| *at < birth.at);
-                end.checked_sub(1).map(|index| history[index].0)
-            })
-            .unwrap_or(parent);
-        let parent = growth.replay(parent, soil, birth.at)?;
+        let parent = tree_at_front(
+            state,
+            paths,
+            growth,
+            soil,
+            birth.parent_identity(),
+            birth.at,
+        )?
+        .ok_or_else(|| error.clone())?;
         if parent.root() != birth.parent_root
             || parent.species() != birth.species
             || !reproductive_parent(parent, birth.at, soil.fraction_at(parent.root(), before))
@@ -164,7 +216,10 @@ pub(super) fn validate_loaded_woodland(
         let settled = growth.replay(current, &soil, record.felled_at())?;
         if let Some(death) = record.natural_death() {
             let error = WorldValidationError::InvalidNaturalTreeDeath { root };
-            if last_at >= record.felled_at() || death.wood != settled.wood_at(record.felled_at()) {
+            if last_at >= record.felled_at()
+                || settled.last_light_at() == record.felled_at()
+                || death.wood != settled.wood_at(record.felled_at())
+            {
                 return Err(error);
             }
             let before = SimulationTick::new(
@@ -204,6 +259,13 @@ pub(super) fn validate_loaded_woodland(
     }
     validate_births(
         registry,
+        state,
+        &soil,
+        &growth,
+        &transplant_paths,
+        &occupied_seed_origins,
+    )?;
+    validate_light_witnesses(
         state,
         &soil,
         &growth,
