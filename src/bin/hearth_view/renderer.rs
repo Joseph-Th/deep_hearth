@@ -79,6 +79,7 @@ pub struct Renderer {
     targets: Targets,
     terrain: Vec<Drawable>,
     trees: Vec<Drawable>,
+    terrain_origin: [f32; 4],
 }
 
 fn upload(device: &wgpu::Device, mesh: &SurfaceMesh) -> Option<GpuMesh> {
@@ -381,7 +382,7 @@ impl Renderer {
         let layouts = Layouts::new(&device);
         let pipelines = Pipelines::new(&device, &scene.shaders, &layouts, display_format)?;
         let buffers = FrameBuffers {
-            surface: uniform_buffer(&device, "surface frame", 256),
+            surface: uniform_buffer(&device, "surface frame", 272),
             shadow: uniform_buffer(&device, "shadow frame", 64),
             sky: uniform_buffer(&device, "sky frame", 176),
             post: uniform_buffer(&device, "post frame", 64),
@@ -490,6 +491,12 @@ impl Renderer {
             targets,
             terrain,
             trees,
+            terrain_origin: [
+                scene.origin.x().rem_euclid(1024) as f32,
+                scene.origin.y().rem_euclid(1024) as f32,
+                scene.origin.z().rem_euclid(1024) as f32,
+                0.0,
+            ],
         })
     }
 
@@ -553,7 +560,8 @@ impl Renderer {
             .vec4(extend(daylight.horizon, 0.0028))
             .vec4([-12.0, 0.035, FAR, 0.0])
             .vec4([width, height, 1.0 / width, 1.0 / height])
-            .uvec4([tiles_x, self.targets.height.div_ceil(16), 0, 0]);
+            .uvec4([tiles_x, self.targets.height.div_ceil(16), 0, 0])
+            .vec4(self.terrain_origin);
         self.queue
             .write_buffer(&self.buffers.surface, 0, &surface.0);
         self.queue.write_buffer(

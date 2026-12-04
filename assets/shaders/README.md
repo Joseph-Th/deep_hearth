@@ -34,9 +34,10 @@ Inspect the captured image when changing rendered output. The optional viewer
 uses a free camera over a generated world; it does not advance gameplay.
 Its seed and optional `--habitat damp-grove|mixed-woodland|dry-scrub` select a real starting
 district through the world owner's `generate_natural_world_start`. Natural soil and bedrock
-use bounded shared-lattice corner displacement, fixed-density triplanar texture projection and
-moisture-dependent pigment. Shared normals and a continuous two-material blend conceal hard
-soil/rock seams. Collision and mining still use authoritative voxel cells. The initial eye
+use bounded shared-lattice corner displacement and continuous volumetric materials. Eight
+filtered noise fields describe earth clods, moss, mineral masses, fractures and fine surface
+relief without repeating a small terrain texture. Shared normals and soil fractions keep the
+soil/rock transition continuous. Collision and mining still use authoritative voxel cells. The initial eye
 height comes from the authored player locomotion definition; terrain and tree culling bounds
 enclose the actual opaque and cutout mesh vertices. Text play remains the gameplay interface.
 
@@ -101,7 +102,7 @@ Surface vertex locations are:
 | Location | Value |
 | --- | --- |
 | 0 | world position `vec3<f32>` |
-| 1 | texture UV plus sky/block light `vec4<f32>` |
+| 1 | authored UV (soil fraction and moisture for natural terrain) plus sky/block light `vec4<f32>` |
 | 2 | world normal plus ambient occlusion `vec4<f32>` |
 | 3 | packed texture key `u32` |
 | 4 | linear tint `vec4<f32>` |
@@ -109,9 +110,13 @@ Surface vertex locations are:
 | 6 | interpolated secondary material weight `f32` |
 
 Natural soil and stone use distinct primary/secondary keys and complementary corner blend weights.
-The shader chooses at most two of three orthogonal world-space projections at two tiles per metre,
-rejecting grazing projections using the triangle normal. Integral render-origin changes preserve texture phase. Other
-surfaces keep their authored UV and equal keys (zero blend weight); cutout coverage is unchanged.
+Their shared UV lanes carry soil fraction and moisture; the surface shader evaluates continuous
+three-dimensional material fields and analytic relief gradients at the fragment's position. Noise
+frequencies fade with the pixel footprint to limit aliasing. Append `terrain_origin: vec4<f32>` to
+`SurfaceFrame` (272 bytes total); its xyz lanes contain the integer render origin modulo 1024 metres.
+The hash domain wraps at that distance to preserve phase across rebases and chunk edges. No
+small repeating terrain image is sampled. Other surfaces keep authored UV and equal keys (zero
+blend weight); cutout coverage is unchanged.
 
 The opaque shadow pass reads only world position and has no fragment stage. The cutout shadow pass
 reuses surface locations 0, 1, 3, and 4, including vertex tint alpha, and samples palette alpha,
@@ -149,7 +154,7 @@ so no viewport-dependent culling buffers or compute dispatch are required.
 
 | Program | Texture reads | Noise layers | Local lights | Largest loop |
 | --- | ---: | ---: | ---: | ---: |
-| surface | 16 | 0 | 32 | 32 |
+| surface | 8 | 8 | 32 | 32 |
 | light cull | 0 | 0 | 0 | 8 |
 | water | 2 | 1 | 0 | 0 |
 | smoke | 1 | 3 | 0 | 0 |

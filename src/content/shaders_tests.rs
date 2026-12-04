@@ -8,7 +8,7 @@ fn built_in_work_budgets_capture_the_hot_path_limits() {
     let registry = build_shader_registry();
 
     for (id, expected) in [
-        (SHADER_SURFACE, ShaderWorkBudget::new(16, 0, 32, 32)),
+        (SHADER_SURFACE, ShaderWorkBudget::new(8, 8, 32, 32)),
         (SHADER_LIGHT_CULL, ShaderWorkBudget::new(0, 0, 0, 8)),
         (SHADER_WATER, ShaderWorkBudget::new(2, 1, 0, 0)),
         (SHADER_SMOKE, ShaderWorkBudget::new(1, 3, 0, 0)),

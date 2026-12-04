@@ -129,7 +129,17 @@ fn natural_terrain_shares_shape_and_material_across_chunk_seams() {
     {
         for y in section_ys(&state, chunk) {
             let mesh = mesher.mesh_section(state.world(), chunk, y, VoxelCoord::new(0, 0, 0));
-            for vertex in mesh.opaque().vertices() {
+            let rebased = mesher.mesh_section(state.world(), chunk, y, VoxelCoord::new(16, -8, 32));
+            assert_eq!(
+                mesh.opaque().vertices().len(),
+                rebased.opaque().vertices().len()
+            );
+            for (vertex, shifted) in mesh
+                .opaque()
+                .vertices()
+                .iter()
+                .zip(rebased.opaque().vertices())
+            {
                 let key = vertex.texture_key();
                 if key != soil_key && key != rock_key {
                     continue;
@@ -140,6 +150,19 @@ fn natural_terrain_shares_shape_and_material_across_chunk_seams() {
                     vertex.secondary_weight()
                 };
                 assert!((0.0..=1.0).contains(&weight));
+                let [fraction, moisture] = vertex.uv();
+                assert!((fraction - weight).abs() < 0.0001);
+                assert!((0.0..=1.0).contains(&moisture));
+                assert_eq!(
+                    vertex.uv(),
+                    shifted.uv(),
+                    "material inputs must not move on rebase"
+                );
+                assert_eq!(
+                    vertex.tint(),
+                    [1.0; 4],
+                    "procedural pigment owns the natural surface color"
+                );
                 if weight > 0.0 && weight < 1.0 {
                     blended += 1;
                 }

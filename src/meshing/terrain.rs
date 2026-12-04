@@ -1,4 +1,4 @@
-//! Shared-lattice terrain shape, continuous texture projection and natural pigments.
+//! Shared-lattice terrain shape and continuous natural-material inputs.
 
 use crate::content::{BLOCK_STATE_SOIL, BLOCK_STATE_STONE};
 use crate::world::{BlockStateId, WorldGenerationSeed, WorldState, terrain_moisture};
@@ -59,11 +59,10 @@ impl<'a> TerrainSurface<'a> {
         let normal = corner.normal();
         let displacement = corner.displacement(noise(world, 10));
         let position = std::array::from_fn(|i| position[i] + displacement[i]);
-        // Terrain pixels are projected in the fragment shader, not warped at vertices.
-        let uv = [position[0] as f32, position[2] as f32];
-        let moisture = self.moisture(world);
-        let variation = field_noise(world, 8, 5);
-        let tint = terrain_tint(soil, normal, moisture, variation);
+        // The natural-material path uses the UV lanes for continuous soil fraction
+        // and moisture instead of repeating a two-dimensional tile.
+        let uv = [soil, self.moisture(world)];
+        let tint = [1.0; 4];
         let secondary_weight = match material {
             TerrainMaterial::Soil => 1.0 - soil,
             TerrainMaterial::Stone => soil,
@@ -175,47 +174,4 @@ fn noise(world: [i128; 3], salt: u64) -> f32 {
     hash = hash.wrapping_mul(0x94d0_49bb_1331_11eb);
     hash ^= hash >> 31;
     (hash >> 40) as f32 / 8_388_608.0 - 1.0
-}
-
-fn field_noise(world: [i128; 3], salt: u64, span: i128) -> f32 {
-    let base = world.map(|value| value.div_euclid(span));
-    let fraction = world.map(|value| {
-        let t = value.rem_euclid(span) as f32 / span as f32;
-        t * t * (3.0 - 2.0 * t)
-    });
-    let mut result = 0.0;
-    for i in 0..8 {
-        let offset = [i & 1, (i >> 1) & 1, (i >> 2) & 1];
-        let cell = std::array::from_fn(|axis| base[axis] + offset[axis]);
-        let weight = (0..3)
-            .map(|axis| {
-                if offset[axis] == 0 {
-                    1.0 - fraction[axis]
-                } else {
-                    fraction[axis]
-                }
-            })
-            .product::<f32>();
-        result += noise(cell, salt) * weight;
-    }
-    result
-}
-
-fn terrain_tint(soil: f32, normal: Option<[f32; 3]>, moisture: f32, variation: f32) -> [f32; 4] {
-    let upward = normal.map_or(0.0, |n| n[1].max(0.0));
-    let cover = (moisture * (0.30 + upward * 0.70) + variation * 0.12).clamp(0.0, 1.0);
-    let stone = [
-        0.76 - moisture * 0.18,
-        0.73 - moisture * 0.10,
-        0.68 - moisture * 0.03,
-    ];
-    let earth = [
-        0.88 - cover * 0.69,
-        0.72 + cover * 0.10,
-        0.57 - cover * 0.34,
-    ];
-    let shade = 0.90 + variation * 0.19;
-    let color: [f32; 3] =
-        std::array::from_fn(|i| (stone[i] * (1.0 - soil) + earth[i] * soil) * shade);
-    [color[0], color[1], color[2], 1.0]
 }

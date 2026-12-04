@@ -64,7 +64,7 @@ impl SurfaceVertex {
         self.position
     }
 
-    /// Texture UV in block units; the shader repeats each whole unit.
+    /// Authored UV in block units, or soil fraction and moisture for natural terrain.
     #[must_use]
     pub const fn uv(&self) -> [f32; 2] {
         [self.uv_light[0], self.uv_light[1]]
