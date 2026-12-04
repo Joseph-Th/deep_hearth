@@ -45,6 +45,8 @@ pub const MATERIAL_EDIBLE_FUNGI: MaterialId = MaterialId::new(28);
 pub const MATERIAL_SOIL: MaterialId = MaterialId::new(29);
 /// Decomposed organic residue, physically distinct from mineral soil.
 pub const MATERIAL_HUMUS: MaterialId = MaterialId::new(30);
+/// Organic residue after its modeled available mineral fraction is removed.
+pub const MATERIAL_SPENT_HUMUS: MaterialId = MaterialId::new(31);
 pub(crate) const COPPER_MELTING_POINT: Temperature = Temperature::from_millikelvin(1_357_770);
 pub(crate) const IRON_MELTING_POINT: Temperature = Temperature::from_millikelvin(1_811_000);
 pub(crate) const TIN_MELTING_POINT: Temperature = Temperature::from_millikelvin(505_080);
@@ -486,6 +488,11 @@ fn register_materials(registry: &mut MaterialRegistry) {
             "organic humus",
             MaterialProperties::new(500, ThermalProperties::new(1_500, None), None),
         ),
+        MaterialDefinition::new(
+            MATERIAL_SPENT_HUMUS,
+            "mineral-depleted humus",
+            MaterialProperties::new(500, ThermalProperties::new(1_500, None), None),
+        ),
     ] {
         registry.register_material(definition);
     }
@@ -746,6 +753,10 @@ fn register_commodities(registry: &mut MaterialRegistry) {
         (
             CommodityKey::new(MATERIAL_HUMUS, FORM_CHIP),
             "organic humus",
+        ),
+        (
+            CommodityKey::new(MATERIAL_SPENT_HUMUS, FORM_CHIP),
+            "mineral-depleted humus",
         ),
         (CommodityKey::new(MATERIAL_FLINT, FORM_LUMP), "flint nodule"),
         (

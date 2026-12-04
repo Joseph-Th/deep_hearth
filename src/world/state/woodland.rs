@@ -97,7 +97,8 @@ impl WorldState {
             let gained = tree
                 .wood_at(at)
                 .milligrams()
-                .checked_sub(tree.initial_wood().milligrams())?;
+                .checked_sub(tree.initial_wood().milligrams())?
+                .checked_sub(tree.mineral_uptake().milligrams())?;
             total = total.checked_add(u128::from(gained))?;
         }
         Some(crate::core::quantity::AggregateMass::from_milligrams(total))
@@ -137,6 +138,33 @@ impl WorldState {
                 .with_water_uptake(receipt.at, receipt.water)
                 .expect("planned water growth");
             self.woodland_water.push(receipt);
+        }
+        self.revision = next_revision;
+    }
+
+    pub(crate) fn woodland_nutrients(
+        &self,
+    ) -> &[crate::world::woodland_nutrients::WoodlandNutrientReceipt] {
+        &self.woodland_nutrients
+    }
+
+    pub(in crate::world) fn apply_woodland_nutrients(
+        &mut self,
+        receipts: Vec<crate::world::woodland_nutrients::WoodlandNutrientReceipt>,
+        next_revision: u64,
+    ) {
+        assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        assert!(!receipts.is_empty());
+        for receipt in receipts {
+            let tree = self
+                .trees
+                .get_mut(&TreeSpatialKey::from(receipt.root))
+                .expect("planned living tree");
+            assert_eq!(tree.origin_root(), receipt.origin);
+            *tree = tree
+                .with_nutrient_uptake(receipt.at, receipt.minerals)
+                .expect("planned nutrient growth");
+            self.woodland_nutrients.push(receipt);
         }
         self.revision = next_revision;
     }
@@ -236,7 +264,8 @@ impl WorldState {
             .wood_at(at)
             .milligrams()
             .checked_sub(tree.initial_wood().milligrams())
-            .expect("tree biomass cannot shrink below its initial mass");
+            .and_then(|gained| gained.checked_sub(tree.mineral_uptake().milligrams()))
+            .expect("tree biomass must retain incorporated mineral matter");
         self.assimilated_wood_milligrams = self
             .assimilated_wood_milligrams
             .checked_add(u128::from(gained))

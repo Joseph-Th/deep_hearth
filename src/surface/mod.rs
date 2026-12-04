@@ -57,12 +57,13 @@ pub(crate) use scavenging::{
     split_bulk_scavenged_drop_step, split_bulk_scavenged_drop_with_head_wear,
 };
 
+pub(crate) use state::{
+    OrganicTransfer, OrganicTransferAudit, SurfaceResourceState, serialize_surface_resource_state,
+    validate_loaded_surface_resources,
+};
 pub use state::{
     SurfaceResourceId, SurfaceResourceKind, SurfaceResourceLifecycle, SurfaceResourceRecord,
     SurfaceResourceValidationError,
-};
-pub(crate) use state::{
-    SurfaceResourceState, serialize_surface_resource_state, validate_loaded_surface_resources,
 };
 
 #[cfg(test)]

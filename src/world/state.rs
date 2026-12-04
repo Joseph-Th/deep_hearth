@@ -397,6 +397,7 @@ pub struct WorldState {
     /// Soil removal receipts support deterministic replay of root productivity.
     soil_cuts: Vec<SoilCutRecord>,
     woodland_water: Vec<super::woodland_water::WoodlandWaterReceipt>,
+    woodland_nutrients: Vec<super::woodland_nutrients::WoodlandNutrientReceipt>,
 }
 
 /// Public diagnostics must not reveal the deterministic generation seed. It
@@ -425,6 +426,7 @@ impl WorldState {
             transplants: Vec::new(),
             soil_cuts: Vec::new(),
             woodland_water: Vec::new(),
+            woodland_nutrients: Vec::new(),
         }
     }
 

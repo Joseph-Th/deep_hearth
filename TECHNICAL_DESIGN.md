@@ -321,14 +321,34 @@ discharge uses the shared fluid owner. Without water or spare owner revision
 capacity, trees retain ordinary dry growth. Both owners settle one batch
 under their own revision. Baseline growth remains analytic across
 undiscovered terrain; daily bonuses accrue only in generated woodland.
-Trusted load checks chronological soil removal receipts against represented
-terrain and reconstructs growth and felling from seed, cuts, transplants
-and paid water receipts. Spring-owned cumulative withdrawal totals must
-match those receipts. Stage boundaries retain fractional time in one
-integer scale, including during dormancy and relocation. Soil-cut and
-daily funded-uptake histories grow with actual events, not physics ticks.
-Root-floor mass and reachable water are productivity proxies, not a resolved
-root physiology or nutrient budget. Mortality and reproduction remain unmodeled.
+Monthly mineral uptake adds a second funded contribution to woodland growth.
+Living trees in connected soil can process a real loose humus parcel at least
+30 days old. One percent of the processed mass is the authored available
+mineral fraction; the remaining 99% becomes separately gatherable
+mineral-depleted humus, which cannot fund further uptake. Both natural
+decomposition outputs and ordinary player-dropped humus qualify. Enclosed
+stock, reserved gathering, frozen or hot substrate, inactive growth,
+obstructed crowns and active chopping are excluded. Candidate trees are
+bounded by live humus footprints; root coordinates determine allocation
+order and each chooses the lowest-resistance reachable parcel, then ID,
+within six full-soil-equivalent steps. Ambient temperature must be 5-37 C.
+The monthly biological-time ceiling is another quarter of the ordinary
+site/season clock, scaled by remaining root soil and path resistance. Each
+milligram of incorporated minerals funds 100 effective sixteenth-ticks.
+The actual new wood must accommodate the minerals even at the biomass cap.
+The atmospheric assimilation ledger deducts incorporated mineral mass from
+both standing and felled wood, preserving net initial-system matter. Both
+surface revisions, the residue IDs and one world revision are reserved
+before mutation; monthly uptake follows daily water and organic decay.
+Trusted load reconstructs seed growth, cuts, transplants and interleaved
+water/nutrient receipts (water first at equal ticks), and verifies actual
+humus losses, residue identities and spring-owned withdrawal totals.
+Stage boundaries retain fractional time in one integer scale, including
+during dormancy and relocation. Histories grow with actual events, not
+physics ticks. Root-floor mass, reachable water and the authored available
+mineral fraction are coarse productivity constraints, not resolved root
+physiology, elemental chemistry or distributed soil nutrient transport.
+Mortality and reproduction remain unmodeled.
 Seed-derived moisture and elevation create damp groves, mixed woodland and dry scrub.
 Living woodland includes alder/willow in damp groves, oak/birch in mixed woods,
 and pinyon/juniper in scrub, plus young pioneer trees. Species are derived from
@@ -347,29 +367,34 @@ weather fronts can transfer more stored fungal biomass into new mushrooms.
 Shade and natural spring moisture improve yield without minting food or water;
 fungi can fruit beneath a canopy or roof without daylight. Living mycelia also
 participate in finite organic substrate turnover. At 30-day boundaries,
-a colony can digest one natural log parcel resting on a connected soil floor
+a colony can digest one exposed pure-wood parcel resting on a connected soil floor
 within six full-soil-equivalent path steps and three cells vertically. The
 shared resistance solver rejects rock, air, unknown terrain and depleted soil.
 Above-freezing, non-hot weather admits 250 g/month in damp groves, 125 g in
-mixed woodland and 62.5 g in dry scrub before path attenuation. A colony chooses
+mixed woodland and 62.5 g in dry scrub for logs before path attenuation.
+Boards have 1.5 times the log rate; chips and scrap have twice the log rate.
+The parcel must have remained in surface custody for at least 30 days and
+have a represented temperature of 0-37 C. A colony chooses
 the least-resistant reachable source, then lowest resource ID; earlier colony
 IDs reserve their source for the front. Actual timber mass decreases. Up to
 one-eighth becomes living mycelium, bounded by the vacancy in the original
 colony biomass capacity. The remainder becomes a hand-gatherable organic
 humus parcel at the donor site. Healthy full colonies produce residue only;
 exhausted mycelia cannot resurrect. Digestion is not a reward tied to harvesting.
-Player drops, felled timber, structures and carried timber do not participate.
+Felled logs and ordinary dropped logs, boards, chips and scrap participate;
+carried timber, stockpiles, assembled equipment and structures do not.
 A reserved gathering source or recipient is excluded. Two surface revisions
 and the exact residue IDs must fit after outstanding work reservations.
 Decay follows forage settlement, so new mycelium funds only subsequent crops.
 The surface owner records donor and recipient pre-masses, exact split, output
-identity and month; trusted load checks decreasing substrate, cumulative
-harvest and assimilation, output provenance and historical soil connectivity.
-The gross mass ledger conserves timber, mycelium and residue milligram for
-milligram; biochemical respiration, elemental mineralization, vapor and
-thermal exchange during decay are outside the represented model. Humus is
-loose physical residue, not yet incorporated into mineral soil or a tree
-fertilization capability.
+identity, observed surface revision and month; trusted load checks decreasing
+substrate, cumulative harvest and assimilation, output provenance and historical
+soil connectivity. Movable wood and humus retain revision-ordered adjacent
+relocations so later dragging does not relocate past transfers. The gross mass
+ledger conserves timber, mycelium and residue milligram for milligram; biochemical
+respiration, element-specific reactions, vapor and thermal exchange during decay
+are outside the represented model. Humus remains loose organic matter in contact
+with soil; available mineral release can fund the monthly woodland uptake above.
 Moisture potential uses a bounded face-connected search through actual generated
 soil from each spring's floor and banks (maximum 12 full-soil-equivalent
 steps and three cells of vertical separation). Rock, air and unloaded terrain
@@ -405,7 +430,7 @@ custody model, not plant tissue hydration, atmospheric vapor, evapotranspiration
 precipitation, distributed water transport or a biochemical assimilation model.
 Opaque overhead geometry counts as complete shade for fungal yield.
 Late exploration discovers already-senesced first mushrooms, not free fresh food.
-Elemental soil nutrients, mineralization of humus, rain-driven growth,
+Element-specific mineral pools, humus incorporation into soil horizons, rain-driven growth,
 actual foliage geometry, wildlife, reproduction and planting remain unmodeled. A bounded
 `validate_transplant_juvenile` capability relocates an existing natural sapling below 10 kg
 between two soil-supported, collision-free locations adjacent to the same living,
@@ -415,7 +440,7 @@ sapling, seed, log parcel or inventory item. Both admission and commit check loc
 obstructions, including harvested-but-living perennial roots, actor position, time,
 combat and owner revisions. The surface root-position index makes that check
 local even when the surface retains many depleted historical parcels.
-No ordinary seed planting, tree nutrient uptake, root-volume model or timed
+No ordinary seed planting, distributed root-volume model or timed
 uprooting work is modeled. The canopy radius
 attenuates direct skylight but does not create a leaf collision body. Overlapping
 crowns accumulate diffuse shade up to the full 15-level skylight scale.
@@ -1417,7 +1442,8 @@ semantic entry point; inspect its implementation and adjacent tests before readi
 | Explicit terrain input -> generated block world | `validate_generate_chunk` -> `ValidatedChunkGeneration::commit` | A seed, representable chunk coordinate, and registered non-air block state deterministically resolve one compact terrain column. Full-cube represented mass is derived from authoritative material density, persisted section summaries are recomputed at trusted load, and whole-world matter accounting includes generated terrain. Validation rejects existing chunks, unknown states, coordinate overflow, and exhausted revision capacity. Commit binds the world revision and refuses replacement. Generated chunks persist as authoritative world truth; no ambient randomness or generic public cell setter is involved. This proves storage/generation, not streaming, habitat-specific rock strata, richer shapes, or placement. |
 | Admitted player + new generated neighborhood -> finite wilderness forage | `validate_generate_natural_chunk` / `validate_generate_player_neighborhood` -> `ValidatedNaturalChunkGeneration::commit`; `AdjacentSurfaceResource::visible_in_generated_world` / `available_visible_surface_landmarks` -> local gathering | Initial natural generation and admitted-player 3x3 demand attach perennial berry/nut shrubs, finite fungal mycelia, and one-time tuber understory opportunities to seeded two-by-two-chunk districts; food, loose materials and water sites are planned together without overlap. Suitable chunks add finite weathered stone parcels beneath actual exposed stone faces with a level approach and deterministic deadwood near seeded trees; the original mixed district material selection remains habitat-dependent. Existing generated chunks do not reroll. A shared 64-voxel, smoothly interpolated seeded moisture field with local elevation defines damp groves, mixed woodland and dry scrub; generated tree species, seasonal canopy width, and the physical food material/yield vary coherently with these conditions. `assess_player_habitat` exposes only the admitted player's local generated-land classification, not remote source coordinates. Terrain-only `validate_generate_chunk` remains safe for pristine opening setup. Patch placement requires genuine stone footing, open voxel clearance, valid material and physical site availability; the surface and world plans commit together under the common revision/occupancy guard. Source provenance starts at world tick zero even for late discovery; re-demand does not reroll the crop or bypass finite seasonal recovery. A living admitted player can observe immediate resource identity and position within two voxel steps and distant coarse material/position landmarks within a 12-cell horizontal square and six cells of elevation, through unoccluded, illuminated generated terrain. The distant projection uses indexed live parcels and the same eye-ray authority as distant water. Death removes generated-world visual sightings until real respawn, matching nearby water and scent senses without changing resource custody. Exact mass, food freshness and acquisition remain exact-local via the existing timed surface-gathering owner. These four food types supply regionally distinct, finite nutritional options. The player also observes nearby living trees by species through a bounded, illuminated, unobstructed trunk-face sightline. There is no simulated wildlife, biological reproduction, remote resource map, or renderer. |
 | Generated perennial forage + seasonal weather -> conserved new crop | `apply_natural_forage_cycle` -> `SurfaceResourceState::apply_perennial_cycle` -> `calculate_matter_accounting` | Seeded berry/nut shrubs and fungal colonies own edible first fruit and a finite hidden root/mycelium reserve (half the original fruit), both in exact surface matter custody. Sparse berry/nut patches supply 2.8–4.8 kg of damp-grove berries, 0.72–2 kg of dry-scrub nuts, or 2–3.6 kg of mixed-woodland berries / 0.75–1.5 kg of mixed-woodland nuts (upper bounds exclusive). On 200-tick fronts, unpicked fruit at two days of age (48,000 ticks) withers into the root; active gathering postpones it. Late terrain discovery uses the same original crop age rather than restarting that clock. In spring/summer, depleted shrubs require stone footing, open sky, 10-30 C and habitat-specific recovery (damp grove 800, mixed woodland 1,200, dry scrub 2,400 ticks). Regrown fruit uses the same resource identity but a fresh ripening clock. Open sunlight yields up to one-quarter of original fruit mass from the finite reserve; actual mature tree canopy shade lowers the yield and felling restores sunlight. Fungal colonies follow a separate spring/autumn season and 7-26 C temperature window, prefer shade over sun, and may fruit beneath a roof; their stored mycelium has no photosynthetic input. Natural spring water within a 12-voxel horizontal radius and 3 voxels vertically, whether standing or in its finite shallow catchment, increases the baseline fruit yield by up to 25% at full basin capacity. An empty basin leaves the baseline unchanged. A full vessel nearby is not natural soil moisture. Crop ripening transfers existing roots into fruit; every additional mg of moisture-funded fruit withdraws one microliter of actual basin water into temporary root-zone custody. Soil path resistance and root-floor mass constrain regrowth. Trusted load checks seed-derived site/identity/yield, origin, crop age, cumulative harvest, substrate assimilation and exact matter bounds. No seed dispersal, photosynthetic forage growth, true groundwater flow or botanical reproduction. |
-| Natural deadwood + living mycelium -> conserved organic residue and biomass | `apply_natural_decomposition_cycle` -> `SurfaceResourceState::apply_organic_decay` -> `calculate_matter_accounting` | Monthly soil-connected digestion depletes real natural log mass and produces up to one-eighth living biomass, capped by the original colony capacity; the remaining mass becomes material-backed humus at the log site. Full colonies still decay substrate; exhausted colonies cannot revive. Shared soil path resistance, climate and finite source allocation constrain the transfer. Creation and settlement reserve two surface revisions and all output IDs before mutation. The historical ledger verifies source, colony, output and soil connectivity even after later excavation. Humus is gatherable loose matter; mineral nutrient uptake, respiration and fertilization are not yet modeled. |
+| Exposed timber + living mycelium -> conserved organic residue and biomass | `apply_natural_decomposition_cycle` -> `SurfaceResourceState::apply_organic_decay` -> `calculate_matter_accounting` | Monthly soil-connected digestion depletes real natural, felled or dropped pure-wood log, board, chip or scrap mass, and produces up to one-eighth living biomass, capped by the original colony capacity; the remaining mass becomes material-backed humus at the donor site. Full colonies still decay substrate; exhausted colonies cannot revive. Shared soil path resistance, climate, form-specific rates, surface aging and finite source allocation constrain the transfer. Creation and settlement reserve two surface revisions and all output IDs before mutation. The historical ledger verifies source, colony, output and soil connectivity even after later excavation or relocation. Humus is gatherable loose matter; respiration remains unmodeled. |
+| Soil-connected humus + living woodland -> mineral-funded biomass | `apply_natural_woodland_nutrient_cycle` -> surface consumption and world growth receipt -> `calculate_matter_accounting` | Mature humus parcels from decay or ordinary drops release an authored one-percent mineral fraction into growing wood; the other 99% becomes distinct mineral-depleted humus. No processed mass can be reused as a fresh nutrient source. Soil path, season, climate, remaining soil and crown clearance constrain a capped monthly bonus; active gathering and chopping remain reserved. Net external assimilation excludes incorporated minerals. Trusted load replays growth and verifies matching substrate loss, residue, historical locations and soil paths. This is a lumped mineral budget, not N/P/K chemistry or a distributed nutrient field. |
 | Moisture habitats + generated terrain -> finite springs | `validate_generate_player_neighborhood` -> fluid/logistics/world atomic commit; `available_visible_generated_water` -> `validate_drink` | Each sparse two-by-two-chunk district selects one candidate stone-footed water pocket. Damp groves receive 5-10 liters, mixed woods 1.2-3.2 liters and dry scrub none. Valid stone footing, open headroom, existing trees, structures, occupants, water and concurrently generated forage all gate placement. One expansion reserves all fluid identities, commits water and location ownership together with terrain and forage, and rejects stale world, surface, fluid or logistics plans without partial mutation. An admitted player can detect actual water only within two illuminated, unobstructed generated-world voxels; exact volume and temperature remain local. Drinking transfers finite microliters through the existing survival custody. No revisit refill, precipitation replenishment, groundwater pressure, flow physics, or renderer is implemented. |
 | Weather fronts + generated natural springs -> finite basin moisture exchange | `apply_natural_water_cycle` -> `FluidState::apply_spring_soil_exchange` -> world fluid-volume accounting | On each existing 200-slow-tick (12-minute) regional weather-front boundary, only open-sky natural pools at their original generated location can exchange up to 250 mL. Gusting or air at/above 22 C moves visible water into that source's persisted finite shallow catchment. Cool (at/below 18 C), calm fronts move existing catchment water back to the same pool, at most its empty capacity. Neutral fronts, solid roofs, structural mounting, changed locations or a foreign-fluid fill stop exchange. The new moisture ledger is a fluid-owner map keyed only by generated pool IDs, including presently dry pools. Every transfer changes stored standing volume and recorded catchment volume in one fluid revision, retaining exact world fluid accounting. Trusted load checks pool identity, original generated location, and catchment bounds. No rain mass is minted, no water is restored from player or kobold consumption, and no full precipitation/runoff/groundwater-flow physics or general liquid evaporation is claimed. |
 | Seeded local wind + actual wild food -> ambiguous sensory exploration | `assess_player_weather` / `assess_player_forage_scents` -> `AdjacentSurfaceResource::visible_in_generated_world` -> ordinary timed gathering | The player's local wind has an observable cardinal flow direction, with wind-front changes determined solely by seed, region and calendar. An exact surface-position-index preflight skips wind and corridor traversal when no available berry or nut opportunity lies within the maximum eight-step horizontal and two-step vertical envelope; otherwise a bounded search follows at most eight face-connected air cells in already-generated terrain, with source-local calm, breezy and gusting conditions limiting reach to three, six and eight steps; full terrain, trunks, opaque completed construction and unknown chunks cannot be smelled through. Fresh, finite berry and nut opportunities emit coarse sweet/nut cues only when actually reachable by local air and the observer is downwind of the source's own regional front. Near a 128-voxel weather-region boundary, the local search admits the full eight-step corridor so an adjacent source's gust is not missed; elsewhere the shorter local-wind reach bounds the search. Strength reflects air-path distance and remaining source mass. Spoiled, depleted, consumption-temperature-incompatible and composition-contaminated sources do not emit edible forage cues; the survival owner's shared food-eligibility projection also governs actual den feeding. Wind shifts reorient scent without moving matter. The query exposes at most two kind/intensity cues, never hidden source coordinates, IDs, abundance or freshness. Exact location requires short-range sight; gathering still requires source-local physical custody and the original survival/attention costs. A core expedition witness follows a real seeded source's downwind cue, walks three continuous-body legs under actual 20 Hz controls, reveals the source inside visual reach, and completes timed work with exact save/load and matter conservation. Only the initial favorable downwind start is selected by the fixture; it is not yet a self-directed regional expedition in the maintained opening. This sensory clue is not a simulated gas mass, pathfinding instruction, plant ecology, or navigable regional map. |

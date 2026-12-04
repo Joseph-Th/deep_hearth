@@ -31,6 +31,8 @@ const GROWTH_STAGES: [(u64, u64); 4] = [
 /// exactly without rounding a fraction of a tick away.
 const GROWTH_TIME_UNITS_PER_TICK: u128 = 3_960_000_000;
 const ROOT_SOIL_PPM: u128 = 1_000_000;
+/// One mg of released mineral nutrients funds 100 effective sixteenth-ticks.
+const NUTRIENT_CREDIT_PER_MG: u128 = 100;
 /// One daily pulse, aligned to the built-in calendar. One microliter of
 /// temporarily withdrawn water buys one million effective sixteenth-ticks.
 /// This bounds additional dry-wood growth to less than one mg per microliter.
@@ -230,6 +232,9 @@ pub struct TreeRecord {
     /// Cumulative paid water credit, independent of the ordinary soil clock.
     water_uptake_ul: u64,
     last_water_at: SimulationTick,
+    /// Physical mineral mass incorporated in wood, with separate carbon input.
+    mineral_uptake_mg: u64,
+    last_nutrient_at: SimulationTick,
 }
 
 /// One settled felling event. Seed-derived identity makes its biomass receipt auditable.
@@ -415,6 +420,85 @@ impl TreeRecord {
         })
     }
 
+    pub(super) const fn last_nutrient_at(self) -> SimulationTick {
+        self.last_nutrient_at
+    }
+
+    pub(crate) const fn mineral_uptake(self) -> Mass {
+        Mass::from_milligrams(self.mineral_uptake_mg)
+    }
+
+    /// At most another quarter of one month's ordinary site/season clock.
+    /// The credit is paid only by minerals actually removed from humus.
+    pub(super) fn monthly_nutrient_ceiling(self, at: SimulationTick) -> u64 {
+        use super::woodland_nutrients::WOODLAND_NUTRIENT_TICKS;
+        if at.value() == 0 || !at.value().is_multiple_of(WOODLAND_NUTRIENT_TICKS) {
+            return 0;
+        }
+        let start = SimulationTick::new(at.value() - WOODLAND_NUTRIENT_TICKS);
+        let seasonal = seasonal_growth_ticks(self.species(), at)
+            - seasonal_growth_ticks(self.species(), start);
+        u64::try_from(
+            seasonal * self.growth_site.quarters_per_tick() / (4 * NUTRIENT_CREDIT_PER_MG),
+        )
+        .expect("bounded monthly biological time")
+    }
+
+    pub(super) fn wanted_nutrients(self, at: SimulationTick, path_ppm: u32) -> Mass {
+        let room = MAX_WOOD_MASS_MG - self.wood_at(at).milligrams();
+        if at <= self.last_nutrient_at || room == 0 {
+            return Mass::ZERO;
+        }
+        let upper = u64::try_from(
+            u128::from(self.monthly_nutrient_ceiling(at))
+                * u128::from(self.root_soil_ppm)
+                * u128::from(path_ppm)
+                / (ROOT_SOIL_PPM * ROOT_SOIL_PPM),
+        )
+        .expect("bounded monthly nutrient uptake")
+        .min(room);
+        let mut low = 0;
+        let mut high = upper;
+        // Do not spend nutrient mass beyond the exact whole-mg biomass cap.
+        let projected = |amount| {
+            Self {
+                mineral_uptake_mg: self.mineral_uptake_mg + amount,
+                last_nutrient_at: at,
+                ..self
+            }
+            .wood_at(at)
+            .milligrams()
+        };
+        if upper != 0 && projected(upper) == MAX_WOOD_MASS_MG {
+            while low < high {
+                let mid = low + (high - low) / 2;
+                if projected(mid) == MAX_WOOD_MASS_MG {
+                    high = mid;
+                } else {
+                    low = mid + 1;
+                }
+            }
+        }
+        Mass::from_milligrams(high)
+    }
+
+    pub(super) fn with_nutrient_uptake(self, at: SimulationTick, minerals: Mass) -> Option<Self> {
+        if at <= self.last_nutrient_at
+            || minerals.is_zero()
+            || minerals.milligrams() > self.monthly_nutrient_ceiling(at)
+        {
+            return None;
+        }
+        let next = Self {
+            mineral_uptake_mg: self.mineral_uptake_mg.checked_add(minerals.milligrams())?,
+            last_nutrient_at: at,
+            ..self
+        };
+        // The mineral fraction must fit within the new actual wood, never
+        // be counted as extra external carbon or disappear at the cap.
+        (next.wood_at(at).checked_sub(self.wood_at(at))? >= minerals).then_some(next)
+    }
+
     fn effective_growth_credit(self, now: SimulationTick) -> u128 {
         let species = self.species();
         let elapsed = seasonal_growth_ticks(species, now)
@@ -467,8 +551,11 @@ impl TreeRecord {
         // The fixed point scale is divisible by every species ratio's
         // denominator. Stage-crossing fractional ticks remain exact; the
         // long-lived tree never loses or duplicates fractional growth.
-        let mut remaining_time = (self.effective_growth_credit(now.max(self.last_water_at))
-            + u128::from(self.water_uptake_ul) * ROOT_SOIL_PPM)
+        let mut remaining_time = (self
+            .effective_growth_credit(now.max(self.last_water_at).max(self.last_nutrient_at))
+            + (u128::from(self.water_uptake_ul)
+                + u128::from(self.mineral_uptake_mg) * NUTRIENT_CREDIT_PER_MG)
+                * ROOT_SOIL_PPM)
             * (GROWTH_TIME_UNITS_PER_TICK / (16 * u128::from(denominator)))
             * u128::from(numerator);
         let mut mass = u128::from(self.initial_wood.milligrams());
@@ -538,6 +625,8 @@ impl TreeRecord {
             growth_credit: 0,
             water_uptake_ul: 0,
             last_water_at: SimulationTick::ZERO,
+            mineral_uptake_mg: 0,
+            last_nutrient_at: SimulationTick::ZERO,
         }
     }
 }

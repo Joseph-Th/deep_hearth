@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::content::{
-    BLOCK_STATE_SOIL, FORM_CHIP, FORM_LOG, MATERIAL_EDIBLE_FUNGI, MATERIAL_HUMUS, MATERIAL_WOOD,
+    BLOCK_STATE_SOIL, FORM_BOARD, FORM_CHIP, FORM_LOG, FORM_SCRAP, MATERIAL_EDIBLE_FUNGI,
+    MATERIAL_HUMUS, MATERIAL_WOOD,
 };
 use crate::core::quantity::Mass;
 use crate::core::state::AppState;
@@ -38,6 +39,8 @@ pub(crate) struct OrganicDecayReceipt {
     pub(crate) fungus: SurfaceResourceId,
     pub(crate) humus: SurfaceResourceId,
     pub(crate) at: SimulationTick,
+    /// Surface revision at which the donor and recipient were observed.
+    pub(crate) observed_revision: u64,
     pub(crate) decomposed: Mass,
     pub(crate) wood_before: Mass,
     pub(crate) root_before: Mass,
@@ -58,14 +61,30 @@ impl OrganicDecayReceipt {
     }
 }
 
-/// Decay is confined to the existing natural loose timber opportunities.
-/// Carried timber, built structures, equipment and player drops are not
-/// silently consumed by this initial organic cycling model.
-pub(crate) fn is_natural_wood(source: &SurfaceResourceRecord) -> bool {
-    source.kind() == SurfaceResourceKind::Opportunity
-        && source.commodity() == CommodityKey::new(MATERIAL_WOOD, FORM_LOG)
+/// Exposed raw wood and unassembled timber products, including felled and
+/// player-dropped wood. Installed equipment and enclosed inventory are not
+/// surface resources, and mixed/composite stock is not digested as pure wood.
+pub(crate) fn is_decay_substrate(source: &SurfaceResourceRecord) -> bool {
+    source.commodity().material() == MATERIAL_WOOD
+        && matches!(
+            source.commodity().form(),
+            FORM_LOG | FORM_BOARD | FORM_CHIP | FORM_SCRAP
+        )
         && source.perennial.is_none()
         && source.composition().parts_per_million(MATERIAL_WOOD) == 1_000_000
+}
+
+/// Fragmented material has more accessible surface per unit dry mass.
+fn substrate_rate(source: &SurfaceResourceRecord) -> u64 {
+    match source.commodity().form() {
+        FORM_BOARD => 150,
+        FORM_CHIP | FORM_SCRAP => 200,
+        _ => 100,
+    }
+}
+
+fn substrate_temperature_allows(source: &SurfaceResourceRecord) -> bool {
+    (273_150..=310_150).contains(&source.temperature().millikelvin())
 }
 
 fn climate_limit(
@@ -89,9 +108,10 @@ fn climate_limit(
     })
 }
 
-fn path_limit(climate: u64, cost: u8) -> Mass {
+fn path_limit(climate: u64, cost: u8, source: &SurfaceResourceRecord) -> Mass {
     Mass::from_milligrams(
-        climate * u64::from(MYCELIUM_REACH + 1 - cost) / u64::from(MYCELIUM_REACH),
+        climate * substrate_rate(source) * u64::from(MYCELIUM_REACH + 1 - cost)
+            / (100 * u64::from(MYCELIUM_REACH)),
     )
 }
 
@@ -136,7 +156,8 @@ fn local_substrate<'a>(
                 .surface()
                 .available_resources_at(Some(position))
                 .filter(|source| {
-                    is_natural_wood(source)
+                    is_decay_substrate(source)
+                        && substrate_temperature_allows(source)
                         && at.value().saturating_sub(source.created_at().value())
                             >= DECOMPOSITION_TICKS
                         && !reserved.contains(&source.id())
@@ -184,7 +205,7 @@ fn plan_decomposition(
         else {
             continue;
         };
-        let amount = path_limit(climate, distance).min(wood.remaining_mass());
+        let amount = path_limit(climate, distance, wood).min(wood.remaining_mass());
         if amount.is_zero() {
             continue;
         }
@@ -261,6 +282,7 @@ pub(crate) fn apply_natural_decomposition_cycle(
             fungus: plan.fungus,
             humus,
             at,
+            observed_revision: state.surface().revision(),
             decomposed: plan.amount,
             wood_before: plan.wood_before,
             root_before: plan.root_before,
@@ -304,12 +326,9 @@ pub(crate) fn validate_decay_path_history(
             .get(receipt.fungus)
             .ok_or(receipt.fungus)?
             .position();
-        let wood = state
-            .surface()
-            .get(receipt.wood)
-            .ok_or(receipt.wood)?
-            .position();
-        let wood_floor = floor(wood).ok_or(receipt.wood)?;
+        let wood = state.surface().get(receipt.wood).ok_or(receipt.wood)?;
+        let wood_floor =
+            floor(wood.organic_position_at(receipt.observed_revision)).ok_or(receipt.wood)?;
         while cuts.peek().is_some_and(|cut| cut.at < receipt.at) {
             let _ = cuts.next();
             footprints.clear();
@@ -323,7 +342,9 @@ pub(crate) fn validate_decay_path_history(
         let cost = *path.get(&wood_floor).ok_or(receipt.wood)?;
         let climate =
             climate_limit(registries, state.world(), root, receipt.at).ok_or(receipt.fungus)?;
-        if receipt.decomposed > path_limit(climate, cost) {
+        if !substrate_temperature_allows(wood)
+            || receipt.decomposed > path_limit(climate, cost, wood)
+        {
             return Err(receipt.wood);
         }
     }

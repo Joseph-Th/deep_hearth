@@ -79,6 +79,16 @@ impl SurfaceMaterialParcel {
     }
 }
 
+/// Location changes of digestible wood and humus are retained in the surface owner's
+/// exact revision order. A later drag cannot move a prior decay event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OrganicRelocation {
+    revision: u64,
+    from: VoxelCoord,
+    to: VoxelCoord,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SurfaceResourceRecord {
@@ -86,6 +96,7 @@ pub struct SurfaceResourceRecord {
     kind: SurfaceResourceKind,
     position: VoxelCoord,
     material: SurfaceMaterialParcel,
+    organic_moves: Vec<OrganicRelocation>,
     remaining_mass: Mass,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
     pub(crate) perennial: Option<PerennialForage>,
@@ -123,6 +134,7 @@ impl SurfaceResourceRecord {
             kind,
             position,
             material,
+            organic_moves: Vec::new(),
             remaining_mass: visible,
             perennial,
             lifecycle: SurfaceResourceLifecycle::Available,
@@ -159,6 +171,16 @@ impl SurfaceResourceRecord {
     pub const fn position(&self) -> VoxelCoord {
         self.position
     }
+    /// The donor's location when a decay plan observed the surface owner.
+    pub(crate) fn organic_position_at(&self, revision: u64) -> VoxelCoord {
+        let next = self
+            .organic_moves
+            .partition_point(|movement| movement.revision <= revision);
+        self.organic_moves
+            .get(next)
+            .map_or(self.position, |movement| movement.from)
+    }
+
     #[must_use]
     pub const fn commodity(&self) -> CommodityKey {
         self.material.profile.commodity()
@@ -614,6 +636,13 @@ impl SurfaceResourceState {
         assert_eq!(record.position, from);
         assert_eq!(record.lifecycle, SurfaceResourceLifecycle::Available);
         assert!(!record.remaining_mass.is_zero());
+        if crate::world::is_decay_substrate(record) || crate::world::is_nutrient_substrate(record) {
+            record.organic_moves.push(OrganicRelocation {
+                revision: next_revision,
+                from,
+                to,
+            });
+        }
         record.position = to;
         self.remove_available_index(from, resource);
         assert!(
@@ -754,6 +783,36 @@ impl SurfaceResourceState {
         self.revision = next_revision;
     }
 
+    /// Monthly nutrient settlement observes only live surface parcels, not
+    /// the ever-growing history of consumed and gathered resources.
+    pub(crate) fn available_humus(&self) -> impl Iterator<Item = &SurfaceResourceRecord> {
+        self.available_by_position
+            .values()
+            .flatten()
+            .filter_map(|id| self.resources.get(id))
+            .filter(|record| crate::world::is_nutrient_substrate(record))
+    }
+
+    pub(crate) fn apply_woodland_nutrient_consumption(
+        &mut self,
+        receipts: &[crate::world::WoodlandNutrientReceipt],
+        next_revision: u64,
+    ) {
+        assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        assert!(!receipts.is_empty());
+        for receipt in receipts {
+            let source = self.resources.get(&receipt.source).expect("planned humus");
+            assert_eq!(source.remaining_mass, receipt.source_before);
+            assert_eq!(source.position, receipt.site);
+            self.remove_surface_mass(
+                receipt.source,
+                receipt.processed().expect("planned mineralization"),
+                receipt.at,
+            );
+        }
+        self.revision = next_revision;
+    }
+
     pub(crate) fn decomposition_receipts(&self) -> &[crate::world::OrganicDecayReceipt] {
         &self.decomposition
     }
@@ -838,6 +897,8 @@ impl SurfaceResourceState {
 }
 
 mod decomposition;
+mod organic_history;
+pub(crate) use organic_history::{OrganicTransfer, OrganicTransferAudit};
 pub(super) mod validation;
 
 pub use validation::SurfaceResourceValidationError;

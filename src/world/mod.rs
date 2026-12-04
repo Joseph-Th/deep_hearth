@@ -18,11 +18,12 @@ mod transplant;
 mod trees;
 mod validation;
 mod weather;
+mod woodland_nutrients;
 mod woodland_water;
 
 pub(crate) use decomposition::{
-    DECOMPOSITION_TICKS, OrganicDecayReceipt, apply_natural_decomposition_cycle, is_natural_wood,
-    validate_decay_path_history,
+    DECOMPOSITION_TICKS, OrganicDecayReceipt, apply_natural_decomposition_cycle,
+    is_decay_substrate, validate_decay_path_history,
 };
 pub(crate) use definitions::mixed_full_cube_mass;
 pub use definitions::{
@@ -117,6 +118,10 @@ pub(crate) use weather::generated_air_at;
 pub(crate) use weather::wind_at_generated_position;
 pub use weather::{PlayerWeather, WindCondition, WindDirection, assess_player_weather};
 pub(crate) use weather::{SpringMoistureFlux, WEATHER_FRONT_TICKS, spring_moisture_flux};
+pub(crate) use woodland_nutrients::{
+    WoodlandNutrientReceipt, apply_natural_woodland_nutrient_cycle, is_nutrient_substrate,
+    validate_woodland_nutrient_custody,
+};
 pub(crate) use woodland_water::{
     apply_natural_woodland_water_cycle, validate_woodland_water_custody,
 };

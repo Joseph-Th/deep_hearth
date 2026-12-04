@@ -224,7 +224,7 @@ fn exhausted_or_disconnected_substrate_cannot_replenish_and_history_survives_lat
         .surface()
         .resources()
         .filter(|source| {
-            is_natural_wood(source) && source.lifecycle() == SurfaceResourceLifecycle::Available
+            is_decay_substrate(source) && source.lifecycle() == SurfaceResourceLifecycle::Available
         })
         .map(|source| (source.id(), source.remaining_mass()))
         .collect::<Vec<_>>();
@@ -306,6 +306,176 @@ fn exhausted_or_disconnected_substrate_cannot_replenish_and_history_survives_lat
         restored(&registries, &state),
         "later severed soil cannot invalidate a real previous decomposition"
     );
+}
+
+#[test]
+fn dropped_boards_decay_and_moving_the_remaining_wood_preserves_the_historical_site() {
+    use crate::core::quantity::Temperature;
+    use crate::inventory::deposit_lot_for_test;
+    use crate::surface::{relocate_scavenged_drop_step, validate_drop_player_material};
+    let (registries, mut state, fungus, _) = seeded_colony();
+    let root = state.surface().get(fungus).unwrap().position();
+    crate::logistics::relocate_player_for_test(&mut state, root);
+    let commodity = CommodityKey::new(MATERIAL_WOOD, FORM_BOARD);
+    let carried = state.logistics().player().unwrap().carried_stockpile();
+    let mass = Mass::from_milligrams(2_000_000);
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        carried,
+        commodity,
+        mass,
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let before = calculate_matter_accounting(&state).unwrap().total();
+    let drop = validate_drop_player_material(&registries, &state, commodity)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .resources()[0];
+    assert_eq!(state.surface().get(drop).unwrap().position(), root);
+    let at = SimulationTick::new(DECOMPOSITION_TICKS);
+    let source = state.surface().get(drop).unwrap();
+    assert_eq!(substrate_rate(source), 150);
+    assert_eq!(
+        path_limit(100_000, 1, source),
+        Mass::from_milligrams(150_000)
+    );
+    // A new exposure is not digested on an arbitrary nonmonthly tick.
+    let early = SimulationTick::new(at.value() - 1);
+    apply_clock_advance(&mut state, early);
+    let unchanged = state.clone();
+    apply_natural_decomposition_cycle(&registries, &mut state, early);
+    assert_eq!(state, unchanged);
+    apply_clock_advance(&mut state, at);
+    apply_natural_decomposition_cycle(&registries, &mut state, at);
+    let receipt = *state
+        .surface()
+        .decomposition_receipts()
+        .iter()
+        .find(|r| r.wood == drop)
+        .expect("real dropped board is available to mycelium");
+    assert_eq!(receipt.fungus, fungus);
+    assert!(receipt.decomposed > Mass::ZERO && receipt.decomposed < mass);
+    assert_eq!(
+        state.surface().get(drop).unwrap().remaining_mass(),
+        mass.checked_sub(receipt.decomposed).unwrap()
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), before);
+
+    let destination = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+        .into_iter()
+        .map(|(dx, dz)| VoxelCoord::new(root.x() + dx, root.y(), root.z() + dz))
+        .find(|to| relocate_scavenged_drop_step(&registries, &mut state, drop, root, *to))
+        .expect("generated soil permits an adjacent loose relocation");
+    let source = state.surface().get(drop).unwrap();
+    assert_eq!(source.position(), destination);
+    assert_eq!(source.organic_position_at(receipt.observed_revision), root);
+    assert_eq!(state.surface().get(receipt.humus).unwrap().position(), root);
+    assert_eq!(state, restored(&registries, &state));
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), before);
+    let mut forged = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
+    forged["state"]["systems"]["surface"]["resources"][drop.value().to_string()]["organic_moves"] =
+        serde_json::json!([]);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&registries)
+            .is_err()
+    );
+}
+
+#[test]
+fn naturally_felled_timber_is_a_real_decay_donor_after_surface_aging() {
+    let registries = build_registries();
+    let at = SimulationTick::new(DECOMPOSITION_TICKS);
+    for number in 0..256 {
+        let seed = WorldGenerationSeed::new(number);
+        let mut state = AppState::new();
+        validate_generate_chunk(
+            &registries,
+            &state,
+            seed,
+            ChunkCoord::new(0, 0),
+            BLOCK_STATE_STONE,
+        )
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+        let spawn = VoxelCoord::new(
+            0,
+            super::super::generation::terrain_height(seed, 0, 0) + 1,
+            0,
+        );
+        let Ok(admit) = validate_admit_player(&registries, &state, spawn) else {
+            continue;
+        };
+        admit.commit(&mut state).unwrap();
+        validate_generate_player_neighborhood(&registries, &state)
+            .unwrap()
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        let full = registries
+            .world()
+            .represented_mass_for_state(BLOCK_STATE_SOIL)
+            .unwrap();
+        let candidate = state.surface().perennial_resources().find_map(|fungus| {
+            if fungus.commodity().material() != MATERIAL_EDIBLE_FUNGI {
+                return None;
+            }
+            climate_limit(&registries, state.world(), fungus.position(), at)?;
+            let footprint = rooted_soil_footprint(fungus.position(), MYCELIUM_REACH, &|cell| {
+                soil_step_cost(registries.world(), state.world(), full, cell)
+            });
+            let natural =
+                local_substrate(&registries, &state, fungus.position(), at, &BTreeSet::new())
+                    .map(|(_, cost)| cost);
+            state.world().trees().find_map(|tree| {
+                let root = tree.root();
+                let cost = *footprint.get(&floor(root)?)?;
+                if natural.is_some_and(|other| other <= cost) {
+                    return None;
+                }
+                let approach = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+                    .into_iter()
+                    .map(|(dx, dz)| VoxelCoord::new(root.x() + dx, root.y(), root.z() + dz))
+                    .find(|position| {
+                        state
+                            .world()
+                            .has_standing_clearance(registries.world(), *position)
+                    })?;
+                Some((root, approach))
+            })
+        });
+        let Some((root, approach)) = candidate else {
+            continue;
+        };
+        crate::logistics::relocate_player_for_test(&mut state, approach);
+        let Ok(plan) = super::super::felling::validate_fell_tree(&registries, &state, root) else {
+            continue;
+        };
+        let before = calculate_matter_accounting(&state).unwrap().total();
+        let felled = plan.commit(&mut state).unwrap();
+        let drop = felled.drop();
+        apply_clock_advance(&mut state, at);
+        apply_natural_decomposition_cycle(&registries, &mut state, at);
+        let receipt = *state
+            .surface()
+            .decomposition_receipts()
+            .iter()
+            .find(|r| r.wood == drop)
+            .expect("actual fallen tree must be eligible");
+        assert_eq!(
+            state.surface().get(drop).unwrap().remaining_mass(),
+            felled.wood().checked_sub(receipt.decomposed).unwrap()
+        );
+        assert_eq!(calculate_matter_accounting(&state).unwrap().total(), before);
+        assert_eq!(state, restored(&registries, &state));
+        return;
+    }
+    panic!("real seeded trees and fungal roots should share a conductive soil path");
 }
 
 #[test]

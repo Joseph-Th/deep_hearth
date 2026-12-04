@@ -23,8 +23,8 @@ use super::equipment::{
 };
 use super::{
     FORM_CHIP, FORM_FOOD, FORM_LOG, FORM_LUMP, FORM_NATIVE_METAL, MATERIAL_BERRIES, MATERIAL_CLAY,
-    MATERIAL_COPPER, MATERIAL_EDIBLE_FUNGI, MATERIAL_FLINT, MATERIAL_HUMUS, MATERIAL_STONE,
-    MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS, MATERIAL_WOOD,
+    MATERIAL_COPPER, MATERIAL_EDIBLE_FUNGI, MATERIAL_FLINT, MATERIAL_HUMUS, MATERIAL_SPENT_HUMUS,
+    MATERIAL_STONE, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS, MATERIAL_WOOD,
 };
 
 pub const MANUAL_POWER_HAND_CRANK: ManualPowerMethodId = ManualPowerMethodId::new(1);
@@ -50,6 +50,8 @@ pub const SURFACE_GATHERING_HAND_PICK_FUNGI: SurfaceGatheringMethodId =
     SurfaceGatheringMethodId::new(10);
 pub const SURFACE_GATHERING_HAND_COLLECT_HUMUS: SurfaceGatheringMethodId =
     SurfaceGatheringMethodId::new(11);
+pub const SURFACE_GATHERING_HAND_COLLECT_SPENT_HUMUS: SurfaceGatheringMethodId =
+    SurfaceGatheringMethodId::new(12);
 pub const MANUAL_POWER_FOOT_TREADLE: ManualPowerMethodId = ManualPowerMethodId::new(2);
 pub const MANUAL_POWER_WALKING_WHEEL: ManualPowerMethodId = ManualPowerMethodId::new(3);
 pub const MANUAL_POWER_TREADLE_DYNAMO: ManualPowerMethodId = ManualPowerMethodId::new(4);
@@ -196,6 +198,17 @@ pub(crate) fn build_labor_registry() -> LaborRegistry {
             SurfaceGatheringDefinition::new(
                 SURFACE_GATHERING_HAND_COLLECT_HUMUS,
                 CommodityKey::new(MATERIAL_HUMUS, FORM_CHIP),
+                Mass::from_milligrams(1_000_000),
+                Mass::from_milligrams(250_000),
+                TickSpan::new(35),
+                SurvivalExertion::new(
+                    Energy::from_nanojoules(700_000_000_000),
+                    Volume::from_microliters(180),
+                ),
+            ),
+            SurfaceGatheringDefinition::new(
+                SURFACE_GATHERING_HAND_COLLECT_SPENT_HUMUS,
+                CommodityKey::new(MATERIAL_SPENT_HUMUS, FORM_CHIP),
                 Mass::from_milligrams(1_000_000),
                 Mass::from_milligrams(250_000),
                 TickSpan::new(35),
