@@ -348,12 +348,43 @@ during dormancy and relocation. Histories grow with actual events, not
 physics ticks. Root-floor mass, reachable water and the authored available
 mineral fraction are coarse productivity constraints, not resolved root
 physiology, elemental chemistry or distributed soil nutrient transport.
-Mortality and reproduction remain unmodeled.
+Woodland population fronts follow funded growth. Every 30 days, a tree with
+at most ten percent of its root-floor soil remaining for at least one
+90-day season can die; any intervening soil change or transplant restarts
+that conservative stress interval. Senescence uses species-specific authored
+lifetimes (70–300 calendar years, varied deterministically by ±10%) and an
+approximate initial age of one year per 20 kg of seeded wood. A natural death
+removes the two-cell trunk and canopy, transfers its exact existing wood into
+one ordinary recoverable log drop and retains a cause, time and output
+identity. Active chopping, dependent fixed footing and unavailable reserved
+owner capacity defer death rather than orphaning custody. The fallen wood is
+eligible for the normal fungal decomposition cycle after aging.
+
+At the beginning of each subsequent 360-day calendar year, a surviving
+adult with at least 150 kg of wood, at least half its root soil and an open
+crown can establish at most one recruit. Seed- and year-ordered candidate
+offsets are four or eight voxels along cardinal or diagonal directions.
+The candidate must be on the actual generated natural surface, have a
+species-compatible habitat, full root-floor soil, two clear trunk cells and
+open sky, no conflicting actors, structures, resources, rooted vegetation
+or pending floor removal, and no other tree within three cells horizontally
+on both axes. Earlier parent roots reserve sites in stable spatial order.
+Each successful recruit starts with 1 kg of newly assimilated environmental
+biomass, a real birth date and its parent's species. This explicitly adds
+reproductive input to the external biomass ledger, not initial-world mass;
+ordinary growth and later felling continue under the same accounting.
+No seed inventory or intermediate seed flight is represented. Births retain
+parent identity and residence; trusted load checks the adult's historical
+growth, parentage, compatible candidate, historical soil, birth time and
+nonoverlapping residence alongside transplant and felling histories. Birth
+origins cannot reuse a seeded origin or a previous recruit's origin, even
+after felling. Recruitment fills new clearings but is not yet indefinitely
+renewable at the same origin; no ungenerated forest population is advanced.
 Seed-derived moisture and elevation create damp groves, mixed woodland and dry scrub.
 Living woodland includes alder/willow in damp groves, oak/birch in mixed woods,
-and pinyon/juniper in scrub, plus young pioneer trees. Species are derived from
-immutable origin and original seed-grown biomass, so transplants and trusted
-saves retain identity without an additional persisted field. Crown widths differ;
+and pinyon/juniper in scrub, plus young pioneer trees. Initial species derive from
+immutable origin and original seed-grown biomass; recruits inherit their parent's
+species and retain it through transplantation and trusted saves. Crown widths differ;
 pinyon and juniper retain partial winter shade while deciduous trees lose it.
 All species retain the same four growth stages, but reach them at different
 ages, changing canopy development and the wood yield of physical felling.
@@ -381,7 +412,7 @@ one-eighth becomes living mycelium, bounded by the vacancy in the original
 colony biomass capacity. The remainder becomes a hand-gatherable organic
 humus parcel at the donor site. Healthy full colonies produce residue only;
 exhausted mycelia cannot resurrect. Digestion is not a reward tied to harvesting.
-Felled logs and ordinary dropped logs, boards, chips and scrap participate;
+Naturally fallen trees, felled logs and ordinary dropped logs, boards, chips and scrap participate;
 carried timber, stockpiles, assembled equipment and structures do not.
 A reserved gathering source or recipient is excluded. Two surface revisions
 and the exact residue IDs must fit after outstanding work reservations.
@@ -431,7 +462,7 @@ precipitation, distributed water transport or a biochemical assimilation model.
 Opaque overhead geometry counts as complete shade for fungal yield.
 Late exploration discovers already-senesced first mushrooms, not free fresh food.
 Element-specific mineral pools, humus incorporation into soil horizons, rain-driven growth,
-actual foliage geometry, wildlife, reproduction and planting remain unmodeled. A bounded
+actual foliage geometry, wildlife, forage reproduction and manual seed planting remain unmodeled. A bounded
 `validate_transplant_juvenile` capability relocates an existing natural sapling below 10 kg
 between two soil-supported, collision-free locations adjacent to the same living,
 grounded, motionless player with no active work or prepared strike. Transplanting preserves the complete tree's wood, original seed-derived identity,
@@ -440,7 +471,7 @@ sapling, seed, log parcel or inventory item. Both admission and commit check loc
 obstructions, including harvested-but-living perennial roots, actor position, time,
 combat and owner revisions. The surface root-position index makes that check
 local even when the surface retains many depleted historical parcels.
-No ordinary seed planting, distributed root-volume model or timed
+No manual seed planting, distributed root-volume model or timed
 uprooting work is modeled. The canopy radius
 attenuates direct skylight but does not create a leaf collision body. Overlapping
 crowns accumulate diffuse shade up to the full 15-level skylight scale.

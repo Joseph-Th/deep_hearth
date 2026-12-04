@@ -174,6 +174,8 @@ fn validate_tree_integrations(
     crate::world::validate_woodland_water_custody(state).map_err(StateValidationError::World)?;
     crate::world::validate_woodland_nutrient_custody(registries, state)
         .map_err(StateValidationError::World)?;
+    crate::world::validate_woodland_population_custody(state)
+        .map_err(StateValidationError::World)?;
     for cut in state.world().soil_cuts() {
         if cut.at > state.tick() {
             return Err(StateValidationError::World(

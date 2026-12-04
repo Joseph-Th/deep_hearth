@@ -19,6 +19,7 @@ mod trees;
 mod validation;
 mod weather;
 mod woodland_nutrients;
+mod woodland_population;
 mod woodland_water;
 
 pub(crate) use decomposition::{
@@ -121,6 +122,9 @@ pub(crate) use weather::{SpringMoistureFlux, WEATHER_FRONT_TICKS, spring_moistur
 pub(crate) use woodland_nutrients::{
     WoodlandNutrientReceipt, apply_natural_woodland_nutrient_cycle, is_nutrient_substrate,
     validate_woodland_nutrient_custody,
+};
+pub(crate) use woodland_population::{
+    apply_natural_woodland_population_cycle, validate_woodland_population_custody,
 };
 pub(crate) use woodland_water::{
     apply_natural_woodland_water_cycle, validate_woodland_water_custody,

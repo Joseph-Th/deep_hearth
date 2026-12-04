@@ -61,10 +61,8 @@ const _: () = {
     }
 };
 
-/// Observable seed-derived woodland form, stable after a juvenile transplant.
-/// Species uses original terrain-grown biomass and original seed-selected
-/// coordinates, so no extra persisted identity or save migration is needed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// Observable woodland species, inherited by recruits and stable after transplant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum TreeSpecies {
     Alder,
     Willow,
@@ -223,6 +221,8 @@ pub struct TreeRecord {
     origin: VoxelCoord,
     sprouted_at: SimulationTick,
     initial_wood: Mass,
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    inherited_species: Option<TreeSpecies>,
     growth_site: SiteGrowth,
     growth_checkpoint: SimulationTick,
     root_soil_ppm: u32,
@@ -244,6 +244,8 @@ pub(crate) struct FelledTreeRecord {
     root: VoxelCoord,
     origin: VoxelCoord,
     felled_at: SimulationTick,
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    natural_death: Option<super::woodland_population::NaturalDeath>,
 }
 
 /// Immutable relocation evidence. Each original seed identity has one ordered
@@ -302,11 +304,24 @@ impl FelledTreeRecord {
         self.felled_at
     }
 
+    pub(crate) const fn natural_death(self) -> Option<super::woodland_population::NaturalDeath> {
+        self.natural_death
+    }
+
+    pub(super) const fn with_natural_death(
+        mut self,
+        death: super::woodland_population::NaturalDeath,
+    ) -> Self {
+        self.natural_death = Some(death);
+        self
+    }
+
     pub(super) const fn new(tree: TreeRecord, felled_at: SimulationTick) -> Self {
         Self {
             root: tree.root,
             origin: tree.origin,
             felled_at,
+            natural_death: None,
         }
     }
 
@@ -377,7 +392,10 @@ impl TreeRecord {
     }
 
     pub(super) fn wanted_water(self, at: SimulationTick, moisture_ppm: u32) -> Volume {
-        if at <= self.last_water_at || self.wood_at(at).milligrams() == MAX_WOOD_MASS_MG {
+        if at <= self.last_water_at
+            || at.value().saturating_sub(self.sprouted_at.value()) < WOODLAND_WATER_TICKS
+            || self.wood_at(at).milligrams() == MAX_WOOD_MASS_MG
+        {
             return Volume::ZERO;
         }
         let upper = u64::try_from(
@@ -410,7 +428,10 @@ impl TreeRecord {
     }
 
     pub(super) fn with_water_uptake(self, at: SimulationTick, water: Volume) -> Option<Self> {
-        if at <= self.last_water_at || water.microliters() > self.daily_water_ceiling(at) {
+        if at <= self.last_water_at
+            || at.value().saturating_sub(self.sprouted_at.value()) < WOODLAND_WATER_TICKS
+            || water.microliters() > self.daily_water_ceiling(at)
+        {
             return None;
         }
         Some(Self {
@@ -446,7 +467,11 @@ impl TreeRecord {
 
     pub(super) fn wanted_nutrients(self, at: SimulationTick, path_ppm: u32) -> Mass {
         let room = MAX_WOOD_MASS_MG - self.wood_at(at).milligrams();
-        if at <= self.last_nutrient_at || room == 0 {
+        if at <= self.last_nutrient_at
+            || at.value().saturating_sub(self.sprouted_at.value())
+                < super::woodland_nutrients::WOODLAND_NUTRIENT_TICKS
+            || room == 0
+        {
             return Mass::ZERO;
         }
         let upper = u64::try_from(
@@ -484,6 +509,8 @@ impl TreeRecord {
 
     pub(super) fn with_nutrient_uptake(self, at: SimulationTick, minerals: Mass) -> Option<Self> {
         if at <= self.last_nutrient_at
+            || at.value().saturating_sub(self.sprouted_at.value())
+                < super::woodland_nutrients::WOODLAND_NUTRIENT_TICKS
             || minerals.is_zero()
             || minerals.milligrams() > self.monthly_nutrient_ceiling(at)
         {
@@ -527,6 +554,9 @@ impl TreeRecord {
     /// two species; juvenile pioneer trees retain a common early growth form.
     #[must_use]
     pub fn species(self) -> TreeSpecies {
+        if let Some(species) = self.inherited_species {
+            return species;
+        }
         let entropy = super::generation::terrain::mix64(
             (self.origin.x() as u64).wrapping_mul(0xEA4F_3AF5_C71E_169B)
                 ^ (self.origin.z() as u64).wrapping_mul(0xB1DB_2B4E_C5AB_2F39),
@@ -613,12 +643,41 @@ impl TreeRecord {
         }
     }
 
+    pub(super) fn recruited(
+        root: VoxelCoord,
+        species: TreeSpecies,
+        seed: super::WorldGenerationSeed,
+        at: SimulationTick,
+    ) -> Self {
+        Self {
+            sprouted_at: at,
+            growth_checkpoint: at,
+            inherited_species: Some(species),
+            ..Self::new(
+                root,
+                super::woodland_population::RECRUIT_WOOD,
+                SiteGrowth::at_root(seed, root),
+            )
+        }
+    }
+
+    /// External assimilation excluding actual incorporated mineral mass.
+    /// Seeded trees entered with initial-system matter; recruits use the
+    /// separately recorded reproductive photosynthetic input.
+    pub(super) fn accumulated_growth_input(self, at: SimulationTick) -> Option<u64> {
+        self.wood_at(at)
+            .milligrams()
+            .checked_sub(self.initial_wood.milligrams())?
+            .checked_sub(self.mineral_uptake().milligrams())
+    }
+
     pub(super) const fn new(root: VoxelCoord, initial_wood: Mass, growth_site: SiteGrowth) -> Self {
         Self {
             root,
             origin: root,
             sprouted_at: SimulationTick::ZERO,
             initial_wood,
+            inherited_species: None,
             growth_site,
             growth_checkpoint: SimulationTick::ZERO,
             root_soil_ppm: ROOT_SOIL_PPM as u32,

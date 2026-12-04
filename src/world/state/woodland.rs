@@ -92,13 +92,13 @@ impl WorldState {
         &self,
         at: crate::core::time::SimulationTick,
     ) -> Option<crate::core::quantity::AggregateMass> {
-        let mut total = self.assimilated_wood_milligrams;
+        let mut total = self.assimilated_wood_milligrams.checked_add(
+            (self.woodland_births.len() as u128).checked_mul(u128::from(
+                crate::world::woodland_population::RECRUIT_WOOD.milligrams(),
+            ))?,
+        )?;
         for tree in self.trees.values() {
-            let gained = tree
-                .wood_at(at)
-                .milligrams()
-                .checked_sub(tree.initial_wood().milligrams())?
-                .checked_sub(tree.mineral_uptake().milligrams())?;
+            let gained = tree.accumulated_growth_input(at)?;
             total = total.checked_add(u128::from(gained))?;
         }
         Some(crate::core::quantity::AggregateMass::from_milligrams(total))
@@ -167,6 +167,42 @@ impl WorldState {
             self.woodland_nutrients.push(receipt);
         }
         self.revision = next_revision;
+    }
+
+    pub(crate) fn woodland_births(
+        &self,
+    ) -> impl Iterator<Item = &crate::world::woodland_population::TreeBirthRecord> {
+        self.woodland_births.values()
+    }
+
+    pub(in crate::world) fn birth_at(
+        &self,
+        origin: VoxelCoord,
+    ) -> Option<&crate::world::woodland_population::TreeBirthRecord> {
+        self.woodland_births.get(&origin)
+    }
+
+    pub(in crate::world) fn apply_woodland_births(
+        &mut self,
+        births: Vec<crate::world::woodland_population::TreeBirthRecord>,
+        revision: u64,
+    ) {
+        assert_eq!(self.revision.checked_add(1), Some(revision));
+        assert!(!births.is_empty());
+        let seed = self
+            .generation_profile()
+            .expect("generated woodland")
+            .seed();
+        for birth in births {
+            let tree = TreeRecord::recruited(birth.origin, birth.species, seed, birth.at);
+            assert!(
+                self.trees
+                    .insert(TreeSpatialKey::from(birth.origin), tree)
+                    .is_none()
+            );
+            assert!(self.woodland_births.insert(birth.origin, birth).is_none());
+        }
+        self.revision = revision;
     }
 
     pub(crate) fn soil_cuts(&self) -> impl Iterator<Item = &SoilCutRecord> {
@@ -254,6 +290,17 @@ impl WorldState {
         next_revision: u64,
         at: crate::core::time::SimulationTick,
     ) {
+        self.remove_tree_into_surface(root, expected_revision, next_revision, at, None);
+    }
+
+    pub(in crate::world) fn remove_tree_into_surface(
+        &mut self,
+        root: VoxelCoord,
+        expected_revision: u64,
+        next_revision: u64,
+        at: crate::core::time::SimulationTick,
+        death: Option<crate::world::woodland_population::NaturalDeath>,
+    ) {
         assert_eq!(self.revision, expected_revision);
         assert_eq!(expected_revision.checked_add(1), Some(next_revision));
         let tree = self
@@ -261,18 +308,17 @@ impl WorldState {
             .remove(&TreeSpatialKey::from(root))
             .expect("validated standing tree disappeared");
         let gained = tree
-            .wood_at(at)
-            .milligrams()
-            .checked_sub(tree.initial_wood().milligrams())
-            .and_then(|gained| gained.checked_sub(tree.mineral_uptake().milligrams()))
+            .accumulated_growth_input(at)
             .expect("tree biomass must retain incorporated mineral matter");
         self.assimilated_wood_milligrams = self
             .assimilated_wood_milligrams
             .checked_add(u128::from(gained))
             .expect("validated tree felling must retain external biosynthesis headroom");
+        let record = FelledTreeRecord::new(tree, at);
+        let record = death.map_or(record, |death| record.with_natural_death(death));
         assert!(
             self.felled_trees
-                .insert(tree.origin_root(), FelledTreeRecord::new(tree, at))
+                .insert(tree.origin_root(), record)
                 .is_none(),
             "one generated tree may only be felled once"
         );

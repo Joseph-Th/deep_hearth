@@ -5,11 +5,104 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::core::time::SimulationTick;
 use crate::spatial::VoxelCoord;
 
-use super::super::trees::SiteGrowth;
+use super::super::trees::{SiteGrowth, seeded_tree_identity};
+use super::super::woodland_population::{
+    death_is_due, is_recruitment_front, reproductive_parent, valid_birth_site,
+};
 use super::super::{BlockStateId, ChunkCoord, TreeRecord, WorldRegistry, WorldState};
 use super::WorldValidationError;
 use super::growth_history::GrowthHistory;
 use super::soil_history::SoilHistory;
+
+type TransplantPaths = BTreeMap<VoxelCoord, Vec<(TreeRecord, SimulationTick)>>;
+
+fn original_tree(state: &WorldState, origin: VoxelCoord) -> Option<TreeRecord> {
+    let profile = state.generation_profile()?;
+    state
+        .birth_at(origin)
+        .map(|birth| birth.initial_tree(profile.seed()))
+        .or_else(|| {
+            seeded_tree_identity(profile, ChunkCoord::containing(origin))
+                .filter(|tree| tree.root() == origin)
+        })
+}
+
+fn last_transplant(
+    paths: &TransplantPaths,
+    origin: VoxelCoord,
+) -> Option<(TreeRecord, SimulationTick)> {
+    paths
+        .get(&origin)
+        .and_then(|history| history.last())
+        .copied()
+}
+
+/// Each recorded birth has a living adult parent at that point in its
+/// residence history, and cannot impersonate a seeded or earlier origin.
+fn validate_births(
+    registry: &WorldRegistry,
+    state: &WorldState,
+    soil: &SoilHistory<'_>,
+    growth: &GrowthHistory<'_>,
+    paths: &TransplantPaths,
+    occupied: &BTreeSet<VoxelCoord>,
+) -> Result<(), WorldValidationError> {
+    let felled = state
+        .felled_trees()
+        .map(|record| (record.origin_root(), record))
+        .collect::<BTreeMap<_, _>>();
+    let mut parents = BTreeSet::new();
+    for birth in state.woodland_births() {
+        let error = birth.error();
+        let profile = state.generation_profile().ok_or_else(|| error.clone())?;
+        if !is_recruitment_front(birth.at)
+            || !valid_birth_site(profile, *birth)
+            || !occupied.contains(&birth.origin)
+            || !occupied.contains(&birth.parent)
+            || !parents.insert((birth.at, birth.parent))
+            || state
+                .get_chunk(ChunkCoord::containing(birth.origin))
+                .is_none()
+            || felled.get(&birth.parent).is_some_and(|record| {
+                record.felled_at() < birth.at
+                    || (record.felled_at() == birth.at && record.natural_death().is_some())
+            })
+        {
+            return Err(error);
+        }
+        let before = SimulationTick::new(birth.at.value() - 1);
+        let floor = VoxelCoord::new(
+            birth.origin.x(),
+            birth
+                .origin
+                .y()
+                .checked_sub(1)
+                .ok_or_else(|| error.clone())?,
+            birth.origin.z(),
+        );
+        if soil.historical_resistance(registry, state, floor, before) != Some(1) {
+            return Err(error);
+        }
+        let parent = original_tree(state, birth.parent).ok_or_else(|| error.clone())?;
+        // A direct transplant later on the same slow tick cannot rewrite
+        // the parent site at the earlier annual front.
+        let parent = paths
+            .get(&birth.parent)
+            .and_then(|history| {
+                let end = history.partition_point(|(_, at)| *at < birth.at);
+                end.checked_sub(1).map(|index| history[index].0)
+            })
+            .unwrap_or(parent);
+        let parent = growth.replay(parent, soil, birth.at)?;
+        if parent.root() != birth.parent_root
+            || parent.species() != birth.species
+            || !reproductive_parent(parent, birth.at, soil.fraction_at(parent.root(), before))
+        {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
 
 pub(super) fn validate_loaded_woodland(
     registry: &WorldRegistry,
@@ -22,17 +115,9 @@ pub(super) fn validate_loaded_woodland(
     for tree in state.trees() {
         let root = tree.root();
         let origin = tree.origin_root();
-        let expected = transplant_paths
-            .get(&origin)
-            .map(|(tree, _)| *tree)
-            .or_else(|| {
-                state.generation_profile().and_then(|profile| {
-                    super::super::trees::seeded_tree_identity(
-                        profile,
-                        ChunkCoord::containing(origin),
-                    )
-                })
-            })
+        let expected = last_transplant(&transplant_paths, origin)
+            .map(|(tree, _)| tree)
+            .or_else(|| original_tree(state, origin))
             .map(|tree| growth.replay(tree, &soil, SimulationTick::new(u64::MAX)))
             .transpose()?;
         let valid = expected == Some(*tree)
@@ -58,15 +143,11 @@ pub(super) fn validate_loaded_woodland(
     for record in state.felled_trees() {
         let root = record.root();
         let origin = record.origin_root();
-        let Some(original) = state.generation_profile().and_then(|profile| {
-            super::super::trees::seeded_tree_identity(profile, ChunkCoord::containing(origin))
-        }) else {
+        let Some(original) = original_tree(state, origin) else {
             return Err(WorldValidationError::InvalidFelledTree { root });
         };
-        let (current, last_at) = transplant_paths
-            .get(&origin)
-            .copied()
-            .unwrap_or((original, SimulationTick::ZERO));
+        let (current, last_at) = last_transplant(&transplant_paths, origin)
+            .unwrap_or((original, original.sprouted_at()));
         if original.root() != origin
             || current.root() != root
             || last_at > record.felled_at()
@@ -78,11 +159,25 @@ pub(super) fn validate_loaded_woodland(
             return Err(WorldValidationError::InvalidFelledTree { root });
         }
         let settled = growth.replay(current, &soil, record.felled_at())?;
+        if let Some(death) = record.natural_death() {
+            let error = WorldValidationError::InvalidNaturalTreeDeath { root };
+            if last_at >= record.felled_at() || death.wood != settled.wood_at(record.felled_at()) {
+                return Err(error);
+            }
+            let before = SimulationTick::new(
+                record
+                    .felled_at()
+                    .value()
+                    .checked_sub(1)
+                    .ok_or_else(|| error.clone())?,
+            );
+            let prior = growth.replay(current, &soil, before)?;
+            if !death_is_due(prior, record.felled_at(), death.cause) {
+                return Err(error);
+            }
+        }
         let grown = settled
-            .wood_at(record.felled_at())
-            .milligrams()
-            .checked_sub(original.initial_wood().milligrams())
-            .and_then(|gained| gained.checked_sub(settled.mineral_uptake().milligrams()))
+            .accumulated_growth_input(record.felled_at())
             .ok_or(WorldValidationError::InvalidFelledTree { root })?;
         verified_input = verified_input
             .checked_add(u128::from(grown))
@@ -102,6 +197,14 @@ pub(super) fn validate_loaded_woodland(
     if verified_input != state.committed_assimilated_wood_milligrams() {
         return Err(WorldValidationError::InvalidPhotosyntheticAccounting);
     }
+    validate_births(
+        registry,
+        state,
+        &soil,
+        &growth,
+        &transplant_paths,
+        &occupied_seed_origins,
+    )?;
     validate_tree_site_history(state)
 }
 
@@ -111,8 +214,8 @@ fn validate_transplant_paths(
     state: &WorldState,
     soil: &SoilHistory<'_>,
     growth: &GrowthHistory<'_>,
-) -> Result<BTreeMap<VoxelCoord, (TreeRecord, SimulationTick)>, WorldValidationError> {
-    let mut paths = BTreeMap::<VoxelCoord, (TreeRecord, SimulationTick)>::new();
+) -> Result<TransplantPaths, WorldValidationError> {
+    let mut paths = TransplantPaths::new();
     let mut previous_tick = None;
     for record in state.transplants() {
         let origin = record.origin();
@@ -122,13 +225,15 @@ fn validate_transplant_paths(
         let Some(profile) = state.generation_profile() else {
             return Err(WorldValidationError::InvalidTreeTransplant { origin });
         };
-        let Some(current) = paths.get(&origin).map(|(tree, _)| *tree).or_else(|| {
-            super::super::trees::seeded_tree_identity(profile, ChunkCoord::containing(origin))
-        }) else {
+        let Some(current) = last_transplant(&paths, origin)
+            .map(|(tree, _)| tree)
+            .or_else(|| original_tree(state, origin))
+        else {
             return Err(WorldValidationError::InvalidTreeTransplant { origin });
         };
         let current = growth.replay(current, soil, at)?;
         let valid = current.origin_root() == origin
+            && at >= current.sprouted_at()
             && current.root() == from
             && current.wood_at(at).milligrams() < 10_000_000
             && previous_tick.is_none_or(|previous| previous <= at)
@@ -144,18 +249,15 @@ fn validate_transplant_paths(
         if !valid {
             return Err(WorldValidationError::InvalidTreeTransplant { origin });
         }
-        paths.insert(
-            origin,
-            (
-                current.transplanted_to(
-                    to,
-                    SiteGrowth::at_root(profile.seed(), to),
-                    soil.fraction_at(to, at),
-                    at,
-                ),
+        paths.entry(origin).or_default().push((
+            current.transplanted_to(
+                to,
+                SiteGrowth::at_root(profile.seed(), to),
+                soil.fraction_at(to, at),
                 at,
             ),
-        );
+            at,
+        ));
         previous_tick = Some(at);
     }
     Ok(paths)
@@ -177,20 +279,22 @@ fn validate_tree_site_history(state: &WorldState) -> Result<(), WorldValidationE
     // Seed-derived trees have distinct natural roots. Only relocation can put
     // different biological identities at the same site, and all unmoved
     // felling identities have already been checked against their seed roots.
-    if state.transplants().next().is_none() {
+    if state.transplants().next().is_none() && state.woodland_births().next().is_none() {
         return Ok(());
     }
     let mut current_sites = BTreeMap::<VoxelCoord, (VoxelCoord, SimulationTick)>::new();
     for tree in state.trees() {
-        current_sites.insert(
-            tree.origin_root(),
-            (tree.origin_root(), SimulationTick::ZERO),
-        );
+        current_sites.insert(tree.origin_root(), (tree.origin_root(), tree.sprouted_at()));
     }
     for felled in state.felled_trees() {
         current_sites.insert(
             felled.origin_root(),
-            (felled.origin_root(), SimulationTick::ZERO),
+            (
+                felled.origin_root(),
+                state
+                    .birth_at(felled.origin_root())
+                    .map_or(SimulationTick::ZERO, |birth| birth.at),
+            ),
         );
     }
 

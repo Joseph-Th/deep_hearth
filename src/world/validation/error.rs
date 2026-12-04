@@ -19,6 +19,12 @@ pub enum WorldValidationError {
         root: crate::spatial::VoxelCoord,
     },
     InvalidPhotosyntheticAccounting,
+    InvalidTreeBirth {
+        origin: crate::spatial::VoxelCoord,
+    },
+    InvalidNaturalTreeDeath {
+        root: crate::spatial::VoxelCoord,
+    },
     InvalidTreeNutrientUptake {
         origin: crate::spatial::VoxelCoord,
     },
@@ -149,6 +155,20 @@ impl Display for WorldValidationError {
             Self::InvalidFelledTree { root } => write!(
                 formatter,
                 "felled tree at ({},{},{}) has invalid seed provenance or duplicate history",
+                root.x(),
+                root.y(),
+                root.z()
+            ),
+            Self::InvalidTreeBirth { origin } => write!(
+                formatter,
+                "woodland birth at ({},{},{}) has invalid parent, habitat or chronology",
+                origin.x(),
+                origin.y(),
+                origin.z()
+            ),
+            Self::InvalidNaturalTreeDeath { root } => write!(
+                formatter,
+                "natural tree death at ({},{},{}) has invalid cause or deadwood custody",
                 root.x(),
                 root.y(),
                 root.z()

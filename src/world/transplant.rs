@@ -144,7 +144,11 @@ fn beside(player: VoxelCoord, target: VoxelCoord) -> bool {
     player.y() == target.y() && player.is_face_adjacent_to(target)
 }
 
-fn destination_clear(registries: &Registries, state: &AppState, root: VoxelCoord) -> bool {
+pub(super) fn destination_clear(
+    registries: &Registries,
+    state: &AppState,
+    root: VoxelCoord,
+) -> bool {
     if !state
         .world()
         .has_standing_clearance(registries.world(), root)

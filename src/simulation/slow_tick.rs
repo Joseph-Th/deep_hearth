@@ -394,6 +394,7 @@ fn advance_simulation_tick_unstaged(
     // mycelium can fruit on a later front, not retroactively on this one.
     crate::world::apply_natural_decomposition_cycle(registries, state, next_tick);
     crate::world::apply_natural_woodland_nutrient_cycle(registries, state, next_tick);
+    crate::world::apply_natural_woodland_population_cycle(registries, state, next_tick);
     let (kobold_scout, kobold_alarm_pulses) = apply_kobold_scout_tick(registries, state, next_tick);
     if player_dead_after_tick {
         // Raised weapons cannot survive a fatal survival transition or grant a charged respawn hit.

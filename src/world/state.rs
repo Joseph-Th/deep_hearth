@@ -323,6 +323,12 @@ impl TreeIndexRecord for TreeRecord {
     }
 }
 
+impl TreeIndexRecord for super::woodland_population::TreeBirthRecord {
+    fn index_key(&self) -> VoxelCoord {
+        self.origin
+    }
+}
+
 impl TreeIndexRecord for FelledTreeRecord {
     fn index_key(&self) -> VoxelCoord {
         (*self).origin_root()
@@ -398,6 +404,11 @@ pub struct WorldState {
     soil_cuts: Vec<SoilCutRecord>,
     woodland_water: Vec<super::woodland_water::WoodlandWaterReceipt>,
     woodland_nutrients: Vec<super::woodland_nutrients::WoodlandNutrientReceipt>,
+    #[serde(
+        serialize_with = "serialize_tree_index",
+        deserialize_with = "deserialize_btree_map_no_duplicates_tree_index"
+    )]
+    woodland_births: BTreeMap<VoxelCoord, super::woodland_population::TreeBirthRecord>,
 }
 
 /// Public diagnostics must not reveal the deterministic generation seed. It
@@ -427,6 +438,7 @@ impl WorldState {
             soil_cuts: Vec::new(),
             woodland_water: Vec::new(),
             woodland_nutrients: Vec::new(),
+            woodland_births: BTreeMap::new(),
         }
     }
 
