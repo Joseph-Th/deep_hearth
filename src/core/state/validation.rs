@@ -171,6 +171,7 @@ fn validate_tree_integrations(
     registries: &Registries,
     state: &AppState,
 ) -> Result<(), StateValidationError> {
+    crate::world::validate_woodland_water_custody(state).map_err(StateValidationError::World)?;
     for cut in state.world().soil_cuts() {
         if cut.at > state.tick() {
             return Err(StateValidationError::World(

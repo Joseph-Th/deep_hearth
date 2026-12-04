@@ -11,11 +11,11 @@ use crate::spatial::VoxelCoord;
 use crate::world::{WorldRegistry, WorldState};
 
 /// Maximum face-connected seepage path, not an unlimited regional aquifer.
-pub(super) const BASIN_ROOT_REACH_VOXELS: u64 = 12;
-pub(super) const BASIN_ROOT_VERTICAL_REACH_VOXELS: u64 = 3;
+pub(in crate::world) const BASIN_ROOT_REACH_VOXELS: u64 = 12;
+pub(in crate::world) const BASIN_ROOT_VERTICAL_REACH_VOXELS: u64 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum RootMoisture {
+pub(in crate::world) enum RootMoisture {
     NoBasin,
     /// Finite basin saturation attenuated by the shortest soil path.
     Basin {
@@ -28,13 +28,15 @@ type SoilDistances = BTreeMap<VoxelCoord, u8>;
 /// Front-local observation, not another water owner. Only nearby sources
 /// requested by viable roots build a footprint; each footprint is reused
 /// across roots for the duration of this immutable survey.
-pub(super) struct RootMoistureSurvey {
+pub(in crate::world) struct RootMoistureSurvey {
     springs_by_x: BTreeMap<i64, BTreeMap<(i64, i64), u32>>,
     footprints: RefCell<BTreeMap<VoxelCoord, SoilDistances>>,
 }
 
 impl RootMoistureSurvey {
-    pub(super) fn from_springs(springs: impl IntoIterator<Item = (VoxelCoord, u32)>) -> Self {
+    pub(in crate::world) fn from_springs(
+        springs: impl IntoIterator<Item = (VoxelCoord, u32)>,
+    ) -> Self {
         let mut springs_by_x = BTreeMap::<i64, BTreeMap<(i64, i64), u32>>::new();
         for (position, fraction_ppm) in springs {
             springs_by_x
@@ -50,13 +52,13 @@ impl RootMoistureSurvey {
         }
     }
 
-    pub(super) fn observe(state: &AppState) -> Self {
+    pub(in crate::world) fn observe(state: &AppState) -> Self {
         Self::from_springs(crate::fluid::root_water_sources(state))
     }
 
     /// Update only the water amount after a planned draw. Terrain connectivity
     /// remains immutable for the duration of this crop cycle.
-    pub(super) fn record_draw(&mut self, basin: VoxelCoord, fraction_ppm: u32) {
+    pub(in crate::world) fn record_draw(&mut self, basin: VoxelCoord, fraction_ppm: u32) {
         let entry = self
             .springs_by_x
             .get_mut(&basin.x())
@@ -65,7 +67,7 @@ impl RootMoistureSurvey {
         *entry = fraction_ppm;
     }
 
-    pub(super) fn best_at(
+    pub(in crate::world) fn best_at(
         &self,
         registry: &WorldRegistry,
         world: &WorldState,
@@ -106,9 +108,8 @@ impl RootMoistureSurvey {
         self.best_with_cost(position, cost).0
     }
 
-    /// The same bounded projection accepts a cost so topology tests
-    /// can isolate discontinuities, resistance and coordinate limits.
-    fn best_with_cost(
+    /// Shared bounded topology projection for current and reconstructed soil.
+    pub(in crate::world) fn best_with_cost(
         &self,
         position: VoxelCoord,
         step_cost: impl Fn(VoxelCoord) -> Option<u8>,
@@ -190,7 +191,10 @@ fn soil_step_cost(
     if world.block_at(cell) != Some(BLOCK_STATE_SOIL) {
         return None;
     }
-    let remaining = world.represented_mass_at(registry, cell)?;
+    soil_resistance(full, world.represented_mass_at(registry, cell)?)
+}
+
+pub(in crate::world) fn soil_resistance(full: Mass, remaining: Mass) -> Option<u8> {
     if remaining.is_zero() || full.is_zero() {
         return None;
     }

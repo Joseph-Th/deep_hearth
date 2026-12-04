@@ -306,14 +306,29 @@ growth in parts per million. Completed excavation checkpoints affected trees
 before applying the reduced fraction; accumulated wood is invariant at the cut.
 Transplanting likewise settles prior growth and derives the new fraction from
 the actual destination soil. Near-empty soil can leave a rooted tree dormant.
+A daily moisture-backed contribution uses the same soil-connected spring
+survey and exact liquid withdrawal as rooted forage. Following weather
+exchange and forage settlement, trees within spring footprints compete in
+stable root-coordinate order. Eligible trees require an open crown column,
+remaining root-floor soil, active seasonal growth and unused biomass
+capacity; an active chopping target retains its admitted growth schedule.
+The maximum contribution is 25% of one day's site- and season-weighted
+biological time, attenuated by soil mass and delivered saturation. Each
+microliter actually withdrawn buys one million effective sixteenth-ticks
+of growth credit, an authored coefficient rather than plant physiology.
+Water stays in finite root-zone liquid custody, not wood mass; subsequent
+discharge uses the shared fluid owner. Without water or spare owner revision
+capacity, trees retain ordinary dry growth. Both owners settle one batch
+under their own revision. Baseline growth remains analytic across
+undiscovered terrain; daily bonuses accrue only in generated woodland.
 Trusted load checks chronological soil removal receipts against represented
-terrain and reconstructs growth and felling from seed, cuts and transplants.
-Stage boundaries retain fractional time in a common exact integer scale,
-including during dormancy and relocation. Seasonal integration is analytic
-without per-tick tree updates or leaf-block churn. Soil history storage grows
-with completed soil cuts. Root-floor mass is a local productivity proxy,
-not a resolved root network or dynamic tree nutrient and water budget;
-mortality and reproduction remain unmodeled.
+terrain and reconstructs growth and felling from seed, cuts, transplants
+and paid water receipts. Spring-owned cumulative withdrawal totals must
+match those receipts. Stage boundaries retain fractional time in one
+integer scale, including during dormancy and relocation. Soil-cut and
+daily funded-uptake histories grow with actual events, not physics ticks.
+Root-floor mass and reachable water are productivity proxies, not a resolved
+root physiology or nutrient budget. Mortality and reproduction remain unmodeled.
 Seed-derived moisture and elevation create damp groves, mixed woodland and dry scrub.
 Living woodland includes alder/willow in damp groves, oak/birch in mixed woods,
 and pinyon/juniper in scrub, plus young pioneer trees. Species are derived from
@@ -358,9 +373,10 @@ can limit the withdrawal; no rounding sink creates or deletes heat. The dry
 crop remains possible without an available basin or optional fluid revision.
 On a returning weather front, shallow soil water discharges first, followed by
 root-zone water within the same 250 mL exchange budget. Weather settles before
-crop allocation, preventing newly withdrawn water from immediately returning
-on that front. All withdrawals share one fluid revision and are applied only
-after the surface revision is checked. This is a bounded liquid root-zone
+crop and woodland allocation, preventing newly withdrawn water from immediately
+returning on that front. Crop withdrawals share one fluid revision and are
+applied only after the surface revision is checked. The daily woodland batch
+observes the remaining water after crops and uses its own reserved revisions. This is a bounded liquid root-zone
 custody model, not plant tissue hydration, atmospheric vapor, evapotranspiration,
 precipitation, distributed water transport or a biochemical assimilation model.
 Opaque overhead geometry counts as complete shade for fungal yield.

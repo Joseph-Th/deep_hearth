@@ -20,7 +20,7 @@ use super::sky::{
 };
 use super::weather::weather_at;
 
-mod moisture;
+pub(super) mod moisture;
 #[cfg(test)]
 use moisture::BASIN_ROOT_REACH_VOXELS;
 use moisture::{RootMoisture, RootMoistureSurvey};

@@ -9,6 +9,7 @@ use super::{
 
 mod error;
 mod soil_history;
+mod water_history;
 mod woodland;
 
 pub use error::WorldValidationError;

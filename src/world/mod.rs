@@ -17,6 +17,7 @@ mod transplant;
 mod trees;
 mod validation;
 mod weather;
+mod woodland_water;
 
 pub(crate) use definitions::mixed_full_cube_mass;
 pub use definitions::{
@@ -111,6 +112,9 @@ pub(crate) use weather::generated_air_at;
 pub(crate) use weather::wind_at_generated_position;
 pub use weather::{PlayerWeather, WindCondition, WindDirection, assess_player_weather};
 pub(crate) use weather::{SpringMoistureFlux, WEATHER_FRONT_TICKS, spring_moisture_flux};
+pub(crate) use woodland_water::{
+    apply_natural_woodland_water_cycle, validate_woodland_water_custody,
+};
 
 #[cfg(test)]
 #[path = "world_tests.rs"]

@@ -111,6 +111,7 @@ pub(super) struct CatchmentWater {
     surface: Option<FluidContents>,
     soil: Option<FluidContents>,
     roots: Option<FluidContents>,
+    woodland_withdrawn_ul: u128,
 }
 
 impl CatchmentWater {
@@ -136,6 +137,7 @@ impl CatchmentWater {
                 temperature,
             }),
             roots: soil.root_zone,
+            woodland_withdrawn_ul: soil.woodland_withdrawn_ul,
         })
     }
 
@@ -185,6 +187,7 @@ impl CatchmentWater {
             soaked: volume(self.soil),
             soaked_temperature: self.soil.map(FluidContents::temperature),
             root_zone: self.roots,
+            woodland_withdrawn_ul: self.woodland_withdrawn_ul,
         }
     }
 }
@@ -213,6 +216,28 @@ impl RootWaterAllocation {
         basin: VoxelCoord,
         requested: Volume,
     ) -> Option<(Volume, u32)> {
+        self.draw_inner(state, basin, requested, false)
+            .map(|(_, taken, ppm)| (taken, ppm))
+    }
+
+    /// Use the identical finite catchment exchange, additionally recording
+    /// the actual withdrawal for cross-owner woodland provenance.
+    pub(crate) fn draw_woodland(
+        &mut self,
+        state: &AppState,
+        basin: VoxelCoord,
+        requested: Volume,
+    ) -> Option<(FluidStoreId, Volume, u32)> {
+        self.draw_inner(state, basin, requested, true)
+    }
+
+    fn draw_inner(
+        &mut self,
+        state: &AppState,
+        basin: VoxelCoord,
+        requested: Volume,
+        woodland: bool,
+    ) -> Option<(FluidStoreId, Volume, u32)> {
         // A water-backed bonus is optional. No bonus can spend an exhausted
         // fluid revision or force a partially applied crop settlement.
         let revision = state.fluid().revision();
@@ -230,17 +255,33 @@ impl RootWaterAllocation {
             .fluid_stores_at(basin)
             .find(|id| state.fluid().is_natural_spring(*id))?;
         if let Some(catchment) = self.changes.get_mut(&id) {
-            let taken = catchment.draw_for_roots(requested);
-            return Some((taken, catchment.available_fraction_ppm()));
+            let taken = Self::draw_catchment(catchment, requested, woodland);
+            return Some((id, taken, catchment.available_fraction_ppm()));
         }
         let mut catchment = CatchmentWater::observe(state, id)?;
-        let taken = catchment.draw_for_roots(requested);
+        let taken = Self::draw_catchment(&mut catchment, requested, woodland);
         let remaining_ppm = catchment.available_fraction_ppm();
         if !taken.is_zero() {
             self.expected_revision = Some(revision);
             self.changes.insert(id, catchment);
         }
-        Some((taken, remaining_ppm))
+        Some((id, taken, remaining_ppm))
+    }
+
+    fn draw_catchment(catchment: &mut CatchmentWater, requested: Volume, woodland: bool) -> Volume {
+        let allowed = if woodland {
+            let headroom = u128::MAX - catchment.woodland_withdrawn_ul;
+            requested.min(Volume::from_microliters(
+                u64::try_from(headroom).unwrap_or(u64::MAX),
+            ))
+        } else {
+            requested
+        };
+        let taken = catchment.draw_for_roots(allowed);
+        if woodland {
+            catchment.woodland_withdrawn_ul += u128::from(taken.microliters());
+        }
+        taken
     }
 
     pub(crate) fn apply(self, state: &mut AppState) {

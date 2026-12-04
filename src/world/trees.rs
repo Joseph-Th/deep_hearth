@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::core::quantity::Mass;
+use crate::core::quantity::{Mass, Volume};
 use crate::core::state::AppState;
 use crate::core::time::SimulationTick;
 use crate::registry::Registries;
@@ -31,6 +31,10 @@ const GROWTH_STAGES: [(u64, u64); 4] = [
 /// exactly without rounding a fraction of a tick away.
 const GROWTH_TIME_UNITS_PER_TICK: u128 = 3_960_000_000;
 const ROOT_SOIL_PPM: u128 = 1_000_000;
+/// One daily pulse, aligned to the built-in calendar. One microliter of
+/// temporarily withdrawn water buys one million effective sixteenth-ticks.
+/// This bounds additional dry-wood growth to less than one mg per microliter.
+pub(super) const WOODLAND_WATER_TICKS: u64 = crate::content::DEFAULT_TICKS_PER_DAY;
 
 /// The top rooting cell's remaining represented soil fraction. No rounding
 /// may improve the actual remaining support. A tiny remnant may be dormant.
@@ -223,6 +227,9 @@ pub struct TreeRecord {
     /// Effective sixteenth-ticks in millionths, retaining fractional soil
     /// support and seasonal activity without rounding at checkpoints.
     growth_credit: u128,
+    /// Cumulative paid water credit, independent of the ordinary soil clock.
+    water_uptake_ul: u64,
+    last_water_at: SimulationTick,
 }
 
 /// One settled felling event. Seed-derived identity makes its biomass receipt auditable.
@@ -347,6 +354,67 @@ impl TreeRecord {
         self.root_soil_ppm
     }
 
+    pub(super) const fn last_water_at(self) -> SimulationTick {
+        self.last_water_at
+    }
+
+    /// At most 25% of a full day's site/season potential. The pulse does
+    /// not project unobserved future spring water or replay prior dry days.
+    pub(super) fn daily_water_ceiling(self, at: SimulationTick) -> u64 {
+        if at.value() == 0 || !at.value().is_multiple_of(WOODLAND_WATER_TICKS) {
+            return 0;
+        }
+        let start = SimulationTick::new(at.value() - WOODLAND_WATER_TICKS);
+        let seasonal = seasonal_growth_ticks(self.species(), at)
+            - seasonal_growth_ticks(self.species(), start);
+        u64::try_from(seasonal * self.growth_site.quarters_per_tick() / 4)
+            .expect("one day has bounded biological time")
+    }
+
+    pub(super) fn wanted_water(self, at: SimulationTick, moisture_ppm: u32) -> Volume {
+        if at <= self.last_water_at || self.wood_at(at).milligrams() == MAX_WOOD_MASS_MG {
+            return Volume::ZERO;
+        }
+        let upper = u64::try_from(
+            u128::from(self.daily_water_ceiling(at))
+                * u128::from(self.root_soil_ppm)
+                * u128::from(moisture_ppm)
+                / (ROOT_SOIL_PPM * ROOT_SOIL_PPM),
+        )
+        .expect("bounded daily water");
+        // Avoid spending more than the final whole-milligram biomass ceiling.
+        let mut low = 0;
+        let mut high = upper;
+        let projected = |amount| {
+            self.with_water_uptake(at, Volume::from_microliters(amount))
+                .expect("bounded additional water credit")
+                .wood_at(at)
+                .milligrams()
+        };
+        if upper > 0 && projected(upper) == MAX_WOOD_MASS_MG {
+            while low < high {
+                let middle = low + (high - low) / 2;
+                if projected(middle) == MAX_WOOD_MASS_MG {
+                    high = middle;
+                } else {
+                    low = middle + 1;
+                }
+            }
+        }
+        Volume::from_microliters(high)
+    }
+
+    pub(super) fn with_water_uptake(self, at: SimulationTick, water: Volume) -> Option<Self> {
+        if at <= self.last_water_at || water.microliters() > self.daily_water_ceiling(at) {
+            return None;
+        }
+        Some(Self {
+            water_uptake_ul: self.water_uptake_ul.checked_add(water.microliters())?,
+            last_water_at: at,
+            ..self
+        })
+    }
+
     fn effective_growth_credit(self, now: SimulationTick) -> u128 {
         let species = self.species();
         let elapsed = seasonal_growth_ticks(species, now)
@@ -392,14 +460,15 @@ impl TreeRecord {
 
     /// Exact whole-milligram wood accumulation across four biological phases.
     /// Age is resolved analytically in constant time; no per-tree scheduled updates.
-    /// Queries before the latest soil disturbance or transplant return biomass at that checkpoint.
+    /// Queries before the latest soil, transplant or water event return biomass at that checkpoint.
     #[must_use]
     pub fn wood_at(self, now: SimulationTick) -> Mass {
         let (numerator, denominator) = self.species().growth_clock_ratio();
         // The fixed point scale is divisible by every species ratio's
         // denominator. Stage-crossing fractional ticks remain exact; the
         // long-lived tree never loses or duplicates fractional growth.
-        let mut remaining_time = self.effective_growth_credit(now)
+        let mut remaining_time = (self.effective_growth_credit(now.max(self.last_water_at))
+            + u128::from(self.water_uptake_ul) * ROOT_SOIL_PPM)
             * (GROWTH_TIME_UNITS_PER_TICK / (16 * u128::from(denominator)))
             * u128::from(numerator);
         let mut mass = u128::from(self.initial_wood.milligrams());
@@ -467,6 +536,8 @@ impl TreeRecord {
             growth_checkpoint: SimulationTick::ZERO,
             root_soil_ppm: ROOT_SOIL_PPM as u32,
             growth_credit: 0,
+            water_uptake_ul: 0,
+            last_water_at: SimulationTick::ZERO,
         }
     }
 }

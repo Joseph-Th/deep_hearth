@@ -103,6 +103,44 @@ impl WorldState {
         Some(crate::core::quantity::AggregateMass::from_milligrams(total))
     }
 
+    pub(crate) fn woodland_water(
+        &self,
+    ) -> impl Iterator<Item = &crate::world::woodland_water::WoodlandWaterReceipt> {
+        self.woodland_water.iter()
+    }
+
+    pub(in crate::world) fn woodland_water_settled_at_or_after(
+        &self,
+        at: crate::core::time::SimulationTick,
+    ) -> bool {
+        self.woodland_water
+            .last()
+            .is_some_and(|receipt| receipt.at >= at)
+    }
+
+    /// The daily planner has checked both owner revisions and the finite
+    /// withdrawal before this batch is applied.
+    pub(in crate::world) fn apply_woodland_water(
+        &mut self,
+        receipts: Vec<crate::world::woodland_water::WoodlandWaterReceipt>,
+        next_revision: u64,
+    ) {
+        assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        assert!(!receipts.is_empty());
+        for receipt in receipts {
+            let tree = self
+                .trees
+                .get_mut(&TreeSpatialKey::from(receipt.root))
+                .expect("planned living tree");
+            assert_eq!(tree.origin_root(), receipt.origin);
+            *tree = tree
+                .with_water_uptake(receipt.at, receipt.water)
+                .expect("planned water growth");
+            self.woodland_water.push(receipt);
+        }
+        self.revision = next_revision;
+    }
+
     pub(crate) fn soil_cuts(&self) -> impl Iterator<Item = &SoilCutRecord> {
         self.soil_cuts.iter()
     }

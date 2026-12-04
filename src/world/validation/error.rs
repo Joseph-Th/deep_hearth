@@ -19,6 +19,9 @@ pub enum WorldValidationError {
         root: crate::spatial::VoxelCoord,
     },
     InvalidPhotosyntheticAccounting,
+    InvalidTreeWaterUptake {
+        origin: crate::spatial::VoxelCoord,
+    },
     InvalidSoilCutHistory {
         cell: crate::spatial::VoxelCoord,
     },
@@ -146,6 +149,13 @@ impl Display for WorldValidationError {
                 root.x(),
                 root.y(),
                 root.z()
+            ),
+            Self::InvalidTreeWaterUptake { origin } => write!(
+                formatter,
+                "woodland water history at ({},{},{}) is inconsistent with tree residence or finite spring custody",
+                origin.x(),
+                origin.y(),
+                origin.z()
             ),
             Self::InvalidSoilCutHistory { cell } => write!(
                 formatter,

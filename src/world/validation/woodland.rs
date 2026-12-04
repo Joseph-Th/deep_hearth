@@ -9,13 +9,15 @@ use super::super::trees::SiteGrowth;
 use super::super::{BlockStateId, ChunkCoord, TreeRecord, WorldRegistry, WorldState};
 use super::WorldValidationError;
 use super::soil_history::SoilHistory;
+use super::water_history::WaterHistory;
 
 pub(super) fn validate_loaded_woodland(
     registry: &WorldRegistry,
     state: &WorldState,
 ) -> Result<(), WorldValidationError> {
     let soil = SoilHistory::validate(registry, state)?;
-    let transplant_paths = validate_transplant_paths(state, &soil)?;
+    let water = WaterHistory::validate(registry, state, &soil)?;
+    let transplant_paths = validate_transplant_paths(state, &soil, &water)?;
     let mut occupied_seed_origins = BTreeSet::new();
     for tree in state.trees() {
         let root = tree.root();
@@ -31,7 +33,8 @@ pub(super) fn validate_loaded_woodland(
                     )
                 })
             })
-            .map(|tree| soil.replay(tree, SimulationTick::new(u64::MAX)));
+            .map(|tree| water.replay(tree, &soil, SimulationTick::new(u64::MAX)))
+            .transpose()?;
         let valid = expected == Some(*tree)
             && tree.root_soil_ppm() == soil.actual_fraction(registry, state, root)
             && state.get_chunk(ChunkCoord::containing(origin)).is_some()
@@ -67,14 +70,15 @@ pub(super) fn validate_loaded_woodland(
         if original.root() != origin
             || current.root() != root
             || last_at > record.felled_at()
+            || water.last_at(origin) > record.felled_at()
             || !occupied_seed_origins.insert(origin)
             || state.get_chunk(ChunkCoord::containing(root)).is_none()
             || previous_felled.is_some_and(|previous| previous >= origin)
         {
             return Err(WorldValidationError::InvalidFelledTree { root });
         }
-        let grown = soil
-            .replay(current, record.felled_at())
+        let grown = water
+            .replay(current, &soil, record.felled_at())?
             .wood_at(record.felled_at())
             .milligrams()
             .checked_sub(original.initial_wood().milligrams())
@@ -89,6 +93,11 @@ pub(super) fn validate_loaded_woodland(
             return Err(WorldValidationError::InvalidTreeTransplant { origin: *origin });
         }
     }
+    for origin in water.origins() {
+        if !occupied_seed_origins.contains(origin) {
+            return Err(WorldValidationError::InvalidTreeWaterUptake { origin: *origin });
+        }
+    }
     if verified_input != state.committed_assimilated_wood_milligrams() {
         return Err(WorldValidationError::InvalidPhotosyntheticAccounting);
     }
@@ -100,6 +109,7 @@ pub(super) fn validate_loaded_woodland(
 fn validate_transplant_paths(
     state: &WorldState,
     soil: &SoilHistory<'_>,
+    water: &WaterHistory<'_>,
 ) -> Result<BTreeMap<VoxelCoord, (TreeRecord, SimulationTick)>, WorldValidationError> {
     let mut paths = BTreeMap::<VoxelCoord, (TreeRecord, SimulationTick)>::new();
     let mut previous_tick = None;
@@ -116,7 +126,7 @@ fn validate_transplant_paths(
         }) else {
             return Err(WorldValidationError::InvalidTreeTransplant { origin });
         };
-        let current = soil.replay(current, at);
+        let current = water.replay(current, soil, at)?;
         let valid = current.origin_root() == origin
             && current.root() == from
             && current.wood_at(at).milligrams() < 10_000_000

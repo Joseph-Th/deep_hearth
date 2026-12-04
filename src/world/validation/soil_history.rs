@@ -74,6 +74,29 @@ impl<'a> SoilHistory<'a> {
         root_soil_fraction(remaining, self.full)
     }
 
+    /// Excavation is monotone: recover the represented soil mass before
+    /// a historical cut even if that cell is now air. Unknown or rock cells
+    /// without a soil removal record remain nonconductive.
+    pub(super) fn historical_resistance(
+        &self,
+        registry: &WorldRegistry,
+        state: &WorldState,
+        cell: VoxelCoord,
+        at: SimulationTick,
+    ) -> Option<u8> {
+        let remaining = if let Some(history) = self.cuts.get(&cell) {
+            let end = history.partition_point(|cut| cut.at <= at);
+            end.checked_sub(1)
+                .map_or(self.full, |index| history[index].remaining)
+        } else {
+            if state.block_at(cell) != Some(BLOCK_STATE_SOIL) {
+                return None;
+            }
+            state.represented_mass_at(registry, cell)?
+        };
+        super::super::forage_cycle::moisture::soil_resistance(self.full, remaining)
+    }
+
     pub(super) fn actual_fraction(
         &self,
         registry: &WorldRegistry,
