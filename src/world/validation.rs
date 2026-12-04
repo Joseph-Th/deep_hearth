@@ -25,7 +25,7 @@ pub fn validate_loaded_world(
         previous_chunk = Some(chunk.coord());
         validate_chunk(registry, chunk)?;
     }
-    validate_loaded_woodland(registry, state)
+    validate_loaded_woodland(state)
 }
 
 fn validate_generation_profile(

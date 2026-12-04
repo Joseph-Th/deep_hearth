@@ -59,7 +59,6 @@ pub(crate) use forage_cycle::{
 pub use forage_scent::{
     ForageScent, ForageScentIntensity, ForageScentKind, assess_player_forage_scents,
 };
-pub(crate) use generation::WorldGenerationProfile;
 pub(crate) use generation::first_buried_stationary_enclosure_in_world;
 pub(crate) use generation::first_embodied_structure_collision_in_world;
 pub(crate) use generation::first_solid_block_in_structural_bounds;
@@ -73,6 +72,7 @@ pub use generation::{
     assess_player_habitat, generate_natural_world_start, validate_generate_chunk,
     validate_generate_natural_chunk, validate_generate_player_neighborhood,
 };
+pub(crate) use generation::{RootingSoil, WorldGenerationProfile};
 pub(crate) use local_visibility::{
     has_clear_two_step_sightline, nearby_two_step_cells, player_can_see_from_eye,
     player_can_see_from_eye_at, within_manhattan_reach,

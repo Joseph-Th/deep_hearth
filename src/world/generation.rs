@@ -14,8 +14,9 @@ mod temple_presence;
 pub(in crate::world) mod terrain;
 mod understory;
 
-pub(super) use habitat::habitat_at;
+pub(crate) use habitat::RootingSoil;
 pub use habitat::{HabitatKind, assess_player_habitat};
+pub(super) use habitat::{habitat_at, rooting_soil};
 #[cfg(test)]
 pub(super) use minerals::seeded_mineral_state;
 use minerals::{seeded_surface_lode_for_chunk, select_mineral_grade};

@@ -539,18 +539,24 @@ impl WorldState {
             && self.tree_trunk_at(head).is_none()
     }
 
-    /// Permanent rooted woodland needs a full terrain block, not temporary
-    /// support from another living trunk. Player footing intentionally permits
-    /// either support, but a trunk cannot outlive the tree beneath its roots.
-    pub(crate) fn has_tree_root_terrain_floor(
-        &self,
-        registry: &WorldRegistry,
-        root: VoxelCoord,
-    ) -> bool {
+    /// Soil cover belongs to original natural surface rock, not exposed ore,
+    /// excavated bedrock, built floors or living trunks.
+    pub(crate) fn rooting_soil_at(&self, floor: VoxelCoord) -> Option<super::RootingSoil> {
+        let profile = self.generation_profile()?;
+        if profile.solid_state() != crate::content::BLOCK_STATE_STONE
+            || self.block_at(floor) != Some(crate::content::BLOCK_STATE_STONE)
+            || floor.y() != super::generation::terrain_height(profile.seed(), floor.x(), floor.z())
+        {
+            return None;
+        }
+        super::generation::rooting_soil(profile.seed(), floor.x(), floor.z())
+    }
+
+    /// Woodland requires a rootable natural floor, not just collision support.
+    pub(crate) fn has_tree_root_terrain_floor(&self, root: VoxelCoord) -> bool {
         root.y().checked_sub(1).is_some_and(|floor_y| {
-            self.block_at(VoxelCoord::new(root.x(), floor_y, root.z()))
-                .and_then(|block| registry.block_for_state(block))
-                .is_some_and(|block| block.collision() == BlockCollisionShape::FullCube)
+            self.rooting_soil_at(VoxelCoord::new(root.x(), floor_y, root.z()))
+                .is_some()
         })
     }
 

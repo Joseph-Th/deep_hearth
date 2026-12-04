@@ -350,7 +350,7 @@ impl TreeRecord {
     }
 }
 
-/// One deterministic, sparse, root-supported woodland feature per standard stone chunk.
+/// At most one deterministic, sparse, soil-supported woodland feature per stone chunk.
 /// No global vegetation scan or neighbor-dependent random-stream order is needed.
 pub(crate) fn generated_tree(
     profile: WorldGenerationProfile,
@@ -377,6 +377,7 @@ pub(super) fn seeded_tree_identity(
     chunk: super::ChunkCoord,
 ) -> Option<TreeRecord> {
     let (x, z) = seeded_tree_column(profile, chunk)?;
+    super::generation::rooting_soil(profile.seed(), x, z)?;
     let root_y = super::generation::terrain_height(profile.seed(), x, z).checked_add(1)?;
     let mixed = tree_entropy(profile.seed(), chunk);
     // Different ground conditions have an observable effect on how much
@@ -413,8 +414,8 @@ fn tree_entropy(seed: super::WorldGenerationSeed, chunk: super::ChunkCoord) -> u
     value ^ (value >> 27)
 }
 
-/// Position varies by seed and chunk, while retaining a three-voxel border so trees never
-/// require neighboring chunks to be generated before their own trunk is authoritative.
+/// Candidate position varies by seed and chunk, retaining a three-voxel border.
+/// Soil and physical occupancy determine whether this candidate becomes a tree.
 pub(super) fn seeded_tree_column(
     profile: WorldGenerationProfile,
     chunk: super::ChunkCoord,

@@ -5,13 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::core::time::SimulationTick;
 use crate::spatial::VoxelCoord;
 
-use super::super::{BlockStateId, ChunkCoord, WorldRegistry, WorldState};
+use super::super::{BlockStateId, ChunkCoord, WorldState};
 use super::WorldValidationError;
 
-pub(super) fn validate_loaded_woodland(
-    registry: &WorldRegistry,
-    state: &WorldState,
-) -> Result<(), WorldValidationError> {
+pub(super) fn validate_loaded_woodland(state: &WorldState) -> Result<(), WorldValidationError> {
     let transplant_paths = validate_transplant_paths(state)?;
     let mut occupied_seed_origins = BTreeSet::new();
     for tree in state.trees() {
@@ -32,7 +29,7 @@ pub(super) fn validate_loaded_woodland(
             && occupied_seed_origins.insert(origin)
             && tree.initial_wood().milligrams() > 0
             && tree.initial_wood().milligrams() <= 1_600_000_000
-            && state.has_tree_root_terrain_floor(registry, root)
+            && state.has_tree_root_terrain_floor(root)
             && state.block_at(root) == Some(BlockStateId::AIR)
             && root.y().checked_add(1).is_some_and(|head| {
                 state.block_at(crate::spatial::VoxelCoord::new(root.x(), head, root.z()))

@@ -268,7 +268,13 @@ finite light, sound, sight, and sky visibility retain their actual terrain
 and materialized-structure occlusion rules.
 
 Standard stone-terrain chunks may also generate one deterministic, seed-positioned living tree
-record when its supporting ground and two-cell trunk are free. The world owner persists these
+record when its natural surface has rootable soil cover and its two-cell trunk is free.
+Rooting cover is derived from terrain relief and habitat: steep rock has no cover,
+dry or stepped surfaces have thin cover, and moist level surfaces have deeper cover.
+The same site rule applies to natural generation, transplantation, trusted standing
+trees and terrain-top meshing; ore, excavated bedrock and built floors are not soil.
+Cover is a derived surface property, not separately represented soil matter.
+The world owner persists these
 sorted roots in one X/Z/Y-ordered spatial index (serialized as canonical arrays with
 duplicate-strict loading). Local skylight and canopy queries bound both horizontal
 axes before visiting tree records, while trunk lookups use the same owner index.
@@ -310,7 +316,7 @@ Late exploration discovers already-senesced first mushrooms, not free fresh food
 Soil nutrients, rain-driven growth, actual foliage geometry, wildlife,
 reproduction and planting are not yet simulated. A bounded
 `validate_transplant_juvenile` capability relocates an existing natural sapling below 10 kg
-between two floor-supported, collision-free locations adjacent to the same living,
+between two soil-supported, collision-free locations adjacent to the same living,
 grounded, motionless player with no active work or prepared strike. Transplanting preserves the complete tree's wood, original seed-derived identity,
 sprouting timestamp and growth clock, with one atomic world revision; it creates no new
 sapling, seed, log parcel or inventory item. Both admission and commit check local

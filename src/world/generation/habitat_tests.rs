@@ -59,8 +59,10 @@ fn seed_ground_conditions_change_real_trees_and_generated_food() {
     for cx in -18..=18 {
         for cz in -18..=18 {
             let chunk_coord = ChunkCoord::new(cx, cz);
-            let tree = super::super::super::trees::seeded_tree_identity(profile, chunk_coord)
-                .expect("stone world has one seeded tree site per chunk");
+            let Some(tree) = super::super::super::trees::seeded_tree_identity(profile, chunk_coord)
+            else {
+                continue;
+            };
             let site = tree.root();
             let habitat = habitat_at(seed, site.x(), site.z());
             let index = class_index(habitat);
@@ -221,7 +223,10 @@ fn woodland_and_scrub_create_different_real_daylight_not_just_different_labels()
     for cx in -12..=12 {
         for cz in -12..=12 {
             let coord = ChunkCoord::new(cx, cz);
-            let tree = super::super::super::trees::seeded_tree_identity(profile, coord).unwrap();
+            let Some(tree) = super::super::super::trees::seeded_tree_identity(profile, coord)
+            else {
+                continue;
+            };
             match habitat_at(seed, tree.root().x(), tree.root().z()) {
                 HabitatKind::DampGrove if tree.initial_wood().milligrams() >= 480_000_000 => {
                     grove.get_or_insert((coord, tree));

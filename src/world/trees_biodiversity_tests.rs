@@ -14,7 +14,9 @@ fn each_seeded_habitat_supports_two_mature_tree_species_and_pioneers() {
     let mut kinds = std::array::from_fn::<_, 3, _>(|_| BTreeSet::new());
     for cx in -24..=24 {
         for cz in -24..=24 {
-            let tree = seeded_tree_identity(profile, ChunkCoord::new(cx, cz)).unwrap();
+            let Some(tree) = seeded_tree_identity(profile, ChunkCoord::new(cx, cz)) else {
+                continue;
+            };
             let habitat =
                 super::super::generation::habitat_at(seed, tree.root().x(), tree.root().z());
             let species = tree.species();
@@ -73,7 +75,9 @@ fn native_species_accumulate_different_real_timber_at_exact_year_boundaries() {
         let profile = WorldGenerationProfile::new(seed, BLOCK_STATE_STONE);
         for x in -24..=24 {
             for z in -24..=24 {
-                let tree = seeded_tree_identity(profile, ChunkCoord::new(x, z)).unwrap();
+                let Some(tree) = seeded_tree_identity(profile, ChunkCoord::new(x, z)) else {
+                    continue;
+                };
                 let suitable = tree.species() == TreeSpecies::Pioneer
                     || tree.initial_wood().milligrams() < 530_000_000;
                 if suitable {
@@ -210,7 +214,9 @@ fn evergreen_crowns_keep_real_winter_shade_and_broadleaf_trees_lose_it() {
     for cx in -20..=20 {
         for cz in -20..=20 {
             let chunk = ChunkCoord::new(cx, cz);
-            let tree = seeded_tree_identity(profile, chunk).unwrap();
+            let Some(tree) = seeded_tree_identity(profile, chunk) else {
+                continue;
+            };
             match tree.species() {
                 TreeSpecies::Pinyon | TreeSpecies::Juniper => {
                     evergreen.get_or_insert((chunk, tree));

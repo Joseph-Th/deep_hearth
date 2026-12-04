@@ -194,6 +194,79 @@ fn meshing_is_deterministic_and_encodes_the_surface_vertex_contract() {
 }
 
 #[test]
+fn soil_cover_controls_tree_generation_and_rendered_ground() {
+    let registries = build_registries();
+    let seed = WorldGenerationSeed::new(41);
+    let mut state = AppState::new();
+    let wooded = ChunkCoord::new(0, 0);
+    let rocky = ChunkCoord::new(5, 7);
+    for chunk in [wooded, rocky] {
+        crate::world::validate_generate_chunk(&registries, &state, seed, chunk, BLOCK_STATE_STONE)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+    }
+    let root = VoxelCoord::new(8, -3, 11);
+    let bare = VoxelCoord::new(86, -9, 116);
+    let soil = VoxelCoord::new(root.x(), root.y() - 1, root.z());
+    assert!(state.world().tree_at(root).is_some());
+    assert_eq!(state.world().trees().count(), 1);
+    for floor in [soil, bare] {
+        assert_eq!(state.world().block_at(floor), Some(BLOCK_STATE_STONE));
+        assert_eq!(
+            state
+                .world()
+                .block_at(VoxelCoord::new(floor.x(), floor.y() + 1, floor.z())),
+            Some(BlockStateId::AIR)
+        );
+    }
+    assert!(state.world().rooting_soil_at(soil).is_some());
+    assert!(state.world().rooting_soil_at(bare).is_none());
+    let buried = VoxelCoord::new(soil.x(), soil.y() - 1, soil.z());
+    assert_eq!(state.world().block_at(buried), Some(BLOCK_STATE_STONE));
+    assert!(state.world().rooting_soil_at(buried).is_none());
+    assert_eq!(
+        crate::core::state::validate_loaded_state(&registries, &state),
+        Ok(())
+    );
+
+    let textures = bake(&registries);
+    let mesher = SectionMesher::new(&registries, &textures);
+    let soil_key = textures
+        .get_descriptor(crate::content::TEXTURE_CLAY_EARTH)
+        .unwrap()
+        .gpu_key();
+    let rock_key = textures
+        .get_descriptor(crate::content::TEXTURE_HOST_ROCK)
+        .unwrap()
+        .gpu_key();
+    for (floor, expected) in [(soil, soil_key), (bare, rock_key)] {
+        let mesh = mesher.mesh_section(
+            state.world(),
+            ChunkCoord::containing(floor),
+            floor.y().div_euclid(SECTION_SIDE as i64),
+            floor,
+        );
+        let surface = mesh
+            .opaque()
+            .vertices()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .find(|quad| {
+                quad.iter()
+                    .all(|v| v.normal() == [0.0, 1.0, 0.0] && v.position()[1] == 1.0)
+                    && [0, 2].into_iter().all(|axis| {
+                        quad.iter().any(|v| v.position()[axis] <= 0.5)
+                            && quad.iter().any(|v| v.position()[axis] >= 0.5)
+                    })
+            })
+            .expect("the original terrain top remains visible");
+        assert!(surface.iter().all(|v| v.texture_key() == expected));
+    }
+}
+
+#[test]
 fn a_roof_shades_the_ground_beneath_it_while_open_ground_stays_sky_lit() {
     let (registries, mut state) = generated(&neighborhood());
     let surface = |state: &AppState, x: i64, z: i64| {

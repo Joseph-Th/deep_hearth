@@ -63,6 +63,39 @@ pub(in crate::world) fn habitat_at(seed: WorldGenerationSeed, x: i64, z: i64) ->
     }
 }
 
+/// Rootable surface cover, derived from the same terrain and moisture as habitat.
+/// This is a site property, not a separately excavatable soil mass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RootingSoil {
+    Thin,
+    Deep,
+}
+
+/// Steep exposed rock cannot retain a continuous root bed. Dry or stepped
+/// ground retains thinner cover; moist, level ground supports deeper cover.
+pub(in crate::world) fn rooting_soil(
+    seed: WorldGenerationSeed,
+    x: i64,
+    z: i64,
+) -> Option<RootingSoil> {
+    let elevation = terrain_height(seed, x, z);
+    let mut relief = 0;
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let neighbor = terrain_height(seed, x.checked_add(dx)?, z.checked_add(dz)?);
+        relief = relief.max(elevation.abs_diff(neighbor));
+    }
+    if relief > 1 {
+        return None;
+    }
+    Some(
+        if relief == 1 || habitat_at(seed, x, z) == HabitatKind::DryScrub {
+            RootingSoil::Thin
+        } else {
+            RootingSoil::Deep
+        },
+    )
+}
+
 /// The player's broad, directly experienced local ground conditions. A biome
 /// read supplies no remote resource coordinate, underground deposit or
 /// guarantee of an available meal. Absent terrain remains unknown.

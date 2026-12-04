@@ -1,8 +1,52 @@
-//! A player may stand on a trunk, but another rooted tree requires solid terrain.
+//! A player may stand on bare rock or a trunk, but rooted trees require soil.
 
 use super::*;
 use crate::content::{BLOCK_STATE_STONE, build_registries};
 use crate::world::{BlockStateId, ChunkCoord, WorldGenerationSeed, validate_generate_chunk};
+
+#[test]
+fn transplant_destination_rejects_clear_bare_rock_and_excavated_bedrock() {
+    let registries = build_registries();
+    let mut state = AppState::new();
+    validate_generate_chunk(
+        &registries,
+        &state,
+        WorldGenerationSeed::new(41),
+        ChunkCoord::new(5, 7),
+        BLOCK_STATE_STONE,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let root = VoxelCoord::new(86, -8, 116);
+    assert!(
+        state
+            .world()
+            .has_standing_clearance(registries.world(), root)
+    );
+    assert!(!destination_clear(&registries, &state, root));
+
+    // Carve away the original soil-bearing surface on a level column:
+    // a lower exposed stone floor does not acquire a fresh root bed.
+    let seed = WorldGenerationSeed::new(41);
+    let x = 84;
+    let z = 116;
+    let floor_y = crate::world::generation::terrain_height(seed, x, z);
+    let floor = VoxelCoord::new(x, floor_y, z);
+    assert_eq!(state.world().block_at(floor), Some(BLOCK_STATE_STONE));
+    crate::world::set_generated_block_for_test(
+        registries.world(),
+        &mut state,
+        floor,
+        BlockStateId::AIR,
+    );
+    assert!(
+        state
+            .world()
+            .has_standing_clearance(registries.world(), floor)
+    );
+    assert!(!destination_clear(&registries, &state, floor));
+}
 
 #[test]
 fn transplant_destination_cannot_root_on_another_living_tree() {
