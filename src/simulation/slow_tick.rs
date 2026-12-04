@@ -376,16 +376,17 @@ fn advance_simulation_tick_unstaged(
     // before residents assess a player's actual living threat: a death on this
     // very tick must not make a corpse deter or challenge a neighboring scout.
     let _ = apply_survival_tick(state, survival_plan);
+    // Discharge and infiltration settle before crops compete for that
+    // front's water. Newly withdrawn root-zone water cannot discharge again
+    // on the same front; residents see the actual remaining standing volume.
+    let natural_water_plan = decide_natural_water_cycle(registries, state, next_tick)
+        .map_err(|NaturalWaterCycleError::RevisionExhausted| TickError::FluidRevisionExhausted)?;
+    apply_natural_water_cycle(state, natural_water_plan);
     if !defer_natural_forage_cycle {
         apply_natural_forage_cycle(registries, state, next_tick).map_err(
             |NaturalForageCycleError::RevisionExhausted| TickError::SurfaceRevisionExhausted,
         )?;
     }
-    // Weather-front changes can move existing water between the exposed pool
-    // and its shallow basin before residents choose whether to drink.
-    let natural_water_plan = decide_natural_water_cycle(registries, state, next_tick)
-        .map_err(|NaturalWaterCycleError::RevisionExhausted| TickError::FluidRevisionExhausted)?;
-    apply_natural_water_cycle(state, natural_water_plan);
     let (kobold_scout, kobold_alarm_pulses) = apply_kobold_scout_tick(registries, state, next_tick);
     if player_dead_after_tick {
         // Raised weapons cannot survive a fatal survival transition or grant a charged respawn hit.

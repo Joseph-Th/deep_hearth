@@ -1,6 +1,7 @@
 //! Finite fluid ownership, withdrawal, structural loads, and conservation accounting.
 
 mod accounting;
+mod catchment;
 mod definitions;
 mod egress;
 #[cfg(any(test, feature = "test-gameplay"))]
@@ -29,6 +30,7 @@ pub use transfer::{
     validate_transfer_fluid_between_local_stores,
 };
 
+pub(crate) use catchment::{RootWaterAllocation, root_water_sources};
 pub(crate) use egress::{
     FluidEgressCommitError, FluidEgressError, ValidatedFluidEgress, validate_fluid_egress,
 };
@@ -38,7 +40,7 @@ pub(crate) use generation::{
     validate_generate_fluid_stores,
 };
 pub(crate) use physics::{
-    FluidMassProjectionError, project_fluid_material_mass, project_soaked_spring_water,
+    FluidMassProjectionError, project_fluid_material_mass, project_retained_spring_water,
 };
 pub(crate) use soil_pores::{pore_capacity_for_mass, spring_pore_cut_blocker};
 pub(crate) use spring_cycle::{

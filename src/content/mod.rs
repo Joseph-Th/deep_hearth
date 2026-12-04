@@ -255,7 +255,7 @@ const DEFAULT_PHYSICAL_SECONDS_PER_DAY: u32 = 86_400;
 // Three thirty-day months per season: ninety days to prepare for winter.
 const DEFAULT_DAYS_PER_MONTH: u16 = 30;
 const DEFAULT_MONTHS_PER_YEAR: u16 = 12;
-const REGISTRY_SCHEMA_VERSION: RegistrySchemaVersion = RegistrySchemaVersion::new(163);
+const REGISTRY_SCHEMA_VERSION: RegistrySchemaVersion = RegistrySchemaVersion::new(164);
 
 fn build_core_definitions() -> CoreDefinitions {
     CoreDefinitions::new(

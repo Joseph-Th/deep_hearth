@@ -324,19 +324,37 @@ weather fronts can transfer more stored fungal biomass into new mushrooms.
 Shade and natural spring moisture improve yield without minting nutrients,
 food or water; fungi can fruit beneath a canopy or roof without daylight.
 Moisture potential uses a bounded face-connected search through actual generated
-soil from each spring's floor and banks (maximum 12 steps and three cells of
-vertical separation). Rock, air and unloaded terrain interrupt connectivity;
-the shortest soil path attenuates the spring's finite stored-water fraction.
-The strongest reachable potential is used, rather than summing overlapping
-sources. Footprints are derived lazily within a single immutable cycle, not saved.
-Living perennials also require soil beneath them during trusted-load validation.
+soil from each spring's floor and banks (maximum 12 full-soil-equivalent
+steps and three cells of vertical separation). Rock, air and unloaded terrain
+interrupt connectivity. Step cost is the ceiling of full soil mass divided by
+remaining soil mass; an intact detour can outrank a shorter depleted path.
+The least-cost path attenuates the spring's available-water fraction. The
+strongest reachable potential is used rather than summing sources; equal
+potentials resolve in stable spatial order. Footprints are derived lazily
+within a single immutable terrain snapshot, not saved. Living perennials need
+soil during trusted-load validation; regrowth scales by remaining floor-soil
+mass. A sub-milligram crop leaves the root reserve dormant.
 Spring infiltration occupies actual remaining floor-soil pore capacity, modeled
 as 40% of a full cubic metre scaled by remaining dry soil mass and capped by the
 basin capacity. Solid rock has no modeled pores. Excavation cannot strand stored
 water: partial cuts check retained capacity at admission and commit, and active
 cuts reserve their post-cut capacity against subsequent infiltration. Exact water
-and thermal custody remain in the fluid owner. This is a bounded moisture-potential
-model, not distributed water transport, precipitation or plant water consumption.
+and thermal custody remain in the fluid owner. The moisture-backed yield
+increase (at most 25% over the dry crop) now requires one microliter of water
+per additional milligram of crop. The fluid owner draws shallow soil water
+first and then standing water into a third, temporary root-zone liquid
+compartment capped by the basin capacity. Later crops on the same front plan
+against the remaining balance in stable surface-resource identity order.
+Only the funded whole-milligram increase may ripen. Exact-temperature mixing
+can limit the withdrawal; no rounding sink creates or deletes heat. The dry
+crop remains possible without an available basin or optional fluid revision.
+On a returning weather front, shallow soil water discharges first, followed by
+root-zone water within the same 250 mL exchange budget. Weather settles before
+crop allocation, preventing newly withdrawn water from immediately returning
+on that front. All withdrawals share one fluid revision and are applied only
+after the surface revision is checked. This is a bounded liquid root-zone
+custody model, not plant tissue hydration, atmospheric vapor, evapotranspiration,
+precipitation, distributed water transport or a biochemical assimilation model.
 Opaque overhead geometry counts as complete shade for fungal yield.
 Late exploration discovers already-senesced first mushrooms, not free fresh food.
 Soil nutrients, rain-driven growth, actual foliage geometry, wildlife,

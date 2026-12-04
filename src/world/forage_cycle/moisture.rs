@@ -1,12 +1,14 @@
 //! Bounded soil-connected moisture potential from finite natural water custody.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
 
-use crate::content::{BLOCK_STATE_SOIL, FLUID_WATER};
+use crate::content::BLOCK_STATE_SOIL;
+use crate::core::quantity::Mass;
 use crate::core::state::AppState;
 use crate::spatial::VoxelCoord;
-use crate::world::WorldState;
+use crate::world::{WorldRegistry, WorldState};
 
 /// Maximum face-connected seepage path, not an unlimited regional aquifer.
 pub(super) const BASIN_ROOT_REACH_VOXELS: u64 = 12;
@@ -49,44 +51,73 @@ impl RootMoistureSurvey {
     }
 
     pub(super) fn observe(state: &AppState) -> Self {
-        let springs = state.fluid().spring_soil().filter_map(|(id, soil)| {
-            if state.logistics().fluid_store_position(id) != Some(soil.position) {
-                return None;
-            }
-            let pool = state.fluid().get_store(id)?;
-            let standing_water = pool
-                .contents()
-                .filter(|liquid| liquid.fluid() == FLUID_WATER);
-            let retained = standing_water
-                .map_or(0, |liquid| u128::from(liquid.volume().microliters()))
-                .saturating_add(u128::from(soil.soaked.microliters()))
-                .min(u128::from(pool.capacity().microliters()));
-            let fraction_ppm =
-                u32::try_from(retained * 1_000_000 / u128::from(pool.capacity().microliters()))
-                    .expect("bounded natural water ratio fits ppm");
-            Some((soil.position, fraction_ppm))
-        });
-        Self::from_springs(springs)
+        Self::from_springs(crate::fluid::root_water_sources(state))
     }
 
-    pub(super) fn at(&self, world: &WorldState, position: VoxelCoord) -> RootMoisture {
-        self.at_with_soil(position, |cell| {
-            world.block_at(cell) == Some(BLOCK_STATE_SOIL)
-        })
+    /// Update only the water amount after a planned draw. Terrain connectivity
+    /// remains immutable for the duration of this crop cycle.
+    pub(super) fn record_draw(&mut self, basin: VoxelCoord, fraction_ppm: u32) {
+        let entry = self
+            .springs_by_x
+            .get_mut(&basin.x())
+            .and_then(|by_z| by_z.get_mut(&(basin.z(), basin.y())))
+            .expect("selected basin belongs to the survey");
+        *entry = fraction_ppm;
     }
 
-    /// The same bounded projection accepts a predicate so topology tests
-    /// can isolate discontinuities, paths and coordinate limits.
+    pub(super) fn best_at(
+        &self,
+        registry: &WorldRegistry,
+        world: &WorldState,
+        position: VoxelCoord,
+    ) -> (RootMoisture, Option<VoxelCoord>) {
+        let Some(full) = registry.represented_mass_for_state(BLOCK_STATE_SOIL) else {
+            return (RootMoisture::NoBasin, None);
+        };
+        self.best_with_cost(position, |cell| soil_step_cost(registry, world, full, cell))
+    }
+
+    #[cfg(test)]
+    pub(super) fn at(
+        &self,
+        registry: &WorldRegistry,
+        world: &WorldState,
+        position: VoxelCoord,
+    ) -> RootMoisture {
+        self.best_at(registry, world, position).0
+    }
+
+    #[cfg(test)]
     pub(super) fn at_with_soil(
         &self,
         position: VoxelCoord,
         is_soil: impl Fn(VoxelCoord) -> bool,
     ) -> RootMoisture {
+        self.best_with_cost(position, |cell| is_soil(cell).then_some(1))
+            .0
+    }
+
+    #[cfg(test)]
+    pub(super) fn at_with_cost(
+        &self,
+        position: VoxelCoord,
+        cost: impl Fn(VoxelCoord) -> Option<u8>,
+    ) -> RootMoisture {
+        self.best_with_cost(position, cost).0
+    }
+
+    /// The same bounded projection accepts a cost so topology tests
+    /// can isolate discontinuities, resistance and coordinate limits.
+    fn best_with_cost(
+        &self,
+        position: VoxelCoord,
+        step_cost: impl Fn(VoxelCoord) -> Option<u8>,
+    ) -> (RootMoisture, Option<VoxelCoord>) {
         let Some(floor) = offset(position, 0, -1, 0) else {
-            return RootMoisture::NoBasin;
+            return (RootMoisture::NoBasin, None);
         };
-        if !is_soil(floor) {
-            return RootMoisture::NoBasin;
+        if step_cost(floor).is_none() {
+            return (RootMoisture::NoBasin, None);
         }
         let reach = BASIN_ROOT_REACH_VOXELS as i64;
         let mut wettest = None;
@@ -106,18 +137,26 @@ impl RootMoistureSurvey {
                 let basin = VoxelCoord::new(x, y, z);
                 let distances = footprints
                     .entry(basin)
-                    .or_insert_with(|| connected_soil(basin, &is_soil));
+                    .or_insert_with(|| connected_soil(basin, &step_cost));
                 if let Some(&distance) = distances.get(&floor) {
                     let potential = u64::from(fraction_ppm)
                         * (BASIN_ROOT_REACH_VOXELS + 1 - u64::from(distance))
                         / BASIN_ROOT_REACH_VOXELS;
-                    wettest =
-                        Some(wettest.map_or(potential, |current: u64| current.max(potential)));
+                    // Stable spatial order breaks equal-potential ties.
+                    if wettest.is_none_or(|(current, _)| potential > current) {
+                        wettest = Some((potential, basin));
+                    }
                 }
             }
         }
-        wettest.map_or(RootMoisture::NoBasin, |potential| RootMoisture::Basin {
-            fraction_ppm: u32::try_from(potential).expect("attenuation cannot increase saturation"),
+        wettest.map_or((RootMoisture::NoBasin, None), |(potential, basin)| {
+            (
+                RootMoisture::Basin {
+                    fraction_ppm: u32::try_from(potential)
+                        .expect("attenuation cannot increase saturation"),
+                },
+                Some(basin),
+            )
         })
     }
 }
@@ -139,32 +178,80 @@ const FACES: [(i64, i64, i64); 6] = [
     (0, 0, -1),
 ];
 
-fn connected_soil(basin: VoxelCoord, is_soil: &impl Fn(VoxelCoord) -> bool) -> SoilDistances {
+/// Resistance is an integer path cost relative to one full soil cell.
+/// Tiny remnants do not become infinite-capacity conduits just because
+/// collision geometry still represents their occupied cell.
+fn soil_step_cost(
+    registry: &WorldRegistry,
+    world: &WorldState,
+    full: Mass,
+    cell: VoxelCoord,
+) -> Option<u8> {
+    if world.block_at(cell) != Some(BLOCK_STATE_SOIL) {
+        return None;
+    }
+    let remaining = world.represented_mass_at(registry, cell)?;
+    if remaining.is_zero() || full.is_zero() {
+        return None;
+    }
+    let cost = full.milligrams().div_ceil(remaining.milligrams());
+    (cost <= BASIN_ROOT_REACH_VOXELS).then(|| u8::try_from(cost).expect("bounded resistance"))
+}
+
+type SoilFront = BinaryHeap<Reverse<(u8, VoxelCoord)>>;
+
+fn admit_soil_step(
+    distances: &mut SoilDistances,
+    queue: &mut SoilFront,
+    cell: VoxelCoord,
+    previous: u8,
+    step_cost: &impl Fn(VoxelCoord) -> Option<u8>,
+) {
+    // Every traversable cell costs at least one. Skip a redundant terrain
+    // read when the known path cannot be improved even by intact soil.
+    if distances
+        .get(&cell)
+        .is_some_and(|&old| old <= previous.saturating_add(1))
+    {
+        return;
+    }
+    let Some(cost) = step_cost(cell).and_then(|step| previous.checked_add(step)) else {
+        return;
+    };
+    if u64::from(cost) > BASIN_ROOT_REACH_VOXELS
+        || distances.get(&cell).is_some_and(|&old| old <= cost)
+    {
+        return;
+    }
+    distances.insert(cell, cost);
+    queue.push(Reverse((cost, cell)));
+}
+
+fn connected_soil(
+    basin: VoxelCoord,
+    step_cost: &impl Fn(VoxelCoord) -> Option<u8>,
+) -> SoilDistances {
     let mut distances = BTreeMap::new();
-    let mut queue = VecDeque::new();
+    let mut queue = BinaryHeap::new();
     // Water contacts the floor and four banks, never the air above it.
     for (dx, dy, dz) in FACES.into_iter().filter(|&(_, dy, _)| dy <= 0) {
-        if let Some(cell) = offset(basin, dx, dy, dz).filter(|&cell| is_soil(cell)) {
-            distances.insert(cell, 1);
-            queue.push_back((cell, 1_u8));
+        if let Some(cell) = offset(basin, dx, dy, dz) {
+            admit_soil_step(&mut distances, &mut queue, cell, 0, step_cost);
         }
     }
-    while let Some((cell, distance)) = queue.pop_front() {
-        if u64::from(distance) >= BASIN_ROOT_REACH_VOXELS {
+    // A longer intact route may conduct better than a short excavated one.
+    while let Some(Reverse((distance, cell))) = queue.pop() {
+        if u64::from(distance) >= BASIN_ROOT_REACH_VOXELS || distances.get(&cell) != Some(&distance)
+        {
             continue;
         }
         for (dx, dy, dz) in FACES {
             let Some(next) = offset(cell, dx, dy, dz) else {
                 continue;
             };
-            if next.y().abs_diff(basin.y().saturating_sub(1)) > BASIN_ROOT_VERTICAL_REACH_VOXELS
-                || distances.contains_key(&next)
-                || !is_soil(next)
-            {
-                continue;
+            if next.y().abs_diff(basin.y().saturating_sub(1)) <= BASIN_ROOT_VERTICAL_REACH_VOXELS {
+                admit_soil_step(&mut distances, &mut queue, next, distance, step_cost);
             }
-            distances.insert(next, distance + 1);
-            queue.push_back((next, distance + 1));
         }
     }
     distances

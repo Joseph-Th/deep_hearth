@@ -6,23 +6,20 @@ use crate::registry::Registries;
 
 use super::{FluidContents, FluidDefinitionId, FluidState, FluidStoreId};
 
-/// The soil share of a spring is physical fluid custody, with its own persisted
-/// temperature. Derive a uniform physical view without teaching the state owner
-/// about the particular water identity used by natural generation.
-pub(crate) fn project_soaked_spring_water(
+/// Soil and root-zone compartments retain exact fluid volume and temperature.
+pub(crate) fn project_retained_spring_water(
     state: &FluidState,
 ) -> impl Iterator<Item = (FluidStoreId, FluidContents)> + '_ {
-    state.spring_soil().filter_map(|(id, soil)| {
-        soil.soaked_temperature.map(|temperature| {
-            (
-                id,
-                FluidContents {
-                    fluid: crate::content::FLUID_WATER,
-                    volume: soil.soaked,
-                    temperature,
-                },
-            )
-        })
+    state.spring_soil().flat_map(|(id, soil)| {
+        let soaked = soil.soaked_temperature.map(|temperature| FluidContents {
+            fluid: crate::content::FLUID_WATER,
+            volume: soil.soaked,
+            temperature,
+        });
+        [soaked, soil.root_zone]
+            .into_iter()
+            .flatten()
+            .map(move |contents| (id, contents))
     })
 }
 

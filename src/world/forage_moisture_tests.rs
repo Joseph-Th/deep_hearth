@@ -4,7 +4,8 @@ use super::*;
 
 use crate::content::{BLOCK_STATE_STONE, MATERIAL_BERRIES, build_registries};
 use crate::core::quantity::Volume;
-use crate::core::state::validate_loaded_state;
+use crate::core::state::{apply_clock_advance, validate_loaded_state};
+use crate::energy::calculate_explicit_energy_accounting;
 use crate::fluid::{
     add_fluid_store, calculate_fluid_volume_accounting,
     validate_transfer_fluid_between_local_stores,
@@ -117,6 +118,250 @@ fn soil_path_attenuates_moisture_and_cannot_cross_rock_or_unknown_cells() {
 }
 
 #[test]
+fn intact_detour_beats_a_short_path_through_thinned_soil() {
+    let basin = VoxelCoord::new(0, 1, 0);
+    let survey = || RootMoistureSurvey::from_springs([(basin, 1_000_000)]);
+    let plant = VoxelCoord::new(3, 1, 0);
+    let corridor = |cell: VoxelCoord| {
+        if cell.y() != 0 || !(0..=3).contains(&cell.x()) || !(0..=1).contains(&cell.z()) {
+            return None;
+        }
+        Some(if cell == VoxelCoord::new(2, 0, 0) {
+            4
+        } else {
+            1
+        })
+    };
+    assert_eq!(
+        survey().at_with_cost(plant, corridor),
+        RootMoisture::Basin {
+            fraction_ppm: 583_333
+        }
+    );
+    let no_detour = |cell: VoxelCoord| (cell.z() == 0).then(|| corridor(cell)).flatten();
+    assert_eq!(
+        survey().at_with_cost(plant, no_detour),
+        RootMoisture::Basin {
+            fraction_ppm: 500_000
+        }
+    );
+    let exhausted = |cell: VoxelCoord| if cell.x() == 2 { None } else { no_detour(cell) };
+    assert_eq!(
+        survey().at_with_cost(plant, exhausted),
+        RootMoisture::NoBasin
+    );
+}
+
+#[test]
+fn depleted_physical_soil_limits_crop_and_leaves_unspent_root_biomass() {
+    let (registries, mut intact, source, basin) = rooted_basin();
+    let plant = intact.surface().get(source).unwrap();
+    let position = plant.position();
+    let floor = VoxelCoord::new(position.x(), position.y() - 1, position.z());
+    let visible = plant.remaining_mass();
+    let revision = intact.surface().revision() + 1;
+    intact
+        .surface_state_mut()
+        .apply_gathering(source, visible, SimulationTick::ZERO, revision);
+    let original_roots = intact.surface().get(source).unwrap().perennial_root_mass();
+    let full = intact
+        .world()
+        .represented_mass_at(registries.world(), floor)
+        .unwrap();
+    assert_eq!(
+        intact.world().block_at(floor),
+        Some(crate::content::BLOCK_STATE_SOIL)
+    );
+    let mut half = intact.clone();
+    let mut remnant = intact.clone();
+    // Set up already-excavated terrain; the authoritative block mass and
+    // original rooted identity remain unchanged by the later cycle.
+    for (branch, retained) in [
+        (&mut half, Mass::from_milligrams(full.milligrams() / 2)),
+        (&mut remnant, Mass::from_milligrams(1)),
+    ] {
+        let revision = branch.world().revision();
+        branch.world_state_mut().apply_excavated_cell_mass(
+            revision,
+            revision + 1,
+            floor,
+            crate::content::BLOCK_STATE_SOIL,
+            full,
+            retained,
+        );
+        assert_eq!(validate_loaded_state(&registries, branch), Ok(()));
+    }
+    let full_potential =
+        RootMoistureSurvey::observe(&intact).at(registries.world(), intact.world(), position);
+    let half_potential =
+        RootMoistureSurvey::observe(&half).at(registries.world(), half.world(), position);
+    let ppm = |moisture| match moisture {
+        RootMoisture::Basin { fraction_ppm } => fraction_ppm,
+        RootMoisture::NoBasin => 0,
+    };
+    assert!(ppm(half_potential) < ppm(full_potential));
+    assert_eq!(
+        RootMoistureSurvey::observe(&remnant).at(registries.world(), remnant.world(), position),
+        RootMoisture::NoBasin
+    );
+    let half_matter = calculate_matter_accounting(&half).unwrap().total();
+    let remnant_matter = calculate_matter_accounting(&remnant).unwrap().total();
+    let water = calculate_fluid_volume_accounting(&intact).unwrap();
+    let intact_crop = ready_crop(&registries, &mut intact, source);
+    let half_crop = ready_crop(&registries, &mut half, source);
+    assert!(half_crop > Mass::ZERO && half_crop.milligrams() <= intact_crop.milligrams() / 2);
+    apply_clock_advance(&mut remnant, intact.tick());
+    apply_natural_forage_cycle(&registries, &mut remnant, intact.tick()).unwrap();
+    let plant = remnant.surface().get(source).unwrap();
+    assert_eq!(plant.lifecycle(), SurfaceResourceLifecycle::Depleted);
+    assert_eq!(plant.perennial_root_mass(), original_roots);
+    assert!(
+        remnant
+            .fluid()
+            .spring_soil
+            .get(&basin)
+            .unwrap()
+            .root_zone
+            .is_none()
+    );
+    assert_eq!(
+        calculate_matter_accounting(&half).unwrap().total(),
+        half_matter
+    );
+    assert_eq!(
+        calculate_matter_accounting(&remnant).unwrap().total(),
+        remnant_matter
+    );
+    for branch in [&intact, &half, &remnant] {
+        assert_eq!(calculate_fluid_volume_accounting(branch).unwrap(), water);
+        assert_eq!(validate_loaded_state(&registries, branch), Ok(()));
+    }
+}
+
+#[test]
+fn crop_and_water_settlement_respect_both_owner_revision_limits() {
+    use crate::simulation::{TickError, advance_tick};
+    use crate::surface::SurfaceResourceState;
+    let (registries, mut original, source, basin) = rooted_basin();
+    let crop = original.surface().get(source).unwrap().remaining_mass();
+    let revision = original.surface().revision() + 1;
+    original
+        .surface_state_mut()
+        .apply_gathering(source, crop, SimulationTick::ZERO, revision);
+    let mut funded = original.clone();
+    let funded_crop = ready_crop(&registries, &mut funded, source);
+    let at = funded.tick();
+    assert!(
+        funded
+            .fluid()
+            .spring_soil
+            .get(&basin)
+            .unwrap()
+            .root_zone
+            .is_some()
+    );
+    let mut exhausted_surface = original.clone();
+    let save = serde_json::to_value(SaveEnvelope::new(&registries, &exhausted_surface)).unwrap();
+    let mut persisted = save["state"]["systems"]["surface"].clone();
+    persisted["revision"] = serde_json::json!(u64::MAX);
+    let mut surface: SurfaceResourceState = serde_json::from_value(persisted).unwrap();
+    surface.rebuild_derived_indexes();
+    *exhausted_surface.surface_state_mut() = surface;
+    apply_clock_advance(&mut exhausted_surface, SimulationTick::new(at.value() - 1));
+    let before = exhausted_surface.clone();
+    assert_eq!(
+        advance_tick(&registries, &mut exhausted_surface),
+        Err(TickError::SurfaceRevisionExhausted)
+    );
+    assert_eq!(
+        exhausted_surface, before,
+        "a failed crop cannot withdraw water or partially advance the weather front"
+    );
+
+    // The optional moisture increase yields to the unavailable fluid
+    // revision, while the finite dry crop may still settle normally.
+    let mut exhausted_fluid = original;
+    let mut saved = serde_json::to_value(exhausted_fluid.fluid()).unwrap();
+    saved["revision"] = serde_json::json!(u64::MAX);
+    let mut fluid: crate::fluid::FluidState = serde_json::from_value(saved).unwrap();
+    fluid.rebuild_derived_indexes();
+    *exhausted_fluid.fluid_state_mut() = fluid;
+    let unchanged_fluid = exhausted_fluid.fluid().clone();
+    let dry_crop = ready_crop(&registries, &mut exhausted_fluid, source);
+    assert!(dry_crop > Mass::ZERO && dry_crop < funded_crop);
+    assert_eq!(exhausted_fluid.fluid(), &unchanged_fluid);
+    assert_eq!(validate_loaded_state(&registries, &exhausted_fluid), Ok(()));
+}
+
+#[test]
+fn newly_withdrawn_crop_water_survives_a_returning_front_and_control_replay() {
+    use crate::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    use crate::simulation::{advance_control_tick, advance_tick};
+    let (registries, mut state, source, basin) = rooted_basin();
+    let fruit = state.surface().get(source).unwrap().remaining_mass();
+    let revision = state.surface().revision() + 1;
+    state
+        .surface_state_mut()
+        .apply_gathering(source, fruit, SimulationTick::ZERO, revision);
+    let spring = state.fluid().spring_soil.get(&basin).unwrap().position;
+    let seed = state.world().generation_profile().unwrap().seed();
+    let at = (1..500)
+        .map(|index| SimulationTick::new(index * FIELD_CHECK_TICKS))
+        .find(|&at| {
+            super::super::weather::spring_moisture_flux(&registries, &state, spring, at)
+                == super::super::weather::SpringMoistureFlux::Returning
+                && ripening_site_shade(
+                    &registries,
+                    &state,
+                    state.surface().get(source).unwrap(),
+                    seed,
+                    Season::Spring,
+                    at,
+                )
+                .is_some()
+        })
+        .expect("a generated root must have a viable returning front");
+    apply_clock_advance(&mut state, SimulationTick::new(at.value() - 1));
+    let water = calculate_fluid_volume_accounting(&state).unwrap();
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let standing = state.fluid().get_store(basin).unwrap().stored_volume();
+    let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut control = serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    let slow = advance_tick(&registries, &mut state).unwrap();
+    let mut result = None;
+    for _ in 0..CONTROL_TICKS_PER_SIMULATION_TICK {
+        let outcome = advance_control_tick(&registries, &mut control).unwrap();
+        if let Some(simulation) = outcome.simulation() {
+            result = Some(simulation.clone());
+        }
+    }
+    assert_eq!(result, Some(slow));
+    assert_eq!(control, state);
+    assert_eq!(
+        state.surface().get(source).unwrap().lifecycle(),
+        SurfaceResourceLifecycle::Available
+    );
+    let roots = state
+        .fluid()
+        .spring_soil
+        .get(&basin)
+        .unwrap()
+        .root_zone
+        .unwrap();
+    assert!(roots.volume() > Volume::ZERO);
+    assert_eq!(
+        state.fluid().get_store(basin).unwrap().stored_volume(),
+        standing.checked_sub(roots.volume()).unwrap()
+    );
+    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), water);
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
 fn exhausted_basin_does_not_make_a_rooted_crop_worse_than_no_basin() {
     let calendar = build_registries().core().calendar();
     let roots = Mass::from_milligrams(200_000_000);
@@ -191,7 +436,7 @@ fn rooted_basin() -> (
             }
             let mut connected = state.fluid().spring_soil().filter_map(|(id, soil)| {
                 let survey = RootMoistureSurvey::from_springs([(soil.position, 1_000_000)]);
-                match survey.at(state.world(), source.position()) {
+                match survey.at(registries.world(), state.world(), source.position()) {
                     RootMoisture::Basin { fraction_ppm } if fraction_ppm > 0 => Some(id),
                     _ => None,
                 }
@@ -251,7 +496,8 @@ fn moving_actual_spring_water_to_a_container_reduces_neighboring_fruit_yield() {
         .unwrap()
         .1
         .position;
-    let full_potential = RootMoistureSurvey::observe(&watered).at(watered.world(), plant);
+    let full_potential =
+        RootMoistureSurvey::observe(&watered).at(registries.world(), watered.world(), plant);
     let RootMoisture::Basin {
         fraction_ppm: full_ppm,
     } = full_potential
@@ -270,6 +516,9 @@ fn moving_actual_spring_water_to_a_container_reduces_neighboring_fruit_yield() {
     );
     let matter_baseline = calculate_matter_accounting(&watered).unwrap().total();
     let water_baseline = calculate_fluid_volume_accounting(&watered).unwrap();
+    let heat_baseline = calculate_explicit_energy_accounting(&registries, &watered)
+        .unwrap()
+        .fluid_material_thermal();
     let mut drought = watered.clone();
 
     // Relocate existing source water by the player's canonical two-store
@@ -295,7 +544,7 @@ fn moving_actual_spring_water_to_a_container_reduces_neighboring_fruit_yield() {
         Volume::ZERO
     );
     assert_eq!(
-        RootMoistureSurvey::observe(&drought).at(drought.world(), plant),
+        RootMoistureSurvey::observe(&drought).at(registries.world(), drought.world(), plant),
         RootMoisture::Basin { fraction_ppm: 0 }
     );
     assert_eq!(
@@ -321,7 +570,7 @@ fn moving_actual_spring_water_to_a_container_reduces_neighboring_fruit_yield() {
     .unwrap();
     let _ = returned.commit(&mut refilled).unwrap();
     assert_eq!(
-        RootMoistureSurvey::observe(&refilled).at(refilled.world(), plant),
+        RootMoistureSurvey::observe(&refilled).at(registries.world(), refilled.world(), plant),
         full_potential
     );
     let mut half_full = drought.clone();
@@ -336,7 +585,7 @@ fn moving_actual_spring_water_to_a_container_reduces_neighboring_fruit_yield() {
     .unwrap();
     let _ = partial.commit(&mut half_full).unwrap();
     let RootMoisture::Basin { fraction_ppm } =
-        RootMoistureSurvey::observe(&half_full).at(half_full.world(), plant)
+        RootMoistureSurvey::observe(&half_full).at(registries.world(), half_full.world(), plant)
     else {
         panic!("half-filled spring must retain its original natural basin identity");
     };
@@ -358,6 +607,32 @@ fn moving_actual_spring_water_to_a_container_reduces_neighboring_fruit_yield() {
         drought_crop < half_crop && half_crop < watered_crop,
         "fruit yield should reflect partial physical water depletion"
     );
+    // The extra crop must be physically funded, not just correlated with a
+    // water label. Only the selected shrub was depleted on this first front.
+    for (state, crop, original_surface) in [
+        (&watered, watered_crop, standing),
+        (&drought, drought_crop, Volume::ZERO),
+        (&refilled, restored_crop, standing),
+        (&half_full, half_crop, half),
+    ] {
+        let expected =
+            Volume::from_microliters(crop.checked_sub(drought_crop).unwrap().milligrams());
+        let roots = state.fluid().spring_soil.get(&basin).unwrap().root_zone;
+        assert_eq!(
+            roots.map_or(Volume::ZERO, crate::fluid::FluidContents::volume),
+            expected
+        );
+        assert_eq!(
+            state.fluid().get_store(basin).unwrap().stored_volume(),
+            original_surface.checked_sub(expected).unwrap()
+        );
+        assert_eq!(
+            calculate_explicit_energy_accounting(&registries, state)
+                .unwrap()
+                .fluid_material_thermal(),
+            heat_baseline
+        );
+    }
     for state in [&watered, &drought, &refilled, &half_full] {
         assert_eq!(
             calculate_matter_accounting(state).unwrap().total(),
@@ -369,12 +644,62 @@ fn moving_actual_spring_water_to_a_container_reduces_neighboring_fruit_yield() {
         );
         assert_eq!(validate_loaded_state(&registries, state), Ok(()));
     }
-    let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &drought)).unwrap();
-    let restored = serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
+    // Retained root water is saved at its exact thermal state and becomes
+    // available again only on a subsequent admissible discharge front.
+    let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &watered)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
         .unwrap()
         .into_state(&registries)
         .unwrap();
-    assert_eq!(restored, drought);
+    assert_eq!(replay, watered);
+    let root_water = watered
+        .fluid()
+        .spring_soil
+        .get(&basin)
+        .unwrap()
+        .root_zone
+        .unwrap()
+        .volume();
+    let at = (1..500)
+        .map(|index| SimulationTick::new(watered.tick().value() + index * FIELD_CHECK_TICKS))
+        .find(|&at| {
+            super::super::weather::spring_moisture_flux(&registries, &watered, spring_position, at)
+                == super::super::weather::SpringMoistureFlux::Returning
+        })
+        .unwrap();
+    let before_return = watered.fluid().get_store(basin).unwrap().stored_volume();
+    let returned = root_water.min(Volume::from_microliters(250_000));
+    for branch in [&mut watered, &mut replay] {
+        apply_clock_advance(branch, at);
+        let plan = crate::fluid::decide_natural_water_cycle(&registries, branch, at).unwrap();
+        crate::fluid::apply_natural_water_cycle(branch, plan);
+        assert_eq!(
+            branch.fluid().get_store(basin).unwrap().stored_volume(),
+            before_return.checked_add(returned).unwrap()
+        );
+        assert_eq!(
+            branch
+                .fluid()
+                .spring_soil
+                .get(&basin)
+                .unwrap()
+                .root_zone
+                .map_or(Volume::ZERO, crate::fluid::FluidContents::volume),
+            root_water.checked_sub(returned).unwrap()
+        );
+        assert_eq!(
+            calculate_fluid_volume_accounting(branch).unwrap(),
+            water_baseline
+        );
+        assert_eq!(
+            calculate_explicit_energy_accounting(&registries, branch)
+                .unwrap()
+                .fluid_material_thermal(),
+            heat_baseline
+        );
+        assert_eq!(validate_loaded_state(&registries, branch), Ok(()));
+    }
+    assert_eq!(replay, watered);
 }
 
 #[test]
@@ -401,7 +726,8 @@ fn water_stored_beneath_a_dry_looking_spring_remains_available_to_roots() {
                 )
         })
         .expect("actual seeded weather should provide a drying front");
-    let original_potential = RootMoistureSurvey::observe(&state).at(state.world(), location);
+    let original_potential =
+        RootMoistureSurvey::observe(&state).at(registries.world(), state.world(), location);
     let original_water = calculate_fluid_volume_accounting(&state).unwrap();
     let previous = state.fluid().get_store(basin).unwrap().stored_volume();
     crate::core::state::apply_clock_advance(&mut state, drying_front);
@@ -427,7 +753,7 @@ fn water_stored_beneath_a_dry_looking_spring_remains_available_to_roots() {
         Volume::from_microliters(250_000)
     );
     assert_eq!(
-        RootMoistureSurvey::observe(&state).at(state.world(), location),
+        RootMoistureSurvey::observe(&state).at(registries.world(), state.world(), location),
         original_potential
     );
     assert_eq!(

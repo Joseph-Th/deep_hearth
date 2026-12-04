@@ -1,0 +1,266 @@
+//! Exact liquid transfers between the three finite compartments of a natural spring.
+//! Root-zone custody represents temporarily withdrawn liquid, not atmospheric vapor.
+
+use crate::content::FLUID_WATER;
+use crate::core::quantity::{Temperature, Volume};
+use crate::core::state::AppState;
+use crate::spatial::VoxelCoord;
+
+use super::physics::exact_mixed_temperature;
+use super::state::{FluidContents, FluidStoreId, SpringSoilExchange};
+
+/// Choose the largest exchange whose resulting temperature is exactly representable.
+/// For unequal temperatures the combined volume must divide the original
+/// volume multiplied by the absolute temperature difference.
+pub(super) fn largest_exact_mixing_exchange(
+    existing: (Volume, Temperature),
+    incoming_temperature: Temperature,
+    maximum: Volume,
+) -> Option<Volume> {
+    let available = u128::from(maximum.microliters());
+    if available == 0 {
+        return None;
+    }
+    let original = u128::from(existing.0.microliters());
+    let delta = u128::from(
+        existing
+            .1
+            .millikelvin()
+            .abs_diff(incoming_temperature.millikelvin()),
+    );
+    if original == 0 || delta == 0 {
+        return Some(maximum);
+    }
+    let numerator = original * delta;
+    let first_quotient = numerator.div_ceil(original + available);
+    let last_quotient = numerator / (original + 1);
+    if first_quotient > last_quotient {
+        return None;
+    }
+    let amount = if last_quotient - first_quotient < available {
+        (first_quotient..=last_quotient)
+            .find(|&quotient| numerator.is_multiple_of(quotient))
+            .map(|quotient| numerator / quotient - original)
+    } else {
+        (1..=available)
+            .rev()
+            .find(|&amount| numerator.is_multiple_of(original + amount))
+    }?;
+    Some(Volume::from_microliters(
+        u64::try_from(amount).expect("exact exchange is bounded by preferred volume"),
+    ))
+}
+
+fn volume(contents: Option<FluidContents>) -> Volume {
+    contents.map_or(Volume::ZERO, FluidContents::volume)
+}
+
+/// No source changes if the destination cannot receive even a partial exact batch.
+fn exchange(
+    source: &mut Option<FluidContents>,
+    destination: &mut Option<FluidContents>,
+    maximum: Volume,
+    capacity: Volume,
+) -> Volume {
+    let Some(incoming) = *source else {
+        return Volume::ZERO;
+    };
+    let existing_volume = volume(*destination);
+    let Some(space) = capacity.checked_sub(existing_volume) else {
+        return Volume::ZERO;
+    };
+    let existing_temperature = destination.map_or(incoming.temperature, FluidContents::temperature);
+    let Some(amount) = largest_exact_mixing_exchange(
+        (existing_volume, existing_temperature),
+        incoming.temperature,
+        incoming.volume.min(maximum).min(space),
+    ) else {
+        return Volume::ZERO;
+    };
+    let combined = existing_volume
+        .checked_add(amount)
+        .expect("bounded exchange fits capacity");
+    let remaining = incoming
+        .volume
+        .checked_sub(amount)
+        .expect("bounded withdrawal");
+    let temperature = exact_mixed_temperature(
+        (existing_volume, existing_temperature),
+        (amount, incoming.temperature),
+        combined,
+    )
+    .expect("selected exchange admits exact temperature");
+    *destination = Some(FluidContents {
+        fluid: FLUID_WATER,
+        volume: combined,
+        temperature,
+    });
+    *source = (!remaining.is_zero()).then_some(FluidContents {
+        volume: remaining,
+        ..incoming
+    });
+    amount
+}
+
+/// A short-lived plan projection. The fluid owner persists every compartment,
+/// while the surface owner only receives the crop supported by a real withdrawal.
+pub(super) struct CatchmentWater {
+    store: FluidStoreId,
+    capacity: Volume,
+    pub(super) position: VoxelCoord,
+    surface: Option<FluidContents>,
+    soil: Option<FluidContents>,
+    roots: Option<FluidContents>,
+}
+
+impl CatchmentWater {
+    pub(super) fn observe(state: &AppState, store: FluidStoreId) -> Option<Self> {
+        let soil = state.fluid().spring_soil.get(&store)?;
+        let record = state.fluid().get_store(store)?;
+        if state.logistics().fluid_store_position(store) != Some(soil.position)
+            || record.supported_by().is_some()
+            || record
+                .contents()
+                .is_some_and(|water| water.fluid() != FLUID_WATER)
+        {
+            return None;
+        }
+        Some(Self {
+            store,
+            capacity: record.capacity(),
+            position: soil.position,
+            surface: record.contents(),
+            soil: soil.soaked_temperature.map(|temperature| FluidContents {
+                fluid: FLUID_WATER,
+                volume: soil.soaked,
+                temperature,
+            }),
+            roots: soil.root_zone,
+        })
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.surface.is_none() && self.soil.is_none() && self.roots.is_none()
+    }
+
+    pub(super) fn available_fraction_ppm(&self) -> u32 {
+        let available = u128::from(volume(self.surface).microliters())
+            + u128::from(volume(self.soil).microliters());
+        let capacity = u128::from(self.capacity.microliters());
+        u32::try_from(available.min(capacity) * 1_000_000 / capacity)
+            .expect("bounded natural water ratio fits ppm")
+    }
+
+    pub(super) fn infiltrate(&mut self, maximum: Volume, pore_capacity: Volume) -> Volume {
+        exchange(
+            &mut self.surface,
+            &mut self.soil,
+            maximum,
+            self.capacity.min(pore_capacity),
+        )
+    }
+
+    /// Prefer discharge from the actual floor; a later cool front can also
+    /// return temporarily withdrawn root-zone water to the same basin.
+    pub(super) fn discharge(&mut self, maximum: Volume) -> Volume {
+        let soil = exchange(&mut self.soil, &mut self.surface, maximum, self.capacity);
+        let remaining = maximum.checked_sub(soil).expect("bounded exchange");
+        let roots = exchange(&mut self.roots, &mut self.surface, remaining, self.capacity);
+        soil.checked_add(roots).expect("bounded exchange")
+    }
+
+    /// Root uptake prefers existing soil water over drinkable standing water.
+    /// Both draw from the same finite, competing catchment budget.
+    pub(super) fn draw_for_roots(&mut self, maximum: Volume) -> Volume {
+        let soil = exchange(&mut self.soil, &mut self.roots, maximum, self.capacity);
+        let remaining = maximum.checked_sub(soil).expect("bounded exchange");
+        let surface = exchange(&mut self.surface, &mut self.roots, remaining, self.capacity);
+        soil.checked_add(surface).expect("bounded exchange")
+    }
+
+    pub(super) fn settle(self) -> SpringSoilExchange {
+        SpringSoilExchange {
+            store: self.store,
+            surface: self.surface,
+            soaked: volume(self.soil),
+            soaked_temperature: self.soil.map(FluidContents::temperature),
+            root_zone: self.roots,
+        }
+    }
+}
+
+/// Survey only authoritative, placed natural springs. Temporarily withdrawn
+/// root-zone water is deliberately excluded from immediately available water.
+pub(crate) fn root_water_sources(state: &AppState) -> impl Iterator<Item = (VoxelCoord, u32)> + '_ {
+    state.fluid().spring_soil().filter_map(|(id, _)| {
+        let catchment = CatchmentWater::observe(state, id)?;
+        Some((catchment.position, catchment.available_fraction_ppm()))
+    })
+}
+
+/// Front-local allocation for competing crops. One surface planning pass may
+/// draw repeatedly, but all withdrawals share one projected fluid revision.
+#[derive(Default)]
+pub(crate) struct RootWaterAllocation {
+    changes: std::collections::BTreeMap<FluidStoreId, CatchmentWater>,
+    expected_revision: Option<u64>,
+}
+
+impl RootWaterAllocation {
+    pub(crate) fn draw(
+        &mut self,
+        state: &AppState,
+        basin: VoxelCoord,
+        requested: Volume,
+    ) -> Option<(Volume, u32)> {
+        // A water-backed bonus is optional. No bonus can spend an exhausted
+        // fluid revision or force a partially applied crop settlement.
+        let revision = state.fluid().revision();
+        revision.checked_add(1)?;
+        assert!(
+            self.expected_revision
+                .is_none_or(|expected| expected == revision),
+            "root water allocation must use one immutable fluid snapshot"
+        );
+        if requested.is_zero() {
+            return None;
+        }
+        let id = state
+            .logistics()
+            .fluid_stores_at(basin)
+            .find(|id| state.fluid().is_natural_spring(*id))?;
+        if let Some(catchment) = self.changes.get_mut(&id) {
+            let taken = catchment.draw_for_roots(requested);
+            return Some((taken, catchment.available_fraction_ppm()));
+        }
+        let mut catchment = CatchmentWater::observe(state, id)?;
+        let taken = catchment.draw_for_roots(requested);
+        let remaining_ppm = catchment.available_fraction_ppm();
+        if !taken.is_zero() {
+            self.expected_revision = Some(revision);
+            self.changes.insert(id, catchment);
+        }
+        Some((taken, remaining_ppm))
+    }
+
+    pub(crate) fn apply(self, state: &mut AppState) {
+        if self.changes.is_empty() {
+            return;
+        }
+        let expected = self
+            .expected_revision
+            .expect("nonempty allocation is revision-bound");
+        assert_eq!(state.fluid().revision(), expected);
+        let revision = expected
+            .checked_add(1)
+            .expect("prechecked root water revision");
+        let changes = self
+            .changes
+            .into_values()
+            .map(CatchmentWater::settle)
+            .collect();
+        state
+            .fluid_state_mut()
+            .apply_spring_soil_exchange(changes, revision);
+    }
+}

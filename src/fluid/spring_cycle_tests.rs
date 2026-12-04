@@ -534,6 +534,185 @@ fn spring_exchange_chooses_largest_exact_batch_with_bounded_arithmetic() {
 }
 
 #[test]
+fn competing_root_draws_share_one_finite_water_budget_and_discharge_later() {
+    use crate::core::state::apply_clock_advance;
+    use crate::fluid::{RootWaterAllocation, root_water_sources};
+    let (registries, mut state, pool, position) = actual_natural_pool();
+    let standing = state.fluid().get_store(pool).unwrap().stored_volume();
+    let water = calculate_fluid_volume_accounting(&state).unwrap();
+    let heat = calculate_explicit_energy_accounting(&registries, &state)
+        .unwrap()
+        .fluid_material_thermal();
+    let revision = state.fluid().revision();
+    let mut allocation = RootWaterAllocation::default();
+    let first = standing.checked_sub(Volume::from_microliters(1)).unwrap();
+    assert_eq!(allocation.draw(&state, position, first), Some((first, 0)));
+    assert_eq!(
+        allocation.draw(&state, position, WATER_PER_FRONT),
+        Some((Volume::from_microliters(1), 0))
+    );
+    assert_eq!(
+        allocation.draw(&state, position, WATER_PER_FRONT),
+        Some((Volume::ZERO, 0))
+    );
+    assert_eq!(
+        state.fluid().get_store(pool).unwrap().stored_volume(),
+        standing,
+        "planning may not mutate the owner before crop settlement"
+    );
+    allocation.apply(&mut state);
+    assert_eq!(state.fluid().revision(), revision + 1);
+    assert_eq!(
+        state.fluid().get_store(pool).unwrap().stored_volume(),
+        Volume::ZERO
+    );
+    assert_eq!(
+        state
+            .fluid()
+            .spring_soil
+            .get(&pool)
+            .unwrap()
+            .root_zone
+            .unwrap()
+            .volume(),
+        standing
+    );
+    assert_eq!(
+        root_water_sources(&state).find(|(at, _)| *at == position),
+        Some((position, 0))
+    );
+    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), water);
+    assert_eq!(
+        calculate_explicit_energy_accounting(&registries, &state)
+            .unwrap()
+            .fluid_material_thermal(),
+        heat
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    let returning = (1..500)
+        .map(|i| SimulationTick::new(i * WEATHER_FRONT_TICKS))
+        .find(|&at| {
+            spring_moisture_flux(&registries, &state, position, at) == SpringMoistureFlux::Returning
+        })
+        .unwrap();
+    let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    for current in [&mut state, &mut replay] {
+        apply_clock_advance(current, returning);
+        let plan = decide_natural_water_cycle(&registries, current, returning).unwrap();
+        apply_natural_water_cycle(current, plan);
+        assert_eq!(
+            current.fluid().get_store(pool).unwrap().stored_volume(),
+            WATER_PER_FRONT
+        );
+        assert_eq!(
+            current
+                .fluid()
+                .spring_soil
+                .get(&pool)
+                .unwrap()
+                .root_zone
+                .unwrap()
+                .volume(),
+            standing.checked_sub(WATER_PER_FRONT).unwrap()
+        );
+        assert_eq!(calculate_fluid_volume_accounting(current).unwrap(), water);
+        assert_eq!(
+            calculate_explicit_energy_accounting(&registries, current)
+                .unwrap()
+                .fluid_material_thermal(),
+            heat
+        );
+        assert_eq!(validate_loaded_state(&registries, current), Ok(()));
+    }
+    assert_eq!(state, replay);
+}
+
+#[test]
+fn root_uptake_reduces_a_warm_water_request_to_an_exact_thermal_batch() {
+    use crate::content::FLUID_WATER;
+    use crate::core::quantity::Temperature;
+    use crate::fluid::{
+        RootWaterAllocation, add_fluid_store, add_fluid_store_with_contents_for_fixture,
+        validate_transfer_fluid_between_local_stores,
+    };
+    use crate::logistics::{relocate_player_for_test, validate_place_fluid_store};
+    let (registries, mut state, pool, position) = actual_natural_pool();
+    relocate_player_for_test(&mut state, position);
+    let mut first = RootWaterAllocation::default();
+    assert_eq!(
+        first
+            .draw(&state, position, Volume::from_microliters(4))
+            .unwrap()
+            .0,
+        Volume::from_microliters(4)
+    );
+    first.apply(&mut state);
+    let cold = state.fluid().get_store(pool).unwrap().stored_volume();
+    let receiver = add_fluid_store(&mut state, cold).unwrap();
+    validate_place_fluid_store(&state, receiver, position)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let _ = validate_transfer_fluid_between_local_stores(&registries, &state, pool, receiver, cold)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let three = Volume::from_microliters(3);
+    let donor = add_fluid_store_with_contents_for_fixture(
+        &registries,
+        &mut state,
+        three,
+        FLUID_WATER,
+        three,
+        Temperature::from_millikelvin(293_153),
+    )
+    .unwrap();
+    validate_place_fluid_store(&state, donor, position)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let _ = validate_transfer_fluid_between_local_stores(&registries, &state, donor, pool, three)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let volume = calculate_fluid_volume_accounting(&state).unwrap();
+    let heat = calculate_explicit_energy_accounting(&registries, &state)
+        .unwrap()
+        .fluid_material_thermal();
+    let mut allocation = RootWaterAllocation::default();
+    assert_eq!(
+        allocation.draw(&state, position, three).unwrap().0,
+        Volume::from_microliters(2)
+    );
+    allocation.apply(&mut state);
+    let roots = state
+        .fluid()
+        .spring_soil
+        .get(&pool)
+        .unwrap()
+        .root_zone
+        .unwrap();
+    assert_eq!(roots.volume(), Volume::from_microliters(6));
+    assert_eq!(roots.temperature(), Temperature::from_millikelvin(293_151));
+    assert_eq!(
+        state.fluid().get_store(pool).unwrap().stored_volume(),
+        Volume::from_microliters(1)
+    );
+    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), volume);
+    assert_eq!(
+        calculate_explicit_energy_accounting(&registries, &state)
+            .unwrap()
+            .fluid_material_thermal(),
+        heat
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
 fn tampered_catchment_coordinates_and_impossible_storage_are_rejected() {
     let (registries, state, id, _) = actual_natural_pool();
     let save = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
@@ -555,6 +734,31 @@ fn tampered_catchment_coordinates_and_impossible_storage_are_rejected() {
         serde_json::json!(u64::MAX);
     let decoded: LoadedSaveEnvelope = serde_json::from_value(overfilled).unwrap();
     assert!(decoded.into_state(&registries).is_err());
+
+    let capacity = state
+        .fluid()
+        .get_store(id)
+        .unwrap()
+        .capacity()
+        .microliters();
+    for (fluid, volume, temperature) in [
+        (crate::content::FLUID_WATER.value(), 0, 293_150),
+        (crate::content::FLUID_WATER.value(), capacity + 1, 293_150),
+        (crate::content::FLUID_WATER.value(), 1, 1),
+        (crate::content::FLUID_WATER.value() + 100, 1, 293_150),
+    ] {
+        let mut invalid = save.clone();
+        invalid["state"]["systems"]["fluid"]["spring_soil"][&key]["root_zone"] =
+            serde_json::json!({"fluid": fluid, "volume": volume, "temperature": temperature});
+        let decoded: LoadedSaveEnvelope = serde_json::from_value(invalid).unwrap();
+        assert!(decoded.into_state(&registries).is_err());
+    }
+    let mut without_roots = save.clone();
+    without_roots["state"]["systems"]["fluid"]["spring_soil"][&key]
+        .as_object_mut()
+        .unwrap()
+        .remove("root_zone");
+    assert!(serde_json::from_value::<LoadedSaveEnvelope>(without_roots).is_err());
 
     let mut old_shape = save;
     old_shape["state"]["systems"]["fluid"]["spring_soil"][&key]

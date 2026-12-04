@@ -117,6 +117,9 @@ pub(crate) struct SpringSoilWater {
     pub(crate) soaked: Volume,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
     pub(crate) soaked_temperature: Option<Temperature>,
+    /// Liquid withdrawn into the local root zone, unavailable until discharge.
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    pub(crate) root_zone: Option<FluidContents>,
 }
 
 /// The jointly settled surface and subsurface state of one natural spring.
@@ -126,6 +129,7 @@ pub(crate) struct SpringSoilExchange {
     pub(crate) surface: Option<FluidContents>,
     pub(crate) soaked: Volume,
     pub(crate) soaked_temperature: Option<Temperature>,
+    pub(crate) root_zone: Option<FluidContents>,
 }
 
 /// Persistent owner for finite fluid stores and monotonic identity/revision cursors.
@@ -263,6 +267,7 @@ impl FluidState {
                             position,
                             soaked: Volume::ZERO,
                             soaked_temperature: None,
+                            root_zone: None,
                         },
                     )
                     .is_none()
@@ -289,6 +294,7 @@ impl FluidState {
                 .expect("preplanned natural source");
             soil.soaked = change.soaked;
             soil.soaked_temperature = change.soaked_temperature;
+            soil.root_zone = change.root_zone;
             self.records
                 .get_mut(&change.store)
                 .expect("preplanned natural store")

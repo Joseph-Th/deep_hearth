@@ -38,6 +38,16 @@ pub(crate) fn validate_loaded_fluid(
             || store.supported_by.is_some()
             || store.created_at > current
             || soil.soaked.is_zero() != soil.soaked_temperature.is_none()
+            || soil.root_zone.is_some_and(|water| {
+                water.fluid() != FLUID_WATER
+                    || water.volume().is_zero()
+                    || water.volume() > store.capacity
+                    || water.temperature() == Temperature::ZERO
+                    || registry
+                        .get_fluid(FLUID_WATER)
+                        .and_then(|fluid| fluid.minimum_modeled_temperature(materials))
+                        .is_some_and(|minimum| water.temperature() < minimum)
+            })
             || soil.soaked_temperature.is_some_and(|temperature| {
                 temperature == Temperature::ZERO
                     || registry

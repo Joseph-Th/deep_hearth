@@ -7,9 +7,10 @@
 
 use crate::content::{MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS};
 use crate::core::arithmetic::checked_mul_div_with_remainder;
-use crate::core::quantity::Mass;
+use crate::core::quantity::{Mass, Volume};
 use crate::core::state::AppState;
 use crate::core::time::{CalendarDefinition, Season, SimulationTick};
+use crate::fluid::RootWaterAllocation;
 use crate::registry::Registries;
 use crate::surface::{SurfaceResourceLifecycle, SurfaceResourceRecord};
 
@@ -49,16 +50,15 @@ pub(crate) fn forage_cycle_deferred_for_surface_reservation(state: &AppState) ->
         && !state.can_spend_surface_revisions(1)
 }
 
-/// Fraction of otherwise available fruit biomass transferred from rooted
-/// shrubs or mycelium at this front. These ratios never consume fluid or
-/// add material: the source is a finite, previously present underground reserve.
+/// Potential crop increase from reachable water. The cycle separately funds
+/// the extra yield through a finite fluid withdrawal; this projection is pure.
 fn moisture_adjusted_crop(open_crop: u64, moisture: RootMoisture) -> u64 {
     match moisture {
         RootMoisture::NoBasin => open_crop,
         RootMoisture::Basin { fraction_ppm } => {
             // Empty natural water custody provides no additional moisture,
             // just like having no basin. Retained water can increase the
-            // otherwise available fruit by up to 25% without being consumed.
+            // otherwise available fruit by up to 25% when the water is funded.
             let multiplier_ppm = 1_000_000 + u64::from(fraction_ppm) / 4;
             u64::try_from(u128::from(open_crop) * u128::from(multiplier_ppm) / 1_000_000)
                 .expect("a quarter-crop with at most 25% moisture gain fits u64")
@@ -187,6 +187,79 @@ fn ripening_site_shade(
         .then_some(shade)
 }
 
+/// Soil support is a continuous physical resource, not just a block label.
+/// A nearly excavated soil cell may retain living roots but cannot support
+/// the same fruit production as an intact cell.
+fn soil_scaled_crop(crop: Mass, remaining_soil: Mass, full_soil: Mass) -> Mass {
+    if full_soil.is_zero() {
+        return Mass::ZERO;
+    }
+    let scaled = u128::from(crop.milligrams())
+        * u128::from(remaining_soil.min(full_soil).milligrams())
+        / u128::from(full_soil.milligrams());
+    Mass::from_milligrams(u64::try_from(scaled).expect("soil scaling cannot increase yield"))
+}
+
+fn root_floor_mass(
+    registries: &Registries,
+    state: &AppState,
+    position: crate::spatial::VoxelCoord,
+) -> Option<(Mass, Mass)> {
+    let floor =
+        crate::spatial::VoxelCoord::new(position.x(), position.y().checked_sub(1)?, position.z());
+    let remaining = state
+        .world()
+        .represented_mass_at(registries.world(), floor)?;
+    let full = registries
+        .world()
+        .represented_mass_for_state(crate::content::BLOCK_STATE_SOIL)?;
+    Some((remaining, full))
+}
+
+/// The dry crop still transfers finite root biomass. Each additional mg of
+/// edible crop requires one microliter of real local water to be withdrawn
+/// into temporary root-zone custody. This is an authored uptake coefficient,
+/// not a model of biochemical assimilation or the liquid content of fruit.
+fn water_backed_crop(
+    registries: &Registries,
+    state: &AppState,
+    source: &SurfaceResourceRecord,
+    shade: u8,
+    survey: &mut Option<RootMoistureSurvey>,
+    allocation: &mut RootWaterAllocation,
+) -> Option<Mass> {
+    let plant = source.perennial?;
+    let (remaining_soil, full_soil) = root_floor_mass(registries, state, source.position())?;
+    let crop = |moisture| {
+        let nominal = if source.commodity().material() == MATERIAL_EDIBLE_FUNGI {
+            ripened_fungal_crop(plant.root_reserve, plant.original_fruit, moisture, shade)
+        } else {
+            ripened_crop(
+                registries.core().calendar(),
+                plant.root_reserve,
+                plant.original_fruit,
+                moisture,
+                shade,
+            )
+        };
+        soil_scaled_crop(nominal, remaining_soil, full_soil)
+    };
+    let dry = crop(RootMoisture::NoBasin);
+    let survey = survey.get_or_insert_with(|| RootMoistureSurvey::observe(state));
+    let (moisture, basin) = survey.best_at(registries.world(), state.world(), source.position());
+    let wanted = crop(moisture).checked_sub(dry)?;
+    let Some(basin) = basin else {
+        return Some(dry);
+    };
+    let Some((taken, fraction_ppm)) =
+        allocation.draw(state, basin, Volume::from_microliters(wanted.milligrams()))
+    else {
+        return Some(dry);
+    };
+    survey.record_draw(basin, fraction_ppm);
+    dry.checked_add(Mass::from_milligrams(taken.microliters()))
+}
+
 pub(crate) fn apply_natural_forage_cycle(
     registries: &Registries,
     state: &mut AppState,
@@ -210,13 +283,13 @@ pub(crate) fn apply_natural_forage_cycle(
     // Only survey springs if a depleted rooted crop actually reaches a viable
     // ripening decision. Senescence, winter, and barren districts need no
     // moisture scan or allocation at this weather front.
-    let moisture = std::cell::OnceCell::new();
+    let mut moisture = None;
+    let mut allocation = RootWaterAllocation::default();
     let changes = state
         .surface()
         .perennial_resources()
         .filter_map(|source| {
             let mut plant = source.perennial?;
-            let fungal = source.commodity().material() == MATERIAL_EDIBLE_FUNGI;
             if source.lifecycle() == SurfaceResourceLifecycle::Available {
                 let being_gathered = state
                     .player_work()
@@ -243,23 +316,14 @@ pub(crate) fn apply_natural_forage_cycle(
             // Region, soil, weather, roof and real canopy constraints are
             // checked before any regional spring-moisture survey is allocated.
             let shade = ripening_site_shade(registries, state, source, profile.seed(), season, at)?;
-            let moisture = moisture.get_or_init(|| RootMoistureSurvey::observe(state));
-            let batch = if fungal {
-                ripened_fungal_crop(
-                    plant.root_reserve,
-                    plant.original_fruit,
-                    moisture.at(state.world(), source.position()),
-                    shade,
-                )
-            } else {
-                ripened_crop(
-                    registries.core().calendar(),
-                    plant.root_reserve,
-                    plant.original_fruit,
-                    moisture.at(state.world(), source.position()),
-                    shade,
-                )
-            };
+            let batch = water_backed_crop(
+                registries,
+                state,
+                source,
+                shade,
+                &mut moisture,
+                &mut allocation,
+            )?;
             if batch.is_zero() {
                 return None;
             }
@@ -280,6 +344,9 @@ pub(crate) fn apply_natural_forage_cycle(
             .revision()
             .checked_add(1)
             .ok_or(NaturalForageCycleError::RevisionExhausted)?;
+        // Both owners are prechecked before either changes. Water withdrawals
+        // fund only admitted crop changes, under one fluid and surface revision.
+        allocation.apply(state);
         state
             .surface_state_mut()
             .apply_perennial_cycle(changes, next_revision);

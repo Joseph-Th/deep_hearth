@@ -71,11 +71,21 @@ pub fn calculate_fluid_volume_accounting(
         })
     });
     let consumed = state.survival().consumed_fluids();
-    let catchments = state.fluid().spring_soil().map(|(_, moisture)| {
-        (
-            crate::content::FLUID_WATER,
-            AggregateVolume::from_volume(moisture.soaked),
-        )
+    let catchments = state.fluid().spring_soil().flat_map(|(_, moisture)| {
+        [
+            moisture.soaked,
+            moisture.root_zone.map_or(
+                crate::core::quantity::Volume::ZERO,
+                super::FluidContents::volume,
+            ),
+        ]
+        .into_iter()
+        .map(|volume| {
+            (
+                crate::content::FLUID_WATER,
+                AggregateVolume::from_volume(volume),
+            )
+        })
     });
     for (fluid, volume) in stored
         .chain(consumed)

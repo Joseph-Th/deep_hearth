@@ -5,7 +5,7 @@ use crate::core::quantity::{Energy, PreciseEnergy};
 use crate::core::state::AppState;
 use crate::fluid::{
     FluidContents, FluidMassProjectionError, FluidStoreId, project_fluid_material_mass,
-    project_soaked_spring_water,
+    project_retained_spring_water,
 };
 use crate::registry::Registries;
 
@@ -91,7 +91,7 @@ pub(super) fn account_fluid_material(
         .fluid()
         .stores()
         .filter_map(|store| store.contents().map(|contents| (store.id(), contents)))
-        .chain(project_soaked_spring_water(state.fluid()))
+        .chain(project_retained_spring_water(state.fluid()))
     {
         let thermal = calculate_fluid_thermal_energy(registries, store, contents)?;
         accounting.fluid_material_thermal = accounting
