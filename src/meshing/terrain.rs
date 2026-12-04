@@ -220,14 +220,14 @@ impl TerrainCorner {
         // Keep exposed rock shoulders wide instead of squeezing each solitary
         // upper cell into a needle. A coherent sub-metre deformation breaks
         // long, ruler-straight steps without randomizing adjacent face edges.
-        let round = (0.78 + soil * 0.26) / f64::from(crossings.max(1));
+        let round = (0.64 + soil * 0.40) / f64::from(crossings.max(1));
         let crest = if self.solid <= 3 && normal[1] > 0.35 {
-            -0.12 * f64::from(normal[1])
+            -0.17 * f64::from(normal[1])
         } else {
             0.0
         };
         std::array::from_fn(|i| {
-            let warp = f64::from(coherent_noise(world, 21 + i as u64)) * (0.14 + 0.08 * soil);
+            let warp = f64::from(coherent_noise(world, 21 + i as u64)) * (0.22 + 0.03 * soil);
             let displacement = contour[i] * round + f64::from(normal[i]) * rough + warp;
             (displacement + if i == 1 { crest } else { 0.0 }).clamp(-0.46, 0.46)
         })

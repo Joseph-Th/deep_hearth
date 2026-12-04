@@ -73,6 +73,12 @@ impl SurfaceVertex {
         )
     }
 
+    /// Equal texture keys with a negative weight mark thin living foliage.
+    pub(super) const fn with_leaf_transmission(mut self) -> Self {
+        self.secondary_weight = -1.0;
+        self
+    }
+
     pub(super) const fn with_blend(mut self, key: u32, weight: f32) -> Self {
         self.secondary_texture_key = key;
         self.secondary_weight = weight;

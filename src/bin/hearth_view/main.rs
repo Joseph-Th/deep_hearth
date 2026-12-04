@@ -54,7 +54,13 @@ fn run() -> Result<(), String> {
                 time_seconds: 0.0,
                 frame_index: 0,
             };
-            capture::render_to_file(&scene, &input, (options.width, options.height), path)?;
+            capture::render_to_file(
+                &scene,
+                &input,
+                (options.width, options.height),
+                path,
+                options.benchmark_frames,
+            )?;
             eprintln!("wrote {}", path.display());
             Ok(())
         }

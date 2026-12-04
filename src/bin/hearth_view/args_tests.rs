@@ -30,6 +30,25 @@ fn nonfinite_camera_and_time_inputs_are_rejected() {
 }
 
 #[test]
+fn benchmark_requires_capture_and_is_bounded() {
+    for args in [
+        vec!["--benchmark-frames", "1"],
+        vec!["--benchmark-frames", "121", "--screenshot", "test.png"],
+    ] {
+        assert!(parse(args.into_iter().map(str::to_owned)).is_err());
+    }
+    let Parsed::Run(options) = parse(
+        ["--benchmark-frames", "20", "--screenshot", "test.png"]
+            .map(str::to_owned)
+            .into_iter(),
+    )
+    .unwrap() else {
+        panic!("expected capture");
+    };
+    assert_eq!(options.benchmark_frames, 20);
+}
+
+#[test]
 fn bounded_camera_angles_remain_finite() {
     let Parsed::Run(options) = parse(
         ["--yaw", "-450", "--pitch", "180"]

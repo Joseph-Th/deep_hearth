@@ -30,6 +30,7 @@ pub fn render_to_file(
     input: &FrameInput<'_>,
     size: (u32, u32),
     path: &Path,
+    benchmark_frames: u32,
 ) -> Result<(), String> {
     let instance = instance();
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -41,6 +42,14 @@ pub fn render_to_file(
     .map_err(|error| format!("no GPU adapter: {error}"))?;
     let (device, queue) = request_device(&adapter)?;
     let renderer = Renderer::new(device, queue, CAPTURE_FORMAT, size, scene)?;
+    if benchmark_frames > 0 {
+        eprintln!(
+            "GPU adapter: {} ({:?})",
+            adapter.get_info().name,
+            adapter.get_info().backend
+        );
+        renderer.benchmark(input, size, benchmark_frames)?;
+    }
     let pixels = renderer.capture(input, size)?;
     write_png(path, size, &pixels)
 }
@@ -59,6 +68,49 @@ pub fn write_png(path: &Path, (width, height): (u32, u32), rgba: &[u8]) -> Resul
 }
 
 impl Renderer {
+    /// Synchronized wall-clock frame latency, including submission and GPU
+    /// completion but excluding PNG readback and world/renderer construction.
+    fn benchmark(
+        &self,
+        input: &FrameInput<'_>,
+        (width, height): (u32, u32),
+        frames: u32,
+    ) -> Result<(), String> {
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("benchmark display"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: CAPTURE_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut samples = Vec::with_capacity(frames as usize);
+        for i in 0..frames + 3 {
+            let start = std::time::Instant::now();
+            self.render(&view, input);
+            self.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .map_err(|e| format!("GPU poll failed: {e}"))?;
+            if i >= 3 {
+                samples.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        samples.sort_by(f64::total_cmp);
+        let median = samples[samples.len() / 2];
+        let p95 = samples[(samples.len() * 95).div_ceil(100) - 1];
+        eprintln!(
+            "benchmark {width}x{height}, {frames} frames: median {median:.2} ms, p95 {p95:.2} ms (synchronized CPU+GPU)"
+        );
+        Ok(())
+    }
+
     /// Renders into an offscreen display texture and reads back tightly packed RGBA8 rows.
     pub fn capture(
         &self,

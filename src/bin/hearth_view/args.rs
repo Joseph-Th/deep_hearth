@@ -22,6 +22,7 @@ Usage: hearth-view [options]
   --offset-z <blocks>   initial camera offset south from spawn (default 0)
   --screenshot <file>   render one frame to a PNG file and exit
   --size <W>x<H>        screenshot size (default 1600x900)
+  --benchmark-frames <N>  measure N synchronized frames before a screenshot (0-120)
 
 Window controls: click to capture the mouse, Esc to release, WASD to move, Space/C to rise
 and sink, Shift to move faster, [ and ] to change the hour, T to let time run.";
@@ -39,6 +40,7 @@ pub struct Options {
     pub offset_x: f32,
     pub offset_z: f32,
     pub screenshot: Option<PathBuf>,
+    pub benchmark_frames: u32,
     pub width: u32,
     pub height: u32,
 }
@@ -57,6 +59,7 @@ impl Default for Options {
             offset_x: 0.0,
             offset_z: 0.0,
             screenshot: None,
+            benchmark_frames: 0,
             width: 1600,
             height: 900,
         }
@@ -78,6 +81,9 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Parsed, String> {
             .next()
             .ok_or_else(|| format!("{flag} requires a value"))?;
         apply(&mut options, &flag, &value)?;
+    }
+    if options.benchmark_frames > 0 && options.screenshot.is_none() {
+        return Err("--benchmark-frames requires --screenshot".to_owned());
     }
     Ok(Parsed::Run(options))
 }
@@ -113,6 +119,12 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
         "--offset-z" => options.offset_z = finite_number(flag, value)?,
         "--screenshot" => options.screenshot = Some(PathBuf::from(value)),
         "--size" => (options.width, options.height) = size(value)?,
+        "--benchmark-frames" => {
+            options.benchmark_frames = number(flag, value)?;
+            if options.benchmark_frames > 120 {
+                return Err("--benchmark-frames must be 0-120".to_owned());
+            }
+        }
         _ => return Err(format!("unknown option {flag}; see --help")),
     }
     Ok(())

@@ -1,8 +1,8 @@
 //! GPU resources and the per-frame pass sequence from the shader contract:
 //! directional shadow -> sky -> opaque/cutout surfaces -> tone-mapped display.
 //!
-//! Tiled point lights and bloom are bound to neutral resources (no lights, black bloom), which the
-//! contract permits while their producers are disabled.
+//! Tiled point lights are bound to neutral resources while their producer is disabled.
+//! HDR bloom and depth-aware contact shading run after the scene passes.
 
 use glam::camera::rh::proj::directx::orthographic;
 use glam::camera::rh::view::look_to_mat4;
@@ -12,7 +12,7 @@ use wgpu::util::{BufferInitDescriptor, DeviceExt};
 use deep_hearth::meshing::SurfaceMesh;
 use deep_hearth::texture::BakedTextureArray;
 
-use crate::camera::{Camera, FAR, Frustum};
+use crate::camera::{Camera, FAR, Frustum, NEAR};
 use crate::daylight::Daylight;
 use crate::pipelines::{DEPTH_FORMAT, HDR_FORMAT, Layouts, Pipelines};
 use crate::scene::{Placed, Scene};
@@ -41,6 +41,7 @@ struct Targets {
     hdr: wgpu::TextureView,
     depth: wgpu::TextureView,
     post_textures: wgpu::BindGroup,
+    bloom_textures: wgpu::BindGroup,
 }
 
 struct FrameBuffers {
@@ -48,6 +49,7 @@ struct FrameBuffers {
     shadow: wgpu::Buffer,
     sky: wgpu::Buffer,
     post: wgpu::Buffer,
+    bloom: wgpu::Buffer,
 }
 
 struct Groups {
@@ -57,6 +59,7 @@ struct Groups {
     shadow_frame: wgpu::BindGroup,
     sky_frame: wgpu::BindGroup,
     post_frame: wgpu::BindGroup,
+    bloom_frame: wgpu::BindGroup,
 }
 
 pub struct FrameInput<'a> {
@@ -74,7 +77,6 @@ pub struct Renderer {
     buffers: FrameBuffers,
     groups: Groups,
     shadow_view: wgpu::TextureView,
-    bloom_view: wgpu::TextureView,
     linear_sampler: wgpu::Sampler,
     targets: Targets,
     terrain: Vec<Drawable>,
@@ -385,7 +387,8 @@ impl Renderer {
             surface: uniform_buffer(&device, "surface frame", 272),
             shadow: uniform_buffer(&device, "shadow frame", 64),
             sky: uniform_buffer(&device, "sky frame", 176),
-            post: uniform_buffer(&device, "post frame", 64),
+            post: uniform_buffer(&device, "post frame", 160),
+            bloom: uniform_buffer(&device, "bloom frame", 48),
         };
         let shadow_view = texture_2d(
             &device,
@@ -395,26 +398,6 @@ impl Renderer {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         )
         .create_view(&wgpu::TextureViewDescriptor::default());
-        let bloom = texture_2d(
-            &device,
-            "neutral bloom",
-            (1, 1),
-            HDR_FORMAT,
-            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        );
-        write_texture(
-            &queue,
-            &bloom,
-            0,
-            8,
-            wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-            &[0; 8],
-        );
-        let bloom_view = bloom.create_view(&wgpu::TextureViewDescriptor::default());
         let clamp = wgpu::AddressMode::ClampToEdge;
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("shadow comparison"),
@@ -474,8 +457,13 @@ impl Renderer {
                 &layouts.post_frame,
                 &[buffers.post.as_entire_binding()],
             ),
+            bloom_frame: group(
+                &device,
+                &layouts.bloom_frame,
+                &[buffers.bloom.as_entire_binding()],
+            ),
         };
-        let targets = Self::create_targets(&device, &layouts, &bloom_view, &linear_sampler, size);
+        let targets = Self::create_targets(&device, &layouts, &linear_sampler, size);
         let terrain = drawables(&device, &scene.terrain);
         let trees = drawables(&device, &scene.trees);
         Ok(Self {
@@ -486,7 +474,6 @@ impl Renderer {
             buffers,
             groups,
             shadow_view,
-            bloom_view,
             linear_sampler,
             targets,
             terrain,
@@ -503,7 +490,6 @@ impl Renderer {
     fn create_targets(
         device: &wgpu::Device,
         layouts: &Layouts,
-        bloom_view: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
         (width, height): (u32, u32),
     ) -> Targets {
@@ -513,13 +499,31 @@ impl Renderer {
             .create_view(&wgpu::TextureViewDescriptor::default());
         let depth = texture_2d(device, "scene depth", (width, height), DEPTH_FORMAT, usage)
             .create_view(&wgpu::TextureViewDescriptor::default());
+        let bloom = texture_2d(
+            device,
+            "half-resolution bloom",
+            (width.div_ceil(2), height.div_ceil(2)),
+            HDR_FORMAT,
+            wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        )
+        .create_view(&wgpu::TextureViewDescriptor::default());
+        let bloom_textures = group(
+            device,
+            &layouts.bloom_textures,
+            &[
+                wgpu::BindingResource::TextureView(&hdr),
+                wgpu::BindingResource::Sampler(sampler),
+                wgpu::BindingResource::TextureView(&bloom),
+            ],
+        );
         let post_textures = group(
             device,
             &layouts.post_textures,
             &[
                 wgpu::BindingResource::TextureView(&hdr),
-                wgpu::BindingResource::TextureView(bloom_view),
+                wgpu::BindingResource::TextureView(&bloom),
                 wgpu::BindingResource::Sampler(sampler),
+                wgpu::BindingResource::TextureView(&depth),
             ],
         );
         Targets {
@@ -528,18 +532,14 @@ impl Renderer {
             hdr,
             depth,
             post_textures,
+            bloom_textures,
         }
     }
 
     pub fn resize(&mut self, size: (u32, u32)) {
         if size != (self.targets.width, self.targets.height) && size.0 > 0 && size.1 > 0 {
-            self.targets = Self::create_targets(
-                &self.device,
-                &self.layouts,
-                &self.bloom_view,
-                &self.linear_sampler,
-                size,
-            );
+            self.targets =
+                Self::create_targets(&self.device, &self.layouts, &self.linear_sampler, size);
         }
     }
 
@@ -579,8 +579,17 @@ impl Renderer {
             .vec4([0.54, 0.006, 0.0025, 0.84])
             .vec4([0.008, 0.012, 0.030, daylight.night]);
         self.queue.write_buffer(&self.buffers.sky, 0, &sky.0);
+        let (bw, bh) = (
+            self.targets.width.div_ceil(2),
+            self.targets.height.div_ceil(2),
+        );
+        let bloom = Uniform::default()
+            .vec4([1.0 / width, 1.0 / height, 0.0, 0.0])
+            .uvec4([bw, bh, 0, 0])
+            .vec4([0.85, 0.25, 0.0, 0.0]);
+        self.queue.write_buffer(&self.buffers.bloom, 0, &bloom.0);
         let post = Uniform::default()
-            .vec4([daylight.exposure, 0.0, 1.0, 1.0])
+            .vec4([daylight.exposure, 0.18, 1.0 / bw as f32, 1.0 / bh as f32])
             .vec4([daylight.saturation, 1.02, 1.0, 0.0])
             .vec4([0.28, 0.55, 1.0, 0.0])
             .uvec4([
@@ -588,7 +597,10 @@ impl Renderer {
                 self.targets.height,
                 input.frame_index,
                 0,
-            ]);
+            ])
+            .matrix(view_projection.inverse())
+            .vec4(extend(camera, NEAR))
+            .vec4([FAR, 0.85, 0.27, 0.0]);
         self.queue.write_buffer(&self.buffers.post, 0, &post.0);
     }
 
@@ -610,6 +622,7 @@ impl Renderer {
         }
         self.sky_pass(&mut encoder);
         self.surface_pass(&mut encoder, &Frustum::new(view_projection));
+        self.bloom_pass(&mut encoder);
         self.post_pass(&mut encoder, display);
         self.queue.submit(Some(encoder.finish()));
     }
@@ -709,6 +722,21 @@ impl Renderer {
         for drawable in self.visible(frustum) {
             draw(&mut pass, drawable.cutout.as_ref());
         }
+    }
+
+    fn bloom_pass(&self, encoder: &mut wgpu::CommandEncoder) {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("bloom"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&self.pipelines.bloom);
+        pass.set_bind_group(0, &self.groups.bloom_frame, &[]);
+        pass.set_bind_group(1, &self.targets.bloom_textures, &[]);
+        pass.dispatch_workgroups(
+            self.targets.width.div_ceil(16),
+            self.targets.height.div_ceil(16),
+            1,
+        );
     }
 
     fn post_pass(&self, encoder: &mut wgpu::CommandEncoder, display: &wgpu::TextureView) {

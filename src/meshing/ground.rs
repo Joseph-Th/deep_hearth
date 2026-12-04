@@ -248,27 +248,44 @@ fn rosette(mesh: &mut SurfaceMesh, point: &GroundPoint, rng: &mut Scatter) {
     }
 }
 
-/// A small irregular angular stone with six exposed faces, not a cube.
+/// Low angular cobble, with a broad upper face and fractured shoulders.
+/// The irregular rings avoid the pointed pyramids of the previous scatter.
 fn pebble(mesh: &mut SurfaceMesh, point: &GroundPoint, rng: &mut Scatter) {
-    let radius = rng.range(0.045, 0.14);
-    let height = radius * rng.range(0.38, 0.85);
+    let radius = rng.range(0.065, 0.19);
+    let height = radius * rng.range(0.35, 0.69);
     let angle = rng.range(0.0, TAU);
-    let center = add(point.position, [0.0, -0.018, 0.0]);
-    let apex = add(center, [radius * 0.19, height, -radius * 0.13]);
+    let center = add(point.position, [0.0, -0.045, 0.0]);
+    let stretch = rng.range(0.62, 1.0);
     let ring: [Point; 6] = std::array::from_fn(|i| {
-        let a = angle + i as f32 * TAU / 6.0;
-        let r = radius * rng.range(0.72, 1.18);
-        add(center, [a.cos() * r, -0.018, a.sin() * r])
+        let a = angle + i as f32 * TAU / 6.0 + rng.range(-0.13, 0.13);
+        let r = radius * rng.range(0.74, 1.17);
+        [a.cos() * r, 0.0, a.sin() * r * stretch]
     });
-    let pigment = rng.range(0.15, 0.29);
+    let upper: [Point; 6] = ring.map(|p| {
+        add(
+            add(center, scale(p, rng.range(0.45, 0.77))),
+            [
+                radius * 0.12,
+                height * rng.range(0.82, 1.15),
+                -radius * 0.08,
+            ],
+        )
+    });
+    let lower = ring.map(|p| add(center, p));
+    let cap = add(center, [radius * 0.12, height, -radius * 0.08]);
+    let pigment = rng.range(0.14, 0.30);
+    let color = [pigment, pigment * 0.96, pigment * 0.86];
     for i in 0..6 {
-        let a = ring[(i + 1) % 6];
-        let b = ring[i];
-        let n = unit(cross(sub(b, a), sub(apex, a)));
-        let color = scale(
-            [pigment, pigment * 0.94, pigment * 0.81],
-            rng.range(0.78, 1.12),
+        let j = (i + 1) % 6;
+        let p = [lower[j], lower[i], upper[i], upper[j]];
+        let normal = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+        let facet = scale(color, rng.range(0.82, 1.14));
+        mesh.push_quad(
+            p.map(|p| color_vertex(p, normal, facet, point.light)),
+            false,
         );
-        mesh.push_triangle([a, b, apex].map(|p| color_vertex(p, n, color, point.light)));
+        let p = [upper[j], upper[i], cap];
+        let normal = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+        mesh.push_triangle(p.map(|p| color_vertex(p, normal, color, point.light)));
     }
 }

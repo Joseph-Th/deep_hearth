@@ -191,9 +191,9 @@ fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, fo
     // Uneven weathered mineral faces, with faint local bedding instead of
     // uniformly rough gravel. The bands follow a warped volumetric field.
     let stratification = sin((p.y + p.x * 0.125 + p.z * 0.0625 + (broad.x - 0.5) * 1.1 + (mass.x - 0.5) * 0.14) * 12.5663706);
-    let strata = (0.5 + 0.5 * stratification) * (1.0 - smoothstep(0.06, 0.23, footprint));
-    let bedding = mix(smoothstep(0.28, 0.72, fault.x + (clod.x - 0.5) * 0.16), strata, (1.0 - up) * 0.36);
-    rock *= (0.79 + mass.x * 0.30 + chip.x * 0.23) * mix(0.74, 1.20, bedding);
+    let strata = mix(0.5, smoothstep(-0.58,0.50,stratification), 1.0 - smoothstep(0.06, 0.23, footprint));
+    let bedding = mix(smoothstep(0.28, 0.72, fault.x + (clod.x - 0.5) * 0.16), strata, (1.0 - up) * (0.35 + broad.x * 0.26));
+    rock *= (0.82 + mass.x * 0.26 + chip.x * 0.19) * mix(0.70, 1.23, bedding);
     rock = mix(rock, rock * vec3<f32>(1.14, 1.06, 0.91), bedding * broad.x * 0.65);
     // Short, irregular fracture fragments rather than a dark network of closed polygons.
     let fissure = abs(fault.x - 0.5 + (chip.x - 0.5) * 0.085);
@@ -211,7 +211,7 @@ fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, fo
     // A shallow relief gradient perturbs lighting but never the voxel collision
     // or silhouette. High-frequency slopes are filtered by the same footprint.
     let earth_gradient = clod.yzw * 0.017 + chip.yzw * 0.009 + grit.yzw * 0.0025;
-    let rock_gradient = mass.yzw * 0.021 + fault.yzw * sign(fault.x - 0.5) * exposed * 0.013 +
+    let rock_gradient = mass.yzw * 0.012 + fault.yzw * sign(fault.x - 0.5) * exposed * 0.013 +
         clod.yzw * 0.010 + chip.yzw * 0.012 + grit.yzw * 0.0028 + dust.yzw * 0.0006;
     return TerrainPigment(mix(rock, earth, cover), mix(rock_gradient, earth_gradient, cover));
 }
@@ -351,7 +351,12 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
         shading_normal,
         view_direction,
     );
-    var color = base.rgb * (sky_ambient + sun_radiance + block_radiance + local_radiance);
+    // Thin living foliage transmits a little sunlight through the leaf. Only
+    // the tree mesher marks these cutouts; screens and other materials stay opaque.
+    let leaf = input.secondary_weight < 0.0;
+    let backlight = max(dot(-shading_normal,dh_safe_normalize(-surface_frame.sun_direction_intensity.xyz)),0.0);
+    let transmission = select(vec3<f32>(0.0), surface_frame.sun_color.rgb * surface_frame.sun_direction_intensity.w * (0.09+backlight*0.18) * mix(0.25,1.0,shadow)*vec3<f32>(0.62,1.0,0.35),leaf);
+    var color = base.rgb * (sky_ambient + sun_radiance + block_radiance + local_radiance + transmission);
     let fog = dh_height_fog_amount(
         input.world_position,
         surface_frame.camera_position_time.xyz,

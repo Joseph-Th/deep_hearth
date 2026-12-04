@@ -1088,11 +1088,13 @@ class TestTopologyContractTests(unittest.TestCase):
         forbidden = re.compile(r"\bSystemTime\b|Instant::now|thread::sleep")
         # Organic sampling prints a replayable root. The optional viewer uses
         # wall time only for generation/meshing diagnostics and presentation
-        # frame timing, never to advance authoritative simulation.
+        # frame timing (including synchronized headless capture benchmarks),
+        # never to advance authoritative simulation.
         allowed = {
             ROOT / "tests" / "gameplay_harness" / "fresh_seed.rs",
             ROOT / "src" / "bin" / "hearth_view" / "scene.rs",
             ROOT / "src" / "bin" / "hearth_view" / "window.rs",
+            ROOT / "src" / "bin" / "hearth_view" / "capture.rs",
         }
         offenders = [
             path.relative_to(ROOT).as_posix()

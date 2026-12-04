@@ -282,9 +282,9 @@ impl TreeMesh<'_> {
     /// no planar shell or axis-aligned leaf cube encloses the canopy.
     fn spray(&mut self, center: Point, size: f32, evergreen: bool) {
         let trailing = self.form.species == TreeSpecies::Willow;
-        for _ in 0..8 {
+        for _ in 0..12 {
             let radial = self.leaves.direction();
-            let mut pos = add(center, scale(radial, size * self.leaves.range(0.06, 0.73)));
+            let mut pos = add(center, scale(radial, size * self.leaves.range(0.12, 0.83)));
             if trailing {
                 pos[1] -= size * self.leaves.range(0.05, 0.48);
             }
@@ -293,9 +293,9 @@ impl TreeMesh<'_> {
             let theta = self.leaves.range(0.0, TAU);
             let x = add(scale(u, theta.cos()), scale(v, theta.sin()));
             let y = cross(normal, x);
-            let half_x = size * self.leaves.range(0.36, 0.60);
+            let half_x = size * self.leaves.range(0.25, 0.43);
             let half_y = size
-                * self.leaves.range(0.36, 0.62)
+                * self.leaves.range(0.27, 0.49)
                 * if trailing {
                     1.50
                 } else if evergreen {
@@ -305,18 +305,23 @@ impl TreeMesh<'_> {
                 };
             let dx = scale(x, half_x);
             let dy = scale(y, half_y);
-            let points = [
-                sub(sub(pos, dx), dy),
-                add(sub(pos, dy), dx),
-                add(add(pos, dx), dy),
-                add(sub(pos, dx), dy),
-            ];
-            let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
             let tint = scale(self.form.tint, self.leaves.range(0.78, 1.15));
-            let corners = std::array::from_fn(|i| {
-                vertex(points[i], uv[i], normal, self.foliage_key, tint, 0.92)
-            });
-            self.mesh.pass_mut(true).push_quad(corners, false);
+            // Fold each spray gently down its midrib. Rounded crown normals
+            // prevent each card from reading as a uniformly lit flat rectangle.
+            let bend = scale(normal, size * 0.095);
+            let crown_normal = unit(add(radial, [0.0, 0.80, 0.0]));
+            let make = |p: Point, uv: [f32; 2], side: f32| {
+                let n = unit(add(crown_normal, scale(x, side * 0.22)));
+                vertex(p, uv, n, self.foliage_key, tint, 0.92).with_leaf_transmission()
+            };
+            let a = make(sub(sub(pos, dx), dy), [0.0, 0.0], -1.0);
+            let b = make(add(sub(pos, dy), bend), [0.5, 0.0], 0.0);
+            let c = make(add(add(pos, dy), bend), [0.5, 1.0], 0.0);
+            let d = make(add(sub(pos, dx), dy), [0.0, 1.0], -1.0);
+            let e = make(add(sub(pos, dy), dx), [1.0, 0.0], 1.0);
+            let f = make(add(add(pos, dx), dy), [1.0, 1.0], 1.0);
+            self.mesh.pass_mut(true).push_quad([a, b, c, d], false);
+            self.mesh.pass_mut(true).push_quad([b, e, f, c], false);
         }
     }
 }

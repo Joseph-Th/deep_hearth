@@ -134,7 +134,7 @@ pub(crate) fn build_shader_registry() -> ShaderRegistry {
                 ShaderDepthMode::Disabled,
                 ShaderColorTarget::Display,
             ),
-            ShaderWorkBudget::new(5, 0, 0, 0),
+            ShaderWorkBudget::new(15, 0, 0, 6),
         ),
         ShaderDefinition::new_compute(
             SHADER_BLOOM,

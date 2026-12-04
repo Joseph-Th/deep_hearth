@@ -13,7 +13,7 @@ fn built_in_work_budgets_capture_the_hot_path_limits() {
         (SHADER_WATER, ShaderWorkBudget::new(2, 1, 0, 0)),
         (SHADER_SMOKE, ShaderWorkBudget::new(1, 3, 0, 0)),
         (SHADER_SKY, ShaderWorkBudget::new(0, 3, 0, 0)),
-        (SHADER_POST_PROCESS, ShaderWorkBudget::new(5, 0, 0, 0)),
+        (SHADER_POST_PROCESS, ShaderWorkBudget::new(15, 0, 0, 6)),
         (SHADER_BLOOM, ShaderWorkBudget::new(4, 0, 0, 0)),
         (SHADER_SHADOW, ShaderWorkBudget::new(0, 0, 0, 0)),
         (SHADER_SHADOW_CUTOUT, ShaderWorkBudget::new(3, 0, 0, 0)),

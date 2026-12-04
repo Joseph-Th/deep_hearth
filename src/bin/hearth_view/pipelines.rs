@@ -1,7 +1,8 @@
 //! Bind-group layouts and render pipelines built from the baked shader set.
 
 use deep_hearth::content::{
-    SHADER_POST_PROCESS, SHADER_SHADOW, SHADER_SHADOW_CUTOUT, SHADER_SKY, SHADER_SURFACE,
+    SHADER_BLOOM, SHADER_POST_PROCESS, SHADER_SHADOW, SHADER_SHADOW_CUTOUT, SHADER_SKY,
+    SHADER_SURFACE,
 };
 use deep_hearth::meshing::{SURFACE_VERTEX_OFFSETS, SURFACE_VERTEX_STRIDE};
 use deep_hearth::shader::{BakedShaderSet, ShaderId, ShaderProgramKind};
@@ -17,6 +18,8 @@ pub struct Layouts {
     pub sky_frame: wgpu::BindGroupLayout,
     pub post_frame: wgpu::BindGroupLayout,
     pub post_textures: wgpu::BindGroupLayout,
+    pub bloom_frame: wgpu::BindGroupLayout,
+    pub bloom_textures: wgpu::BindGroupLayout,
 }
 
 pub struct Pipelines {
@@ -26,6 +29,7 @@ pub struct Pipelines {
     pub shadow_cutout: wgpu::RenderPipeline,
     pub sky: wgpu::RenderPipeline,
     pub post: wgpu::RenderPipeline,
+    pub bloom: wgpu::ComputePipeline,
 }
 
 fn entry(
@@ -150,6 +154,37 @@ impl Layouts {
                         2,
                         Stage::FRAGMENT,
                         wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    ),
+                    entry(3, Stage::FRAGMENT, texture(Sample::Depth, Dim::D2)),
+                ],
+            ),
+            bloom_frame: layout(
+                device,
+                "bloom frame",
+                &[entry(0, Stage::COMPUTE, uniform())],
+            ),
+            bloom_textures: layout(
+                device,
+                "bloom textures",
+                &[
+                    entry(
+                        0,
+                        Stage::COMPUTE,
+                        texture(Sample::Float { filterable: true }, Dim::D2),
+                    ),
+                    entry(
+                        1,
+                        Stage::COMPUTE,
+                        wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    ),
+                    entry(
+                        2,
+                        Stage::COMPUTE,
+                        wgpu::BindingType::StorageTexture {
+                            access: wgpu::StorageTextureAccess::WriteOnly,
+                            format: HDR_FORMAT,
+                            view_dimension: Dim::D2,
+                        },
                     ),
                 ],
             ),
@@ -289,6 +324,34 @@ fn pipeline_layout(
     })
 }
 
+fn bloom_pipeline(
+    device: &wgpu::Device,
+    shaders: &BakedShaderSet,
+    layouts: &Layouts,
+) -> Result<wgpu::ComputePipeline, String> {
+    let baked = shaders
+        .get_program(SHADER_BLOOM)
+        .ok_or("missing bloom shader")?;
+    let ShaderProgramKind::Compute { entry_point, .. } = baked.kind() else {
+        return Err("bloom must be compute".into());
+    };
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(baked.name()),
+        source: wgpu::ShaderSource::Wgsl(baked.source().into()),
+    });
+    let layout = pipeline_layout(device, &[&layouts.bloom_frame, &layouts.bloom_textures]);
+    Ok(
+        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("bloom"),
+            layout: Some(&layout),
+            module: &module,
+            entry_point: Some(entry_point.name()),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            cache: None,
+        }),
+    )
+}
+
 impl Pipelines {
     pub fn new(
         device: &wgpu::Device,
@@ -326,6 +389,7 @@ impl Pipelines {
             target: Some(HDR_FORMAT),
         };
         Ok(Self {
+            bloom: bloom_pipeline(device, shaders, layouts)?,
             surface_opaque: pipeline(
                 device,
                 surface_spec("surface opaque", Some(wgpu::Face::Back)),
