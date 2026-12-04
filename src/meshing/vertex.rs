@@ -156,6 +156,18 @@ impl SurfaceMesh {
             .collect()
     }
 
+    /// Appends a curved natural face with four shared corners, four shared edge
+    /// midpoints and one interior point. Each quadrant is independently triangulated.
+    pub(super) fn push_patch(&mut self, vertices: [SurfaceVertex; 9]) {
+        let base = u32::try_from(self.vertices.len())
+            .unwrap_or_else(|_| unreachable!("one bounded mesh cannot exceed u32 vertices"));
+        self.vertices.extend_from_slice(&vertices);
+        for [a, b, c, d] in [[0, 4, 8, 7], [4, 1, 5, 8], [8, 5, 2, 6], [7, 8, 6, 3]] {
+            self.indices
+                .extend([a, b, c, a, c, d].map(|index| base + index));
+        }
+    }
+
     /// Appends one counter-clockwise quad. `split_odd` triangulates across corners 1 and 3,
     /// which keeps anisotropic corner occlusion from creasing along the wrong diagonal.
     pub(super) fn push_quad(&mut self, corners: [SurfaceVertex; 4], split_odd: bool) {

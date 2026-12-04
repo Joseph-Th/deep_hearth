@@ -34,12 +34,16 @@ Inspect the captured image when changing rendered output. The optional viewer
 uses a free camera over a generated world; it does not advance gameplay.
 Its seed and optional `--habitat damp-grove|mixed-woodland|dry-scrub` select a real starting
 district through the world owner's `generate_natural_world_start`. Natural soil and bedrock
-use bounded shared-lattice corner displacement and continuous volumetric materials. Eight
-filtered noise fields describe earth clods, moss, mineral masses, fractures and fine surface
-relief without repeating a small terrain texture. Shared normals and soil fractions keep the
-soil/rock transition continuous. Collision and mining still use authoritative voxel cells. The initial eye
-height comes from the authored player locomotion definition; terrain and tree culling bounds
-enclose the actual opaque and cutout mesh vertices. Text play remains the gameplay interface.
+use bounded solid/air crossing centroids, shared curved edge patches and continuous volumetric
+materials. Shared corner illumination, normals and soil fractions keep adjacent terrain faces
+continuous; edges against authored nonterrain blocks stay straight. Eight filtered noise fields
+describe earth clods, moss, mineral masses, fractures and fine surface relief without repeating
+a small terrain texture. Living trees use species-dependent tapered trunks, branches, buttresses
+and irregularly oriented leaf sprays with transparent margins. Separate deterministic wood and
+foliage streams keep the branching stable across seasons at the same growth stage. Collision,
+mining and canopy shade still use the authoritative world. The initial eye height comes from
+the authored player locomotion definition; terrain and tree culling bounds enclose the actual
+opaque and cutout mesh vertices. Text play remains the gameplay interface.
 
 Keep generated screenshots under ignored `target/`; public captures belong on the
 [Deep Hearth website](https://ingenivel.com/games/deep-hearth/), not in this repository.

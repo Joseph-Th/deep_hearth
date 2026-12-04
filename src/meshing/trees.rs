@@ -1,36 +1,53 @@
-//! Living-tree presentation: physical trunks plus seasonal, species-shaped crowns.
-//!
-//! Crowns are visual only. The world owns trunk collision and canopy shade; this module derives a
-//! deterministic leaf volume from each tree's species, current canopy radius and seed origin.
+//! Deterministic living-tree presentation: tapered wood and open, species-shaped leaf sprays.
+//! Collision, growth and canopy shade remain owned by the authoritative world.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::f32::consts::TAU;
 
 use crate::core::time::{Season, SimulationTick};
-use crate::spatial::VoxelCoord;
-use crate::texture::BakedBlockAppearance;
+use crate::spatial::{CubeFace, VoxelCoord};
 use crate::world::{ChunkCoord, TreeRecord, TreeSpecies, WorldState};
 
 use super::SectionMesher;
-use super::quad::{CornerShade, FaceAxes, Quad};
-use super::vertex::{SectionMesh, SurfaceMesh};
+use super::vertex::{SectionMesh, SurfaceVertex};
 
-const NEUTRAL_TINT: [f32; 4] = [1.0; 4];
+type Point = [f32; 3];
 const HALF_CHUNK: i64 = 8;
+const GOLDEN_ANGLE: f32 = 2.399_963_1;
 
-/// Linear crown tint per species: conifers are darker and bluer, birch and willow paler.
-const fn species_tint(species: TreeSpecies) -> [f32; 3] {
-    match species {
-        TreeSpecies::Alder => [0.80, 0.95, 0.75],
-        TreeSpecies::Willow => [0.95, 1.05, 0.70],
-        TreeSpecies::Oak => [0.78, 0.90, 0.68],
-        TreeSpecies::Birch => [1.00, 1.08, 0.72],
-        TreeSpecies::Pinyon => [0.55, 0.75, 0.62],
-        TreeSpecies::Juniper => [0.60, 0.78, 0.70],
-        TreeSpecies::Pioneer => [0.95, 1.05, 0.72],
-    }
+fn add(a: Point, b: Point) -> Point {
+    std::array::from_fn(|i| a[i] + b[i])
 }
-
-const AUTUMN_TINT: [f32; 3] = [1.25, 0.82, 0.42];
+fn sub(a: Point, b: Point) -> Point {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+fn scale(a: Point, k: f32) -> Point {
+    a.map(|v| v * k)
+}
+fn cross(a: Point, b: Point) -> Point {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn unit(a: Point) -> Point {
+    scale(
+        a,
+        1.0 / a.iter().map(|v| v * v).sum::<f32>().sqrt().max(0.0001),
+    )
+}
+fn mix(a: Point, b: Point, t: f32) -> Point {
+    add(scale(a, 1.0 - t), scale(b, t))
+}
+fn axes(direction: Point) -> (Point, Point) {
+    let reference = if direction[1].abs() < 0.9 {
+        [0.0, 1.0, 0.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let u = unit(cross(reference, direction));
+    (u, cross(direction, u))
+}
 
 fn mix64(mut value: u64) -> u64 {
     value ^= value >> 30;
@@ -40,126 +57,274 @@ fn mix64(mut value: u64) -> u64 {
     value ^ (value >> 31)
 }
 
-fn cell_hash(seed: u64, cell: VoxelCoord) -> u64 {
-    mix64(
-        seed ^ (cell.x() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            ^ (cell.y() as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
-            ^ (cell.z() as u64).wrapping_mul(0x1656_67B1_9E37_79F9),
-    )
+/// Local random stream; independent of traversal order and render origin.
+struct Variation(u64);
+impl Variation {
+    fn next(&mut self) -> f32 {
+        self.0 = mix64(self.0.wrapping_add(0x9e37_79b9_7f4a_7c15));
+        (self.0 >> 40) as f32 / 16_777_216.0
+    }
+    fn range(&mut self, lo: f32, hi: f32) -> f32 {
+        lo + (hi - lo) * self.next()
+    }
+    fn direction(&mut self) -> Point {
+        let y = self.range(-1.0, 1.0);
+        let angle = self.range(0.0, TAU);
+        let radius = (1.0 - y * y).sqrt();
+        [angle.cos() * radius, y, angle.sin() * radius]
+    }
 }
 
 struct TreeForm {
-    root: VoxelCoord,
-    radius: i64,
-    conifer: bool,
+    species: TreeSpecies,
+    height: f32,
+    spread: f32,
+    girth: f32,
+    tint: Point,
     seed: u64,
-    tint: [f32; 4],
+    bark: Point,
 }
 
 impl TreeForm {
     fn new(tree: TreeRecord, at: SimulationTick, season: Season) -> Self {
-        let species = tree.species();
         let origin = tree.origin_root();
         let seed =
-            mix64((origin.x() as u64).wrapping_mul(0xD1B5_4A32_D192_ED03) ^ (origin.z() as u64));
-        let base = if season == Season::Autumn && !species.evergreen() {
-            AUTUMN_TINT
-        } else {
-            species_tint(species)
+            mix64((origin.x() as u64).wrapping_mul(0xd1b5_4a32_d192_ed03) ^ (origin.z() as u64));
+        let species = tree.species();
+        let radius = f32::from(tree.canopy_radius_voxels(at));
+        let (height, spread, girth, tint, bark) = match species {
+            TreeSpecies::Alder => (1.12, 0.98, 0.93, [0.83, 0.90, 0.72], [0.91, 0.87, 0.82]),
+            TreeSpecies::Willow => (0.89, 1.14, 0.87, [0.92, 0.97, 0.70], [0.90, 0.84, 0.72]),
+            TreeSpecies::Oak => (0.98, 1.12, 1.28, [0.81, 0.86, 0.65], [0.89, 0.78, 0.63]),
+            TreeSpecies::Birch => (1.25, 0.73, 0.68, [0.97, 1.00, 0.78], [1.70, 1.65, 1.44]),
+            TreeSpecies::Pinyon => (1.08, 0.90, 1.02, [0.64, 0.78, 0.66], [0.95, 0.79, 0.62]),
+            TreeSpecies::Juniper => (0.83, 0.87, 0.87, [0.67, 0.83, 0.76], [1.03, 0.84, 0.69]),
+            TreeSpecies::Pioneer => (1.0, 0.88, 0.75, [0.93, 0.98, 0.76], [0.92, 0.85, 0.76]),
         };
-        // A few percent of per-tree variation keeps a stand from reading as one repeated asset.
-        let jitter = 0.94 + (seed % 13) as f32 * 0.01;
-        Self {
-            root: tree.root(),
-            radius: i64::from(tree.canopy_radius_voxels(at)),
-            conifer: species.evergreen(),
-            seed,
-            tint: [base[0] * jitter, base[1] * jitter, base[2] * jitter, 1.0],
-        }
-    }
-
-    /// Physical trunks occupy two cells; older trees show more bole beneath the crown.
-    fn trunk_height(&self) -> i64 {
-        2 + self.radius
-    }
-
-    fn trunk_cells(&self, out: &mut BTreeSet<VoxelCoord>) {
-        for dy in 0..self.trunk_height() {
-            if let Some(cell) = self.at(0, dy, 0) {
-                out.insert(cell);
-            }
-        }
-    }
-
-    fn at(&self, dx: i64, dy: i64, dz: i64) -> Option<VoxelCoord> {
-        offset(self.root, [dx, dy, dz])
-    }
-
-    fn crown_cells(&self, out: &mut BTreeMap<VoxelCoord, [f32; 4]>) {
-        if self.radius == 0 {
-            if let Some(cell) = self.at(0, self.trunk_height(), 0) {
-                out.entry(cell).or_insert(self.tint);
-            }
-        } else if self.conifer {
-            self.conifer_crown(out);
+        let mut rng = Variation(seed);
+        let tint = if season == Season::Autumn && !species.evergreen() {
+            [1.30, 0.72, 0.33]
         } else {
-            self.broadleaf_crown(out);
-        }
-    }
-
-    /// Ellipsoid crown around the top of the bole, with a ragged hashed rim.
-    fn broadleaf_crown(&self, out: &mut BTreeMap<VoxelCoord, [f32; 4]>) {
-        let horizontal = self.radius as f32 + 0.5;
-        let vertical = self.radius as f32 * 0.7 + 0.8;
-        let center_y = self.trunk_height() - 1;
-        let reach = vertical.ceil() as i64;
-        for dy in -reach..=reach {
-            for dz in -self.radius..=self.radius {
-                for dx in -self.radius..=self.radius {
-                    let extent = ((dx * dx + dz * dz) as f32) / (horizontal * horizontal)
-                        + ((dy * dy) as f32) / (vertical * vertical);
-                    let Some(cell) = self.at(dx, center_y + dy, dz) else {
-                        continue;
-                    };
-                    let ragged = extent > 0.55 && cell_hash(self.seed, cell).is_multiple_of(4);
-                    if extent <= 1.0 && !ragged {
-                        out.entry(cell).or_insert(self.tint);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Stacked tiers narrowing to a single leader cell.
-    fn conifer_crown(&self, out: &mut BTreeMap<VoxelCoord, [f32; 4]>) {
-        let height = self.trunk_height();
-        for dy in 1..=height {
-            let taper = 1.0 - (dy - 1) as f32 / height as f32;
-            let tier = (self.radius as f32 * taper + 0.35).round() as i64;
-            for dz in -tier..=tier {
-                for dx in -tier..=tier {
-                    let Some(cell) = self.at(dx, dy, dz) else {
-                        continue;
-                    };
-                    let corner = dx.abs() == tier && dz.abs() == tier && tier > 0;
-                    if !corner || cell_hash(self.seed, cell).is_multiple_of(3) {
-                        out.entry(cell).or_insert(self.tint);
-                    }
-                }
-            }
-        }
-        if let Some(cell) = self.at(0, height + 1, 0) {
-            out.entry(cell).or_insert(self.tint);
+            tint
+        };
+        Self {
+            species,
+            height: (2.4 + radius * 1.15) * height * rng.range(0.88, 1.14),
+            spread: (0.65 + radius * 0.83) * spread * rng.range(0.9, 1.12),
+            girth: (0.085 + radius * 0.077) * girth,
+            tint: scale(tint, rng.range(0.86, 1.08)),
+            seed,
+            bark,
         }
     }
 }
 
-fn offset(cell: VoxelCoord, [dx, dy, dz]: [i64; 3]) -> Option<VoxelCoord> {
-    Some(VoxelCoord::new(
-        cell.x().checked_add(dx)?,
-        cell.y().checked_add(dy)?,
-        cell.z().checked_add(dz)?,
-    ))
+struct TreeMesh<'a> {
+    mesh: &'a mut SectionMesh,
+    bark_key: u32,
+    foliage_key: u32,
+    form: TreeForm,
+    rng: Variation,
+    leaves: Variation,
+    base: Point,
+    leafed: bool,
+}
+
+impl TreeMesh<'_> {
+    fn grow(&mut self) {
+        let form = &self.form;
+        let height = form.height;
+        let spread = form.spread;
+        let girth = form.girth;
+        let angle = self.rng.range(0.0, TAU);
+        let lean = [
+            angle.cos() * spread * 0.19,
+            0.0,
+            angle.sin() * spread * 0.19,
+        ];
+        let base = add(self.base, [0.0, -0.34, 0.0]);
+        let middle = add(add(self.base, scale(lean, 0.34)), [0.0, height * 0.47, 0.0]);
+        let top = add(add(self.base, lean), [0.0, height, 0.0]);
+        self.wood(base, middle, girth * 1.25, girth * 0.70);
+        self.wood(middle, top, girth * 0.70, girth * 0.11);
+        // Buttresses ground the bole without adding collidable root geometry.
+        for i in 0..4 {
+            let a = angle + i as f32 * TAU / 4.0 + self.rng.range(-0.32, 0.32);
+            let foot = add(
+                self.base,
+                [a.cos() * girth * 2.6, -0.19, a.sin() * girth * 2.6],
+            );
+            self.wood(
+                add(self.base, [0.0, girth * 1.6, 0.0]),
+                foot,
+                girth * 0.55,
+                girth * 0.12,
+            );
+        }
+        let evergreen = self.form.species.evergreen();
+        let branches = (7.0 + spread * 3.3) as usize;
+        for i in 0..branches {
+            let t = (i as f32 + self.rng.range(0.15, 0.85)) / branches as f32;
+            let a = angle + i as f32 * GOLDEN_ANGLE + self.rng.range(-0.28, 0.28);
+            let y = if evergreen {
+                0.29 + t * 0.64
+            } else {
+                0.43 + t * 0.42
+            };
+            let start = if y < 0.47 {
+                mix(base, middle, y / 0.47)
+            } else {
+                mix(middle, top, (y - 0.47) / 0.53)
+            };
+            self.grow_branch(t, a, start);
+        }
+        if self.leafed {
+            self.spray(top, 0.45 + spread * 0.20, evergreen);
+        }
+    }
+
+    fn grow_branch(&mut self, t: f32, a: f32, start: Point) {
+        let evergreen = self.form.species.evergreen();
+        let spread = self.form.spread;
+        let height = self.form.height;
+        let girth = self.form.girth;
+        let profile = if evergreen {
+            if self.form.species == TreeSpecies::Juniper {
+                (1.0 - t * 0.70).sqrt()
+            } else {
+                1.0 - t * 0.80
+            }
+        } else {
+            (1.0 - (t * 1.5 - 0.55).powi(2)).max(0.25).sqrt()
+        };
+        let reach = spread * profile * self.rng.range(0.72, 1.08);
+        let lift = if self.form.species == TreeSpecies::Willow {
+            -0.13
+        } else if evergreen {
+            0.06
+        } else {
+            0.29
+        };
+        let end = add(
+            start,
+            [
+                a.cos() * reach,
+                reach * lift + height * 0.065,
+                a.sin() * reach,
+            ],
+        );
+        let bend = add(mix(start, end, 0.55), [0.0, reach * 0.12, 0.0]);
+        let thickness = girth * (0.32 - t * 0.18);
+        self.wood(start, bend, thickness, thickness * 0.58);
+        self.wood(bend, end, thickness * 0.58, thickness * 0.10);
+        for j in 0..3 {
+            let u = 0.42 + j as f32 * 0.26;
+            let fork = mix(bend, end, u);
+            let side = if j % 2 == 0 { 1.0 } else { -1.0 };
+            let twig_angle = a + side * self.rng.range(0.55, 1.20);
+            let twig_length = reach * self.rng.range(0.22, 0.42);
+            let twig = add(
+                fork,
+                [
+                    twig_angle.cos() * twig_length,
+                    twig_length * self.rng.range(0.10, 0.55),
+                    twig_angle.sin() * twig_length,
+                ],
+            );
+            self.wood(fork, twig, thickness * 0.30, thickness * 0.055);
+            if self.leafed {
+                let size = (0.39 + spread * 0.18) * self.leaves.range(0.8, 1.18);
+                self.spray(twig, size, evergreen);
+            }
+        }
+        if self.leafed {
+            let size = (0.44 + spread * 0.25) * self.leaves.range(0.85, 1.12);
+            self.spray(end, size, evergreen);
+        }
+    }
+
+    fn wood(&mut self, a: Point, b: Point, r0: f32, r1: f32) {
+        let direction = unit(sub(b, a));
+        let (u, v) = axes(direction);
+        let key = self.bark_key;
+        let tint = self.form.bark;
+        let length = sub(b, a).iter().map(|x| x * x).sum::<f32>().sqrt();
+        let ring = |i: usize| {
+            let theta = i as f32 * TAU / 7.0;
+            add(scale(u, theta.cos()), scale(v, theta.sin()))
+        };
+        for i in 0..7 {
+            let n = ring(i);
+            let m = ring(i + 1);
+            let uv0 = i as f32 / 7.0;
+            let uv1 = (i + 1) as f32 / 7.0;
+            let points = [
+                add(a, scale(n, r0)),
+                add(a, scale(m, r0)),
+                add(b, scale(m, r1)),
+                add(b, scale(n, r1)),
+            ];
+            let normals = [n, m, m, n];
+            let uv = [
+                [uv0, 0.0],
+                [uv1, 0.0],
+                [uv1, length * 1.25],
+                [uv0, length * 1.25],
+            ];
+            let corners =
+                std::array::from_fn(|j| vertex(points[j], uv[j], normals[j], key, tint, 0.95));
+            self.mesh.pass_mut(false).push_quad(corners, false);
+        }
+    }
+
+    /// Several small, rotated leaf sprays create an open three-dimensional crown;
+    /// no planar shell or axis-aligned leaf cube encloses the canopy.
+    fn spray(&mut self, center: Point, size: f32, evergreen: bool) {
+        for _ in 0..8 {
+            let radial = self.leaves.direction();
+            let pos = add(center, scale(radial, size * self.leaves.range(0.06, 0.62)));
+            let normal = unit(add(radial, [0.0, 0.65, 0.0]));
+            let (u, v) = axes(normal);
+            let theta = self.leaves.range(0.0, TAU);
+            let x = add(scale(u, theta.cos()), scale(v, theta.sin()));
+            let y = cross(normal, x);
+            let half_x = size * self.leaves.range(0.36, 0.60);
+            let half_y = size * self.leaves.range(0.36, 0.62) * if evergreen { 1.20 } else { 1.0 };
+            let dx = scale(x, half_x);
+            let dy = scale(y, half_y);
+            let points = [
+                sub(sub(pos, dx), dy),
+                add(sub(pos, dy), dx),
+                add(add(pos, dx), dy),
+                add(sub(pos, dx), dy),
+            ];
+            let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+            let tint = scale(self.form.tint, self.leaves.range(0.78, 1.15));
+            let corners = std::array::from_fn(|i| {
+                vertex(points[i], uv[i], normal, self.foliage_key, tint, 0.92)
+            });
+            self.mesh.pass_mut(true).push_quad(corners, false);
+        }
+    }
+}
+
+fn vertex(
+    position: Point,
+    uv: [f32; 2],
+    normal: Point,
+    key: u32,
+    tint: Point,
+    ao: f32,
+) -> SurfaceVertex {
+    SurfaceVertex::new(
+        position,
+        uv,
+        [1.0, 0.0],
+        normal,
+        ao,
+        key,
+        [tint[0], tint[1], tint[2], 1.0],
+    )
 }
 
 pub(super) fn mesh_chunk_trees(
@@ -180,79 +345,34 @@ pub(super) fn mesh_chunk_trees(
     };
     let season = mesher.calendar.date_at(at).season();
     let center = VoxelCoord::new(min_x + HALF_CHUNK, 0, min_z + HALF_CHUNK);
-    let mut trunks = BTreeSet::new();
-    let mut crowns = BTreeMap::new();
     for tree in world
         .trees_near_horizontal(center, HALF_CHUNK)
         .filter(|tree| ChunkCoord::containing(tree.root()) == chunk)
     {
+        let root = tree.root();
+        // Opaque terrain hides buried wood in the depth pass; a buried root
+        // must not remove an otherwise visible upper crown.
+        let relative = |value: i64, origin: i64| (i128::from(value) - i128::from(origin)) as f32;
+        let base = [
+            relative(root.x(), origin.x()) + 0.5,
+            relative(root.y(), origin.y()),
+            relative(root.z(), origin.z()) + 0.5,
+        ];
         let form = TreeForm::new(*tree, at, season);
-        form.trunk_cells(&mut trunks);
-        // Deciduous crowns are bare in winter, matching their lost canopy shade.
-        if form.conifer || season != Season::Winter {
-            form.crown_cells(&mut crowns);
+        let leafed = form.species.evergreen() || season != Season::Winter;
+        let rng = Variation(form.seed);
+        let leaves = Variation(mix64(form.seed ^ 0x9e37_79b9_7f4a_7c15));
+        TreeMesh {
+            mesh: &mut mesh,
+            bark_key: trunk.texture(CubeFace::East).gpu_key(),
+            foliage_key: foliage.texture(CubeFace::East).gpu_key(),
+            form,
+            rng,
+            leaves,
+            base,
+            leafed,
         }
-    }
-    let terrain_opaque = |cell: VoxelCoord| {
-        world
-            .block_at(cell)
-            .is_some_and(|state| mesher.looks.is_opaque(state))
-    };
-    trunks.retain(|cell| !terrain_opaque(*cell));
-    crowns.retain(|cell, _| !trunks.contains(cell) && !terrain_opaque(*cell));
-    for &cell in &trunks {
-        emit_cube(
-            mesh.pass_mut(false),
-            trunk,
-            cell,
-            NEUTRAL_TINT,
-            origin,
-            |neighbor| trunks.contains(&neighbor) || terrain_opaque(neighbor),
-        );
-    }
-    for (&cell, &tint) in &crowns {
-        emit_cube(
-            mesh.pass_mut(true),
-            foliage,
-            cell,
-            tint,
-            origin,
-            |neighbor| {
-                crowns.contains_key(&neighbor)
-                    || trunks.contains(&neighbor)
-                    || terrain_opaque(neighbor)
-            },
-        );
+        .grow();
     }
     mesh
-}
-
-fn emit_cube(
-    mesh: &mut SurfaceMesh,
-    appearance: BakedBlockAppearance,
-    cell: VoxelCoord,
-    tint: [f32; 4],
-    origin: VoxelCoord,
-    hidden: impl Fn(VoxelCoord) -> bool,
-) {
-    let local = [
-        (i128::from(cell.x()) - i128::from(origin.x())) as f64,
-        (i128::from(cell.y()) - i128::from(origin.y())) as f64,
-        (i128::from(cell.z()) - i128::from(origin.z())) as f64,
-    ];
-    for axes in FaceAxes::ALL {
-        if offset(cell, axes.normal()).is_some_and(&hidden) {
-            continue;
-        }
-        Quad {
-            axes,
-            cell: local,
-            width: 1,
-            height: 1,
-            texture_key: appearance.texture(axes.face).gpu_key(),
-            shade: CornerShade::OPEN_SKY,
-            tint,
-        }
-        .emit(mesh);
-    }
 }

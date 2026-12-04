@@ -2,9 +2,10 @@
 //!
 //! Meshing derives surface-shader geometry from authoritative generated terrain and living trees.
 //! It owns no state: an adapter remeshes a section after the world revision that changed it.
-//! Faces between opaque cells are culled. Natural soil and stone use shared deformed corners
-//! and irregular material coordinates; other uniformly shaded coplanar faces merge greedily.
-//! Every corner carries ambient occlusion plus a bounded presentation skylight sample.
+//! Faces between opaque cells are culled. Natural soil and stone use shared contour corners,
+//! curved edge patches and continuous material inputs; other uniformly shaded coplanar faces merge
+//! greedily. Trees use tapered branches and rotated leaf sprays. Every surface carries ambient
+//! occlusion plus a bounded presentation skylight sample.
 
 mod quad;
 mod section;

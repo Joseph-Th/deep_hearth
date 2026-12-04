@@ -121,15 +121,15 @@ impl Scene {
             let (min, max) = mesh_bounds(&mesh)?;
             Some(Placed { min, max, mesh })
         });
-        let quads: usize = self
+        let triangles: usize = self
             .terrain
             .iter()
             .map(|placed| {
-                (placed.mesh.opaque().vertices().len() + placed.mesh.cutout().vertices().len()) / 4
+                (placed.mesh.opaque().indices().len() + placed.mesh.cutout().indices().len()) / 3
             })
             .sum();
         eprintln!(
-            "meshed {} sections into {} visible ({quads} quads) in {:.2?}",
+            "meshed {} sections into {} visible ({triangles} triangles) in {:.2?}",
             jobs.len(),
             self.terrain.len(),
             started.elapsed()

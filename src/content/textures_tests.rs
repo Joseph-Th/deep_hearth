@@ -63,6 +63,33 @@ fn built_in_tiles_have_palette_detail_without_rgba_duplication() {
             "texture {} lacks authored shade detail",
             texture.value()
         );
+        if texture == TEXTURE_FOLIAGE {
+            // A leaf spray is a bounded silhouette, not a seamless surface tile.
+            let texels = definition.texels();
+            let covered = texels
+                .iter()
+                .filter(|t| t.palette_slot().value() != 0)
+                .count();
+            assert!(
+                (TEXTURE_SIDE * TEXTURE_SIDE / 5..TEXTURE_SIDE * TEXTURE_SIDE * 3 / 4)
+                    .contains(&covered)
+            );
+            for i in 0..TEXTURE_SIDE {
+                for index in [
+                    i,
+                    (TEXTURE_SIDE - 1) * TEXTURE_SIDE + i,
+                    i * TEXTURE_SIDE,
+                    i * TEXTURE_SIDE + TEXTURE_SIDE - 1,
+                ] {
+                    assert_eq!(
+                        texels[index].palette_slot().value(),
+                        0,
+                        "leaf spray perimeter must be transparent"
+                    );
+                }
+            }
+            continue;
+        }
         for region_y in 0..4 {
             for region_x in 0..4 {
                 let mut local_detail = BTreeSet::new();

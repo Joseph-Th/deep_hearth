@@ -82,12 +82,30 @@ fn exposed_faces(registries: &Registries, state: &AppState, chunk: ChunkCoord, y
     faces
 }
 
+/// The first four vertices retain each source face's lattice corners;
+/// a natural patch then adds four edge midpoints and a center.
+fn source_faces(mesh: &SurfaceMesh) -> impl Iterator<Item = &[SurfaceVertex]> {
+    let mut remaining = mesh.vertices();
+    std::iter::from_fn(move || {
+        let first = remaining.first()?;
+        let count = if first.texture_key() != first.secondary_texture_key() {
+            9
+        } else {
+            4
+        };
+        let (face, rest) = remaining.split_at(count);
+        remaining = rest;
+        Some(face)
+    })
+}
+
+fn source_quads(mesh: &SurfaceMesh) -> impl Iterator<Item = &[SurfaceVertex; 4]> {
+    source_faces(mesh).map(|face| face[..4].try_into().unwrap())
+}
+
 /// Lattice-face area before the bounded presentation displacement.
 fn covered_area(mesh: &SurfaceMesh) -> f32 {
-    mesh.vertices()
-        .as_chunks::<4>()
-        .0
-        .iter()
+    source_quads(mesh)
         .map(|quad| {
             let [a, b, _, d] = quad.map(|v| v.position().map(f32::round));
             let edge = |p: [f32; 3], q: [f32; 3]| {
@@ -121,6 +139,8 @@ fn natural_terrain_shares_shape_and_material_across_chunk_seams() {
         .gpu_key();
     let mut corners =
         std::collections::BTreeMap::<[i32; 3], (usize, [f32; 3], [f32; 2], f32)>::new();
+    let mut edges = std::collections::BTreeMap::new();
+    let mut shared_edges = 0;
     let mut shared = 0;
     let mut blended = 0;
     for (side, chunk) in [ChunkCoord::new(0, 0), ChunkCoord::new(1, 0)]
@@ -134,11 +154,40 @@ fn natural_terrain_shares_shape_and_material_across_chunk_seams() {
                 mesh.opaque().vertices().len(),
                 rebased.opaque().vertices().len()
             );
-            for (vertex, shifted) in mesh
-                .opaque()
-                .vertices()
-                .iter()
-                .zip(rebased.opaque().vertices())
+            for face in source_faces(mesh.opaque()).filter(|face| face.len() == 9) {
+                for i in 0..4 {
+                    let a = face[i].position().map(|v| v.round() as i32);
+                    let b = face[(i + 1) % 4].position().map(|v| v.round() as i32);
+                    if a[0] != SECTION_SIDE as i32 || b[0] != SECTION_SIDE as i32 {
+                        continue;
+                    }
+                    let key = if a < b { [a, b] } else { [b, a] };
+                    let mid = face[4 + i];
+                    if let Some(&(other_side, position, uv, light, ao)) = edges.get(&key) {
+                        assert_eq!(mid.position(), position);
+                        assert_eq!(mid.uv(), uv);
+                        assert_eq!(mid.light(), light);
+                        assert_eq!(mid.ambient_occlusion(), ao);
+                        if side != other_side {
+                            shared_edges += 1;
+                        }
+                    } else {
+                        edges.insert(
+                            key,
+                            (
+                                side,
+                                mid.position(),
+                                mid.uv(),
+                                mid.light(),
+                                mid.ambient_occlusion(),
+                            ),
+                        );
+                    }
+                }
+            }
+            for (vertex, shifted) in source_quads(mesh.opaque())
+                .flatten()
+                .zip(source_quads(rebased.opaque()).flatten())
             {
                 let key = vertex.texture_key();
                 if key != soil_key && key != rock_key {
@@ -167,6 +216,8 @@ fn natural_terrain_shares_shape_and_material_across_chunk_seams() {
                     blended += 1;
                 }
                 let pos = vertex.position();
+                // Edge and center vertices are checked separately below; only
+                // the source corners round back to their original lattice point.
                 let corner = pos.map(|v| v.round() as i32);
                 if corner[0] != SECTION_SIDE as i32 {
                     continue;
@@ -185,6 +236,10 @@ fn natural_terrain_shares_shape_and_material_across_chunk_seams() {
             }
         }
     }
+    assert!(
+        shared_edges > 0,
+        "curved edge samples must coincide across section boundaries"
+    );
     assert!(
         shared > 0,
         "both chunks must contribute shared terrain corners"
@@ -283,7 +338,18 @@ fn meshing_is_deterministic_and_encodes_the_surface_vertex_contract() {
             opaque.vertices().len() * SURFACE_VERTEX_STRIDE
         );
         assert_eq!(opaque.index_bytes().len(), opaque.indices().len() * 4);
-        assert_eq!(opaque.indices().len() * 4, opaque.vertices().len() * 6);
+        assert_eq!(
+            opaque.indices().len(),
+            source_faces(opaque)
+                .map(|face| if face.len() == 9 { 24 } else { 6 })
+                .sum::<usize>()
+        );
+        assert!(
+            opaque
+                .indices()
+                .iter()
+                .all(|&index| (index as usize) < opaque.vertices().len())
+        );
         if let Some(vertex) = opaque.vertices().first() {
             let bytes = opaque.vertex_bytes();
             let key_offset = SURFACE_VERTEX_OFFSETS[3];
@@ -357,12 +423,7 @@ fn soil_cover_controls_tree_generation_and_rendered_ground() {
             floor.y().div_euclid(SECTION_SIDE as i64),
             floor,
         );
-        let surface = mesh
-            .opaque()
-            .vertices()
-            .as_chunks::<4>()
-            .0
-            .iter()
+        let surface = source_quads(mesh.opaque())
             .find(|quad| {
                 upward_lattice_face(quad)
                     && quad.iter().all(|v| v.position()[1].round() == 1.0)
@@ -404,11 +465,7 @@ fn a_roof_shades_the_ground_beneath_it_while_open_ground_stays_sky_lit() {
             section,
             VoxelCoord::new(0, 0, 0),
         );
-        mesh.opaque()
-            .vertices()
-            .as_chunks::<4>()
-            .0
-            .iter()
+        source_quads(mesh.opaque())
             .find(|quad| {
                 let covers = |axis: usize, value: i64| {
                     let low = quad
@@ -499,6 +556,24 @@ fn trees_show_solid_trunks_and_seasonal_cutout_crowns() {
         origin,
     );
     assert!(!summer.opaque().is_empty(), "trunks are opaque geometry");
+    assert!(
+        summer.opaque().vertices().iter().any(|v| v
+            .normal()
+            .iter()
+            .filter(|n| n.abs() > 0.15)
+            .count()
+            >= 2),
+        "wood must include non-axis-aligned branch surfaces"
+    );
+    assert!(
+        summer.cutout().vertices().iter().any(|v| v
+            .normal()
+            .iter()
+            .filter(|n| n.abs() > 0.15)
+            .count()
+            >= 2),
+        "leaf sprays must be oriented in three dimensions"
+    );
     assert!(
         !summer.cutout().is_empty(),
         "summer crowns are alpha-tested foliage"

@@ -73,6 +73,7 @@ impl<'a> TerrainSurface<'a> {
             tint,
             normal,
             secondary_weight,
+            shade: Some(corner.shade()),
         }
     }
 
@@ -90,20 +91,26 @@ impl<'a> TerrainSurface<'a> {
 /// Authored structures and ore faces remain exact and pin adjoining terrain.
 struct TerrainCorner {
     solid: u8,
+    occupied: u8,
     natural: u8,
     soil: u8,
     direction: [f64; 3],
     pinned: bool,
+    open_sky: u16,
+    open_cells: u8,
 }
 
 impl TerrainCorner {
     fn gather(volume: &PaddedVolume, corner: [i64; 3]) -> Self {
         let mut result = Self {
             solid: 0,
+            occupied: 0,
             natural: 0,
             soil: 0,
             direction: [0.0; 3],
             pinned: false,
+            open_sky: 0,
+            open_cells: 0,
         };
         for x in [-1, 0] {
             for y in [-1, 0] {
@@ -112,6 +119,9 @@ impl TerrainCorner {
                     let cell = std::array::from_fn(|i| corner[i] + offset[i]);
                     if volume.is_opaque(cell) {
                         result.add(volume.state(cell), offset);
+                    } else {
+                        result.open_sky += u16::from(volume.sky(cell));
+                        result.open_cells += 1;
                     }
                 }
             }
@@ -121,6 +131,8 @@ impl TerrainCorner {
 
     fn add(&mut self, state: BlockStateId, offset: [i64; 3]) {
         self.solid += 1;
+        let bit = ((offset[0] + 1) * 4 + (offset[1] + 1) * 2 + offset[2] + 1) as u32;
+        self.occupied |= 1 << bit;
         match TerrainMaterial::of(state) {
             Some(material) => {
                 self.natural += 1;
@@ -137,6 +149,14 @@ impl TerrainCorner {
         f32::from(self.soil) / f32::from(self.natural.max(1))
     }
 
+    // A shared corner has one illumination, regardless of which face reaches it.
+    // Convex shoulders retain light; enclosed corners keep their contact shading.
+    fn shade(&self) -> [f32; 2] {
+        let sky = f32::from(self.open_sky) / (15.0 * f32::from(self.open_cells.max(1)));
+        let ao = 1.0 - f32::from(self.solid.saturating_sub(4)) * 0.085;
+        [sky, ao]
+    }
+
     fn normal(&self) -> Option<[f32; 3]> {
         let length = self.direction.iter().map(|v| v * v).sum::<f64>().sqrt();
         (!self.pinned && length > 0.0).then(|| self.direction.map(|v| (-v / length) as f32))
@@ -146,15 +166,36 @@ impl TerrainCorner {
         if self.pinned {
             return [0.0; 3];
         }
-        let round = match self.solid {
-            1..=3 => 0.42 / f64::from(self.solid),
-            5..=7 => -0.42 / f64::from(8 - self.solid),
-            _ => 0.0,
-        };
-        let rough = f64::from(variation) * (0.07 - 0.035 * f64::from(self.soil_fraction()));
+        // Locate the shared contour at the centroid of the local solid/air
+        // crossings, not at the corner of a cube. This also handles nonplanar
+        // four-cell neighborhoods where occupancy-count rounding did nothing.
+        let mut contour = [0.0; 3];
+        let mut crossings = 0;
+        for axis in 0..3 {
+            let step = 1 << (2 - axis);
+            for cell in 0..8 {
+                if cell & step != 0
+                    || (self.occupied >> cell ^ self.occupied >> (cell | step)) & 1 == 0
+                {
+                    continue;
+                }
+                crossings += 1;
+                for (tangent, component) in contour.iter_mut().enumerate() {
+                    if tangent != axis {
+                        *component += if cell & (1 << (2 - tangent)) == 0 {
+                            -0.5
+                        } else {
+                            0.5
+                        };
+                    }
+                }
+            }
+        }
+        let round = if self.solid <= 3 { 1.18 } else { 1.04 } / f64::from(crossings.max(1));
+        let rough = f64::from(variation) * (0.10 - 0.055 * f64::from(self.soil_fraction()));
         let normal = self.normal().unwrap_or([0.0; 3]);
         std::array::from_fn(|i| {
-            (self.direction[i] * round + f64::from(normal[i]) * rough).clamp(-0.46, 0.46)
+            (contour[i] * round + f64::from(normal[i]) * rough).clamp(-0.46, 0.46)
         })
     }
 }

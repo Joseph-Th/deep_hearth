@@ -4,15 +4,6 @@ use crate::texture::TEXTURE_SIDE;
 
 use super::{TexturePattern, hash_2d, packed, varied_shade};
 
-/// Toroidal squared distance keeps every procedural feature seamless across tile edges.
-fn wrapped_squared_distance(x: usize, y: usize, center_x: usize, center_y: usize) -> usize {
-    let dx = x.abs_diff(center_x);
-    let dy = y.abs_diff(center_y);
-    let dx = dx.min(TEXTURE_SIDE - dx);
-    let dy = dy.min(TEXTURE_SIDE - dy);
-    dx * dx + dy * dy
-}
-
 /// Seamless interpolated lattice noise, with independent horizontal and vertical scales.
 fn periodic_noise(seed: u32, x: usize, y: usize, sx: usize, sy: usize) -> i32 {
     let (gx, gy) = (x / sx, y / sy);
@@ -60,34 +51,56 @@ pub(in crate::content::textures) fn soil_pattern() -> TexturePattern {
     })
 }
 
-/// Overlapping leaf clusters with open sky between them. Slot 0 is the transparent ramp.
+/// One open leaf spray with pointed individual leaves. Each card is rotated in 3D;
+/// transparent margins prevent rectangular silhouettes. Slot zero is transparent.
 pub(in crate::content::textures) fn foliage_pattern() -> TexturePattern {
-    const CLUSTERS: usize = 22;
-    let clusters: [(usize, usize, usize); CLUSTERS] = std::array::from_fn(|index| {
-        let hash = hash_2d(0x5f0e_a7c3, index, 3);
-        let x = hash as usize % TEXTURE_SIDE;
-        let y = (hash >> 8) as usize % TEXTURE_SIDE;
-        let radius = 3 + (hash >> 16) as usize % 3;
-        (x, y, radius)
-    });
+    const LEAVES: [(f32, f32, f32, f32, f32); 13] = [
+        (0.50, 0.14, 0.02, 0.16, 0.065),
+        (0.34, 0.26, -0.88, 0.17, 0.075),
+        (0.67, 0.23, 0.88, 0.16, 0.070),
+        (0.23, 0.43, -1.14, 0.18, 0.081),
+        (0.77, 0.41, 1.09, 0.18, 0.080),
+        (0.40, 0.45, -0.35, 0.14, 0.064),
+        (0.59, 0.39, 0.47, 0.14, 0.065),
+        (0.28, 0.65, -0.97, 0.18, 0.080),
+        (0.70, 0.62, 1.10, 0.18, 0.082),
+        (0.49, 0.63, -0.18, 0.14, 0.062),
+        (0.39, 0.80, -0.65, 0.15, 0.067),
+        (0.61, 0.81, 0.69, 0.15, 0.067),
+        (0.49, 0.91, 0.05, 0.075, 0.042),
+    ];
     std::array::from_fn(|index| {
-        let x = index % TEXTURE_SIDE;
-        let y = index / TEXTURE_SIDE;
-        let fine = hash_2d(0x9a4c_1e83, x, y);
-        let covering = clusters
-            .iter()
-            .filter_map(|&(center_x, center_y, radius)| {
-                let distance = wrapped_squared_distance(x, y, center_x, center_y);
-                (distance <= radius * radius).then_some((distance, radius))
-            })
-            .min_by_key(|&(distance, radius)| distance * 16 / (radius * radius));
-        match covering {
-            Some((distance, radius)) => {
-                // Cluster centers catch more light than their shaded rims.
-                let rim = (distance * 6 / (radius * radius)) as u8;
-                packed(1, varied_shade(11_u8.saturating_sub(rim), 2, fine))
+        let ix = index % TEXTURE_SIDE;
+        let iy = index / TEXTURE_SIDE;
+        if ix == 0 || iy == 0 || ix + 1 == TEXTURE_SIDE || iy + 1 == TEXTURE_SIDE {
+            return packed(0, 0);
+        }
+        let x = ix as f32 / TEXTURE_SIDE as f32;
+        let y = iy as f32 / TEXTURE_SIDE as f32;
+        let fine = hash_2d(0x9a4c_1e83, index % TEXTURE_SIDE, index / TEXTURE_SIDE);
+        let mut shade = 0;
+        for (cx, cy, angle, length, width) in LEAVES {
+            let (sin, cos) = angle.sin_cos();
+            let dx = x - cx;
+            let dy = y - cy;
+            let along = (dx * sin - dy * cos) / length;
+            let across = (dx * cos + dy * sin) / width;
+            // Elliptical lens with narrower tips and a subtle central vein.
+            let shape = along.abs().powf(1.35) + across * across;
+            if shape < 1.0 {
+                let leaf = 9 + i32::from(across < -0.16) + i32::from(across.abs() < 0.12)
+                    - i32::from(shape > 0.76) * 2
+                    + (fine % 3) as i32
+                    - 1;
+                shade = shade.max(leaf);
             }
-            None => packed(0, 0),
+        }
+        if shade > 0 {
+            packed(1, shade as u8)
+        } else if y > 0.15 && y < 0.96 && (x - 0.50 - (y - 0.50) * 0.04).abs() < 0.018 {
+            packed(1, 4)
+        } else {
+            packed(0, 0)
         }
     })
 }

@@ -70,11 +70,6 @@ pub(super) struct CornerShade {
 }
 
 impl CornerShade {
-    pub(super) const OPEN_SKY: Self = Self {
-        occlusion: [0; 4],
-        light: [60; 4],
-    };
-
     pub(super) fn is_uniform(self) -> bool {
         self.occlusion
             .iter()
@@ -107,6 +102,7 @@ pub(super) struct SurfaceSample {
     pub(super) tint: [f32; 4],
     pub(super) normal: Option<[f32; 3]>,
     pub(super) secondary_weight: f32,
+    pub(super) shade: Option<[f32; 2]>,
 }
 
 impl Quad {
@@ -117,6 +113,7 @@ impl Quad {
             tint: self.tint,
             normal: None,
             secondary_weight: 0.0,
+            shade: None,
         });
     }
 
@@ -145,18 +142,11 @@ impl Quad {
         let face_normal = shaped_normal(samples.map(|sample| sample.position), axes);
         let corners: [SurfaceVertex; 4] = std::array::from_fn(|corner| {
             let sample = samples[corner];
-            let normal = mixed_normal(face_normal, sample.normal);
-            let light = f32::from(self.shade.light[corner]) / CORNER_LIGHT_SCALE;
-            SurfaceVertex::new(
-                sample.position.map(|value| value as f32),
-                sample.uv,
-                [light, 0.0],
-                normal,
+            let [light, ao] = sample.shade.unwrap_or([
+                f32::from(self.shade.light[corner]) / CORNER_LIGHT_SCALE,
                 AMBIENT_OCCLUSION_LEVELS[usize::from(self.shade.occlusion[corner])],
-                self.texture_key,
-                sample.tint,
-            )
-            .with_blend(secondary_key, sample.secondary_weight)
+            ]);
+            self.vertex(sample, face_normal, secondary_key, [light, ao])
         });
         // Canonical corners wind counter-clockwise around +normal; negative faces reverse.
         let order: [usize; 4] = if axes.positive {
@@ -165,10 +155,102 @@ impl Quad {
             [0, 3, 2, 1]
         };
         let oriented = order.map(|corner| corners[corner]);
-        let bright = order.map(|corner| self.shade.brightness(corner));
-        let split_odd = bright[0] + bright[2] < bright[1] + bright[3];
-        mesh.push_quad(oriented, split_odd);
+        if secondary_key != self.texture_key && samples.iter().all(|sample| sample.shade.is_some())
+        {
+            let samples = order.map(|corner| samples[corner]);
+            let edges =
+                std::array::from_fn::<_, 4, _>(|i| edge_sample(samples[i], samples[(i + 1) % 4]));
+            let mut center = midpoint(
+                midpoint(samples[0], samples[2]),
+                midpoint(samples[1], samples[3]),
+            );
+            // Coons patch center: the same four edge midpoints define the curved interior.
+            for axis in 0..3 {
+                center.position[axis] = 0.5 * edges.iter().map(|s| s.position[axis]).sum::<f64>()
+                    - 0.25 * samples.iter().map(|s| s.position[axis]).sum::<f64>();
+            }
+            let vertex = |s: SurfaceSample| {
+                self.vertex(s, face_normal, secondary_key, s.shade.unwrap_or([1.0, 1.0]))
+            };
+            mesh.push_patch([
+                oriented[0],
+                oriented[1],
+                oriented[2],
+                oriented[3],
+                vertex(edges[0]),
+                vertex(edges[1]),
+                vertex(edges[2]),
+                vertex(edges[3]),
+                vertex(center),
+            ]);
+        } else {
+            let bright = order.map(|corner| self.shade.brightness(corner));
+            let split_odd = bright[0] + bright[2] < bright[1] + bright[3];
+            mesh.push_quad(oriented, split_odd);
+        }
     }
+
+    fn vertex(
+        self,
+        sample: SurfaceSample,
+        face: [f32; 3],
+        key: u32,
+        shade: [f32; 2],
+    ) -> SurfaceVertex {
+        SurfaceVertex::new(
+            sample.position.map(|value| value as f32),
+            sample.uv,
+            [shade[0], 0.0],
+            mixed_normal(face, sample.normal),
+            shade[1],
+            self.texture_key,
+            sample.tint,
+        )
+        .with_blend(key, sample.secondary_weight)
+    }
+}
+
+fn midpoint(a: SurfaceSample, b: SurfaceSample) -> SurfaceSample {
+    SurfaceSample {
+        position: std::array::from_fn(|i| (a.position[i] + b.position[i]) * 0.5),
+        uv: std::array::from_fn(|i| (a.uv[i] + b.uv[i]) * 0.5),
+        tint: std::array::from_fn(|i| (a.tint[i] + b.tint[i]) * 0.5),
+        normal: a.normal.zip(b.normal).and_then(|(a, b)| {
+            let n: [f32; 3] = std::array::from_fn(|i| a[i] + b[i]);
+            let length = n.iter().map(|v| v * v).sum::<f32>().sqrt();
+            (length > 0.01).then(|| n.map(|v| v / length))
+        }),
+        secondary_weight: (a.secondary_weight + b.secondary_weight) * 0.5,
+        shade: a
+            .shade
+            .zip(b.shade)
+            .map(|(a, b)| [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]),
+    }
+}
+
+/// Cubic Hermite midpoint from endpoint tangent planes. It depends only on
+/// the two shared corners, not on the owning face or chunk. Pinned corners
+/// leave a straight edge against authored structures and ore.
+fn edge_sample(a: SurfaceSample, b: SurfaceSample) -> SurfaceSample {
+    let mut mid = midpoint(a, b);
+    if let Some((na, nb)) = a.normal.zip(b.normal) {
+        let edge: [f64; 3] = std::array::from_fn(|i| b.position[i] - a.position[i]);
+        let da = edge
+            .iter()
+            .zip(na)
+            .map(|(v, n)| v * f64::from(n))
+            .sum::<f64>();
+        let db = edge
+            .iter()
+            .zip(nb)
+            .map(|(v, n)| v * f64::from(n))
+            .sum::<f64>();
+        for i in 0..3 {
+            mid.position[i] +=
+                ((db * f64::from(nb[i]) - da * f64::from(na[i])) * 0.125).clamp(-0.10, 0.10);
+        }
+    }
+    mid
 }
 
 /// Smooth shared corners while retaining a small amount of stone faceting.
@@ -179,9 +261,7 @@ fn mixed_normal(face: [f32; 3], hint: Option<[f32; 3]>) -> [f32; 3] {
     if face.iter().zip(hint).map(|(a, b)| a * b).sum::<f32>() <= 0.0 {
         return face;
     }
-    let normal: [f32; 3] = std::array::from_fn(|i| face[i] * 0.20 + hint[i] * 0.80);
-    let length = normal.iter().map(|v| v * v).sum::<f32>().sqrt();
-    normal.map(|v| v / length)
+    hint
 }
 
 /// Area-weighted normal of the possibly nonplanar quad.
