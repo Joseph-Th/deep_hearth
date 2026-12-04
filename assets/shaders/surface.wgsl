@@ -169,9 +169,9 @@ fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, fo
 
     // Break up the material boundary locally, without changing the actual soil
     // fraction at a pure soil or rock corner.
-    let cover = smoothstep(0.16, 0.84, soil + (mottle.x - 0.5) * 1.20 * soil * (1.0 - soil));
+    let cover = smoothstep(0.17, 0.83, soil + (mottle.x - 0.5) * 1.65 * soil * (1.0 - soil));
     let damp = clamp(moisture * 0.80 + (broad.x - 0.5) * 0.35, 0.0, 1.0);
-    let dry_earth = vec3<f32>(0.28, 0.193, 0.116);
+    let dry_earth = vec3<f32>(0.26, 0.169, 0.092);
     let wet_earth = vec3<f32>(0.105, 0.064, 0.039);
     var earth = mix(dry_earth, wet_earth, damp);
     let clump = 0.53 + clod.x * 0.70 + chip.x * 0.30;
@@ -180,18 +180,20 @@ fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, fo
     earth = mix(earth, vec3<f32>(0.26, 0.24, 0.205), pebbles * 0.85);
     let up = max(normal.y, 0.0);
     let moss_field = damp * 0.77 + broad.x * 0.28 + mottle.x * 0.32 + clod.x * 0.12 + up * 0.17;
-    let moss = smoothstep(0.78, 0.99, moss_field) * smoothstep(0.12, 0.80, up);
-    let moss_color = mix(vec3<f32>(0.064, 0.089, 0.033), vec3<f32>(0.158, 0.183, 0.081), clod.x);
+    let moss = smoothstep(0.68, 0.92, moss_field) * smoothstep(0.20, 0.78, up);
+    let moss_color = mix(vec3<f32>(0.045, 0.083, 0.020), vec3<f32>(0.126, 0.182, 0.055), clod.x);
     earth = mix(earth, moss_color, moss * 0.89);
     earth *= 0.66 + grit.x * 0.49 + dust.x * 0.19;
 
-    let rock_warm = vec3<f32>(0.335, 0.284, 0.219);
-    let rock_cool = vec3<f32>(0.190, 0.188, 0.176);
+    let rock_warm = vec3<f32>(0.285, 0.247, 0.196);
+    let rock_cool = vec3<f32>(0.165, 0.178, 0.180);
     var rock = mix(rock_cool, rock_warm, smoothstep(0.22, 0.80, broad.x * 0.55 + mass.x * 0.45));
     // Uneven weathered mineral faces, with faint local bedding instead of
     // uniformly rough gravel. The bands follow a warped volumetric field.
-    let bedding = smoothstep(0.32, 0.68, fault.x + (clod.x - 0.5) * 0.11);
-    rock *= (0.69 + mass.x * 0.43 + chip.x * 0.20) * mix(0.83, 1.14, bedding);
+    let stratification = sin((p.y + p.x * 0.125 + p.z * 0.0625 + (broad.x - 0.5) * 1.1 + (mass.x - 0.5) * 0.14) * 12.5663706);
+    let strata = (0.5 + 0.5 * stratification) * (1.0 - smoothstep(0.06, 0.23, footprint));
+    let bedding = mix(smoothstep(0.28, 0.72, fault.x + (clod.x - 0.5) * 0.16), strata, (1.0 - up) * 0.36);
+    rock *= (0.79 + mass.x * 0.30 + chip.x * 0.23) * mix(0.74, 1.20, bedding);
     rock = mix(rock, rock * vec3<f32>(1.14, 1.06, 0.91), bedding * broad.x * 0.65);
     // Short, irregular fracture fragments rather than a dark network of closed polygons.
     let fissure = abs(fault.x - 0.5 + (chip.x - 0.5) * 0.085);
@@ -199,7 +201,7 @@ fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, fo
     let crack = (1.0 - smoothstep(0.006, 0.029 + grit.x * 0.012, fissure)) * exposed *
         (1.0 - smoothstep(0.018, 0.095, footprint));
     rock *= 1.0 - 0.37 * crack;
-    let minerals = smoothstep(0.67, 0.88, chip.x) * (0.45 + grit.x * 0.55);
+    let minerals = smoothstep(0.72, 0.90, chip.x) * (0.40 + grit.x * 0.60);
     rock = mix(rock, vec3<f32>(0.39, 0.355, 0.295), minerals * 0.70);
     let pits = smoothstep(0.14, 0.34, grit.x);
     rock *= (0.79 + grit.x * 0.28 + dust.x * 0.14) * mix(0.83, 1.0, pits);
@@ -209,8 +211,8 @@ fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, fo
     // A shallow relief gradient perturbs lighting but never the voxel collision
     // or silhouette. High-frequency slopes are filtered by the same footprint.
     let earth_gradient = clod.yzw * 0.017 + chip.yzw * 0.009 + grit.yzw * 0.0025;
-    let rock_gradient = mass.yzw * 0.065 + fault.yzw * sign(fault.x - 0.5) * exposed * 0.019 +
-        clod.yzw * 0.009 + chip.yzw * 0.012 + grit.yzw * 0.0024 + dust.yzw * 0.0006;
+    let rock_gradient = mass.yzw * 0.021 + fault.yzw * sign(fault.x - 0.5) * exposed * 0.013 +
+        clod.yzw * 0.010 + chip.yzw * 0.012 + grit.yzw * 0.0028 + dust.yzw * 0.0006;
     return TerrainPigment(mix(rock, earth, cover), mix(rock_gradient, earth_gradient, cover));
 }
 
@@ -229,7 +231,7 @@ fn surface_shadow_visibility(shadow_position: vec4<f32>, normal: vec3<f32>) -> f
     let dimensions = vec2<f32>(textureDimensions(surface_shadow_map));
     let texel = vec2<f32>(1.0) / dimensions;
     let light_direction = dh_safe_normalize(-surface_frame.sun_direction_intensity.xyz);
-    let bias = mix(0.0015, 0.00025, dh_saturate(dot(normal, light_direction)));
+    let bias = mix(0.00045, 0.00008, dh_saturate(dot(normal, light_direction)));
     let comparison_depth = projected.z - bias;
     let first = textureSampleCompare(
         surface_shadow_map,
@@ -313,7 +315,9 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
     let footprint = max(length(dpdx(input.world_position)), length(dpdy(input.world_position)));
     var pigment: vec4<f32>;
     var shading_normal = normal;
-    if (input.secondary_texture_key != input.texture_key) {
+    if (input.texture_key == 0xffffffffu) {
+        pigment = vec4<f32>(1.0);
+    } else if (input.secondary_texture_key != input.texture_key) {
         let terrain = terrain_pigment(input.world_position + surface_frame.terrain_origin.xyz,
             normal, input.uv.x, input.uv.y, footprint);
         pigment = vec4<f32>(terrain.color, 1.0);

@@ -1,10 +1,14 @@
 //! Shared-lattice terrain shape and continuous natural-material inputs.
 
+use std::cell::Cell;
+
 use crate::content::{BLOCK_STATE_SOIL, BLOCK_STATE_STONE};
 use crate::world::{BlockStateId, WorldGenerationSeed, WorldState, terrain_moisture};
 
 use super::quad::SurfaceSample;
-use super::volume::PaddedVolume;
+use super::volume::{PaddedVolume, SIDE};
+
+const CORNER_SIDE: usize = SIDE + 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TerrainMaterial {
@@ -34,6 +38,7 @@ pub(super) struct TerrainSurface<'a> {
     minimum: [i64; 3],
     base: [f64; 3],
     seed: Option<WorldGenerationSeed>,
+    corners: Box<[Cell<Option<SurfaceSample>>]>,
 }
 
 impl<'a> TerrainSurface<'a> {
@@ -48,25 +53,43 @@ impl<'a> TerrainSurface<'a> {
             minimum,
             base,
             seed: world.generation_profile().map(|profile| profile.seed()),
+            corners: vec![Cell::new(None); CORNER_SIDE.pow(3)].into_boxed_slice(),
         }
     }
 
     pub(super) fn sample(&self, position: [f64; 3], material: TerrainMaterial) -> SurfaceSample {
         let local = std::array::from_fn(|i| (position[i] - self.base[i]) as i64);
+        let index = local.map(|v| usize::try_from(v).ok().filter(|&v| v < CORNER_SIDE));
+        let mut sample = if let [Some(x), Some(y), Some(z)] = index {
+            let cached = &self.corners[(y * CORNER_SIDE + z) * CORNER_SIDE + x];
+            if let Some(sample) = cached.get() {
+                sample
+            } else {
+                let sample = self.sample_corner(position, local);
+                cached.set(Some(sample));
+                sample
+            }
+        } else {
+            self.sample_corner(position, local)
+        };
+        if material == TerrainMaterial::Soil {
+            sample.secondary_weight = 1.0 - sample.uv[0];
+        }
+        sample
+    }
+
+    fn sample_corner(&self, position: [f64; 3], local: [i64; 3]) -> SurfaceSample {
         let world = std::array::from_fn(|i| i128::from(self.minimum[i]) + i128::from(local[i]));
         let corner = TerrainCorner::gather(self.volume, local);
         let soil = corner.soil_fraction();
         let normal = corner.normal();
-        let displacement = corner.displacement(noise(world, 10));
+        let displacement = corner.displacement(world);
         let position = std::array::from_fn(|i| position[i] + displacement[i]);
         // The natural-material path uses the UV lanes for continuous soil fraction
         // and moisture instead of repeating a two-dimensional tile.
         let uv = [soil, self.moisture(world)];
         let tint = [1.0; 4];
-        let secondary_weight = match material {
-            TerrainMaterial::Soil => 1.0 - soil,
-            TerrainMaterial::Stone => soil,
-        };
+        let secondary_weight = soil;
         SurfaceSample {
             position,
             uv,
@@ -162,7 +185,7 @@ impl TerrainCorner {
         (!self.pinned && length > 0.0).then(|| self.direction.map(|v| (-v / length) as f32))
     }
 
-    fn displacement(&self, variation: f32) -> [f64; 3] {
+    fn displacement(&self, world: [i128; 3]) -> [f64; 3] {
         if self.pinned {
             return [0.0; 3];
         }
@@ -191,13 +214,42 @@ impl TerrainCorner {
                 }
             }
         }
-        let round = if self.solid <= 3 { 1.18 } else { 1.04 } / f64::from(crossings.max(1));
-        let rough = f64::from(variation) * (0.10 - 0.055 * f64::from(self.soil_fraction()));
+        let soil = f64::from(self.soil_fraction());
         let normal = self.normal().unwrap_or([0.0; 3]);
+        let rough = f64::from(noise(world, 10)) * (0.065 - 0.035 * soil);
+        // Keep exposed rock shoulders wide instead of squeezing each solitary
+        // upper cell into a needle. A coherent sub-metre deformation breaks
+        // long, ruler-straight steps without randomizing adjacent face edges.
+        let round = (0.78 + soil * 0.26) / f64::from(crossings.max(1));
+        let crest = if self.solid <= 3 && normal[1] > 0.35 {
+            -0.12 * f64::from(normal[1])
+        } else {
+            0.0
+        };
         std::array::from_fn(|i| {
-            (contour[i] * round + f64::from(normal[i]) * rough).clamp(-0.46, 0.46)
+            let warp = f64::from(coherent_noise(world, 21 + i as u64)) * (0.14 + 0.08 * soil);
+            let displacement = contour[i] * round + f64::from(normal[i]) * rough + warp;
+            (displacement + if i == 1 { crest } else { 0.0 }).clamp(-0.46, 0.46)
         })
     }
+}
+
+fn coherent_noise(world: [i128; 3], salt: u64) -> f32 {
+    let cell = world.map(|v| v.div_euclid(3));
+    let t = world.map(|v| {
+        let f = v.rem_euclid(3) as f32 / 3.0;
+        f * f * (3.0 - 2.0 * f)
+    });
+    (0..8)
+        .map(|i| {
+            let offset = [i & 1, (i >> 1) & 1, (i >> 2) & 1];
+            let sample = std::array::from_fn(|a| cell[a] + offset[a]);
+            let weight = (0..3)
+                .map(|a| if offset[a] == 0 { 1.0 - t[a] } else { t[a] })
+                .product::<f32>();
+            noise(sample, salt) * weight
+        })
+        .sum()
 }
 
 fn noise(world: [i128; 3], salt: u64) -> f32 {

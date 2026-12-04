@@ -65,7 +65,7 @@ fn run() -> Result<(), String> {
 fn initial_camera(scene: &Scene, options: &Options) -> Camera {
     let eye = Vec3::from(scene.spawn_eye());
     Camera {
-        position: eye + Vec3::Y * options.rise,
+        position: eye + Vec3::new(options.offset_x, options.rise, options.offset_z),
         yaw: options.yaw_degrees.to_radians(),
         pitch: options.pitch_degrees.to_radians(),
     }

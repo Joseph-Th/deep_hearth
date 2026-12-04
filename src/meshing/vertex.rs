@@ -1,5 +1,17 @@
 //! Surface-shader vertex encoding shared by terrain and vegetation meshes.
 
+/// The eight triangles in a nine-vertex terrain patch, also used by ground scatter.
+pub(super) const PATCH_TRIANGLES: [[usize; 3]; 8] = [
+    [0, 4, 8],
+    [0, 8, 7],
+    [4, 1, 5],
+    [4, 5, 8],
+    [8, 5, 2],
+    [8, 2, 6],
+    [7, 8, 6],
+    [7, 6, 3],
+];
+
 /// Bytes per encoded [`SurfaceVertex`], matching the surface vertex buffer layout.
 pub const SURFACE_VERTEX_STRIDE: usize = 72;
 
@@ -41,6 +53,24 @@ impl SurfaceVertex {
             secondary_texture_key: texture_key,
             secondary_weight: 0.0,
         }
+    }
+
+    /// Reserved material key for opaque vertex-colored presentation geometry.
+    pub(super) const fn colored(
+        position: [f32; 3],
+        normal: [f32; 3],
+        color: [f32; 3],
+        light: f32,
+    ) -> Self {
+        Self::new(
+            position,
+            [0.0; 2],
+            [light, 0.0],
+            normal,
+            1.0,
+            u32::MAX,
+            [color[0], color[1], color[2], 1.0],
+        )
     }
 
     pub(super) const fn with_blend(mut self, key: u32, weight: f32) -> Self {
@@ -156,15 +186,35 @@ impl SurfaceMesh {
             .collect()
     }
 
+    pub(super) fn append(&mut self, other: Self) {
+        let base = u32::try_from(self.vertices.len()).expect("bounded surface mesh");
+        self.vertices.extend(other.vertices);
+        self.indices
+            .extend(other.indices.into_iter().map(|i| i + base));
+    }
+
+    pub(super) fn push_triangle(&mut self, vertices: [SurfaceVertex; 3]) {
+        let base = u32::try_from(self.vertices.len()).expect("bounded surface mesh");
+        self.vertices.extend(vertices);
+        self.indices.extend([base, base + 1, base + 2]);
+    }
+
+    pub(super) fn push_double_quad(&mut self, vertices: [SurfaceVertex; 4]) {
+        self.push_quad(vertices, false);
+        let base = u32::try_from(self.vertices.len() - 4).expect("bounded surface mesh");
+        self.indices
+            .extend([base, base + 2, base + 1, base, base + 3, base + 2]);
+    }
+
     /// Appends a curved natural face with four shared corners, four shared edge
     /// midpoints and one interior point. Each quadrant is independently triangulated.
     pub(super) fn push_patch(&mut self, vertices: [SurfaceVertex; 9]) {
         let base = u32::try_from(self.vertices.len())
             .unwrap_or_else(|_| unreachable!("one bounded mesh cannot exceed u32 vertices"));
         self.vertices.extend_from_slice(&vertices);
-        for [a, b, c, d] in [[0, 4, 8, 7], [4, 1, 5, 8], [8, 5, 2, 6], [7, 8, 6, 3]] {
+        for triangle in PATCH_TRIANGLES {
             self.indices
-                .extend([a, b, c, a, c, d].map(|index| base + index));
+                .extend(triangle.map(|index| base + index as u32));
         }
     }
 

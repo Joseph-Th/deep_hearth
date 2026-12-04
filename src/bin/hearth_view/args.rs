@@ -18,6 +18,8 @@ Usage: hearth-view [options]
   --yaw <degrees>       initial camera heading, 0 looks toward +Z (default 35)
   --pitch <degrees>     initial camera pitch (default -18)
   --rise <blocks>       initial camera height above the spawn eye (default 14)
+  --offset-x <blocks>   initial camera offset east from spawn (default 0)
+  --offset-z <blocks>   initial camera offset south from spawn (default 0)
   --screenshot <file>   render one frame to a PNG file and exit
   --size <W>x<H>        screenshot size (default 1600x900)
 
@@ -34,6 +36,8 @@ pub struct Options {
     pub yaw_degrees: f32,
     pub pitch_degrees: f32,
     pub rise: f32,
+    pub offset_x: f32,
+    pub offset_z: f32,
     pub screenshot: Option<PathBuf>,
     pub width: u32,
     pub height: u32,
@@ -50,6 +54,8 @@ impl Default for Options {
             yaw_degrees: 35.0,
             pitch_degrees: -18.0,
             rise: 14.0,
+            offset_x: 0.0,
+            offset_z: 0.0,
             screenshot: None,
             width: 1600,
             height: 900,
@@ -103,6 +109,8 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
         "--yaw" => options.yaw_degrees = finite_number(flag, value)?.rem_euclid(360.0),
         "--pitch" => options.pitch_degrees = finite_number(flag, value)?.clamp(-89.0, 89.0),
         "--rise" => options.rise = finite_number(flag, value)?,
+        "--offset-x" => options.offset_x = finite_number(flag, value)?,
+        "--offset-z" => options.offset_z = finite_number(flag, value)?,
         "--screenshot" => options.screenshot = Some(PathBuf::from(value)),
         "--size" => (options.width, options.height) = size(value)?,
         _ => return Err(format!("unknown option {flag}; see --help")),

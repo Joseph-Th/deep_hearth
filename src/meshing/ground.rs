@@ -1,0 +1,274 @@
+//! Presentation-only ground cover rooted in the actual curved terrain triangles.
+//! No new authoritative plants, items, collision or simulated resources are introduced.
+
+use super::vertex::{PATCH_TRIANGLES, SectionMesh, SurfaceMesh, SurfaceVertex};
+use crate::core::time::Season;
+use crate::spatial::VoxelCoord;
+use std::f32::consts::TAU;
+
+type Point = [f32; 3];
+
+fn add(a: Point, b: Point) -> Point {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+fn sub(a: Point, b: Point) -> Point {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+fn scale(a: Point, s: f32) -> Point {
+    a.map(|v| v * s)
+}
+fn cross(a: Point, b: Point) -> Point {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn unit(a: Point) -> Point {
+    scale(
+        a,
+        1.0 / a.iter().map(|v| v * v).sum::<f32>().sqrt().max(0.00001),
+    )
+}
+
+struct Scatter(u64);
+impl Scatter {
+    fn new(cell: [i128; 3]) -> Self {
+        Self(
+            (cell[0] as u64).wrapping_mul(0xa24b_aed4_963e_e407)
+                ^ (cell[1] as u64).wrapping_mul(0x9fb2_1c65_1e98_df25)
+                ^ (cell[2] as u64).wrapping_mul(0xd6e8_feb8_6659_fd93),
+        )
+    }
+    fn next(&mut self) -> f32 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut h = self.0;
+        h = (h ^ (h >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        h = (h ^ (h >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((h ^ (h >> 31)) >> 40) as f32 / 16_777_216.0
+    }
+    fn range(&mut self, a: f32, b: f32) -> f32 {
+        a + (b - a) * self.next()
+    }
+}
+
+struct GroundPoint {
+    position: Point,
+    soil: f32,
+    moisture: f32,
+    light: f32,
+    slope: f32,
+}
+
+fn sample(face: &[SurfaceVertex], rng: &mut Scatter) -> GroundPoint {
+    let triangle = PATCH_TRIANGLES[(rng.next() * PATCH_TRIANGLES.len() as f32) as usize];
+    let [a, b, c] = triangle.map(|i| face[i]);
+    let u = rng.range(0.12, 0.87).sqrt();
+    let v = rng.range(0.10, 0.90);
+    let weights = [1.0 - u, u * (1.0 - v), u * v];
+    let position = std::array::from_fn(|i| {
+        [a, b, c]
+            .iter()
+            .zip(weights)
+            .map(|(p, w)| p.position()[i] * w)
+            .sum()
+    });
+    let [soil, moisture] = std::array::from_fn(|i| {
+        [a, b, c]
+            .iter()
+            .zip(weights)
+            .map(|(p, w)| p.uv()[i] * w)
+            .sum()
+    });
+    let light = [a, b, c]
+        .iter()
+        .zip(weights)
+        .map(|(p, w)| p.light()[0] * w)
+        .sum();
+    let slope = unit(cross(
+        sub(b.position(), a.position()),
+        sub(c.position(), a.position()),
+    ))[1];
+    GroundPoint {
+        position,
+        soil,
+        moisture,
+        light,
+        slope,
+    }
+}
+
+/// Walk source faces (four lattice corners, then five patch samples). Scatter
+/// only on natural upward surfaces; cliffs, roofs, caves and cutouts are excluded.
+pub(super) fn mesh_cover(terrain: &SectionMesh, origin: VoxelCoord, season: Season) -> SurfaceMesh {
+    let mut result = SurfaceMesh::default();
+    let mut vertices = terrain.opaque().vertices();
+    let origin = [origin.x(), origin.y(), origin.z()];
+    while let Some(first) = vertices.first() {
+        let natural = first.texture_key() != first.secondary_texture_key();
+        let (face, rest) = vertices.split_at(if natural { 9 } else { 4 });
+        vertices = rest;
+        if !natural {
+            continue;
+        }
+        let [a, b, c, d] = std::array::from_fn::<_, 4, _>(|i| face[i].position().map(f32::round));
+        if b[1] != a[1] || c[1] != a[1] || d[1] != a[1] || cross(sub(b, a), sub(d, a))[1] <= 0.0 {
+            continue;
+        }
+        let cell = std::array::from_fn(|i| {
+            i128::from(origin[i]) + a[i].min(b[i]).min(c[i]).min(d[i]) as i128
+        });
+        scatter_face(&mut result, face, cell, season);
+    }
+    result
+}
+
+fn patch_at(cell: [i128; 3]) -> f32 {
+    let x = cell[0].div_euclid(4);
+    let z = cell[2].div_euclid(4);
+    let tx = cell[0].rem_euclid(4) as f32 * 0.25;
+    let tz = cell[2].rem_euclid(4) as f32 * 0.25;
+    let blend = |v: f32| v * v * (3.0 - 2.0 * v);
+    let (tx, tz) = (blend(tx), blend(tz));
+    let a = Scatter::new([x, 0, z]).next();
+    let b = Scatter::new([x + 1, 0, z]).next();
+    let c = Scatter::new([x, 0, z + 1]).next();
+    let d = Scatter::new([x + 1, 0, z + 1]).next();
+    (a * (1.0 - tx) + b * tx) * (1.0 - tz) + (c * (1.0 - tx) + d * tx) * tz
+}
+
+fn scatter_face(mesh: &mut SurfaceMesh, face: &[SurfaceVertex], cell: [i128; 3], season: Season) {
+    let mut rng = Scatter::new(cell);
+    let patch = patch_at(cell);
+    for attempt in 0..3 {
+        let point = sample(face, &mut rng);
+        if point.light < 0.72 || point.slope < 0.50 {
+            continue;
+        }
+        let growth = (point.moisture * 0.72 + patch * 0.42).clamp(0.0, 1.0);
+        let chance = point.soil.powf(0.82) * (0.08 + growth * 0.70) * point.slope;
+        if rng.next() < chance {
+            if growth > 0.58
+                && rng.next() < 0.035
+                && matches!(season, Season::Spring | Season::Summer)
+            {
+                rosette(mesh, &point, &mut rng);
+            } else {
+                grass(mesh, &point, growth, season, &mut rng);
+            }
+        } else if attempt == 0 && rng.next() < 0.065 + (1.0 - point.soil) * 0.055 {
+            pebble(mesh, &point, &mut rng);
+        }
+    }
+}
+
+fn color_vertex(p: Point, normal: Point, color: Point, light: f32) -> SurfaceVertex {
+    SurfaceVertex::colored(p, normal, color, light)
+}
+
+fn grass(
+    mesh: &mut SurfaceMesh,
+    point: &GroundPoint,
+    growth: f32,
+    season: Season,
+    rng: &mut Scatter,
+) {
+    let green = match season {
+        Season::Spring | Season::Summer => growth,
+        Season::Autumn => growth * 0.38,
+        Season::Winter => growth * 0.10,
+    };
+    let base_color: Point = std::array::from_fn(|i| {
+        [0.29, 0.205, 0.095][i] * (1.0 - green) + [0.065, 0.19, 0.028][i] * green
+    });
+    let count = if season == Season::Winter {
+        2
+    } else {
+        3 + usize::from(growth > 0.68)
+    };
+    for _ in 0..count {
+        let a = rng.range(0.0, TAU);
+        let direction = [a.cos(), 0.0, a.sin()];
+        let across = [-a.sin(), 0.0, a.cos()];
+        let root = add(
+            point.position,
+            add(
+                scale(direction, rng.range(-0.035, 0.035)),
+                [0.0, -0.035, 0.0],
+            ),
+        );
+        let h = rng.range(0.18, 0.39) * (0.58 + growth * 0.75);
+        let w = rng.range(0.018, 0.040);
+        let mid = add(root, add(scale(direction, h * 0.18), [0.0, h * 0.58, 0.0]));
+        let tip = add(
+            root,
+            add(scale(direction, h * rng.range(0.40, 0.84)), [0.0, h, 0.0]),
+        );
+        let n = unit(add(scale(direction, -0.60), [0.0, 0.85, 0.0]));
+        let color = scale(base_color, rng.range(0.78, 1.24));
+        let v = |p, c| color_vertex(p, n, c, point.light);
+        let lo = scale(color, 0.63);
+        let hi = scale(color, 1.20);
+        // Four-vertex tapered blade keeps denser tufts affordable.
+        let a = v(root, lo);
+        let b = v(add(mid, scale(across, w)), color);
+        let c = v(tip, hi);
+        let d = v(sub(mid, scale(across, w)), color);
+        mesh.push_double_quad([a, b, c, d]);
+    }
+}
+
+/// Low broadleaf rosettes break up the grass silhouette in damp patches.
+fn rosette(mesh: &mut SurfaceMesh, point: &GroundPoint, rng: &mut Scatter) {
+    let root = add(point.position, [0.0, -0.015, 0.0]);
+    let angle = rng.range(0.0, TAU);
+    for i in 0..5 {
+        let a = angle + i as f32 * 2.399_963;
+        let direction = [a.cos(), 0.0, a.sin()];
+        let across = [-a.sin(), 0.0, a.cos()];
+        let length = rng.range(0.14, 0.27);
+        let mid = add(
+            root,
+            add(scale(direction, length * 0.53), [0.0, length * 0.60, 0.0]),
+        );
+        let tip = add(
+            root,
+            add(scale(direction, length), [0.0, length * 0.38, 0.0]),
+        );
+        let width = length * rng.range(0.20, 0.34);
+        let color = scale([0.058, 0.16, 0.032], rng.range(0.80, 1.20));
+        let n = unit(add(scale(direction, 0.15), [0.0, 1.0, 0.0]));
+        let v = |p, c| color_vertex(p, n, c, point.light);
+        mesh.push_double_quad([
+            v(root, scale(color, 0.52)),
+            v(add(mid, scale(across, width)), color),
+            v(tip, scale(color, 1.15)),
+            v(sub(mid, scale(across, width)), color),
+        ]);
+    }
+}
+
+/// A small irregular angular stone with six exposed faces, not a cube.
+fn pebble(mesh: &mut SurfaceMesh, point: &GroundPoint, rng: &mut Scatter) {
+    let radius = rng.range(0.045, 0.14);
+    let height = radius * rng.range(0.38, 0.85);
+    let angle = rng.range(0.0, TAU);
+    let center = add(point.position, [0.0, -0.018, 0.0]);
+    let apex = add(center, [radius * 0.19, height, -radius * 0.13]);
+    let ring: [Point; 6] = std::array::from_fn(|i| {
+        let a = angle + i as f32 * TAU / 6.0;
+        let r = radius * rng.range(0.72, 1.18);
+        add(center, [a.cos() * r, -0.018, a.sin() * r])
+    });
+    let pigment = rng.range(0.15, 0.29);
+    for i in 0..6 {
+        let a = ring[(i + 1) % 6];
+        let b = ring[i];
+        let n = unit(cross(sub(b, a), sub(apex, a)));
+        let color = scale(
+            [pigment, pigment * 0.94, pigment * 0.81],
+            rng.range(0.78, 1.12),
+        );
+        mesh.push_triangle([a, b, apex].map(|p| color_vertex(p, n, color, point.light)));
+    }
+}

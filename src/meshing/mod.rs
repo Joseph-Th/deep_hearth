@@ -7,6 +7,7 @@
 //! greedily. Trees use tapered branches and rotated leaf sprays. Every surface carries ambient
 //! occlusion plus a bounded presentation skylight sample.
 
+mod ground;
 mod quad;
 mod section;
 mod terrain;
@@ -80,6 +81,7 @@ pub struct SectionMesher<'a> {
     calendar: CalendarDefinition,
     trunk: Option<BakedBlockAppearance>,
     foliage: Option<BakedBlockAppearance>,
+    needles: Option<u32>,
 }
 
 impl<'a> SectionMesher<'a> {
@@ -90,6 +92,9 @@ impl<'a> SectionMesher<'a> {
             calendar: registries.core().calendar(),
             trunk: textures.get_block(crate::content::BLOCK_TREE_TRUNK),
             foliage: textures.get_block(crate::content::BLOCK_FOLIAGE),
+            needles: textures
+                .get_descriptor(crate::content::TEXTURE_NEEDLES)
+                .map(|desc| desc.gpu_key()),
         }
     }
 
@@ -104,6 +109,23 @@ impl<'a> SectionMesher<'a> {
         origin: VoxelCoord,
     ) -> SectionMesh {
         section::mesh_section(&self.looks, world, chunk, section_y, origin)
+    }
+
+    /// Terrain with deterministic seasonal ground detail, generated from its actual
+    /// surface triangles. The bare section mesh remains available for geometry queries.
+    #[must_use]
+    pub fn mesh_landscape_section(
+        &self,
+        world: &WorldState,
+        chunk: ChunkCoord,
+        section_y: i64,
+        origin: VoxelCoord,
+        at: SimulationTick,
+    ) -> SectionMesh {
+        let mut mesh = self.mesh_section(world, chunk, section_y, origin);
+        let cover = ground::mesh_cover(&mesh, origin, self.calendar.date_at(at).season());
+        mesh.pass_mut(false).append(cover);
+        mesh
     }
 
     /// Trunks and seasonal crowns of the living trees rooted in one chunk column.

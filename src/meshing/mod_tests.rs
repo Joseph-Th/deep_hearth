@@ -250,6 +250,63 @@ fn natural_terrain_shares_shape_and_material_across_chunk_seams() {
     );
 }
 
+#[test]
+fn landscape_cover_is_deterministic_bounded_and_preserves_the_base_mesh() {
+    let (registries, state) = generated(&neighborhood());
+    let textures = bake(&registries);
+    let mesher = SectionMesher::new(&registries, &textures);
+    let origin = VoxelCoord::new(0, 0, 0);
+    let tick = tick_in(&registries, Season::Summer);
+    let mut details = 0;
+    for chunk in neighborhood() {
+        for y in section_ys(&state, chunk) {
+            let bare = mesher.mesh_section(state.world(), chunk, y, origin);
+            let decorated = mesher.mesh_landscape_section(state.world(), chunk, y, origin, tick);
+            let opaque = decorated.opaque();
+            let original = bare.opaque().vertices().len();
+            assert_eq!(&opaque.vertices()[..original], bare.opaque().vertices());
+            assert_eq!(
+                &opaque.indices()[..bare.opaque().indices().len()],
+                bare.opaque().indices()
+            );
+            assert_eq!(decorated.cutout(), bare.cutout());
+            let detail = &opaque.vertices()[original..];
+            if detail.is_empty() {
+                continue;
+            }
+            details += detail.len();
+            assert_eq!(
+                decorated,
+                mesher.mesh_landscape_section(state.world(), chunk, y, origin, tick)
+            );
+            for vertex in detail {
+                assert_eq!(vertex.texture_key(), u32::MAX);
+                assert_eq!(vertex.secondary_texture_key(), u32::MAX);
+                assert!(vertex.position().into_iter().all(f32::is_finite));
+                assert!((0.72..=1.0001).contains(&vertex.light()[0]));
+                let min = [
+                    chunk.x() * SECTION_SIDE as i64,
+                    y * SECTION_SIDE as i64,
+                    chunk.z() * SECTION_SIDE as i64,
+                ];
+                for (position, minimum) in vertex.position().into_iter().zip(min) {
+                    assert!(
+                        (minimum as f32 - 1.0..=minimum as f32 + SECTION_SIDE as f32 + 1.0)
+                            .contains(&position)
+                    );
+                }
+            }
+            assert!(
+                opaque
+                    .indices()
+                    .iter()
+                    .all(|&i| (i as usize) < opaque.vertices().len())
+            );
+        }
+    }
+    assert!(details > 0, "natural ground must contain cosmetic cover");
+}
+
 fn bake(registries: &Registries) -> BakedTextureArray {
     registries.textures().bake_texture_array()
 }

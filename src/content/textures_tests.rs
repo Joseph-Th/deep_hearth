@@ -44,6 +44,7 @@ const PATTERN_FAMILIES: &[&[TextureId]] = &[
     &[TEXTURE_SCREEN_MESH],
     &[TEXTURE_HOST_ROCK],
     &[TEXTURE_FOLIAGE],
+    &[TEXTURE_NEEDLES],
 ];
 
 #[test]
@@ -63,7 +64,7 @@ fn built_in_tiles_have_palette_detail_without_rgba_duplication() {
             "texture {} lacks authored shade detail",
             texture.value()
         );
-        if texture == TEXTURE_FOLIAGE {
+        if matches!(texture, TEXTURE_FOLIAGE | TEXTURE_NEEDLES) {
             // A leaf spray is a bounded silhouette, not a seamless surface tile.
             let texels = definition.texels();
             let covered = texels
@@ -158,7 +159,10 @@ fn built_in_bake_is_deterministic_compact_and_deduplicates_panel_geometry() {
             Some(descriptor) => descriptor,
             None => panic!("missing baked texture descriptor {}", texture.value()),
         };
-        let expected_alpha_mode = if matches!(texture, TEXTURE_SCREEN_MESH | TEXTURE_FOLIAGE) {
+        let expected_alpha_mode = if matches!(
+            texture,
+            TEXTURE_SCREEN_MESH | TEXTURE_FOLIAGE | TEXTURE_NEEDLES
+        ) {
             TextureAlphaMode::Cutout
         } else {
             TextureAlphaMode::Opaque

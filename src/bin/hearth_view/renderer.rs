@@ -17,7 +17,7 @@ use crate::daylight::Daylight;
 use crate::pipelines::{DEPTH_FORMAT, HDR_FORMAT, Layouts, Pipelines};
 use crate::scene::{Placed, Scene};
 
-const SHADOW_SIZE: u32 = 2048;
+const SHADOW_SIZE: u32 = 4096;
 /// Half-width of the square shadow volume centered near the camera, in blocks.
 const SHADOW_RADIUS: f32 = 96.0;
 const SHADOW_DEPTH: f32 = 600.0;
@@ -557,7 +557,7 @@ impl Renderer {
             .vec4(extend(daylight.sun_color, 1.0))
             .vec4(extend(daylight.sky_ambient, 1.0))
             // Thin haze that thickens in valleys; distance fog reaches the horizon color.
-            .vec4(extend(daylight.horizon, 0.0028))
+            .vec4(extend(daylight.horizon, 0.0030))
             .vec4([-12.0, 0.035, FAR, 0.0])
             .vec4([width, height, 1.0 / width, 1.0 / height])
             .uvec4([tiles_x, self.targets.height.div_ceil(16), 0, 0])
@@ -576,12 +576,12 @@ impl Renderer {
             .vec4(extend(daylight.sun_color, 1.0))
             .vec4(extend(daylight.zenith, 1.0))
             .vec4(extend(daylight.horizon, 1.0))
-            .vec4([0.56, 0.006, 0.0025, 0.85])
+            .vec4([0.54, 0.006, 0.0025, 0.84])
             .vec4([0.008, 0.012, 0.030, daylight.night]);
         self.queue.write_buffer(&self.buffers.sky, 0, &sky.0);
         let post = Uniform::default()
             .vec4([daylight.exposure, 0.0, 1.0, 1.0])
-            .vec4([daylight.saturation, 1.10, 1.0, 0.0])
+            .vec4([daylight.saturation, 1.02, 1.0, 0.0])
             .vec4([0.28, 0.55, 1.0, 0.0])
             .uvec4([
                 self.targets.width,

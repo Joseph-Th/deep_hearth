@@ -62,7 +62,7 @@ mod processed;
 mod wood;
 mod workshop;
 
-pub(super) use natural::{foliage_pattern, host_rock_pattern, soil_pattern};
+pub(super) use natural::{foliage_pattern, host_rock_pattern, needle_pattern, soil_pattern};
 pub(super) use ore::ore_pattern;
 pub(super) use panel::panel_pattern;
 pub(super) use processed::{aggregate_pattern, molten_pattern, slag_pattern};

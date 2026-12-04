@@ -15,7 +15,14 @@ fn habitat_selection_accepts_named_biomes_and_rejects_unknown_names() {
 
 #[test]
 fn nonfinite_camera_and_time_inputs_are_rejected() {
-    for flag in ["--hour", "--yaw", "--pitch", "--rise"] {
+    for flag in [
+        "--hour",
+        "--yaw",
+        "--pitch",
+        "--rise",
+        "--offset-x",
+        "--offset-z",
+    ] {
         for value in ["NaN", "inf", "-inf"] {
             assert!(parse([flag.to_owned(), value.to_owned()].into_iter()).is_err());
         }

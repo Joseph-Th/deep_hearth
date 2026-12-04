@@ -11,8 +11,8 @@ mod bindings;
 mod patterns;
 
 use patterns::{
-    aggregate_pattern, foliage_pattern, host_rock_pattern, molten_pattern, ore_pattern,
-    panel_pattern, refractory_pattern, screen_pattern, slag_pattern, soil_pattern,
+    aggregate_pattern, foliage_pattern, host_rock_pattern, molten_pattern, needle_pattern,
+    ore_pattern, panel_pattern, refractory_pattern, screen_pattern, slag_pattern, soil_pattern,
     wood_end_pattern, wood_side_pattern, working_metal_pattern,
 };
 
@@ -65,6 +65,7 @@ pub const TEXTURE_QUARTZ_ORE: TextureId = TextureId::new(29);
 pub const TEXTURE_HOST_ROCK: TextureId = TextureId::new(30);
 pub const TEXTURE_FOLIAGE: TextureId = TextureId::new(31);
 pub const TEXTURE_BARK: TextureId = TextureId::new(32);
+pub const TEXTURE_NEEDLES: TextureId = TextureId::new(33);
 
 pub const BLOCK_TIMBER: BlockAppearanceId = BlockAppearanceId::new(1);
 pub const BLOCK_STONE: BlockAppearanceId = BlockAppearanceId::new(2);
@@ -564,6 +565,13 @@ fn build_textures() -> Vec<TextureDefinition> {
             &[RAMP_TRANSPARENT, RAMP_FOLIAGE],
             TextureAlphaMode::Cutout,
             foliage_pattern(),
+        ),
+        texture(
+            TEXTURE_NEEDLES,
+            "evergreen needle sprays",
+            &[RAMP_TRANSPARENT, RAMP_FOLIAGE],
+            TextureAlphaMode::Cutout,
+            needle_pattern(),
         ),
     ]
 }

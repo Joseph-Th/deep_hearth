@@ -34,13 +34,18 @@ Inspect the captured image when changing rendered output. The optional viewer
 uses a free camera over a generated world; it does not advance gameplay.
 Its seed and optional `--habitat damp-grove|mixed-woodland|dry-scrub` select a real starting
 district through the world owner's `generate_natural_world_start`. Natural soil and bedrock
-use bounded solid/air crossing centroids, shared curved edge patches and continuous volumetric
-materials. Shared corner illumination, normals and soil fractions keep adjacent terrain faces
+use bounded solid/air crossing centroids, coherent sub-cell deformation, cached shared corners,
+curved edge patches and continuous volumetric materials. Shared corner illumination, normals and soil fractions keep adjacent terrain faces
 continuous; edges against authored nonterrain blocks stay straight. Eight filtered noise fields
 describe earth clods, moss, mineral masses, fractures and fine surface relief without repeating
 a small terrain texture. Living trees use species-dependent tapered trunks, branches, buttresses
-and irregularly oriented leaf sprays with transparent margins. Separate deterministic wood and
-foliage streams keep the branching stable across seasons at the same growth stage. Collision,
+and irregularly oriented leaf sprays with transparent margins. Evergreen species use distinct
+needle sprays; deciduous foliage varies by season. The preview meshes seasonal grass tufts,
+small broadleaf rosettes and loose stones on the rendered natural upward triangles, sampling
+moisture, exposure and slope. These opaque vertex-colored details are visual only. Separate
+deterministic wood and foliage streams keep branching stable across seasons at the same growth
+stage. The adapter uses a 4096-square shadow map and height haze with density-shaded clouds.
+The free camera supports `--offset-x` and `--offset-z` in addition to rise and angles. Collision,
 mining and canopy shade still use the authoritative world. The initial eye height comes from
 the authored player locomotion definition; terrain and tree culling bounds enclose the actual
 opaque and cutout mesh vertices. Text play remains the gameplay interface.
@@ -120,7 +125,9 @@ frequencies fade with the pixel footprint to limit aliasing. Append `terrain_ori
 `SurfaceFrame` (272 bytes total); its xyz lanes contain the integer render origin modulo 1024 metres.
 The hash domain wraps at that distance to preserve phase across rebases and chunk edges. No
 small repeating terrain image is sampled. Other surfaces keep authored UV and equal keys (zero
-blend weight); cutout coverage is unchanged.
+blend weight); cutout coverage is unchanged. The reserved texture key `0xffffffff` in both
+key lanes selects an opaque vertex-colored surface: the shader uses the linear tint directly
+without a palette lookup. It is used only for presentation ground cover in the opaque pass.
 
 The opaque shadow pass reads only world position and has no fragment stage. The cutout shadow pass
 reuses surface locations 0, 1, 3, and 4, including vertex tint alpha, and samples palette alpha,

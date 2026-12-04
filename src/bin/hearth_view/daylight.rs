@@ -71,14 +71,14 @@ impl Daylight {
         let white = Vec3::new(1.0, 0.94, 0.84);
         // Fades through twilight so clouds and the sun glow do not stay lit after sunset.
         let twilight = smoothstep(-0.16, 0.04, elevation);
-        let sun_color = warm.lerp(white, smoothstep(0.02, 0.45, elevation)) * 2.4 * twilight;
+        let sun_color = warm.lerp(white, smoothstep(0.02, 0.45, elevation)) * 2.2 * twilight;
         let sunset = (-(elevation / 0.14).powi(2)).exp() * day;
-        let zenith = Vec3::new(0.010, 0.014, 0.028).lerp(Vec3::new(0.10, 0.26, 0.66), day);
+        let zenith = Vec3::new(0.010, 0.014, 0.028).lerp(Vec3::new(0.075, 0.23, 0.63), day);
         let horizon = Vec3::new(0.020, 0.025, 0.040)
-            .lerp(Vec3::new(0.58, 0.70, 0.86), day)
+            .lerp(Vec3::new(0.46, 0.65, 0.84), day)
             .lerp(Vec3::new(0.95, 0.46, 0.24), sunset * 0.7);
         // Night keeps a dim cool moonlit ambient so terrain stays legible without a light source.
-        let sky_ambient = Vec3::new(0.085, 0.095, 0.125).lerp(Vec3::new(0.40, 0.48, 0.62), day);
+        let sky_ambient = Vec3::new(0.085, 0.095, 0.125).lerp(Vec3::new(0.44, 0.49, 0.56), day);
         Self {
             to_sun,
             sun_intensity,
@@ -87,8 +87,8 @@ impl Daylight {
             zenith,
             horizon,
             night: 1.0 - day,
-            exposure: 0.85 + (1.0 - day) * 2.1,
-            saturation: 0.45 + day * 0.67,
+            exposure: 0.86 + (1.0 - day) * 2.1,
+            saturation: 0.45 + day * 0.62,
         }
     }
 }

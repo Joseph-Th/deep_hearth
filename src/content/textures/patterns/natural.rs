@@ -104,3 +104,41 @@ pub(in crate::content::textures) fn foliage_pattern() -> TexturePattern {
         }
     })
 }
+
+/// A compact, forked evergreen spray. Needles form tapering fans rather than
+/// the oval silhouettes of the deciduous material. Leave a transparent margin.
+pub(in crate::content::textures) fn needle_pattern() -> TexturePattern {
+    std::array::from_fn(|index| {
+        let ix = index % TEXTURE_SIDE;
+        let iy = index / TEXTURE_SIDE;
+        if ix == 0 || iy == 0 || ix + 1 == TEXTURE_SIDE || iy + 1 == TEXTURE_SIDE {
+            return packed(0, 0);
+        }
+        let x = ix as f32 / TEXTURE_SIDE as f32;
+        let y = iy as f32 / TEXTURE_SIDE as f32;
+        let fine = hash_2d(0x43ca_8f12, ix, iy);
+        let mut shade = 0;
+        for i in 0..11 {
+            let base_y = 0.23 + i as f32 * 0.062;
+            let reach = 0.14 + (i as f32 / 10.0 * std::f32::consts::PI).sin() * 0.29;
+            for side in [-1.0_f32, 1.0] {
+                let origin_x = 0.50 + (base_y - 0.50) * 0.07;
+                let direction = [reach * side, -0.19 - reach * 0.18];
+                let offset = [x - origin_x, y - base_y];
+                let t = (offset[0] * direction[0] + offset[1] * direction[1])
+                    / (direction[0] * direction[0] + direction[1] * direction[1]);
+                let distance = (offset[0] - direction[0] * t).hypot(offset[1] - direction[1] * t);
+                if (0.0..=1.0).contains(&t) && distance < 0.025 - t * 0.012 {
+                    shade = shade.max(5 + (i % 4) as u8 + (fine % 4) as u8 + u8::from(t > 0.6));
+                }
+            }
+        }
+        if shade > 0 {
+            packed(1, shade)
+        } else if (0.15..0.94).contains(&y) && (x - 0.50 - (y - 0.50) * 0.07).abs() < 0.022 {
+            packed(1, 4)
+        } else {
+            packed(0, 0)
+        }
+    })
+}
