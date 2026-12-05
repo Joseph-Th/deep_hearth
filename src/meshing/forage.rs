@@ -44,32 +44,46 @@ fn appearance(resource: &SurfaceResourceRecord) -> Option<Plant> {
     }
 }
 
+/// Visible living or available food sites, shared by forage and cosmetic
+/// cover so decoration never obscures the very plant the player needs to see.
+pub(super) struct ForageSites(BTreeMap<[i128; 3], Plant>);
+
+impl ForageSites {
+    pub(super) fn contains(&self, cell: &[i128; 3]) -> bool {
+        self.0.contains_key(cell)
+    }
+}
+
+pub(super) fn sites(state: &AppState, chunk: ChunkCoord) -> ForageSites {
+    ForageSites(
+        state
+            .surface()
+            .available_resources_in_chunk(chunk)
+            .chain(state.surface().perennial_resources_in_chunk(chunk))
+            .filter_map(|resource| {
+                let p = resource.position();
+                appearance(resource).map(|plant| {
+                    (
+                        [i128::from(p.x()), i128::from(p.y()), i128::from(p.z())],
+                        plant,
+                    )
+                })
+            })
+            .collect(),
+    )
+}
+
 pub(super) fn mesh_forage(
     terrain: &SectionMesh,
-    state: &AppState,
-    chunk: ChunkCoord,
+    sites: &ForageSites,
     origin: VoxelCoord,
 ) -> SurfaceMesh {
-    let sites: BTreeMap<_, _> = state
-        .surface()
-        .available_resources_in_chunk(chunk)
-        .chain(state.surface().perennial_resources_in_chunk(chunk))
-        .filter_map(|resource| {
-            let p = resource.position();
-            appearance(resource).map(|plant| {
-                (
-                    [i128::from(p.x()), i128::from(p.y()), i128::from(p.z())],
-                    plant,
-                )
-            })
-        })
-        .collect();
     let mut mesh = SurfaceMesh::default();
-    if sites.is_empty() {
+    if sites.0.is_empty() {
         return mesh;
     }
     for (cell, _, face) in super::ground::upward_patches(terrain, origin) {
-        if let Some(&plant) = sites.get(&cell) {
+        if let Some(&plant) = sites.0.get(&cell) {
             let center = face[8];
             let root = center.position();
             let light = center.light()[0];

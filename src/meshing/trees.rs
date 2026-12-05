@@ -395,7 +395,7 @@ pub(super) fn mesh_chunk_trees(
     ) else {
         return mesh;
     };
-    let season = mesher.calendar.date_at(at).season();
+    let season = mesher.registries.core().calendar().date_at(at).season();
     let center = VoxelCoord::new(min_x + HALF_CHUNK, 0, min_z + HALF_CHUNK);
     for tree in world
         .trees_near_horizontal(center, HALF_CHUNK)

@@ -160,18 +160,29 @@ fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, sk
     let active_grass = mix(vec3<f32>(0.32, 0.265, 0.09), vec3<f32>(0.075, 0.235, 0.075), lush);
     let dormant_grass = mix(vec3<f32>(0.32, 0.225, 0.105), vec3<f32>(0.225, 0.215, 0.09), lush);
     let grass = mix(active_grass, dormant_grass, surface_frame.terrain_origin.w);
-    let turf = smoothstep(0.48, 0.82, up + (mottle - 0.5) * 0.23)
-        * smoothstep(0.34, 0.80, sky_light) * mix(0.58, 1.0, lush);
+    // Grass clings to shelves, not vertical dirt. Sharper transitions make
+    // the warm soil rim legible without drawing an artificial outline.
+    let turf = smoothstep(0.50, 0.78, up + (mottle - 0.5) * 0.31)
+        * smoothstep(0.34, 0.80, sky_light) * mix(0.48, 1.0, lush);
     // Paint-like marks have a clear value but fade to a neutral tone at distance.
-    let patch_value = mix(0.75, 1.15, smoothstep(0.37, 0.63, mottle));
+    let patch_value = mix(0.81, 1.11, smoothstep(0.34, 0.66, mottle));
     // Small, bold pigment strokes read as texture rather than noisy relief.
     let fleck_value = 1.0 + (smoothstep(0.42, 0.58, marks) - 0.5) * 0.26;
     // A shallow green rim and warm exposed earth read differently in profile.
     let turf_color = grass * mix(vec3<f32>(0.85, 0.94, 0.82), vec3<f32>(1.17, 1.05, 0.79), broad);
     let soil_color = mix(earth, turf_color, turf) * patch_value * fleck_value;
-    let rock = mix(vec3<f32>(0.235, 0.255, 0.255), vec3<f32>(0.40, 0.365, 0.29), broad);
-    let band = smoothstep(0.36, 0.64, bedding);
-    let rock_color = rock * (0.70 + band * 0.42) * fleck_value;
+    // Broad mineral plates, interrupted bedding and a restrained dark seam.
+    // The phase wraps in world coordinates, not per face or chunk. Only the
+    // vertical faces receive the strongest exposed stratification.
+    let rock = mix(vec3<f32>(0.19, 0.225, 0.24), vec3<f32>(0.38, 0.35, 0.275), broad);
+    let band = smoothstep(0.31, 0.69, bedding);
+    let phase = fract(p.y * 2.0 + (broad - 0.5) * 0.85 + (mottle - 0.5) * 0.29);
+    let distance_to_seam = min(phase, 1.0 - phase);
+    let seam = (1.0 - smoothstep(0.035, 0.16, distance_to_seam))
+        * smoothstep(0.24, 0.57, bedding) * (1.0 - smoothstep(0.10, 0.40, footprint))
+        * (1.0 - up * 0.72);
+    let plate = mix(vec3<f32>(0.83, 0.87, 0.91), vec3<f32>(1.17, 1.11, 0.99), band);
+    let rock_color = rock * plate * (1.0 - seam * 0.40) * mix(1.0, fleck_value, 0.52);
     return mix(rock_color, soil_color, cover);
 }
 
@@ -299,8 +310,12 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
         surface_frame.sun_color,
     );
     let sun_radiance = dh_directional_radiance(shading_normal, view_direction, 0.88, sun) * shadow * sky_light;
+    // Cool shelter and warm direct sun are distinct color masses, even where
+    // the indirect sky term would otherwise wash out the cast shadows.
+    let daylight = smoothstep(0.02, 0.55, surface_frame.sun_direction_intensity.w);
+    let shade_tint = mix(vec3<f32>(0.72, 0.85, 1.0), vec3<f32>(1.0), shadow);
     let sky_ambient = dh_sky_ambient(shading_normal, surface_frame.sky_color.rgb) *
-        mix(0.12, 1.0, sky_light) * ambient_occlusion;
+        mix(0.12, 1.0, sky_light) * ambient_occlusion * mix(vec3<f32>(1.0), shade_tint, daylight);
     let block_radiance = vec3<f32>(1.0, 0.46, 0.15) * dh_square(block_light) * 1.35;
     let local_radiance = surface_local_radiance(
         input.position,

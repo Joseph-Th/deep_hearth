@@ -299,7 +299,9 @@ fn landscape_cover_is_deterministic_bounded_and_preserves_the_base_mesh() {
                 decorated,
                 mesher.mesh_landscape_section(&state, chunk, y, origin, tick)
             );
-            let cosmetic = ground::mesh_cover(&bare, origin, Season::Summer, &springs);
+            let sites = forage::sites(&state, chunk);
+            let cosmetic =
+                ground::mesh_cover(&bare, origin, &registries, &state, tick, &springs, &sites);
             assert_eq!(&detail[..cosmetic.vertices().len()], cosmetic.vertices());
             assert!(
                 cosmetic
@@ -394,7 +396,8 @@ fn forage_geometry_tracks_seeded_crops_and_senescence() {
             let chunk = ChunkCoord::containing(site);
             let y = (site.y() - 1).div_euclid(SECTION_SIDE as i64);
             let bare = mesher.mesh_section(state.world(), chunk, y, site);
-            forage::mesh_forage(&bare, state, chunk, site)
+            let sites = forage::sites(state, chunk);
+            forage::mesh_forage(&bare, &sites, site)
         };
         let has_pigment = |mesh: &SurfaceMesh, kind: usize| {
             mesh.vertices().iter().any(|v| {
@@ -406,6 +409,38 @@ fn forage_geometry_tracks_seeded_crops_and_senescence() {
             let before = mesh_at(&state, site);
             assert!(has_pigment(&before, kind), "missing forage at {site:?}");
             assert_eq!(before, mesh_at(&state, site));
+            let chunk = ChunkCoord::containing(site);
+            let y = (site.y() - 1).div_euclid(SECTION_SIDE as i64);
+            let bare = mesher.mesh_section(state.world(), chunk, y, site);
+            let mut isolated = SectionMesh::default();
+            let (cell, _, face) = ground::upward_patches(&bare, site)
+                .find(|(cell, _, _)| {
+                    *cell
+                        == [
+                            i128::from(site.x()),
+                            i128::from(site.y()),
+                            i128::from(site.z()),
+                        ]
+                })
+                .expect("forage root has a natural patch");
+            let visible_sites = forage::sites(&state, chunk);
+            assert!(visible_sites.contains(&cell));
+            isolated
+                .pass_mut(false)
+                .push_patch(face.try_into().unwrap());
+            assert!(
+                ground::mesh_cover(
+                    &isolated,
+                    site,
+                    &registries,
+                    &state,
+                    tick_in(&registries, Season::Summer),
+                    &water::Springs::new(),
+                    &visible_sites
+                )
+                .is_empty(),
+                "visible food must not be buried in decorative ground cover"
+            );
             if !seen[kind] {
                 eprintln!(
                     "forage kind {kind}, habitat {habitat:?}, camera relative offset ({}, {}, {})",

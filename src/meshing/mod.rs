@@ -18,7 +18,7 @@ mod volume;
 mod water;
 
 use crate::core::state::AppState;
-use crate::core::time::{CalendarDefinition, SimulationTick};
+use crate::core::time::SimulationTick;
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
 use crate::texture::{BakedBlockAppearance, BakedTextureArray};
@@ -81,7 +81,7 @@ impl<'a> StateLooks<'a> {
 /// Reusable meshing context for one registry and texture bake.
 pub struct SectionMesher<'a> {
     looks: StateLooks<'a>,
-    calendar: CalendarDefinition,
+    registries: &'a Registries,
     trunk: Option<BakedBlockAppearance>,
     foliage: Option<BakedBlockAppearance>,
     needles: Option<u32>,
@@ -93,7 +93,7 @@ impl<'a> SectionMesher<'a> {
     pub fn new(registries: &'a Registries, textures: &BakedTextureArray) -> Self {
         Self {
             looks: StateLooks::new(registries.world(), textures),
-            calendar: registries.core().calendar(),
+            registries,
             trunk: textures.get_block(crate::content::BLOCK_TREE_TRUNK),
             foliage: textures.get_block(crate::content::BLOCK_FOLIAGE),
             birch_bark: textures
@@ -132,9 +132,10 @@ impl<'a> SectionMesher<'a> {
         let mut mesh = self.mesh_section(state.world(), chunk, section_y, origin);
         let springs = water::springs(state, chunk, section_y);
         water::shape_basins(&mut mesh, origin, &springs);
-        let cover = ground::mesh_cover(&mesh, origin, self.calendar.date_at(at).season(), &springs);
+        let sites = forage::sites(state, chunk);
+        let cover = ground::mesh_cover(&mesh, origin, self.registries, state, at, &springs, &sites);
         mesh.water = water::mesh_water(&mesh, origin, &springs);
-        let forage = forage::mesh_forage(&mesh, state, chunk, origin);
+        let forage = forage::mesh_forage(&mesh, &sites, origin);
         mesh.pass_mut(false).append(cover);
         mesh.pass_mut(false).append(forage);
         mesh

@@ -37,17 +37,23 @@ district through the world owner's `generate_natural_world_start`. Natural soil 
 use bounded solid/air crossing centroids, coherent sub-cell deformation, cached shared corners,
 curved edge patches and continuous volumetric materials. Shared corner illumination, normals and soil fractions keep adjacent terrain faces
 continuous; edges against authored nonterrain blocks stay straight. Four filtered volumetric fields
-describe broad grass and earth color masses, stone strata and restrained surface marks without
-a repeating terrain texture or relief normals. Turf pigment responds to moisture, exposure, slope
-and seasonal dormancy; dry scrub is ochre, moist ground green, and caves retain bare earth.
+describe broad grass and earth color masses, mineral plates, broken bedding seams and restrained
+surface marks without a repeating terrain texture or relief normals. Seam contrast is strongest
+on vertical rock and fades with pixel footprint. Turf pigment responds to moisture, exposure,
+slope and seasonal dormancy; dry scrub is ochre, moist ground green, and caves retain bare earth.
+Direct-sun shadow visibility also tints daylight ambient toward cool sheltered colors, without
+changing the stored skylight or night lighting.
 Living trees use species-dependent faceted tapered trunks, branch heights and crown profiles:
 wide oaks, trailing willows, slender cream-barked birches, spreading pinyons and tapered junipers.
 Overlapping, stratified folded sprays with per-tree crown proportions and darker lower layers give
 each crown a coherent silhouette; evergreen needles and broad deciduous leaves use distinct indexed
 cutouts. Each folded spray shares six vertices across four triangles. Separate deterministic wood and foliage streams
 keep branching stable across seasons at the same growth stage. Bedrock uses broader angular
-planes and less contour deformation than soil. Seasonal grass, broadleaf rosettes and loose stones
-are cosmetic vertex-colored details rooted in the actual upward terrain triangles.
+planes and less contour deformation than soil. Seasonal grass, broadleaf rosettes, pinnate ferns,
+fallen leaves and loose stones are cosmetic vertex-colored details rooted in the actual upward
+terrain triangles. The existing living-canopy shade query drives understory density and species
+selection at the display tick. Deep shade favors litter; moist partial shade favors spring/summer
+ferns, while open ground supports grass. Visible forage sites suppress cosmetic scatter entirely.
 The landscape mesher also projects authoritative wild-food opportunities into berry and nut shrubs,
 tuber leaves and mushroom caps at their actual sites. Dormant living shrubs lose their fruit;
 depleted fungi and tubers are not drawn. The landscape mesher also derives shallow pools from

@@ -2,9 +2,16 @@
 //! No new authoritative plants, items, collision or simulated resources are introduced.
 
 use super::vertex::{PATCH_TRIANGLES, SectionMesh, SurfaceMesh, SurfaceVertex};
-use crate::core::time::Season;
+use crate::core::state::AppState;
+use crate::core::time::{Season, SimulationTick};
+use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
+use crate::world::living_canopy_shade_at;
 use std::f32::consts::TAU;
+
+#[cfg(test)]
+#[path = "ground_tests.rs"]
+mod tests;
 
 type Point = [f32; 3];
 
@@ -58,6 +65,7 @@ struct GroundPoint {
     moisture: f32,
     light: f32,
     slope: f32,
+    normal: Point,
 }
 
 fn sample(face: &[SurfaceVertex], rng: &mut Scatter) -> GroundPoint {
@@ -85,16 +93,18 @@ fn sample(face: &[SurfaceVertex], rng: &mut Scatter) -> GroundPoint {
         .zip(weights)
         .map(|(p, w)| p.light()[0] * w)
         .sum();
-    let slope = unit(cross(
+    let normal = unit(cross(
         sub(b.position(), a.position()),
         sub(c.position(), a.position()),
-    ))[1];
+    ));
+    let slope = normal[1];
     GroundPoint {
         position,
         soil,
         moisture,
         light,
         slope,
+        normal,
     }
 }
 
@@ -137,14 +147,31 @@ pub(super) fn upward_patches(
 pub(super) fn mesh_cover(
     terrain: &SectionMesh,
     origin: VoxelCoord,
-    season: Season,
+    registries: &Registries,
+    state: &AppState,
+    at: SimulationTick,
     springs: &super::water::Springs,
+    forage: &super::forage::ForageSites,
 ) -> SurfaceMesh {
     let mut result = SurfaceMesh::default();
+    let season = registries.core().calendar().date_at(at).season();
     for (cell, _, face) in upward_patches(terrain, origin) {
-        if !springs.get(&cell).is_some_and(|volume| *volume > 0.0) {
-            scatter_face(&mut result, face, cell, season);
+        if forage.contains(&cell) || springs.get(&cell).is_some_and(|volume| *volume > 0.0) {
+            continue;
         }
+        // Only potentially vegetated and sky-lit soil needs a canopy query.
+        let center = face[8];
+        let shade = if center.uv()[0] > 0.25 && center.light()[0] >= 0.72 {
+            match cell.map(i64::try_from) {
+                [Ok(x), Ok(y), Ok(z)] => {
+                    living_canopy_shade_at(registries, state, VoxelCoord::new(x, y, z), at)
+                }
+                _ => 0,
+            }
+        } else {
+            0
+        };
+        scatter_face(&mut result, face, cell, season, shade);
     }
     result
 }
@@ -163,7 +190,13 @@ fn patch_at(cell: [i128; 3]) -> f32 {
     (a * (1.0 - tx) + b * tx) * (1.0 - tz) + (c * (1.0 - tx) + d * tx) * tz
 }
 
-fn scatter_face(mesh: &mut SurfaceMesh, face: &[SurfaceVertex], cell: [i128; 3], season: Season) {
+fn scatter_face(
+    mesh: &mut SurfaceMesh,
+    face: &[SurfaceVertex],
+    cell: [i128; 3],
+    season: Season,
+    shade: u8,
+) {
     let mut rng = Scatter::new(cell);
     let patch = patch_at(cell);
     for attempt in 0..2 {
@@ -172,8 +205,14 @@ fn scatter_face(mesh: &mut SurfaceMesh, face: &[SurfaceVertex], cell: [i128; 3],
             continue;
         }
         let growth = (point.moisture * 0.72 + patch * 0.42).clamp(0.0, 1.0);
-        let chance =
-            point.soil.powf(0.82) * (0.06 + growth * growth * 1.30).min(0.94) * point.slope;
+        let shelter = f32::from(shade) / 15.0;
+        if attempt == 0 && understory(mesh, &point, growth, season, shade, &mut rng) {
+            continue;
+        }
+        let chance = point.soil.powf(0.82)
+            * (0.06 + growth * growth * 1.30).min(0.94)
+            * point.slope
+            * (1.0 - shelter * 0.68);
         if rng.next() < chance {
             if growth > 0.58
                 && rng.next() < 0.09
@@ -187,6 +226,35 @@ fn scatter_face(mesh: &mut SurfaceMesh, face: &[SurfaceVertex], cell: [i128; 3],
             pebble(mesh, &point, &mut rng);
         }
     }
+}
+
+// A cosmetic shade response, never a new edible resource or ecological owner.
+fn understory(
+    mesh: &mut SurfaceMesh,
+    point: &GroundPoint,
+    growth: f32,
+    season: Season,
+    shade: u8,
+    rng: &mut Scatter,
+) -> bool {
+    if point.soil <= 0.45 || point.slope <= 0.65 {
+        return false;
+    }
+    let shelter = f32::from(shade) / 15.0;
+    let litter_chance = shelter * 0.70 + if season == Season::Autumn { 0.12 } else { 0.0 };
+    if rng.next() < litter_chance {
+        litter(mesh, point, rng);
+        return true;
+    }
+    if growth > 0.50
+        && shade >= 2
+        && matches!(season, Season::Spring | Season::Summer)
+        && rng.next() < (0.10 + shelter * 0.35)
+    {
+        fern(mesh, point, rng);
+        return true;
+    }
+    false
 }
 
 fn color_vertex(p: Point, normal: Point, color: Point, light: f32) -> SurfaceVertex {
@@ -242,6 +310,94 @@ fn grass(
         let c = v(tip, hi);
         let d = v(sub(mid, scale(across, w)), color);
         mesh.push_double_quad([a, b, c, d]);
+    }
+}
+
+/// Arching pinnate fronds, visually distinct from edible tuber rosettes.
+fn fern(mesh: &mut SurfaceMesh, point: &GroundPoint, rng: &mut Scatter) {
+    let angle = rng.range(0.0, TAU);
+    let root = add(point.position, [0.0, -0.02, 0.0]);
+    for i in 0..4 {
+        let a = angle + i as f32 * 2.399_963;
+        let direction = [a.cos(), 0.0, a.sin()];
+        let across = [-a.sin(), 0.0, a.cos()];
+        let size = rng.range(0.28, 0.46);
+        let axis = |t: f32| {
+            add(
+                root,
+                add(
+                    scale(direction, size * t),
+                    [0.0, size * (1.32 * t - 0.90 * t * t), 0.0],
+                ),
+            )
+        };
+        let color = scale([0.055, 0.21, 0.085], rng.range(0.80, 1.12));
+        let v = |p, k| color_vertex(p, [0.0, 1.0, 0.0], scale(color, k), point.light);
+        // The thin central strip joins the leaflets and holds the arched silhouette.
+        let w = scale(across, size * 0.018);
+        let start = axis(0.0);
+        let first = axis(0.22);
+        mesh.push_double_quad([
+            v(sub(start, w), 0.65),
+            v(add(start, w), 0.65),
+            v(add(first, w), 0.84),
+            v(sub(first, w), 0.84),
+        ]);
+        for j in 0..3 {
+            let t = 0.22 + j as f32 * 0.23;
+            let base = axis(t);
+            let end = axis(t + 0.24);
+            mesh.push_double_quad([
+                v(sub(base, w), 0.84),
+                v(add(base, w), 0.84),
+                v(add(end, w), 1.0),
+                v(sub(end, w), 1.0),
+            ]);
+            for side in [-1.0, 1.0] {
+                let reach = size * (0.31 - t * 0.22);
+                let shoulder = add(axis(t + 0.10), scale(across, reach * side * 0.55));
+                let tip = add(axis(t + 0.19), scale(across, reach * side));
+                let keel = add(shoulder, [0.0, size * 0.025, 0.0]);
+                mesh.push_double_quad([
+                    v(base, 0.73),
+                    v(add(shoulder, scale(direction, -size * 0.045)), 0.92),
+                    v(tip, 1.15),
+                    v(add(keel, scale(direction, size * 0.055)), 1.0),
+                ]);
+            }
+        }
+    }
+}
+
+/// Small dry leaves lie on the sampled terrain tangent, not a horizontal
+/// billboard. Their ochre tones distinguish litter from edible plants.
+fn litter(mesh: &mut SurfaceMesh, point: &GroundPoint, rng: &mut Scatter) {
+    let a = rng.range(0.0, TAU);
+    let horizontal = [a.cos(), 0.0, a.sin()];
+    let tangent = unit(cross(point.normal, horizontal));
+    let across = unit(cross(tangent, point.normal));
+    let root = add(point.position, scale(point.normal, 0.018));
+    for i in 0..3 {
+        let center = add(
+            root,
+            add(
+                scale(tangent, rng.range(-0.07, 0.07)),
+                scale(across, rng.range(-0.07, 0.07)),
+            ),
+        );
+        let angle = a + i as f32 * 2.399_963;
+        let x = add(scale(tangent, angle.cos()), scale(across, angle.sin()));
+        let y = cross(point.normal, x);
+        let length = rng.range(0.038, 0.075);
+        let pigment = rng.range(0.13, 0.24);
+        let color = [pigment, pigment * 0.58, pigment * 0.26];
+        let v = |p, k| color_vertex(p, point.normal, scale(color, k), point.light);
+        mesh.push_double_quad([
+            v(sub(center, scale(x, length)), 0.75),
+            v(add(center, scale(y, length * 0.45)), 1.0),
+            v(add(center, scale(x, length)), 1.10),
+            v(sub(center, scale(y, length * 0.45)), 0.90),
+        ]);
     }
 }
 
