@@ -770,6 +770,25 @@ fn trees_show_solid_trunks_and_seasonal_cutout_crowns() {
         "summer crowns are alpha-tested foliage"
     );
 
+    // Every folded leaf spray shares its two central vertices. Four triangles
+    // reference six vertices, with no duplicate uploads along the fold.
+    let foliage = summer.cutout();
+    assert_eq!(foliage.vertices().len() % 6, 0);
+    assert_eq!(foliage.indices().len(), foliage.vertices().len() * 2);
+    for (spray, indices) in foliage.indices().chunks_exact(12).enumerate() {
+        let base = (spray * 6) as u32;
+        assert_eq!(
+            indices,
+            [0, 1, 4, 0, 4, 5, 1, 2, 3, 1, 3, 4].map(|i| base + i)
+        );
+    }
+    assert!(
+        foliage
+            .vertices()
+            .iter()
+            .all(|v| v.secondary_weight() < 0.0)
+    );
+
     let winter = mesher.mesh_chunk_trees(
         state.world(),
         chunk,

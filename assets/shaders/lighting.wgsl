@@ -62,6 +62,7 @@ fn dh_height_fog_amount(
 ) -> f32 {
     let distance = min(length(world_position - camera_position), maximum_distance);
     let sample_height = (world_position.y + camera_position.y) * 0.5;
-    let height_density = exp(-max(sample_height - base_height, 0.0) * height_falloff);
+    // Even ridges above the valley layer retain some aerial perspective.
+    let height_density = 0.28 + 0.72 * exp(-max(sample_height - base_height, 0.0) * height_falloff);
     return 1.0 - exp(-distance * density * height_density);
 }

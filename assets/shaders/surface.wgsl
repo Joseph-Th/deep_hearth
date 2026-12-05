@@ -51,9 +51,11 @@ struct SurfaceVertexOutput {
 @vertex
 fn surface_vs(input: SurfaceVertexInput) -> SurfaceVertexOutput {
     var output: SurfaceVertexOutput;
-    let world_position = vec4<f32>(input.world_position, 1.0);
+    let animated = dh_leaf_position(input.world_position, surface_frame.terrain_origin.xyz,
+        surface_frame.camera_position_time.w, input.secondary_weight);
+    let world_position = vec4<f32>(animated, 1.0);
     output.position = surface_frame.view_projection * world_position;
-    output.world_position = input.world_position;
+    output.world_position = animated;
     output.uv = input.uv_light.xy;
     output.normal_ao = input.normal_ao;
     output.light = input.uv_light.zw;
@@ -145,8 +147,8 @@ fn terrain_noise(p: vec3<f32>, frequency: vec3<f32>, phase: vec3<f32>, footprint
 // preserve chunk continuity; filtered marks remain stable at distance.
 fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, sky_light: f32, footprint: f32) -> vec3<f32> {
     let broad = terrain_noise(p, vec3<f32>(0.25), vec3<f32>(11.3, 2.8, 7.6), footprint);
-    let mottle = terrain_noise(p, vec3<f32>(1.0), vec3<f32>(4.8, 17.2, 31.5), footprint);
-    let marks = terrain_noise(p, vec3<f32>(8.0), vec3<f32>(19.7, 23.1, 5.8), footprint);
+    let mottle = terrain_noise(p, vec3<f32>(1.0, 2.0, 1.0), vec3<f32>(4.8, 17.2, 31.5), footprint);
+    let marks = terrain_noise(p, vec3<f32>(8.0, 4.0, 8.0), vec3<f32>(19.7, 23.1, 5.8), footprint);
     let bedding = terrain_noise(p, vec3<f32>(1.0, 4.0, 1.0), vec3<f32>(7.3, 18.6, 42.2), footprint);
     let cover = smoothstep(0.24, 0.76, soil + (mottle - 0.5) * soil * (1.0 - soil));
     let damp = clamp(moisture * 0.85 + (broad - 0.5) * 0.30, 0.0, 1.0);
@@ -164,10 +166,12 @@ fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, sk
     let patch_value = mix(0.75, 1.15, smoothstep(0.37, 0.63, mottle));
     // Small, bold pigment strokes read as texture rather than noisy relief.
     let fleck_value = 1.0 + (smoothstep(0.42, 0.58, marks) - 0.5) * 0.26;
-    let soil_color = mix(earth, grass, turf) * patch_value * fleck_value;
+    // A shallow green rim and warm exposed earth read differently in profile.
+    let turf_color = grass * mix(vec3<f32>(0.85, 0.94, 0.82), vec3<f32>(1.17, 1.05, 0.79), broad);
+    let soil_color = mix(earth, turf_color, turf) * patch_value * fleck_value;
     let rock = mix(vec3<f32>(0.235, 0.255, 0.255), vec3<f32>(0.40, 0.365, 0.29), broad);
     let band = smoothstep(0.36, 0.64, bedding);
-    let rock_color = rock * (0.75 + band * 0.38) * fleck_value;
+    let rock_color = rock * (0.70 + band * 0.42) * fleck_value;
     return mix(rock_color, soil_color, cover);
 }
 

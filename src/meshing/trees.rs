@@ -77,6 +77,7 @@ struct TreeForm {
     tint: Point,
     seed: u64,
     bark: Point,
+    crown_bias: Point,
 }
 
 impl TreeForm {
@@ -102,8 +103,14 @@ impl TreeForm {
         } else {
             tint
         };
+        let crown_bias = [
+            rng.range(0.82, 1.18),
+            rng.range(0.87, 1.15),
+            rng.range(0.82, 1.18),
+        ];
         Self {
             species,
+            crown_bias,
             height: (2.4 + radius * 1.15) * height * rng.range(0.88, 1.14),
             spread: (0.65 + radius * 0.83) * spread * rng.range(0.9, 1.12),
             girth: (0.085 + radius * 0.077) * girth,
@@ -287,15 +294,19 @@ impl TreeMesh<'_> {
             _ => [1.0, 0.90, 1.0],
         };
         let angle = self.leaves.range(0.0, TAU);
-        for i in 0..8 {
+        // Varied offsets and smaller sprays create a crown with readable lobes
+        // rather than a stack of identical leaf cards.
+        for i in 0..10 {
             // Stratify orientations around the lobe rather than leaving random
             // gaps in the crown silhouette. Keep the top and lower faces distinct.
             let a = angle + i as f32 * GOLDEN_ANGLE;
-            let h = 1.0 - (i as f32 + 0.5) * 0.25;
+            let h = 1.0 - (i as f32 + 0.5) * 0.20;
             let r = (1.0 - h * h).sqrt();
             let radial = [a.cos() * r, h, a.sin() * r];
-            let offset = std::array::from_fn(|axis| radial[axis] * crown_shape[axis]);
-            let mut pos = add(center, scale(offset, size * self.leaves.range(0.27, 0.60)));
+            let offset = std::array::from_fn(|axis| {
+                radial[axis] * crown_shape[axis] * self.form.crown_bias[axis]
+            });
+            let mut pos = add(center, scale(offset, size * self.leaves.range(0.22, 0.70)));
             if trailing {
                 pos[1] -= size * self.leaves.range(0.05, 0.48);
             }
@@ -304,9 +315,9 @@ impl TreeMesh<'_> {
             let theta = self.leaves.range(0.0, TAU);
             let x = add(scale(u, theta.cos()), scale(v, theta.sin()));
             let y = cross(normal, x);
-            let half_x = size * self.leaves.range(0.48, 0.70);
+            let half_x = size * self.leaves.range(0.34, 0.53);
             let half_y = size
-                * self.leaves.range(0.45, 0.68)
+                * self.leaves.range(0.37, 0.56)
                 * if trailing {
                     1.50
                 } else if evergreen {
@@ -318,15 +329,23 @@ impl TreeMesh<'_> {
             let dy = scale(y, half_y);
             let tint = scale(
                 self.form.tint,
-                (0.79 + 0.21 * (h + 1.0) * 0.5) * self.leaves.range(0.93, 1.10),
+                (0.62 + 0.38 * (h + 1.0) * 0.5) * self.leaves.range(0.84, 1.10),
             );
             // Fold each spray gently down its midrib. Rounded crown normals
             // prevent each card from reading as a uniformly lit flat rectangle.
-            let bend = scale(normal, size * 0.095);
-            let crown_normal = unit(add(radial, [0.0, 0.80, 0.0]));
+            let bend = scale(normal, size * 0.14);
+            let crown_normal = unit(add(radial, [0.0, 0.38, 0.0]));
             let make = |p: Point, uv: [f32; 2], side: f32| {
                 let n = unit(add(crown_normal, scale(x, side * 0.22)));
-                vertex(p, uv, n, self.foliage_key, tint, 0.92).with_leaf_transmission()
+                vertex(
+                    p,
+                    uv,
+                    n,
+                    self.foliage_key,
+                    tint,
+                    0.68 + 0.26 * (h + 1.0) * 0.5,
+                )
+                .with_leaf_transmission()
             };
             let a = make(sub(sub(pos, dx), dy), [0.0, 0.0], -1.0);
             let b = make(add(sub(pos, dy), bend), [0.5, 0.0], 0.0);
@@ -334,8 +353,9 @@ impl TreeMesh<'_> {
             let d = make(add(sub(pos, dx), dy), [0.0, 1.0], -1.0);
             let e = make(add(sub(pos, dy), dx), [1.0, 0.0], 1.0);
             let f = make(add(add(pos, dx), dy), [1.0, 1.0], 1.0);
-            self.mesh.pass_mut(true).push_quad([a, b, c, d], false);
-            self.mesh.pass_mut(true).push_quad([b, e, f, c], false);
+            self.mesh
+                .pass_mut(true)
+                .push_folded_quad([a, b, e, f, c, d]);
         }
     }
 }

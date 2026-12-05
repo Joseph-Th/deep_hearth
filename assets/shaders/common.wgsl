@@ -51,6 +51,21 @@ fn dh_interleaved_gradient_noise(pixel: vec2<f32>, frame: u32) -> f32 {
     return fract(52.9829189 * fract(dot(pixel + offset, vec2<f32>(0.06711056, 0.00583715))));
 }
 
+// Presentation-only breeze. The spatial harmonics wrap at 1024 metres, so
+// rebasing the render origin leaves the phase unchanged. Surface and shadow
+// vertices must use the same displacement. Only marked foliage moves.
+fn dh_leaf_position(position: vec3<f32>, origin: vec3<f32>, time: f32, weight: f32) -> vec3<f32> {
+    if (weight >= 0.0) {
+        return position;
+    }
+    let p = position + origin;
+    let phase = dot(p, vec3<f32>(23.0, 11.0, 31.0)) * (2.0 * DH_PI / 1024.0);
+    let flutter = dot(p, vec3<f32>(103.0, 61.0, -89.0)) * (2.0 * DH_PI / 1024.0);
+    let sway = sin(phase + time * 1.65) * 0.085;
+    let twitch = sin(flutter - time * 3.1) * 0.025;
+    return position + vec3<f32>(sway + twitch, twitch * 0.55, sway * 0.45 - twitch);
+}
+
 fn dh_aces_fitted(color: vec3<f32>) -> vec3<f32> {
     let numerator = color * (2.51 * color + vec3<f32>(0.03));
     let denominator = color * (2.43 * color + vec3<f32>(0.59)) + vec3<f32>(0.14);

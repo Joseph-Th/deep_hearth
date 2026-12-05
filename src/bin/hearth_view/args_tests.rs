@@ -22,6 +22,7 @@ fn nonfinite_camera_and_time_inputs_are_rejected() {
         "--rise",
         "--offset-x",
         "--offset-z",
+        "--animation-time",
     ] {
         for value in ["NaN", "inf", "-inf"] {
             assert!(parse([flag.to_owned(), value.to_owned()].into_iter()).is_err());
@@ -46,6 +47,19 @@ fn benchmark_requires_capture_and_is_bounded() {
         panic!("expected capture");
     };
     assert_eq!(options.benchmark_frames, 20);
+}
+
+#[test]
+fn animation_capture_time_is_bounded() {
+    for value in ["-1", "3601"] {
+        assert!(parse(["--animation-time", value].map(str::to_owned).into_iter()).is_err());
+    }
+    let Parsed::Run(options) =
+        parse(["--animation-time", "2.5"].map(str::to_owned).into_iter()).unwrap()
+    else {
+        panic!("expected capture options");
+    };
+    assert_eq!(options.animation_time, 2.5);
 }
 
 #[test]

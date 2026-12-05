@@ -1,5 +1,6 @@
 struct CutoutShadowFrame {
     view_projection: mat4x4<f32>,
+    origin_time: vec4<f32>,
 }
 
 struct ShadowVertexInput {
@@ -7,6 +8,7 @@ struct ShadowVertexInput {
     @location(1) uv_light: vec4<f32>,
     @location(3) texture_key: u32,
     @location(4) tint: vec4<f32>,
+    @location(6) secondary_weight: f32,
 }
 
 struct ShadowVertexOutput {
@@ -24,7 +26,9 @@ struct ShadowVertexOutput {
 @vertex
 fn shadow_cutout_vs(input: ShadowVertexInput) -> ShadowVertexOutput {
     var output: ShadowVertexOutput;
-    output.position = cutout_shadow_frame.view_projection * vec4<f32>(input.world_position, 1.0);
+    let animated = dh_leaf_position(input.world_position, cutout_shadow_frame.origin_time.xyz,
+        cutout_shadow_frame.origin_time.w, input.secondary_weight);
+    output.position = cutout_shadow_frame.view_projection * vec4<f32>(animated, 1.0);
     output.uv = input.uv_light.xy;
     output.texture_key = input.texture_key;
     output.tint_alpha = input.tint.a;

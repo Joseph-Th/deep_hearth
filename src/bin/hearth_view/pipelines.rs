@@ -440,7 +440,7 @@ impl Pipelines {
                     label: "shadow cutout",
                     program: &shadow_cutout,
                     layout: &cutout_shadow_layout,
-                    vertex_locations: &[0, 1, 3, 4],
+                    vertex_locations: &[0, 1, 3, 4, 6],
                     cull: None,
                     depth: depth(true, shadow_bias),
                     target: None,

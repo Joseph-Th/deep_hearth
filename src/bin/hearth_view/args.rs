@@ -21,6 +21,7 @@ Usage: hearth-view [options]
   --offset-x <blocks>   initial camera offset east from spawn (default 0)
   --offset-z <blocks>   initial camera offset south from spawn (default 0)
   --screenshot <file>   render one frame to a PNG file and exit
+  --animation-time <s> fixed visual animation time for a screenshot (default 0)
   --size <W>x<H>        screenshot size (default 1600x900)
   --benchmark-frames <N>  measure N synchronized frames before a screenshot (0-120)
 
@@ -41,6 +42,7 @@ pub struct Options {
     pub offset_z: f32,
     pub screenshot: Option<PathBuf>,
     pub benchmark_frames: u32,
+    pub animation_time: f32,
     pub width: u32,
     pub height: u32,
 }
@@ -60,6 +62,7 @@ impl Default for Options {
             offset_z: 0.0,
             screenshot: None,
             benchmark_frames: 0,
+            animation_time: 0.0,
             width: 1600,
             height: 900,
         }
@@ -119,6 +122,12 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
         "--offset-z" => options.offset_z = finite_number(flag, value)?,
         "--screenshot" => options.screenshot = Some(PathBuf::from(value)),
         "--size" => (options.width, options.height) = size(value)?,
+        "--animation-time" => {
+            options.animation_time = finite_number(flag, value)?;
+            if !(0.0..=3600.0).contains(&options.animation_time) {
+                return Err("--animation-time must be between 0 and 3600".to_owned());
+            }
+        }
         "--benchmark-frames" => {
             options.benchmark_frames = number(flag, value)?;
             if options.benchmark_frames > 120 {

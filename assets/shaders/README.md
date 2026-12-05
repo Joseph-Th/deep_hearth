@@ -42,8 +42,9 @@ a repeating terrain texture or relief normals. Turf pigment responds to moisture
 and seasonal dormancy; dry scrub is ochre, moist ground green, and caves retain bare earth.
 Living trees use species-dependent faceted tapered trunks, branch heights and crown profiles:
 wide oaks, trailing willows, slender cream-barked birches, spreading pinyons and tapered junipers.
-Overlapping, stratified folded sprays give each crown a coherent silhouette; evergreen needles and
-deciduous leaves use distinct indexed cutouts. Separate deterministic wood and foliage streams
+Overlapping, stratified folded sprays with per-tree crown proportions and darker lower layers give
+each crown a coherent silhouette; evergreen needles and broad deciduous leaves use distinct indexed
+cutouts. Each folded spray shares six vertices across four triangles. Separate deterministic wood and foliage streams
 keep branching stable across seasons at the same growth stage. Bedrock uses broader angular
 planes and less contour deformation than soil. Seasonal grass, broadleaf rosettes and loose stones
 are cosmetic vertex-colored details rooted in the actual upward terrain triangles.
@@ -55,16 +56,21 @@ terrain patch is lowered; shared edges and collision remain unchanged. It fits a
 to the stored volume inside that bounded visual basin and darkens the wet floor. Filled sites
 suppress cosmetic grass; drained sites keep the basin shape but emit no water mesh. These meshes confer no gathering or visibility rights.
 The viewer's display season affects decorative ground and crowns, not the simulation's stored
-surface-resource lifecycle. Folded leaf sprays use a thin-foliage transmission term. The adapter
-uses a 4096-square shadow map, height haze, broad two-tone clouds, half-resolution HDR bloom,
+surface-resource lifecycle. Folded leaf sprays use a thin-foliage transmission term and a subtle
+presentation-only breeze, evaluated identically in the surface and cutout shadow vertex shaders.
+The adapter uses a 4096-square shadow map, valley haze plus ridge aerial perspective, broad
+two-tone clouds, half-resolution HDR bloom,
 depth-based contact occlusion and a directional edge filter.
 The free camera supports `--offset-x` and `--offset-z` in addition to rise and angles.
+`--animation-time <seconds>` sets a fixed visual animation phase for a screenshot (0–3600,
+default 0), independently of the display hour and simulation.
 For a repeatable capture-scene performance measurement, add `--benchmark-frames 20` to a
 screenshot command. The adapter warms up three frames, then reports synchronized CPU/GPU
 wall-clock median and p95 latency; this excludes generation, startup and readback. Collision,
 mining and canopy shade still use the authoritative world. The initial eye height comes from
 the authored player locomotion definition; terrain and tree culling bounds enclose the actual
-opaque, cutout and water mesh vertices. Text play remains the gameplay interface.
+opaque, cutout and water mesh vertices; GPU drawables with animated leaves include a 0.12 m
+margin on each axis for camera and shadow culling. Text play remains the gameplay interface.
 
 Keep generated screenshots under ignored `target/`; public captures belong on the
 [Deep Hearth website](https://ingenivel.com/games/deep-hearth/), not in this repository.
@@ -147,8 +153,13 @@ key lanes selects an opaque vertex-colored surface: the shader uses the linear t
 without a palette lookup. It is used for cosmetic ground cover and wild-food geometry in the opaque pass.
 
 The opaque shadow pass reads only world position and has no fragment stage. The cutout shadow pass
-reuses surface locations 0, 1, 3, and 4, including vertex tint alpha, and samples palette alpha,
-so it needs no separate shadow-mesh layout.
+reuses surface locations 0, 1, 3, 4, and 6, including vertex tint alpha and the foliage marker,
+and samples palette alpha, so it needs no separate shadow-mesh layout. `CutoutShadowFrame`
+contains the shadow view-projection matrix followed by `origin_time: vec4<f32>` (80 bytes total).
+The xyz lanes must match `SurfaceFrame.terrain_origin.xyz`; w must match its animation time.
+Both vertex programs call the shared `dh_leaf_position` function, with spatial phase periodic
+at 1024 metres and displacement bounded to 0.11 m per axis. Opaque geometry and unmarked
+cutouts remain stationary.
 
 ## Tiled lighting
 

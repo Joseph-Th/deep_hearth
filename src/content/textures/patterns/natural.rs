@@ -55,19 +55,19 @@ pub(in crate::content::textures) fn soil_pattern() -> TexturePattern {
 /// transparent margins prevent rectangular silhouettes. Slot zero is transparent.
 pub(in crate::content::textures) fn foliage_pattern() -> TexturePattern {
     const LEAVES: [(f32, f32, f32, f32, f32); 13] = [
-        (0.50, 0.14, 0.02, 0.16, 0.065),
-        (0.34, 0.26, -0.88, 0.17, 0.075),
-        (0.67, 0.23, 0.88, 0.16, 0.070),
-        (0.23, 0.43, -1.14, 0.18, 0.081),
-        (0.77, 0.41, 1.09, 0.18, 0.080),
-        (0.40, 0.45, -0.35, 0.14, 0.064),
-        (0.59, 0.39, 0.47, 0.14, 0.065),
-        (0.28, 0.65, -0.97, 0.18, 0.080),
-        (0.70, 0.62, 1.10, 0.18, 0.082),
-        (0.49, 0.63, -0.18, 0.14, 0.062),
-        (0.39, 0.80, -0.65, 0.15, 0.067),
-        (0.61, 0.81, 0.69, 0.15, 0.067),
-        (0.49, 0.91, 0.05, 0.075, 0.042),
+        (0.48, 0.19, -0.20, 0.17, 0.100),
+        (0.29, 0.29, -0.88, 0.17, 0.107),
+        (0.69, 0.25, 0.64, 0.18, 0.104),
+        (0.21, 0.48, -1.14, 0.16, 0.102),
+        (0.76, 0.47, 1.09, 0.17, 0.105),
+        (0.39, 0.43, -0.35, 0.16, 0.099),
+        (0.59, 0.39, 0.47, 0.15, 0.091),
+        (0.28, 0.66, -0.97, 0.18, 0.102),
+        (0.70, 0.66, 1.10, 0.18, 0.100),
+        (0.49, 0.59, -0.18, 0.15, 0.103),
+        (0.37, 0.78, -0.65, 0.15, 0.089),
+        (0.61, 0.79, 0.69, 0.15, 0.091),
+        (0.49, 0.88, 0.05, 0.095, 0.063),
     ];
     std::array::from_fn(|index| {
         let ix = index % TEXTURE_SIDE;
@@ -86,9 +86,9 @@ pub(in crate::content::textures) fn foliage_pattern() -> TexturePattern {
             let along = (dx * sin - dy * cos) / length;
             let across = (dx * cos + dy * sin) / width;
             // Elliptical lens with narrower tips and a subtle central vein.
-            let shape = along.abs().powf(1.12) + across.abs().powf(1.6);
+            let shape = along.abs().powf(1.45) + across.abs().powf(2.1);
             if shape < 1.0 {
-                let leaf = 9 + i32::from(across < -0.16) + i32::from(across.abs() < 0.12)
+                let leaf = 8 + i32::from(across < -0.16) + i32::from(across.abs() < 0.12)
                     - i32::from(shape > 0.76) * 2
                     + (fine % 3) as i32
                     - 1;

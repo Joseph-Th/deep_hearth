@@ -51,7 +51,7 @@ fn run() -> Result<(), String> {
             let input = FrameInput {
                 camera: &camera,
                 daylight: &daylight,
-                time_seconds: 0.0,
+                time_seconds: options.animation_time,
                 frame_index: 0,
             };
             capture::render_to_file(

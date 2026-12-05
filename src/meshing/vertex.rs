@@ -235,6 +235,15 @@ impl SurfaceMesh {
         }
     }
 
+    /// Two adjacent quads sharing their central fold. Vertex order is the
+    /// six perimeter points, with the fold between indices 1 and 4.
+    pub(super) fn push_folded_quad(&mut self, corners: [SurfaceVertex; 6]) {
+        let base = u32::try_from(self.vertices.len()).expect("bounded surface mesh");
+        self.vertices.extend_from_slice(&corners);
+        self.indices
+            .extend([0, 1, 4, 0, 4, 5, 1, 2, 3, 1, 3, 4].map(|i| base + i));
+    }
+
     /// Appends one counter-clockwise quad. `split_odd` triangulates across corners 1 and 3,
     /// which keeps anisotropic corner occlusion from creasing along the wrong diagonal.
     pub(super) fn push_quad(&mut self, corners: [SurfaceVertex; 4], split_odd: bool) {

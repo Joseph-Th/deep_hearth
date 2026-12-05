@@ -113,12 +113,27 @@ fn upload(device: &wgpu::Device, mesh: &SurfaceMesh) -> Option<GpuMesh> {
 fn drawables(device: &wgpu::Device, placed: &[Placed]) -> Vec<Drawable> {
     placed
         .iter()
-        .map(|placed| Drawable {
-            min: placed.min,
-            max: placed.max,
-            opaque: upload(device, placed.mesh.opaque()),
-            cutout: upload(device, placed.mesh.cutout()),
-            water: upload(device, placed.mesh.water()),
+        .map(|placed| {
+            // The shared leaf shader moves at most 0.11 m along any axis.
+            // Include that motion in both camera and shadow frustum tests.
+            let padding = if placed
+                .mesh
+                .cutout()
+                .vertices()
+                .iter()
+                .any(|v| v.secondary_weight() < 0.0)
+            {
+                0.12
+            } else {
+                0.0
+            };
+            Drawable {
+                min: placed.min.map(|v| v - padding),
+                max: placed.max.map(|v| v + padding),
+                opaque: upload(device, placed.mesh.opaque()),
+                cutout: upload(device, placed.mesh.cutout()),
+                water: upload(device, placed.mesh.water()),
+            }
         })
         .collect()
 }
@@ -393,7 +408,7 @@ impl Renderer {
         let pipelines = Pipelines::new(&device, &scene.shaders, &layouts, display_format)?;
         let buffers = FrameBuffers {
             surface: uniform_buffer(&device, "surface frame", 272),
-            shadow: uniform_buffer(&device, "shadow frame", 64),
+            shadow: uniform_buffer(&device, "shadow frame", 80),
             sky: uniform_buffer(&device, "sky frame", 176),
             water: uniform_buffer(&device, "water frame", 288),
             post: uniform_buffer(&device, "post frame", 160),
@@ -607,7 +622,7 @@ impl Renderer {
             .vec4(extend(daylight.sun_color, 1.0))
             .vec4(extend(daylight.sky_ambient, 1.0))
             // Thin haze that thickens in valleys; distance fog reaches the horizon color.
-            .vec4(extend(daylight.horizon, 0.0030))
+            .vec4(extend(daylight.horizon, 0.0055))
             .vec4([-12.0, 0.035, FAR, 0.0])
             .vec4([width, height, 1.0 / width, 1.0 / height])
             .uvec4([tiles_x, self.targets.height.div_ceil(16), 0, 0])
@@ -617,7 +632,15 @@ impl Renderer {
         self.queue.write_buffer(
             &self.buffers.shadow,
             0,
-            &Uniform::default().matrix(shadow).0,
+            &Uniform::default()
+                .matrix(shadow)
+                .vec4([
+                    self.terrain_origin[0],
+                    self.terrain_origin[1],
+                    self.terrain_origin[2],
+                    input.time_seconds,
+                ])
+                .0,
         );
         let sky = Uniform::default()
             .matrix(view_projection.inverse())
@@ -636,7 +659,7 @@ impl Renderer {
             .vec4(light_direction)
             .vec4(extend(daylight.sun_color, 1.0))
             .vec4(extend(daylight.zenith, 1.0))
-            .vec4(extend(daylight.horizon, 0.0030))
+            .vec4(extend(daylight.horizon, 0.0055))
             .vec4([-12.0, 0.035, FAR, 0.0])
             .vec4([width, height, 1.0 / width, 1.0 / height])
             .vec4([2.0, 0.85, 0.45, 0.45])
@@ -667,7 +690,7 @@ impl Renderer {
             ])
             .matrix(view_projection.inverse())
             .vec4(extend(camera, NEAR))
-            .vec4([FAR, 0.65, 0.20, 0.0]);
+            .vec4([FAR, 0.65, 0.28, 0.0]);
         self.queue.write_buffer(&self.buffers.post, 0, &post.0);
     }
 
