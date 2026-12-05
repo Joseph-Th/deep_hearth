@@ -2,7 +2,7 @@
 
 use crate::crafting::{self, Menu};
 use crate::icons::{Icon, SIDE, Thumbnail};
-use crate::live::{Live, inventory_rows, selection_name};
+use crate::live::{Live, inventory_rows, selection_available, selection_name};
 use crate::scene::Scene;
 use std::rc::Rc;
 
@@ -10,6 +10,7 @@ struct Entry {
     label: String,
     icon: Option<Rc<Thumbnail>>,
     outputs: Vec<Rc<Thumbnail>>,
+    depleted: bool,
 }
 
 impl Entry {
@@ -33,6 +34,7 @@ impl Entry {
             label,
             icon: icon.map(|i| scene.icons.get(scene, i)),
             outputs,
+            depleted: false,
         }
     }
 }
@@ -90,7 +92,15 @@ impl Hud {
             .map(|(_, selection)| {
                 selection.map_or_else(
                     || Entry::new(scene, "Empty".to_owned(), None),
-                    |s| Entry::new(scene, selection_name(scene, s), Icon::selection(scene, s)),
+                    |s| {
+                        let mut entry =
+                            Entry::new(scene, selection_name(scene, s), Icon::selection(scene, s));
+                        entry.depleted = !selection_available(scene, s);
+                        if entry.depleted {
+                            entry.label = format!("{} (DEPLETED)", entry.label);
+                        }
+                        entry
+                    },
                 )
             })
             .collect();
@@ -296,7 +306,12 @@ impl Canvas {
             );
             if let Some(icon) = &entry.icon {
                 self.thumbnail(x + 20.0, y + 5.0, 36.0, icon);
-                self.text(x + 5.0, y + 47.0, 1.1, &entry.label, INK, 9);
+                if entry.depleted {
+                    self.rect(x + 18.0, y + 4.0, 40.0, 38.0, [0.015, 0.018, 0.015, 0.62]);
+                    self.text(x + 5.0, y + 47.0, 1.1, "DEPLETED", MUTED, 9);
+                } else {
+                    self.text(x + 5.0, y + 47.0, 1.1, &entry.label, INK, 9);
+                }
             } else {
                 self.text(x + 23.0, y + 30.0, 1.1, "EMPTY", MUTED, 5);
             }

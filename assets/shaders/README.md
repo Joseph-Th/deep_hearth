@@ -67,8 +67,11 @@ manual recipes show their authored input and output material models without impl
 
 The graphical adapter does not yet expose all text-play operations, including precise
 container transfers, full recipe discovery, all combat actions and industrial controls.
-A selected carried item is identified in the HUD, not yet rendered in hand. Actor poses,
-machine animation and atmospheric precipitation remain incomplete.
+The selected carried commodity or equipment is also shown in the player's hands, with actual
+world-model materials and a camera-relative grip or supporting palm. Empty and depleted bindings
+show a relaxed hand; depleted hotbar bindings remain visible but dimmed. Locomotion sway is
+derived from body velocity, and admitted excavation/felling of the selected tool drives a stroke.
+Menus hide the hand and pause stepping. Actor poses, machine animation and precipitation remain incomplete.
 
 The opaque model pass includes the two opening kobold residents and generated temple castes
 at their current owner-resolved positions, plus stationary equipment at
@@ -82,7 +85,7 @@ framed crushers, timber benches, spoked drives, copper-wound dynamos, saws, dril
 grindstones, hammers and furnaces. Equipment geometry uses registered object material slots
 and selected opaque detail pigments, not process-state assumptions. Models add no collision,
 custody, damage or visibility authority. Actor poses and machine geometry are static;
-held items and working-state animation are not rendered.
+only the first-person tool's excavation/felling animation currently responds to admitted work.
 
 All 12 storage definitions and 17 energy-store definitions have authored models, including
 closed boxes, crocks, open waste bays, fuel racks, drive accumulators, heat sinks, electrical
@@ -173,8 +176,11 @@ Keep generated screenshots under ignored `target/`; public captures belong on th
 5. Make the opaque HDR color and depth readable, then render `SHADER_WATER` back-to-front.
 6. Render `SHADER_SMOKE` back-to-front, preferably into the same HDR target. Dense particle systems
    may use a half-resolution target and composite once to reduce overdraw.
-7. Dispatch `SHADER_BLOOM` into a half-resolution `rgba16float` storage texture.
-8. Render `SHADER_POST_PROCESS` to the display target. The display target performs the final linear
+7. Live first-person play renders the held item and hand with the ordinary surface pipeline into
+   HDR using a separate cleared depth attachment. The foreground model receives scene lighting
+   but neither clips against nor modifies world depth, casts world shadows, or enters simulation.
+8. Dispatch `SHADER_BLOOM` into a half-resolution `rgba16float` storage texture.
+9. Render `SHADER_POST_PROCESS` to the display target. The display target performs the final linear
    to sRGB conversion; do not pre-encode the HDR inputs.
 
 Shadowing and bloom are optional. If their programs remain compiled while disabled, bind valid neutral

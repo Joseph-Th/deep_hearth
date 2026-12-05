@@ -19,6 +19,7 @@ use crate::hud::{Hud, HudRenderer};
 use crate::pipelines::{DEPTH_FORMAT, HDR_FORMAT, Layouts, Pipelines};
 use crate::scene::{Placed, Scene, SceneChanges};
 use crate::smoke::{SmokePass, SmokeRenderer};
+use crate::viewmodel::{ViewModelInput, ViewModelPass, ViewModelRenderer};
 
 const SHADOW_SIZE: u32 = 4096;
 /// Half-width of the square shadow volume centered near the camera, in blocks.
@@ -83,6 +84,7 @@ pub struct FrameInput<'a> {
     pub time_seconds: f32,
     pub frame_index: u32,
     pub hud: Option<&'a Hud>,
+    pub viewmodel: Option<ViewModelInput<'a>>,
 }
 
 pub struct Renderer {
@@ -100,6 +102,7 @@ pub struct Renderer {
     lights: Vec<ModelLight>,
     smoke: Option<SmokeRenderer>,
     hud: Option<HudRenderer>,
+    viewmodel: Option<ViewModelRenderer>,
     terrain: Vec<Drawable>,
     trees: Vec<Drawable>,
     models: Vec<Drawable>,
@@ -558,6 +561,7 @@ impl Renderer {
         let hud = scene
             .live
             .then(|| HudRenderer::new(&device, display_format));
+        let viewmodel = scene.live.then(|| ViewModelRenderer::new(&device, size));
         let terrain = drawables(&device, &scene.terrain);
         let trees = drawables(&device, &scene.trees);
         let models = drawables(&device, &scene.models);
@@ -576,6 +580,7 @@ impl Renderer {
             lights,
             smoke,
             hud,
+            viewmodel,
             terrain,
             trees,
             models,
@@ -700,6 +705,9 @@ impl Renderer {
                 Self::create_targets(&self.device, &self.layouts, &self.linear_sampler, size);
             if let Some(smoke) = &mut self.smoke {
                 smoke.resize(&self.device, &self.targets.depth);
+            }
+            if let Some(viewmodel) = &mut self.viewmodel {
+                viewmodel.resize(&self.device, size);
             }
             self.light_grid = light_grid(
                 &self.device,
@@ -854,6 +862,24 @@ impl Renderer {
                     size: (self.targets.width, self.targets.height),
                     color: &self.targets.hdr,
                     depth: &self.targets.depth,
+                },
+            );
+        }
+        if let Some(viewmodel) = &self.viewmodel {
+            viewmodel.render(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                ViewModelPass {
+                    frame: input,
+                    color: &self.targets.hdr,
+                    size: (self.targets.width, self.targets.height),
+                    pipeline: &self.pipelines.surface_opaque,
+                    groups: [
+                        &self.groups.surface_frame,
+                        &self.groups.textures,
+                        &self.light_grid.surface,
+                    ],
                 },
             );
         }

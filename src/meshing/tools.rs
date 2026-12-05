@@ -59,6 +59,21 @@ fn spec(id: EquipmentDefinitionId) -> Option<Tool> {
         collar,
     })
 }
+/// Local grip center and handle radius from the same authored tool family.
+pub(super) fn tool_grip(id: EquipmentDefinitionId) -> Option<(P, f32)> {
+    let tool = spec(id)?;
+    Some(match tool.shape {
+        Shape::Saw => ([-0.22, 0.012, 0.0], 0.040),
+        Shape::Knife | Shape::Chisel => ([0.0, 0.125, 0.0], 0.044),
+        Shape::Quarry => ([0.0, 0.25, 0.0], 0.050),
+        Shape::Cobbing => ([0.0, 0.20, 0.0], 0.040),
+        Shape::Spear => ([0.0, 0.48, 0.0], 0.024),
+        Shape::Club => ([0.0, 0.19, 0.0], 0.041),
+        Shape::Shovel => ([0.0, 0.24, 0.0], 0.034),
+        _ => ([0.0, 0.20, 0.0], 0.035),
+    })
+}
+
 const LASH: Paint = Paint::color([0.19, 0.105, 0.045]);
 fn handle(m: &mut Model, h: f32, r: f32, wood: Paint) {
     m.profile(

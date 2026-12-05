@@ -18,6 +18,7 @@ use crate::hud::Hud;
 use crate::live::Live;
 use crate::renderer::{FrameInput, Renderer};
 use crate::scene::Scene;
+use crate::viewmodel::ViewModelInput;
 
 const WALK_SPEED: f32 = 9.0;
 const FAST_MULTIPLIER: f32 = 5.0;
@@ -265,6 +266,10 @@ impl App {
                 time_seconds: (now - self.started).as_secs_f32(),
                 frame_index: self.frame,
                 hud: hud.as_ref(),
+                viewmodel: self
+                    .live
+                    .as_ref()
+                    .map(|live| ViewModelInput::new(&self.scene, live, self.mouse_captured)),
             },
         );
         gpu.renderer.queue.present(texture);

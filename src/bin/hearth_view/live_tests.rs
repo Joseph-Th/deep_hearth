@@ -164,6 +164,45 @@ fn graphical_menus_gather_craft_assemble_and_bind_real_opening_materials() {
     }
     live.key(&mut scene, KeyCode::Enter);
     assert_eq!(scene.state.logistics().active_selection(), Some(selection));
+    use deep_hearth::meshing::HeldAppearance;
+    assert_eq!(
+        crate::viewmodel::active_appearance(&scene),
+        HeldAppearance::Equipment(deep_hearth::content::EQUIPMENT_FLINT_WOODWORKING_KNIFE)
+    );
+    // Material quick-access bindings deliberately survive depletion. Render an
+    // empty hand when the real carried stock disappears, without clearing the binding.
+    let chip = inventory_rows(&scene)
+        .into_iter()
+        .find_map(|row| match row.selection {
+            PlayerActiveSelection::Material(key)
+                if key.material() == deep_hearth::content::MATERIAL_FLINT
+                    && key.form() == deep_hearth::content::FORM_CHIP =>
+            {
+                Some(key)
+            }
+            _ => None,
+        })
+        .expect("knapping residue is present");
+    let material = PlayerActiveSelection::Material(chip);
+    validate_set_active_selection(&scene.registries, &scene.state, Some(material))
+        .unwrap()
+        .commit(&mut scene.state)
+        .unwrap();
+    assert_eq!(
+        crate::viewmodel::active_appearance(&scene),
+        HeldAppearance::Material(chip)
+    );
+    let _ =
+        deep_hearth::surface::validate_drop_player_material(&scene.registries, &scene.state, chip)
+            .unwrap()
+            .commit(&mut scene.state)
+            .unwrap();
+    assert_eq!(scene.state.logistics().active_selection(), Some(material));
+    assert!(!selection_available(&scene, material));
+    assert_eq!(
+        crate::viewmodel::active_appearance(&scene),
+        HeldAppearance::Empty
+    );
     deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
 }
 

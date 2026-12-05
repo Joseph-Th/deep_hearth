@@ -69,6 +69,19 @@ pub fn selection_name(scene: &Scene, selection: PlayerActiveSelection) -> String
     }
 }
 
+/// Material bindings intentionally outlive depleted carried stock.
+pub fn selection_available(scene: &Scene, selection: PlayerActiveSelection) -> bool {
+    match selection {
+        PlayerActiveSelection::Equipment(id) => scene.state.logistics().is_equipment_carried(id),
+        PlayerActiveSelection::Material(key) => scene
+            .state
+            .logistics()
+            .player()
+            .and_then(|p| scene.state.inventory().get_stockpile(p.carried_stockpile()))
+            .is_some_and(|stock| !stock.get_mass(key).is_zero()),
+    }
+}
+
 pub fn inventory_rows(scene: &Scene) -> Vec<InventoryRow> {
     let Ok(view) = project_player_inventory(&scene.registries, &scene.state) else {
         return Vec::new();
@@ -163,6 +176,9 @@ impl Live {
     }
     pub fn menu(&self) -> Option<Menu> {
         self.menu
+    }
+    pub fn animation_fraction(&self) -> f32 {
+        (self.accumulator / CONTROL_SECONDS).clamp(0.0, 1.0) as f32
     }
     pub fn cursor(&self) -> usize {
         self.cursor

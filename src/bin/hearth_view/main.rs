@@ -20,6 +20,7 @@ mod renderer;
 mod save_publication;
 mod scene;
 mod smoke;
+mod viewmodel;
 mod window;
 
 use std::process::ExitCode;
@@ -84,6 +85,9 @@ fn run() -> Result<(), String> {
                 time_seconds: options.animation_time,
                 frame_index: 0,
                 hud: hud.as_ref(),
+                viewmodel: live
+                    .as_ref()
+                    .map(|live| viewmodel::ViewModelInput::new(&scene, live, false)),
             };
             capture::render_to_file(
                 &scene,

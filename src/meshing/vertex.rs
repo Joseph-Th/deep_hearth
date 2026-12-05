@@ -229,6 +229,18 @@ impl SurfaceMesh {
         }
     }
 
+    /// Presentation-only rigid or uniformly scaled model transform.
+    pub(super) fn map_geometry(
+        &mut self,
+        mut transform: impl FnMut([f32; 3], [f32; 3]) -> ([f32; 3], [f32; 3]),
+    ) {
+        for vertex in &mut self.vertices {
+            let (position, normal) = transform(vertex.position(), vertex.normal());
+            vertex.position = position;
+            vertex.normal_ao[..3].copy_from_slice(&normal);
+        }
+    }
+
     pub(super) fn append(&mut self, other: Self) {
         let base = u32::try_from(self.vertices.len()).expect("bounded surface mesh");
         self.vertices.extend(other.vertices);

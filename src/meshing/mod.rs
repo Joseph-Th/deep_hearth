@@ -10,6 +10,7 @@
 mod commodities;
 mod forage;
 mod ground;
+mod held;
 mod infrastructure;
 mod kobold;
 mod machine_parts;
@@ -37,6 +38,7 @@ use crate::texture::{BakedBlockAppearance, BakedTextureArray};
 use crate::world::{BlockStateId, ChunkCoord, WorldRegistry, WorldState};
 
 pub use commodities::commodity as mesh_commodity;
+pub use held::{HeldAppearance, mesh_held_appearance};
 pub use kobold::mesh_kobold;
 pub use machinery::mesh_machine;
 pub use model_scene::{
