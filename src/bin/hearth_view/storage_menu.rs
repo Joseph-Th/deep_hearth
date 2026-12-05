@@ -1,0 +1,218 @@
+//! Exact-local storage menu over material-backed enclosures and maximum-fit transfers.
+
+use super::{Action, CraftRow};
+use crate::icons::Icon;
+use crate::scene::Scene;
+use deep_hearth::core::quantity::Mass;
+use deep_hearth::inventory::{
+    MaterialStackProjection, StockpileId, StorageDefinitionId, validate_place_player_storage,
+    validate_start_storage_enclosure_dismantling,
+};
+use deep_hearth::logistics::{
+    PlayerStockpileProjection, project_player_inventory, validate_quick_move_player_stack,
+};
+
+#[derive(Clone)]
+pub(super) enum StorageAction {
+    Place(StorageDefinitionId),
+    Move {
+        stack: MaterialStackProjection,
+        destination: StockpileId,
+    },
+    Dismantle {
+        target: StockpileId,
+        recovery: StockpileId,
+    },
+}
+
+fn grams(mass: Mass) -> String {
+    let mg = mass.milligrams();
+    if mg % 1000 == 0 {
+        format!("{} g", mg / 1000)
+    } else {
+        format!("{}.{:03} g", mg / 1000, mg % 1000)
+    }
+}
+
+fn material_name(scene: &Scene, stack: &MaterialStackProjection) -> String {
+    scene
+        .registries
+        .materials()
+        .commodity_name(stack.commodity())
+        .unwrap_or("material")
+        .to_owned()
+}
+
+impl StorageAction {
+    pub(super) fn needs_boundary(&self) -> bool {
+        matches!(self, Self::Dismantle { .. })
+    }
+
+    pub(super) fn execute(&self, scene: &mut Scene) -> Result<String, String> {
+        let reg = &scene.registries;
+        let state = &mut scene.state;
+        match self {
+            Self::Place(definition) => {
+                let id = validate_place_player_storage(reg, state, *definition)
+                    .map_err(|e| e.to_string())?
+                    .commit(state)
+                    .map_err(|e| e.to_string())?;
+                Ok(format!("Placed container #{}", id.value()))
+            }
+            Self::Move { stack, destination } => {
+                let name = reg
+                    .materials()
+                    .commodity_name(stack.commodity())
+                    .unwrap_or("material");
+                let moved = validate_quick_move_player_stack(reg, state, stack, *destination)
+                    .map_err(|e| e.to_string())?
+                    .commit(state)
+                    .map_err(|e| e.to_string())?;
+                Ok(format!("Moved {} {name}", grams(moved.mass())))
+            }
+            Self::Dismantle { target, recovery } => {
+                let _ =
+                    validate_start_storage_enclosure_dismantling(reg, state, *target, *recovery)
+                        .map_err(|e| e.to_string())?
+                        .commit(state)
+                        .map_err(|e| e.to_string())?;
+                Ok("Started dismantling storage".to_owned())
+            }
+        }
+    }
+}
+
+fn move_row(
+    scene: &Scene,
+    stack: &MaterialStackProjection,
+    destination: StockpileId,
+    verb: &str,
+) -> CraftRow {
+    let (label, action) =
+        match validate_quick_move_player_stack(&scene.registries, &scene.state, stack, destination)
+        {
+            Ok(plan) => (
+                format!(
+                    "{verb} {} {}",
+                    grams(plan.outcome().mass()),
+                    material_name(scene, stack)
+                ),
+                Some(Action::Storage(StorageAction::Move {
+                    stack: stack.clone(),
+                    destination,
+                })),
+            ),
+            Err(error) => (
+                format!("{verb} {} | {error}", material_name(scene, stack)),
+                None,
+            ),
+        };
+    CraftRow {
+        label,
+        icon: Icon::Material(stack.commodity()),
+        action,
+    }
+}
+
+fn local_rows(
+    scene: &Scene,
+    carried: &PlayerStockpileProjection,
+    local: &PlayerStockpileProjection,
+    rows: &mut Vec<CraftRow>,
+) {
+    let definition = local
+        .storage_definition()
+        .and_then(|id| scene.registries.storage().get(id));
+    let name = definition.map_or("open pile", |d| d.name());
+    let tag = format!("#{}", local.stockpile().value());
+    if let Some(definition) = definition {
+        let result = validate_start_storage_enclosure_dismantling(
+            &scene.registries,
+            &scene.state,
+            local.stockpile(),
+            carried.stockpile(),
+        );
+        let status = result
+            .as_ref()
+            .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
+        let icon = Icon::Material(definition.assembly_profile().inputs()[0].commodity());
+        rows.push(CraftRow {
+            label: format!(
+                "{tag} {name} | {} / {} | {} reserved",
+                grams(local.stored()),
+                grams(local.capacity()),
+                grams(local.reserved_inbound())
+            ),
+            icon,
+            action: None,
+        });
+        rows.push(CraftRow {
+            label: format!("Dismantle {tag} {name} | {status}"),
+            icon,
+            action: result.ok().map(|_| {
+                Action::Storage(StorageAction::Dismantle {
+                    target: local.stockpile(),
+                    recovery: carried.stockpile(),
+                })
+            }),
+        });
+    }
+    for (index, stack) in local.stacks().iter().enumerate() {
+        rows.push(move_row(
+            scene,
+            stack,
+            carried.stockpile(),
+            &format!("Take {tag}:{}:", index + 1),
+        ));
+    }
+    for (index, stack) in carried.stacks().iter().enumerate() {
+        rows.push(move_row(
+            scene,
+            stack,
+            local.stockpile(),
+            &format!("Store pack {} in {tag}:", index + 1),
+        ));
+    }
+}
+
+pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
+    let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) else {
+        return Vec::new();
+    };
+    let carried = inventory.carried();
+    let mut rows = Vec::new();
+    for local in inventory.local_containers() {
+        local_rows(scene, carried, local, &mut rows);
+    }
+    let record = scene
+        .state
+        .inventory()
+        .get_stockpile(carried.stockpile())
+        .expect("carried projection");
+    for definition in scene.registries.storage().definitions() {
+        let inputs = definition.assembly_profile().inputs();
+        if !inputs
+            .iter()
+            .all(|input| record.get_mass(input.commodity()) >= input.mass())
+        {
+            continue;
+        }
+        let readiness =
+            validate_place_player_storage(&scene.registries, &scene.state, definition.id());
+        let status = readiness
+            .as_ref()
+            .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
+        rows.push(CraftRow {
+            label: format!(
+                "Place {} | {} capacity | {status}",
+                definition.name(),
+                grams(definition.maximum_stockpile_capacity())
+            ),
+            icon: Icon::Material(inputs[0].commodity()),
+            action: readiness
+                .ok()
+                .map(|_| Action::Storage(StorageAction::Place(definition.id()))),
+        });
+    }
+    rows
+}

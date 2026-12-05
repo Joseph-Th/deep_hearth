@@ -232,6 +232,7 @@ impl Live {
             KeyCode::KeyF => self.toggle_menu(Menu::Recipes),
             KeyCode::KeyG => self.toggle_menu(Menu::Assembly),
             KeyCode::KeyH => self.toggle_menu(Menu::Gather),
+            KeyCode::KeyT => self.toggle_menu(Menu::Storage),
             KeyCode::KeyQ if !self.menu_open() => self.drop = true,
             KeyCode::KeyB if self.menu_open() => self.align_boundary(scene),
             KeyCode::KeyR => {
@@ -294,15 +295,17 @@ impl Live {
                 };
                 if row.needs_boundary() && !scene.state.control_tick().is_simulation_boundary() {
                     self.notice =
-                        "Press B to settle to a work boundary, then choose the recipe again"
+                        "Press B to settle to a work boundary, then choose the action again"
                             .to_owned();
                     return;
                 }
                 match row.execute(scene) {
-                    Ok(()) => {
+                    Ok(message) => {
                         self.refresh = true;
-                        self.notice = format!("Started {}", row.label);
-                        self.menu = None;
+                        self.notice = message;
+                        if !row.keeps_menu_open() {
+                            self.menu = None;
+                        }
                         self.cursor = 0;
                     }
                     Err(error) => self.notice = error,

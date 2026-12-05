@@ -2,7 +2,7 @@
 
 use super::{
     Session, crafting, equipment, fire, gathering::GatheringOrder, geology, ore, power,
-    powered_ore, storage, thermal, view,
+    powered_ore, storage, thermal, view, workshop,
 };
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};
 use deep_hearth::simulation::PlayerDirectControlInput;
@@ -245,6 +245,16 @@ impl Session {
             "storage" if args.is_empty() || args == ["all"] => {
                 storage::catalog(&self.registries, &self.state, args == ["all"])?
             }
+            "dismantle-store" if args.len() == 1 || args.len() == 3 => {
+                storage::dismantle(&self.registries, &mut self.state, args)?
+            }
+            "workshop" if args.is_empty() => {
+                workshop::catalog(&self.registries, &self.state, None)?
+            }
+            "workshop" if args.first() == Some(&"find") && args.len() > 1 => {
+                workshop::catalog(&self.registries, &self.state, Some(&args[1..].join(" ")))?
+            }
+            "machine" => workshop::start(&self.registries, &mut self.state, args)?,
             "place-store" if args.len() == 1 => {
                 let id = args[0]
                     .parse::<u32>()
@@ -277,6 +287,12 @@ impl Session {
                 let stack = parse_index(args[1], usize::MAX)?;
                 let report = fire::fuel(&self.registries, &mut self.state, store, stack)?;
                 report + &fire::catalog(&self.registries, &self.state)?
+            }
+            "recover-energy" if args.is_empty() => {
+                power::recovery_catalog(&self.registries, &self.state)?
+            }
+            "recover-energy" if args.len() == 1 || args.len() == 3 => {
+                power::recover(&self.registries, &mut self.state, args)?
             }
             "power" if args.is_empty() => power::catalog(&self.registries, &self.state)?,
             "build-power" if args.len() == 1 => {

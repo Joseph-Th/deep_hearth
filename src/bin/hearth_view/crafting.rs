@@ -22,12 +22,17 @@ use deep_hearth::surface::{
 };
 use std::num::NonZeroU64;
 
+#[path = "storage_menu.rs"]
+mod storage_menu;
+use storage_menu::StorageAction;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
     Inventory,
     Recipes,
     Assembly,
     Gather,
+    Storage,
 }
 
 impl Menu {
@@ -37,6 +42,7 @@ impl Menu {
             Self::Recipes => "MANUAL CRAFTING",
             Self::Assembly => "EQUIPMENT ASSEMBLY",
             Self::Gather => "LOCAL GATHERING",
+            Self::Storage => "LOCAL STORAGE",
         }
     }
 }
@@ -49,6 +55,7 @@ enum Action {
     },
     Assemble(EquipmentDefinitionId),
     Gather(PlayerSurfaceGatheringOption, Mass),
+    Storage(StorageAction),
 }
 
 pub struct CraftRow {
@@ -240,19 +247,30 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
         Menu::Recipes => recipe_rows(scene),
         Menu::Assembly => assembly_rows(scene),
         Menu::Gather => gathering_rows(scene),
+        Menu::Storage => storage_menu::rows(scene),
         Menu::Inventory => Vec::new(),
     }
 }
 
 impl CraftRow {
     pub fn needs_boundary(&self) -> bool {
+        match &self.action {
+            Some(Action::Storage(action)) => action.needs_boundary(),
+            Some(Action::Manual { .. } | Action::Gather(..)) => true,
+            _ => false,
+        }
+    }
+
+    pub fn keeps_menu_open(&self) -> bool {
         matches!(
-            self.action,
-            Some(Action::Manual { .. } | Action::Gather(..))
+            &self.action,
+            Some(Action::Storage(
+                StorageAction::Move { .. } | StorageAction::Place(_)
+            ))
         )
     }
 
-    pub fn execute(&self, scene: &mut Scene) -> Result<(), String> {
+    pub fn execute(&self, scene: &mut Scene) -> Result<String, String> {
         let action = self.action.as_ref().ok_or("Selected entry is blocked")?;
         let reg = &scene.registries;
         let state = &mut scene.state;
@@ -286,6 +304,7 @@ impl CraftRow {
                     .commit(state)
                     .map_err(|e| e.to_string())?;
             }
+            Action::Storage(action) => return action.execute(scene),
             Action::Assemble(definition) => {
                 let carried = state
                     .logistics()
@@ -298,6 +317,6 @@ impl CraftRow {
                     .map_err(|e| e.to_string())?;
             }
         }
-        Ok(())
+        Ok(format!("Started {}", self.label))
     }
 }

@@ -15,7 +15,7 @@ use crate::equipment::{
     evaluate_equipment_capabilities_at_condition, resolve_equipment_capability,
     resolve_equipment_provider,
 };
-use crate::inventory::{MaterialLotSelection, StockpileId};
+use crate::inventory::{MaterialLotSelection, MaterialStackProjection, StockpileId};
 use crate::logistics::{
     validate_player_energy_store_access, validate_player_equipment_access,
     validate_player_stockpile_access,
@@ -55,6 +55,37 @@ pub struct PoweredCraftRequest {
 }
 
 impl PoweredCraftRequest {
+    /// Select an exact visible material cohort without exposing private lot allocation.
+    /// Admission still revalidates the resulting request against live ownership and physics.
+    pub fn from_player_stack(
+        state: &AppState,
+        process: ProcessId,
+        stack: &MaterialStackProjection,
+        mass: Mass,
+        equipment: EquipmentId,
+        energy_store: EnergyStoreId,
+    ) -> Result<Self, StartPoweredCraftError> {
+        validate_player_action(state).map_err(|error| match error {
+            PlayerActionValidationError::PlayerNotAdmitted => {
+                StartPoweredCraftError::PlayerNotAdmitted
+            }
+            PlayerActionValidationError::PlayerDead => StartPoweredCraftError::PlayerDead,
+        })?;
+        let source = stack.stockpile();
+        validate_player_stockpile_access(state, source)
+            .map_err(StartPoweredCraftError::StockpileAccess)?;
+        let selections = stack
+            .selections_for_mass(state, source, mass)
+            .map_err(StartPoweredCraftError::Stack)?;
+        Ok(Self::new(
+            process,
+            source,
+            selections,
+            equipment,
+            energy_store,
+        ))
+    }
+
     #[must_use]
     pub fn new(
         process: ProcessId,

@@ -18,7 +18,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Prospecting and mining | Weathered 10%-grade copper ore needs a stone pick, survey, mining and hand dressing; reserves stay private. |
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste). Rejects spoiled input. Flint/copper tools, kiln, molds, maintenance and waste storage. |
 | Power | Crank, treadle, flywheels, buffers and straight timber shafts (50 W; 20% loss/roller). No gears or electric networks. |
-| Processing | Ore dressing, crusher batches, unattended work; wood-fueled pure copper remelting (20 g), casting, electric remelting, PbS+Fe smelting, kiln firing and finite cooling. No general reduction or passive cooling. |
+| Processing | Ore dressing, powered fabrication and crusher batches; wood-fueled pure copper remelting (20 g), casting, electric remelting, PbS+Fe smelting, kiln firing and finite cooling. No general reduction or passive cooling. |
 | Opening wilderness acquisition | Scouts forage, drink, steal and warn; thirst limits raids. Firelight/boxes deter theft; loot is recoverable. Tracks, sounds and staggers; injuries scenario-only. |
 | Natural starts | Seeded hills, ore, raw matter, species/site-dependent trees, soil horizons, four wild foods and seasonal fungi; no guaranteed supplies. |
 | Structures | Timed carried-stack posts, framing and a 6.5 kg cover panel; activation on completion. |
@@ -53,10 +53,10 @@ Owners may lack ordinary acquisition.
 | Logistics | 20 Hz body collision, carrying/load exertion, falling injury, equipment and inventory access, nine-slot hotbar, buffered actions. |
 | Loose surface matter | Finite gathering/drops; emergency fresh forage can spend vitality. Pickup respects capacity, heat, delay and work; timber loads deliberately. Deep residue obstructs storage footing. |
 | Energy and fluids | Finite energy/losses, shafts, campfire, drinking; exact local/downhill pouring forbids bare-hand fluid >353.15 K at touched ends. |
-| Storage recovery | Timed dismantling of material-backed storage with preservation checkpointing and exact body recovery. |
+| Storage recovery | Timed storage dismantling, exact body recovery; empty energy-store recovery. |
 | Structures | Support/load/failure; timed posts, framing, cover and grounded timber roller; timed primary-break recovery. |
 | Block world | Excavatable soil and bedrock, mineral provinces, biome trees, rooted forage, springs, ruins; finite water. |
-| Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, preview/PNG capture, live first-person controls, local gathering/craft/assembly/inventory menus and shared saves. |
+| Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, preview/PNG capture, live first-person controls, local gathering/craft/assembly/inventory/storage menus and shared saves. |
 
 ## Capability-only evaluation
 
@@ -75,7 +75,7 @@ Canonical execution after controlled setup, not ordinary acquisition.
 | Wilderness opening | Full open-ended journey, precipitation, pathfinding, flowing water, propagated lighting, general enclosures and complete first-day loop. Terrain, weather and springs exist. |
 | Engine/platform | Complete graphical action coverage, audio, networking, ECS and general engine shell. |
 | World representation | Residency, general terrain placement, partial shapes, regional geology/biomes and discovery beyond local clues. |
-| Logistics | General access generation, routing/haulage/transport, remote acquisition, graphical container transfers, fluid transport, and mounted-production geometry. |
+| Logistics | General access generation, routing/haulage/transport, remote acquisition, precise graphical transfer amounts, fluid transport, and mounted-production geometry. |
 | Advanced geology/mining | Mixed-grade world ore, regional topology, laboratory surveys, mechanized mining, drainage, ground control and tailings transport. |
 | Thermal/chemical industry | Environmental heat, vaporization, general combustion/emissions, alloy phases, reduction/smelting, alloying, forging, machining and recycling. Campfire is not an atmospheric model. |
 | Maintenance/structures | Maintenance tools, broader panels/shapes, cascade salvage, bending/shear/torsion/buckling, and terrain support. |

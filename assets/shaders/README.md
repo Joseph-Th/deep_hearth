@@ -54,12 +54,14 @@ Click to capture the mouse and resume. WASD walks; Space jumps, C crouches, Shif
 and Ctrl climbs. Left mouse breaks; right mouse uses the active selection in context.
 Number keys 1–9 select slots, Q drops the active selection, and R requests respawn.
 E opens inventory (Enter binds carried matter/equipment or takes nearby equipment),
-F opens one-batch manual crafting, G opens equipment assembly, and H opens exact-local
-resource gathering. Use arrows to select and Enter to act. B explicitly advances neutral
+F opens one-batch manual crafting, G opens equipment assembly, H opens exact-local
+resource gathering, and T opens local storage. Storage shows container capacities and reservations,
+placement, maximum-fit transfers between the pack and containers, and separate timed dismantling
+actions. Placement and transfers leave the menu open. Use arrows to select and Enter to act. B explicitly advances neutral
 control steps to the next work boundary if admission requires it; choose the row again
 there. Escape closes a menu or releases the mouse to pause; click to resume, or press
 Escape again outside menus to exit. Menus pause ordinary stepping. `--menu inventory`,
-`recipes`, `assembly` or `gather` opens the corresponding panel at live startup, also
+`recipes`, `assembly`, `gather` or `storage` opens the corresponding panel at live startup, also
 for headless captures. Health, food, hydration, carrying load and slots show live projections.
 The survival panel also displays thermal comfort with a fourth reserve bar and distinct
 status pictograms. A separate environmental panel shows the authoritative date, daylight

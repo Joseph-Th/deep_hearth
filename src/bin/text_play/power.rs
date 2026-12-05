@@ -6,14 +6,83 @@ use deep_hearth::capability::CapabilityValue;
 use deep_hearth::core::quantity::Energy;
 use deep_hearth::energy::{
     EnergyCarrier, EnergyStoreDefinitionId, EnergyStoreId, validate_assemble_energy_store,
-    validate_upgrade_energy_store,
+    validate_disassemble_energy_store, validate_upgrade_energy_store,
 };
 use deep_hearth::equipment::{EquipmentId, resolve_available_equipment_provider};
 use deep_hearth::labor::{ManualPowerMethodId, ManualPowerRequest, validate_start_manual_power};
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::{AppState, Registries};
 
-use super::{activity, command::parse_index, equipment, fire, view};
+use super::{activity, command::parse_index, equipment, fire, storage, view};
+
+/// Recovery covers all local embodied energy stores, including campfires,
+/// thermal beds and electrical buffers. Stable IDs are explicit here so the
+/// different power/fire/thermal display indexes can never be confused.
+pub(super) fn recovery_catalog(
+    registries: &Registries,
+    state: &AppState,
+) -> Result<String, String> {
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let destination = inventory.carried().stockpile();
+    let mut out = String::from(
+        "Energy infrastructure recovery (recover-energy ID [to CONTAINER]; stable store IDs):\n",
+    );
+    for record in state.available_local_energy_stores() {
+        let name = registries
+            .energy()
+            .get_store(record.definition())
+            .expect("authored store")
+            .name();
+        let readiness =
+            validate_disassemble_energy_store(registries, state, record.id(), destination);
+        let _ = writeln!(
+            out,
+            "  {}. {name} | {} stored | {} g embodied | {}",
+            record.id().value(),
+            joule_label(record.stored()),
+            view::grams(record.embodied_mass()),
+            readiness.map_or_else(|e| e.to_string(), |_| "ready".to_owned())
+        );
+    }
+    Ok(out)
+}
+
+pub(super) fn recover(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    let value = args[0]
+        .parse::<u64>()
+        .ok()
+        .filter(|value| *value != 0)
+        .ok_or("store IDs must be positive integers")?;
+    let id = EnergyStoreId::new(value);
+    let record = state
+        .available_local_energy_stores()
+        .find(|store| store.id() == id)
+        .ok_or("use a local store ID from recover-energy")?;
+    let name = registries
+        .energy()
+        .get_store(record.definition())
+        .expect("authored store")
+        .name();
+    let mass = record.embodied_mass();
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let destination = match &args[1..] {
+        [] => inventory.carried().stockpile(),
+        ["to", target] => storage::destination(&inventory, target)?,
+        _ => return Err("usage: recover-energy ID [to CONTAINER]".to_owned()),
+    };
+    let _ = validate_disassemble_energy_store(registries, state, id, destination)
+        .map_err(|e| e.to_string())?
+        .commit(state)
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Recovered {} g of {name} materials into the selected destination.\n",
+        view::grams(mass)
+    ))
+}
 
 pub(super) fn stores(registries: &Registries, state: &AppState) -> Vec<EnergyStoreId> {
     state
@@ -49,7 +118,7 @@ fn joules(text: &str) -> Result<Energy, String> {
     ))
 }
 
-fn joule_label(energy: Energy) -> String {
+pub(super) fn joule_label(energy: Energy) -> String {
     let n = energy.nanojoules();
     let fraction = format!("{:09}", n % 1_000_000_000);
     let fraction = fraction.trim_end_matches('0');

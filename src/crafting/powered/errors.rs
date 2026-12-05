@@ -8,6 +8,7 @@ use crate::core::quantity::Mass;
 use crate::core::throughput::MassFlowDurationError;
 use crate::energy::{EnergyCarrier, EnergyStoreId, EnergySupplyError, PowerDurationError};
 use crate::equipment::{EquipmentDefinitionId, EquipmentProviderError};
+use crate::inventory::MaterialStackProjectionError;
 use crate::logistics::{
     PlayerEnergyStoreAccessError, PlayerEquipmentAccessError, PlayerStockpileAccessError,
 };
@@ -192,6 +193,7 @@ pub enum StartPoweredCraftError {
     PlayerMoving,
     PreparedStrikeActive,
     StockpileAccess(PlayerStockpileAccessError),
+    Stack(MaterialStackProjectionError),
     EquipmentAccess(PlayerEquipmentAccessError),
     EnergyStoreAccess(PlayerEnergyStoreAccessError),
     Resolution(PoweredCraftError),
@@ -224,6 +226,9 @@ impl Display for StartPoweredCraftError {
             Self::StockpileAccess(error) => {
                 write!(formatter, "powered craft stockpile access failed: {error}")
             }
+            Self::Stack(error) => {
+                write!(formatter, "powered craft stack selection failed: {error}")
+            }
             Self::EquipmentAccess(error) => {
                 write!(formatter, "powered craft equipment access failed: {error}")
             }
@@ -252,6 +257,7 @@ impl Error for StartPoweredCraftError {
             | Self::PreparedStrikeActive
             | Self::NoSegregableResidue { .. } => None,
             Self::StockpileAccess(error) => Some(error),
+            Self::Stack(error) => Some(error),
             Self::EquipmentAccess(error) => Some(error),
             Self::EnergyStoreAccess(error) => Some(error),
             Self::Resolution(error) => Some(error),

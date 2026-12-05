@@ -67,8 +67,7 @@ fn finish_work(scene: &mut Scene) {
     panic!("work did not finish");
 }
 
-#[test]
-fn graphical_menus_gather_craft_assemble_and_bind_real_opening_materials() {
+fn opening_scene(tag: &str) -> Scene {
     use deep_hearth::content::BLOCK_STATE_STONE;
     use deep_hearth::persistence::SaveEnvelope;
     use deep_hearth::player::validate_admit_player;
@@ -101,8 +100,10 @@ fn graphical_menus_gather_craft_assemble_and_bind_real_opening_materials() {
         .unwrap()
         .commit(&mut state)
         .unwrap();
-    let path =
-        std::env::temp_dir().join(format!("deep-hearth-live-menu-{}.sav", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "deep-hearth-live-menu-{tag}-{}.sav",
+        std::process::id()
+    ));
     let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
     std::fs::write(&path, &bytes).unwrap();
     let loaded = Scene::generate(&Options {
@@ -112,7 +113,150 @@ fn graphical_menus_gather_craft_assemble_and_bind_real_opening_materials() {
         ..Options::default()
     });
     std::fs::remove_file(&path).unwrap();
-    let mut scene = loaded.unwrap();
+    loaded.unwrap()
+}
+
+#[test]
+fn graphical_storage_round_trip_and_recovery_from_gathered_materials() {
+    use deep_hearth::content::{FORM_CHIP, FORM_ROUGH_BOX_BODY, MATERIAL_WOOD};
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::matter::calculate_matter_accounting;
+
+    fn select(live: &mut Live, scene: &mut Scene, predicate: impl Fn(&str) -> bool) {
+        let rows = menu_labels(live, scene);
+        let index = rows
+            .iter()
+            .position(|row| predicate(row))
+            .unwrap_or_else(|| panic!("missing storage choice: {rows:?}"));
+        for _ in 0..index {
+            live.key(scene, KeyCode::ArrowDown);
+        }
+        live.key(scene, KeyCode::Enter);
+    }
+
+    let mut scene = opening_scene("storage");
+    let mut live = Live::default();
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    for _ in 0..2 {
+        choose(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+        finish_work(&mut scene);
+        choose(&mut live, &mut scene, KeyCode::KeyF, "shape timber boards");
+        finish_work(&mut scene);
+    }
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "assemble rough timber field box body",
+    );
+    finish_work(&mut scene);
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    live.key(&mut scene, KeyCode::KeyT);
+    live.key(&mut scene, KeyCode::KeyB);
+    assert_eq!(live.menu(), Some(Menu::Storage));
+    select(&mut live, &mut scene, |row| {
+        row.starts_with("Place rough timber field box")
+    });
+    assert!(live.menu_open(), "{}", live.notice);
+    let view = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    assert!(
+        !view.local_containers().is_empty(),
+        "{}: {:?}",
+        live.notice,
+        menu_labels(&live, &scene)
+    );
+    let container = view.local_containers()[0].stockpile();
+    let pack = view.carried().stockpile();
+    let chips = CommodityKey::new(MATERIAL_WOOD, FORM_CHIP);
+    let body = CommodityKey::new(MATERIAL_WOOD, FORM_ROUGH_BOX_BODY);
+    let mass = scene
+        .state
+        .inventory()
+        .get_stockpile(pack)
+        .unwrap()
+        .get_mass(chips);
+    assert!(mass > Mass::ZERO);
+    let stale = crafting::rows(&scene, Menu::Storage)
+        .into_iter()
+        .find(|row| row.label.starts_with("Store") && row.label.contains("wood chips"))
+        .expect("chip transfer row");
+    select(&mut live, &mut scene, |row| {
+        row.starts_with("Store") && row.contains("wood chips")
+    });
+    assert!(live.menu_open(), "{}", live.notice);
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(container)
+            .unwrap()
+            .get_mass(chips),
+        mass
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(chips),
+        Mass::ZERO
+    );
+    use deep_hearth::persistence::SaveEnvelope;
+    let before = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    assert!(stale.execute(&mut scene).is_err());
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        before
+    );
+    select(&mut live, &mut scene, |row| {
+        row.starts_with("Take") && row.contains("wood chips")
+    });
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(chips),
+        mass
+    );
+    live.key(&mut scene, KeyCode::KeyB);
+    select(&mut live, &mut scene, |row| row.starts_with("Dismantle"));
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_work(&mut scene);
+    assert!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(container)
+            .unwrap()
+            .enclosure()
+            .is_none()
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(body),
+        Mass::from_milligrams(1_600_000)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+}
+
+#[test]
+fn graphical_menus_gather_craft_assemble_and_bind_real_opening_materials() {
+    let mut scene = opening_scene("craft");
     let mut live = Live::default();
 
     walk_cell(&mut scene, 1_000_000, 0);

@@ -18,6 +18,7 @@ mod stepping;
 mod storage;
 mod thermal;
 mod view;
+mod workshop;
 
 #[cfg(test)]
 mod geology_tests;

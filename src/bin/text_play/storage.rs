@@ -2,17 +2,92 @@
 
 use std::fmt::Write as _;
 
+use super::command::parse_index;
 use super::view;
 use deep_hearth::core::quantity::Mass;
 use deep_hearth::inventory::{
-    PlayerStoragePlacementError, StorageDefinitionId, StorageEnclosureConstructionError,
-    validate_place_player_storage,
+    MaterialStackProjection, PlayerStoragePlacementError, StockpileId, StorageDefinitionId,
+    StorageEnclosureConstructionError, validate_place_player_storage,
+    validate_start_storage_enclosure_dismantling,
 };
 use deep_hearth::logistics::{
-    project_player_inventory, validate_drop_stack_to_ground, validate_pickup_stack_from_ground,
-    validate_quick_move_player_stack,
+    PlayerInventoryProjection, project_player_inventory, validate_drop_stack_to_ground,
+    validate_pickup_stack_from_ground, validate_quick_move_player_stack,
 };
 use deep_hearth::{AppState, Registries};
+
+pub(super) fn stacks(
+    inventory: &PlayerInventoryProjection,
+) -> impl Iterator<Item = (String, &MaterialStackProjection)> {
+    inventory
+        .carried()
+        .stacks()
+        .iter()
+        .enumerate()
+        .map(|(i, s)| ((i + 1).to_string(), s))
+        .chain(
+            inventory
+                .local_containers()
+                .iter()
+                .enumerate()
+                .flat_map(|(i, c)| {
+                    c.stacks()
+                        .iter()
+                        .enumerate()
+                        .map(move |(j, s)| (format!("{}:{}", i + 1, j + 1), s))
+                }),
+        )
+}
+
+pub(super) fn stack<'a>(
+    inventory: &'a PlayerInventoryProjection,
+    choice: &str,
+) -> Result<&'a MaterialStackProjection, String> {
+    let (stacks, index) = if let Some((container, stack)) = choice.split_once(':') {
+        let local = inventory.local_containers();
+        (
+            local[parse_index(container, local.len())? - 1].stacks(),
+            stack,
+        )
+    } else {
+        (inventory.carried().stacks(), choice)
+    };
+    Ok(&stacks[parse_index(index, stacks.len())? - 1])
+}
+
+pub(super) fn destination(
+    inventory: &PlayerInventoryProjection,
+    choice: &str,
+) -> Result<StockpileId, String> {
+    if choice == "pack" {
+        return Ok(inventory.carried().stockpile());
+    }
+    let local = inventory.local_containers();
+    Ok(local[parse_index(choice, local.len())? - 1].stockpile())
+}
+
+pub(super) fn dismantle(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let local = inventory.local_containers();
+    let target = local[parse_index(args[0], local.len())? - 1].stockpile();
+    let recovery = match &args[1..] {
+        [] => inventory.carried().stockpile(),
+        ["to", target] => destination(&inventory, target)?,
+        _ => return Err("usage: dismantle-store CONTAINER [to CONTAINER]".to_owned()),
+    };
+    let _ = validate_start_storage_enclosure_dismantling(registries, state, target, recovery)
+        .map_err(super::errors::work_start_error)?
+        .commit(state)
+        .map_err(|e| e.to_string())?;
+    Ok(
+        "Started storage dismantling. Use 'wait finish' to recover the enclosure materials.\n"
+            .to_owned(),
+    )
+}
 
 fn local_storage_name<'a>(
     registries: &'a Registries,
@@ -107,6 +182,20 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
             local_storage_name(registries, local.storage_definition()),
             view::stockpile_capacity_label(local),
         );
+        if local.storage_definition().is_some() {
+            let readiness = validate_start_storage_enclosure_dismantling(
+                registries,
+                state,
+                local.stockpile(),
+                projection.carried().stockpile(),
+            );
+            let _ = writeln!(
+                output,
+                "     dismantle-store {} | {}",
+                index + 1,
+                readiness.map_or_else(super::errors::work_start_error, |_| "ready".to_owned())
+            );
+        }
     }
     Ok(output)
 }

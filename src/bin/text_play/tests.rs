@@ -6,6 +6,8 @@ use super::*;
 mod alignment_tests;
 #[path = "thermal_tests.rs"]
 mod thermal_tests;
+#[path = "workshop_tests.rs"]
+mod workshop_tests;
 use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
 use deep_hearth::labor::PlayerWork;
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};

@@ -18,7 +18,7 @@ use deep_hearth::thermal::{
 };
 use deep_hearth::{AppState, Registries};
 
-use super::{activity, command::parse_index, equipment, fire, quantity, view};
+use super::{activity, command::parse_index, equipment, fire, quantity, storage, view};
 
 fn thermal_store(definition: &EnergyStoreDefinition) -> bool {
     definition.carrier() == EnergyCarrier::Thermal
@@ -206,7 +206,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
             view::celsius(recipe.target)
         );
         let destinations = thermal_destinations(registries, state, &inventory, process);
-        for (index, stack) in thermal_stacks(&inventory).filter(|(_, stack)| {
+        for (index, stack) in storage::stacks(&inventory).filter(|(_, stack)| {
             recipe.inputs.contains(&stack.commodity())
                 && (!recipe.require_hotter || stack.temperature() > recipe.target)
         }) {
@@ -236,30 +236,6 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
         }
     }
     Ok(out)
-}
-
-fn thermal_stacks(
-    inventory: &PlayerInventoryProjection,
-) -> impl Iterator<Item = (String, &MaterialStackProjection)> {
-    inventory
-        .carried()
-        .stacks()
-        .iter()
-        .enumerate()
-        .map(|(j, stack)| ((j + 1).to_string(), stack))
-        .chain(
-            inventory
-                .local_containers()
-                .iter()
-                .enumerate()
-                .flat_map(|(i, container)| {
-                    container
-                        .stacks()
-                        .iter()
-                        .enumerate()
-                        .map(move |(j, stack)| (format!("{}:{}", i + 1, j + 1), stack))
-                }),
-        )
 }
 
 struct ThermalDestination {
@@ -484,10 +460,7 @@ fn thermal_route(
     };
     let destination = match rest {
         [] => inventory.carried().stockpile(),
-        ["to", container] => {
-            let local = inventory.local_containers();
-            local[parse_index(container, local.len())? - 1].stockpile()
-        }
+        ["to", container] => storage::destination(inventory, container)?,
         _ => return Err("thermal routing uses [grams] [to CONTAINER]".to_owned()),
     };
     Ok((mass, destination))
@@ -506,14 +479,7 @@ pub(super) fn start(
             .ok_or("use a process ID from thermal")?,
     );
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
-    let stacks = if let Some((container, stack)) = args[1].split_once(':') {
-        let local = inventory.local_containers();
-        let stacks = local[parse_index(container, local.len())? - 1].stacks();
-        (stacks, stack)
-    } else {
-        (inventory.carried().stacks(), args[1])
-    };
-    let stack = &stacks.0[parse_index(stacks.1, stacks.0.len())? - 1];
+    let stack = storage::stack(&inventory, args[1])?;
     let stations = equipment::local_stationary(state);
     let station = stations[parse_index(args[2], stations.len())? - 1];
     let local = stores(registries, state);
