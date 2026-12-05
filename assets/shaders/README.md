@@ -71,7 +71,7 @@ The selected carried commodity or equipment is also shown in the player's hands,
 world-model materials and a camera-relative grip or supporting palm. Empty and depleted bindings
 show a relaxed hand; depleted hotbar bindings remain visible but dimmed. Locomotion sway is
 derived from body velocity, and admitted excavation/felling of the selected tool drives a stroke.
-Menus hide the hand and pause stepping. Actor poses, machine animation and precipitation remain incomplete.
+Menus hide the hand and pause stepping. Resident locomotion animation and precipitation remain incomplete.
 
 The opaque model pass includes the two opening kobold residents and generated temple castes
 at their current owner-resolved positions, plus stationary equipment at
@@ -80,12 +80,18 @@ warden and massive robed archivist. Eighteen handheld equipment definitions have
 using their registered object material slots, including stone, copper-reinforced and iron
 picks, hammers, adzes, shovel, knife, saw, chisel, club, spear and hand cranks. Stationary
 tools lie flat at their nominal cell floor. The remaining 44 built-in equipment definitions
-use static upright or grounded compound models: open molds and vessels, slatted screens,
+use upright or grounded compound models: open molds and vessels, slatted screens,
 framed crushers, timber benches, spoked drives, copper-wound dynamos, saws, drills, lathes,
 grindstones, hammers and furnaces. Equipment geometry uses registered object material slots
 and selected opaque detail pigments, not process-state assumptions. Models add no collision,
-custody, damage or visibility authority. Actor poses and machine geometry are static;
-only the first-person tool's excavation/felling animation currently responds to admitted work.
+custody, damage or visibility authority. Kobolds have subtle articulated head and tail idle motion.
+Authored moving machine parts rotate, reciprocate or rock while their equipment is occupied by
+a running production job or admitted manual power/prospecting work; suspended and idle machines
+remain static. Charged mechanical flywheels rotate at a presentation rate proportional to the
+square root of their stored charge fraction (not measured RPM). Lit combustion sources animate
+their flame geometry, and smoke drift uses the source-local wind and shelter query.
+Only moving model meshes retain CPU vertices for per-frame posing; the same posed vertex buffer
+feeds both shadow and color passes, with conservative swept bounds for culling.
 
 All 12 storage definitions and 17 energy-store definitions have authored models, including
 closed boxes, crocks, open waste bays, fuel racks, drive accumulators, heat sinks, electrical
@@ -104,7 +110,8 @@ Use `--gallery` for isolated review with a preset camera and normal free-camera 
 The infrastructure and material page counts follow the registry. Machine, storage and energy
 pages show up to eight models; material pages show up to twelve normalized-volume samples.
 The gallery replaces terrain and actor placement with neutral display plinths; it never spawns
-actors, equipment or other objects in simulation state.
+actors, equipment or other objects in simulation state. Machine and energy galleries explicitly
+sample operating motion; they make no claim about live work or energy custody.
 For reproducible captures:
 
 ```sh

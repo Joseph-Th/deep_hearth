@@ -19,6 +19,7 @@ mod model;
 mod model_scene;
 #[cfg(test)]
 mod model_tests;
+mod motion;
 mod object_gallery;
 mod quad;
 mod section;

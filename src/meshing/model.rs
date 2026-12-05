@@ -1,5 +1,6 @@
 //! Faceted solid geometry for authored presentation models.
 
+use super::motion::{Motion, MovingPart};
 use super::vertex::{SurfaceMesh, SurfaceVertex};
 use std::f32::consts::TAU;
 
@@ -70,6 +71,7 @@ pub(super) struct Model {
     yaw: f32,
     scale: P,
     light: f32,
+    motion_speed: f32,
 }
 impl Model {
     pub(super) fn new(origin: P, yaw: f32, scale: P, light: f32) -> Self {
@@ -79,7 +81,41 @@ impl Model {
             yaw,
             scale,
             light,
+            motion_speed: 0.0,
         }
+    }
+    pub(super) fn with_motion(mut self, speed: f32) -> Self {
+        self.motion_speed = speed;
+        self
+    }
+    /// Capture exactly the vertices authored by one rigid part.
+    pub(super) fn moving(
+        &mut self,
+        pivot: P,
+        axis: P,
+        motion: Motion,
+        frequency: f32,
+        build: impl FnOnce(&mut Self),
+    ) {
+        let start = self.mesh.vertices().len();
+        build(self);
+        if self.motion_speed <= 0.0 {
+            return;
+        }
+        let (s, c) = self.yaw.sin_cos();
+        let [x, y, z] = axis;
+        let axis = [c * x + s * z, y, -s * x + c * z];
+        let pivot = self.transform(pivot);
+        // Stable local phase gives neighboring residents different idle cycles.
+        let phase = (self.origin[0] * 0.71 + self.origin[2] * 0.37).rem_euclid(TAU);
+        self.mesh.add_motion(MovingPart {
+            vertices: start..self.mesh.vertices().len(),
+            pivot,
+            axis,
+            motion,
+            radians_per_second: frequency * self.motion_speed * TAU,
+            phase,
+        });
     }
     fn transform(&self, p: P) -> P {
         let [x, y, z] = std::array::from_fn(|i| p[i] * self.scale[i]);

@@ -48,13 +48,13 @@ fn particles(sources: &[ModelLight], time: f32, camera: Vec3, sunlight: f32) -> 
             let id = seed ^ (i as u32).wrapping_mul(0x9e3779b9) ^ serial.wrapping_mul(0x85ebca6b);
             let r = hash(id);
             let angle = hash(id ^ 0xa5a5) * std::f32::consts::TAU;
-            let drift = age * age * (0.33 + r * 0.42);
+            let drift = age * age * (1.6 + r * 0.65);
             let spread = (0.07 + age * 0.28) * (0.55 + hash(id ^ 0x1234));
             let center = at
                 + Vec3::new(
-                    drift + angle.cos() * spread,
+                    source.wind[0] * drift + angle.cos() * spread,
                     0.12 + age * (2.0 + strength * 1.3),
-                    angle.sin() * spread + 0.25 * age,
+                    source.wind[1] * drift + angle.sin() * spread,
                 );
             let size = (0.17 + age * 0.42) * (0.8 + r * 0.4);
             let lit = 0.18 + sunlight.clamp(0.0, 1.0) * 0.46;

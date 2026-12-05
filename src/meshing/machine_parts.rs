@@ -1,6 +1,7 @@
 //! Reusable compound shapes for workshop equipment.
 
 use super::model::{Model, P, Paint, add};
+use super::motion::Motion;
 use std::f32::consts::TAU;
 
 #[derive(Clone, Copy)]
@@ -54,6 +55,12 @@ pub(super) fn bench(m: &mut Model, wood: Paint, x: f32, z: f32, y: f32) {
 
 /// Hollow rim and individually connected spokes, not a solid disk.
 pub(super) fn wheel(m: &mut Model, c: P, r: f32, thickness: f32, paint: Paint) {
+    m.moving(c, [0.0, 0.0, 1.0], Motion::Spin, 1.1, |m| {
+        wheel_geometry(m, c, r, thickness, paint);
+    });
+}
+
+fn wheel_geometry(m: &mut Model, c: P, r: f32, thickness: f32, paint: Paint) {
     let point = |i: usize, radius: f32, z: f32| {
         let a = i as f32 * TAU / 16.0;
         add(c, [a.cos() * radius, a.sin() * radius, z])

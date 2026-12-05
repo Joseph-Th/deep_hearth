@@ -2,6 +2,7 @@
 
 use super::machine_parts::{basin, cylinder, frame, wheel};
 use super::model::{Model, P, Paint};
+use super::motion::Motion;
 use super::vertex::{SectionMesh, SurfaceVertex};
 use crate::content::*;
 use crate::energy::EnergyStoreDefinitionId;
@@ -266,16 +267,28 @@ fn flywheels(
         if spoked {
             wheel(m, [0.0, y, z], r, 0.06, disc);
         } else {
-            cylinder(m, [0.0, y, z - 0.06], [0.0, y, z + 0.06], r, disc);
-            for s in [-1.0, 1.0] {
-                cylinder(
-                    m,
-                    [0.0, y, z + s * 0.06],
-                    [0.0, y, z + s * 0.075],
-                    r * 0.23,
-                    wood,
-                );
-            }
+            m.moving([0.0, y, z], [0.0, 0.0, 1.0], Motion::Spin, 1.1, |m| {
+                cylinder(m, [0.0, y, z - 0.06], [0.0, y, z + 0.06], r, disc);
+                for s in [-1.0, 1.0] {
+                    cylinder(
+                        m,
+                        [0.0, y, z + s * 0.06],
+                        [0.0, y, z + s * 0.075],
+                        r * 0.23,
+                        wood,
+                    );
+                    // Small wooden hub pins also make rotation visible on a solid disc.
+                    for i in 0..3 {
+                        let a = i as f32 * TAU / 3.0;
+                        let (sn, cs) = a.sin_cos();
+                        m.oval(
+                            [cs * r * 0.14, y + sn * r * 0.14, z + s * 0.079],
+                            [0.018, 0.018, 0.012],
+                            wood.tint(1.25),
+                        );
+                    }
+                }
+            });
             if id == ENERGY_COPPER_BANDED_STONE_FLYWHEEL_DRIVE {
                 wheel(m, [0.0, y, z], r + 0.012, 0.065, copper);
             }
@@ -362,30 +375,47 @@ fn hearth(m: &mut Model, kiln: bool, lit: bool, stone: Paint, clay: Paint, wood:
                 wood.tint(0.38),
             );
             m.oval([0.085 * c, 0.10, 0.085 * s], [0.075, 0.028, 0.055], coal);
-            m.profile(
-                [0.07 * c, 0.11, 0.07 * s],
-                [0.02 * c, 0.26 + (i % 3) as f32 * 0.055, 0.02 * s],
-                &[
-                    (0.0, 0.045, 0.045),
-                    (0.28, 0.065, 0.04),
-                    (0.72, 0.025, 0.02),
-                    (1.0, 0.003, 0.003),
-                ],
-                6,
-                amber,
+            let root = [0.07 * c, 0.11, 0.07 * s];
+            m.moving(
+                root,
+                [c, 0.0, s],
+                Motion::Rock(0.10),
+                2.0 + i as f32 * 0.31,
+                |m| {
+                    m.profile(
+                        root,
+                        [0.02 * c, 0.26 + (i % 3) as f32 * 0.055, 0.02 * s],
+                        &[
+                            (0.0, 0.045, 0.045),
+                            (0.28, 0.065, 0.04),
+                            (0.72, 0.025, 0.02),
+                            (1.0, 0.003, 0.003),
+                        ],
+                        6,
+                        amber,
+                    );
+                },
             );
         }
-        m.profile(
+        m.moving(
             [0.0, 0.08, 0.0],
-            [0.035, 0.40, 0.0],
-            &[
-                (0.0, 0.055, 0.06),
-                (0.22, 0.095, 0.08),
-                (0.52, 0.06, 0.045),
-                (1.0, 0.003, 0.003),
-            ],
-            6,
-            core,
+            [0.0, 0.0, 1.0],
+            Motion::Rock(0.13),
+            2.7,
+            |m| {
+                m.profile(
+                    [0.0, 0.08, 0.0],
+                    [0.035, 0.40, 0.0],
+                    &[
+                        (0.0, 0.055, 0.06),
+                        (0.22, 0.095, 0.08),
+                        (0.52, 0.06, 0.045),
+                        (1.0, 0.003, 0.003),
+                    ],
+                    6,
+                    core,
+                );
+            },
         );
     }
 }
@@ -435,13 +465,22 @@ pub(super) fn energy(
     yaw: f32,
     light: f32,
     charged: bool,
+    speed: f32,
 ) -> Option<SectionMesh> {
     let wood = pigment(textures, TEXTURE_WOOD_SIDE);
     let stone = pigment(textures, TEXTURE_STONE);
     let copper = pigment(textures, TEXTURE_COPPER_HAMMERED);
     let metal = pigment(textures, TEXTURE_WORKING_METAL);
     let clay = pigment(textures, TEXTURE_CLAY_EARTH);
-    let mut m = Model::new(anchor, yaw, [1.0; 3], light);
+    let speed = if matches!(
+        id,
+        ENERGY_STONE_RING_CAMPFIRE | ENERGY_STONE_PIT_KILN_HEARTH
+    ) {
+        1.0
+    } else {
+        speed
+    };
+    let mut m = Model::new(anchor, yaw, [1.0; 3], light).with_motion(speed);
     match id {
         ENERGY_MECHANICAL_SMALL_DRIVE
         | ENERGY_MECHANICAL_LARGE_DRIVE

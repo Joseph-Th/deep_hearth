@@ -1,5 +1,6 @@
 //! World-model projection and explicit, non-simulation model galleries.
 
+use super::machinery::machine_with_motion;
 use super::model::{Model, P, Paint};
 use super::vertex::SectionMesh;
 use super::world_objects::Projection;
@@ -89,6 +90,40 @@ pub fn mesh_world_models(
         origin,
     }
     .append(&mut models);
+    append_equipment(registries, textures, state, chunks, origin, &mut models);
+    models
+}
+
+fn operating_equipment(
+    state: &AppState,
+) -> std::collections::BTreeSet<crate::equipment::EquipmentId> {
+    let mut operating = std::collections::BTreeSet::new();
+    for job in state.production().jobs().filter(|job| !job.is_suspended()) {
+        if let Some(provider) = job.equipment_provider() {
+            operating.insert(provider.equipment());
+        }
+    }
+    match state.player_work().active() {
+        Some(crate::labor::PlayerWork::ManualPower { work }) => {
+            operating.insert(work.equipment());
+        }
+        Some(crate::labor::PlayerWork::Prospecting { work }) => {
+            operating.extend(work.equipment());
+        }
+        _ => {}
+    }
+    operating
+}
+
+fn append_equipment(
+    registries: &Registries,
+    textures: &BakedTextureArray,
+    state: &AppState,
+    chunks: &[ChunkCoord],
+    origin: VoxelCoord,
+    models: &mut Vec<SectionMesh>,
+) {
+    let operating = operating_equipment(state);
     for (id, p) in state.logistics().equipment_locations() {
         if !chunks.contains(&ChunkCoord::containing(p)) {
             continue;
@@ -113,18 +148,18 @@ pub fn mesh_world_models(
             mesh.pass_mut(false)
                 .place_flat([x + 0.5, y + 0.025, z + 0.5]);
             models.push(mesh);
-        } else if let Some(mesh) = mesh_machine(
+        } else if let Some(mesh) = machine_with_motion(
             registries,
             textures,
             record.definition(),
             [x + 0.5, y, z + 0.5],
             0.0,
             light,
+            if operating.contains(&id) { 1.0 } else { 0.0 },
         ) {
             models.push(mesh);
         }
     }
-    models
 }
 
 /// Renderer-neutral point-light presentation, not authoritative visibility.
@@ -134,6 +169,8 @@ pub struct ModelLight {
     pub level: u8,
     /// Only a real combustion store (or explicit gallery sample) produces smoke.
     pub combustion: bool,
+    /// Source-local horizontal airflow in presentation units; zero when sheltered.
+    pub wind: [f32; 2],
 }
 
 /// Use the existing finite-energy light projection, ordered by descending
@@ -155,6 +192,7 @@ pub fn model_lights(
                     position,
                     level: 7,
                     combustion: true,
+                    wind: [0.45, 0.0],
                 }
             })
             .into_iter()
@@ -171,6 +209,7 @@ pub fn model_lights(
             ModelLight {
                 position: [x + 0.5, y + 0.29, z + 0.5],
                 level: source.level(),
+                wind: smoke_wind(registries, state, source.position()),
                 combustion: state
                     .energy()
                     .get_store(source.store())
@@ -179,6 +218,26 @@ pub fn model_lights(
             }
         })
         .collect()
+}
+
+/// The world's actual airflow query includes shelter and upwind obstruction.
+fn smoke_wind(registries: &Registries, state: &AppState, position: VoxelCoord) -> [f32; 2] {
+    use crate::world::{WindCondition, WindDirection, local_airflow_at};
+    let Some(weather) = local_airflow_at(registries, state, position, state.tick()) else {
+        return [0.0; 2];
+    };
+    let speed = match weather.wind() {
+        WindCondition::Calm => 0.0,
+        WindCondition::Breeze => 0.65,
+        WindCondition::Gusting => 1.65,
+    };
+    match weather.wind_direction() {
+        Some(WindDirection::East) => [speed, 0.0],
+        Some(WindDirection::West) => [-speed, 0.0],
+        Some(WindDirection::North) => [0.0, -speed],
+        Some(WindDirection::South) => [0.0, speed],
+        None => [0.0; 2],
+    }
 }
 
 /// Explicit asset review, never an inventory grant or actor spawn.
@@ -339,7 +398,9 @@ fn machine_gallery(
         let z = (i / 4) as f32 * 2.2;
         let height = if i < 4 { 0.18 } else { 0.75 };
         stage.box_part([x, height * 0.5, z], [1.01, height * 0.5, 0.99], plinth);
-        if let Some(mesh) = mesh_machine(registries, textures, id, [x, height, z], 0.32, 1.0) {
+        if let Some(mesh) =
+            machine_with_motion(registries, textures, id, [x, height, z], 0.32, 1.0, 0.65)
+        {
             result.push(mesh);
         }
     }

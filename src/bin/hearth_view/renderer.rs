@@ -30,6 +30,7 @@ struct GpuMesh {
     vertex: wgpu::Buffer,
     index: wgpu::Buffer,
     count: u32,
+    motion: Option<SurfaceMesh>,
 }
 
 struct Drawable {
@@ -118,7 +119,12 @@ fn upload(device: &wgpu::Device, mesh: &SurfaceMesh) -> Option<GpuMesh> {
         vertex: device.create_buffer_init(&BufferInitDescriptor {
             label: Some("surface vertices"),
             contents: &mesh.vertex_bytes(),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX
+                | if mesh.is_animated() {
+                    wgpu::BufferUsages::COPY_DST
+                } else {
+                    wgpu::BufferUsages::empty()
+                },
         }),
         index: device.create_buffer_init(&BufferInitDescriptor {
             label: Some("surface indices"),
@@ -126,6 +132,7 @@ fn upload(device: &wgpu::Device, mesh: &SurfaceMesh) -> Option<GpuMesh> {
             usage: wgpu::BufferUsages::INDEX,
         }),
         count: u32::try_from(mesh.indices().len()).unwrap_or(u32::MAX),
+        motion: mesh.is_animated().then(|| mesh.clone()),
     })
 }
 
@@ -135,7 +142,7 @@ fn drawables(device: &wgpu::Device, placed: &[Placed]) -> Vec<Drawable> {
         .map(|placed| {
             // The shared leaf shader moves at most 0.11 m along any axis.
             // Include that motion in both camera and shadow frustum tests.
-            let padding = if placed
+            let padding: f32 = if placed
                 .mesh
                 .cutout()
                 .vertices()
@@ -146,6 +153,7 @@ fn drawables(device: &wgpu::Device, placed: &[Placed]) -> Vec<Drawable> {
             } else {
                 0.0
             };
+            let padding = padding.max(placed.mesh.opaque().motion_padding());
             Drawable {
                 min: placed.min.map(|v| v - padding),
                 max: placed.max.map(|v| v + padding),
@@ -837,6 +845,7 @@ impl Renderer {
         let view_projection = input.camera.view_projection(aspect);
         let shadow = shadow_view_projection(input.camera.position, input.daylight.to_sun);
         self.write_uniforms(input, view_projection, shadow);
+        self.pose_models(input.time_seconds);
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -895,6 +904,19 @@ impl Renderer {
             );
         }
         self.queue.submit(Some(encoder.finish()));
+    }
+
+    fn pose_models(&self, time: f32) {
+        // Update once before either shadow or color draw. Only model meshes
+        // with authored moving parts retain a CPU vertex copy.
+        for drawable in &self.models {
+            if let Some(mesh) = &drawable.opaque
+                && let Some(motion) = &mesh.motion
+            {
+                self.queue
+                    .write_buffer(&mesh.vertex, 0, &motion.posed_vertex_bytes(time));
+            }
+        }
     }
 
     fn cull_lights(&self, encoder: &mut wgpu::CommandEncoder) {

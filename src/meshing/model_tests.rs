@@ -241,7 +241,7 @@ fn infrastructure_and_material_catalogs_have_complete_geometry() {
     assert_eq!(storage_meshes.len(), 12);
     let mut energy_meshes = Vec::new();
     for definition in registries.energy().definitions() {
-        let mesh = energy(&textures, definition.id(), [0.0; 3], 0.0, 1.0, false).unwrap();
+        let mesh = energy(&textures, definition.id(), [0.0; 3], 0.0, 1.0, false, 0.0).unwrap();
         bounds(&mesh);
         assert!(
             !energy_meshes.contains(&mesh),
@@ -258,6 +258,7 @@ fn infrastructure_and_material_catalogs_have_complete_geometry() {
         0.0,
         1.0,
         false,
+        0.0,
     )
     .unwrap();
     let hot = energy(
@@ -267,6 +268,7 @@ fn infrastructure_and_material_catalogs_have_complete_geometry() {
         0.0,
         1.0,
         true,
+        0.0,
     )
     .unwrap();
     assert!(hot.opaque().vertices().len() > cold.opaque().vertices().len());
@@ -399,6 +401,7 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
         0.0,
         light,
         false,
+        0.0,
     )
     .unwrap();
     let hot = energy(
@@ -408,6 +411,7 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
         0.0,
         light,
         true,
+        0.0,
     )
     .unwrap();
     assert!(mesh(&state).contains(&cold));
@@ -428,7 +432,8 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
         vec![ModelLight {
             position: [0.5, 0.29, 0.5],
             level: sources[0].level(),
-            combustion: true
+            combustion: true,
+            wind: lights(&state)[0].wind,
         }]
     );
     assert_eq!(state, snapshot);
@@ -580,4 +585,108 @@ fn world_models_follow_real_residents_and_stationary_equipment() {
         placed.last().unwrap(),
         &mesh_machine(&registries, &textures, definition, anchor, 0.0, light).unwrap()
     );
+}
+
+// Decode the actual bytes the adapter uploads, not a parallel pose implementation.
+fn assert_motion(mesh: &SurfaceMesh) {
+    assert!(mesh.is_animated());
+    let neutral = mesh.vertex_bytes();
+    assert_eq!(mesh.posed_vertex_bytes(0.0), neutral);
+    let pad = mesh.motion_padding();
+    for seconds in [0.13, 0.37, 0.81, 2.3, 7.2] {
+        let posed = mesh.posed_vertex_bytes(seconds);
+        assert_ne!(posed, neutral);
+        assert_eq!(posed.len(), neutral.len());
+        for (bytes, vertex) in posed
+            .chunks_exact(SURFACE_VERTEX_STRIDE)
+            .zip(mesh.vertices())
+        {
+            let f =
+                |offset: usize| f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+            for (axis, p) in vertex.position().into_iter().enumerate() {
+                assert!((f(axis * 4) - p).abs() <= pad + 0.0001);
+            }
+            let normal_length = (0..3).map(|i| f(28 + 4 * i).powi(2)).sum::<f32>();
+            assert!((normal_length - 1.0).abs() < 0.001);
+        }
+        for (a, b) in neutral
+            .chunks_exact(SURFACE_VERTEX_STRIDE)
+            .zip(posed.chunks_exact(SURFACE_VERTEX_STRIDE))
+        {
+            assert_eq!(&a[12..28], &b[12..28]);
+            assert_eq!(&a[40..], &b[40..]);
+        }
+    }
+}
+
+#[test]
+fn operating_models_have_bounded_rigid_motion_and_idle_machines_are_static() {
+    use super::infrastructure::energy;
+    use super::machinery::machine_with_motion;
+    let reg = build_registries();
+    let tex = reg.textures().bake_texture_array();
+    let mut animated = 0;
+    for definition in reg.equipment().definitions() {
+        let id = definition.id();
+        let Some(idle) = mesh_machine(&reg, &tex, id, [3.0, 2.0, -4.0], 0.73, 1.0) else {
+            continue;
+        };
+        let running =
+            machine_with_motion(&reg, &tex, id, [3.0, 2.0, -4.0], 0.73, 1.0, 1.0).unwrap();
+        assert!(!idle.opaque().is_animated());
+        assert_eq!(
+            idle.opaque().vertex_bytes(),
+            running.opaque().vertex_bytes()
+        );
+        assert_eq!(idle.opaque().indices(), running.opaque().indices());
+        if running.opaque().is_animated() {
+            assert_motion(running.opaque());
+            animated += 1;
+        }
+    }
+    assert!(animated >= 20, "only {animated} mechanisms move");
+    for role in [
+        KoboldRole::Scout,
+        KoboldRole::Watchman,
+        KoboldRole::TempleWarden,
+        KoboldRole::TempleArchivist,
+    ] {
+        assert_motion(mesh_kobold(role, [2.0, 0.0, 3.0], 0.61, 1.0).opaque());
+    }
+    for id in [
+        ENERGY_MECHANICAL_SMALL_DRIVE,
+        ENERGY_STONE_FLYWHEEL_DRIVE,
+        ENERGY_TIMBER_FRAME_FLYWHEEL_BANK,
+    ] {
+        let empty = energy(&tex, id, [0.0; 3], 0.38, 1.0, false, 0.0).unwrap();
+        let charged = energy(&tex, id, [0.0; 3], 0.38, 1.0, true, 0.7).unwrap();
+        assert!(!empty.opaque().is_animated());
+        assert_eq!(
+            empty.opaque().vertex_bytes(),
+            charged.opaque().vertex_bytes()
+        );
+        assert_motion(charged.opaque());
+    }
+    let cold = energy(
+        &tex,
+        ENERGY_STONE_RING_CAMPFIRE,
+        [0.0; 3],
+        0.0,
+        1.0,
+        false,
+        0.0,
+    )
+    .unwrap();
+    let lit = energy(
+        &tex,
+        ENERGY_STONE_RING_CAMPFIRE,
+        [0.0; 3],
+        0.0,
+        1.0,
+        true,
+        0.0,
+    )
+    .unwrap();
+    assert!(!cold.opaque().is_animated());
+    assert_motion(lit.opaque());
 }

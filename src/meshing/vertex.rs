@@ -155,6 +155,7 @@ impl SurfaceVertex {
 pub struct SurfaceMesh {
     vertices: Vec<SurfaceVertex>,
     indices: Vec<u32>,
+    moving_parts: Vec<super::motion::MovingPart>,
 }
 
 impl SurfaceMesh {
@@ -181,6 +182,55 @@ impl SurfaceMesh {
             vertex.write_le_bytes(&mut bytes);
         }
         bytes
+    }
+
+    /// Whether the adapter needs to update this mesh's vertices each frame.
+    #[must_use]
+    pub fn is_animated(&self) -> bool {
+        !self.moving_parts.is_empty()
+    }
+
+    /// Conservative additional extent for all authored part motions.
+    #[must_use]
+    pub fn motion_padding(&self) -> f32 {
+        self.moving_parts
+            .iter()
+            .map(|part| part.padding(&self.vertices))
+            .fold(0.0, f32::max)
+    }
+
+    /// Encode the same posed vertices for the color and shadow passes.
+    #[must_use]
+    pub fn posed_vertex_bytes(&self, seconds: f32) -> Vec<u8> {
+        if !self.is_animated() || seconds == 0.0 || !seconds.is_finite() {
+            return self.vertex_bytes();
+        }
+        let mut vertices = self.vertices.clone();
+        for part in &self.moving_parts {
+            let transform = part.transform(seconds);
+            for vertex in &mut vertices[part.vertices.clone()] {
+                let (position, normal) = transform(vertex.position(), vertex.normal());
+                vertex.position = position;
+                vertex.normal_ao[..3].copy_from_slice(&normal);
+            }
+        }
+        let mut bytes = Vec::with_capacity(vertices.len() * SURFACE_VERTEX_STRIDE);
+        for vertex in &vertices {
+            vertex.write_le_bytes(&mut bytes);
+        }
+        bytes
+    }
+
+    pub(super) fn add_motion(&mut self, part: super::motion::MovingPart) {
+        debug_assert!(part.vertices.end <= self.vertices.len());
+        debug_assert!(
+            self.moving_parts
+                .iter()
+                .all(|other| other.vertices.end <= part.vertices.start)
+        );
+        if !part.vertices.is_empty() {
+            self.moving_parts.push(part);
+        }
     }
 
     /// Little-endian `u32` index upload bytes.
@@ -244,6 +294,12 @@ impl SurfaceMesh {
     pub(super) fn append(&mut self, other: Self) {
         let base = u32::try_from(self.vertices.len()).expect("bounded surface mesh");
         self.vertices.extend(other.vertices);
+        self.moving_parts
+            .extend(other.moving_parts.into_iter().map(|mut part| {
+                part.vertices.start += base as usize;
+                part.vertices.end += base as usize;
+                part
+            }));
         self.indices
             .extend(other.indices.into_iter().map(|i| i + base));
     }

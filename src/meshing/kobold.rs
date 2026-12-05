@@ -1,6 +1,7 @@
 //! Role-readable, low-poly kobolds. Geometry never owns resident state.
 
 use super::model::{Model, P, Paint};
+use super::motion::Motion;
 use super::vertex::SectionMesh;
 use crate::kobolds::KoboldRole;
 
@@ -97,20 +98,28 @@ fn body(m: &mut Model, l: &Look, role: KoboldRole) {
         LEATHER,
     );
     m.box_part([0.0, 0.715, -0.19], [0.055, 0.045, 0.023], BRONZE);
-    m.taper([0.0, 0.61, 0.145], [0.0, 0.43, 0.275], 0.12, 0.085, l.skin);
-    m.taper(
-        [0.0, 0.43, 0.275],
-        [0.055, 0.28, 0.37],
-        0.085,
-        0.045,
-        l.skin,
-    );
-    m.taper(
-        [0.055, 0.28, 0.37],
-        [0.19, 0.20, 0.39],
-        0.045,
-        0.012,
-        l.crest,
+    m.moving(
+        [0.0, 0.61, 0.145],
+        [0.0, 1.0, 0.0],
+        Motion::Rock(0.22),
+        0.43,
+        |m| {
+            m.taper([0.0, 0.61, 0.145], [0.0, 0.43, 0.275], 0.12, 0.085, l.skin);
+            m.taper(
+                [0.0, 0.43, 0.275],
+                [0.055, 0.28, 0.37],
+                0.085,
+                0.045,
+                l.skin,
+            );
+            m.taper(
+                [0.055, 0.28, 0.37],
+                [0.19, 0.20, 0.39],
+                0.045,
+                0.012,
+                l.crest,
+            );
+        },
     );
     m.oval([0.0, 1.15, 0.02], [0.13, 0.13, 0.13], l.skin);
     attire(m, l, role);
@@ -150,7 +159,6 @@ fn attire(m: &mut Model, l: &Look, role: KoboldRole) {
                 m.box_part([side * 0.145, 0.32, -0.055], [0.082, 0.115, 0.07], armor);
             }
             m.box_part([0.0, 0.97, -0.245], [0.035, 0.15, 0.015], BRONZE);
-            m.oval([0.0, 1.57, 0.02], [0.20, 0.11, 0.19], armor);
         }
         KoboldRole::TempleArchivist => {
             m.profile(
@@ -245,9 +253,24 @@ fn head(m: &mut Model, l: &Look) {
 #[must_use]
 pub fn mesh_kobold(role: KoboldRole, anchor: [f32; 3], yaw: f32, light: f32) -> SectionMesh {
     let look = look(role);
-    let mut m = Model::new(anchor, yaw, look.scale, light);
+    let mut m = Model::new(anchor, yaw, look.scale, light).with_motion(1.0);
     body(&mut m, &look, role);
-    head(&mut m, &look);
+    m.moving(
+        [0.0, 1.15, 0.02],
+        [0.0, 1.0, 0.0],
+        Motion::Rock(0.11),
+        0.31,
+        |m| {
+            head(m, &look);
+            if role == KoboldRole::TempleWarden {
+                m.oval(
+                    [0.0, 1.57, 0.02],
+                    [0.20, 0.11, 0.19],
+                    Paint::color([0.15, 0.20, 0.21]),
+                );
+            }
+        },
+    );
     let mut mesh = SectionMesh::default();
     mesh.pass_mut(false).append(m.mesh);
     mesh

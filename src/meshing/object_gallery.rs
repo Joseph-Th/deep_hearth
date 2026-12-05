@@ -92,6 +92,7 @@ pub(super) fn gallery(
                     0.38,
                     1.0,
                     definition.id() == ENERGY_STONE_RING_CAMPFIRE,
+                    0.65,
                 ) {
                     result.push(mesh);
                 }

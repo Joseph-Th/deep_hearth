@@ -97,6 +97,23 @@ impl Projection<'_> {
                 continue;
             };
             let (anchor, light) = self.site(p);
+            // Energy stores expose charge, not measured RPM. The square-root
+            // fraction is a visual speed convention for mechanical flywheels.
+            let speed = self
+                .registries
+                .energy()
+                .get_store(record.definition())
+                .map_or(0.0, |d| {
+                    let capacity = d.capacity().nanojoules() as f64;
+                    if capacity > 0.0 {
+                        ((record.stored().nanojoules() as f64 / capacity)
+                            .clamp(0.0, 1.0)
+                            .sqrt() as f32)
+                            * 1.8
+                    } else {
+                        0.0
+                    }
+                });
             if let Some(mesh) = energy(
                 self.textures,
                 record.definition(),
@@ -104,6 +121,7 @@ impl Projection<'_> {
                 0.0,
                 light,
                 !record.stored().is_zero(),
+                speed,
             ) {
                 models.push(mesh);
             }

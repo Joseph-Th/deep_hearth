@@ -1,7 +1,8 @@
-//! Static equipment presentation; shapes follow authored workshop mechanisms.
+//! Equipment presentation with authored rigid motion on operating mechanisms.
 
 use super::machine_parts::{Parts, basin, bench, cylinder, frame, wheel};
 use super::model::{Model, P, Paint};
+use super::motion::Motion;
 use super::vertex::SectionMesh;
 use crate::content::*;
 use crate::equipment::EquipmentDefinitionId;
@@ -30,7 +31,9 @@ fn crusher(m: &mut Model, p: Parts, industrial: bool, reinforced: bool) {
             0.09,
             jaw,
         );
-        m.box_part([side * 0.28, 0.76, 0.0], [0.12, 0.25, 0.24], jaw.tint(0.84));
+        m.moving([0.0; 3], [side, 0.0, 0.0], Motion::Slide(0.025), 1.1, |m| {
+            m.box_part([side * 0.28, 0.76, 0.0], [0.12, 0.25, 0.24], jaw.tint(0.84));
+        });
         if reinforced {
             m.box_part([side * 0.51, 0.78, 0.0], [0.025, 0.16, 0.27], p.c);
         }
@@ -121,20 +124,22 @@ fn mill(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
     );
     basin(m, [0.0, y, 0.0], 0.40, 0.17, stone, 12);
     cylinder(m, [0.0, y + 0.02, 0.0], [0.0, y + 0.20, 0.0], 0.09, support);
-    m.taper(
-        [0.0, y + 0.20, 0.0],
-        [0.37, y + 0.25, 0.0],
-        0.045,
-        0.04,
-        support,
-    );
-    m.taper(
-        [0.37, y + 0.25, 0.0],
-        [0.37, y + 0.47, 0.0],
-        0.05,
-        0.04,
-        support,
-    );
+    m.moving([0.0, y, 0.0], [0.0, 1.0, 0.0], Motion::Spin, 1.1, |m| {
+        m.taper(
+            [0.0, y + 0.20, 0.0],
+            [0.37, y + 0.25, 0.0],
+            0.045,
+            0.04,
+            support,
+        );
+        m.taper(
+            [0.37, y + 0.25, 0.0],
+            [0.37, y + 0.47, 0.0],
+            0.05,
+            0.04,
+            support,
+        );
+    });
     if reinforced {
         cylinder(m, [0.0, y - 0.025, 0.0], [0.0, y + 0.005, 0.0], 0.45, p.b);
     }
@@ -166,17 +171,19 @@ fn drive(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
         m.box_part([0.0, y, z], [0.14, 0.11, 0.08], p.b);
     }
     if walking {
-        for i in 0..16 {
-            let a = i as f32 * std::f32::consts::TAU / 16.0;
-            let (s, c) = a.sin_cos();
-            m.taper(
-                [s * radius, y + c * radius, -0.30],
-                [s * radius, y + c * radius, 0.30],
-                0.06,
-                0.06,
-                p.b,
-            );
-        }
+        m.moving([0.0, y, 0.0], [0.0, 0.0, 1.0], Motion::Spin, 1.1, |m| {
+            for i in 0..16 {
+                let a = i as f32 * std::f32::consts::TAU / 16.0;
+                let (s, c) = a.sin_cos();
+                m.taper(
+                    [s * radius, y + c * radius, -0.30],
+                    [s * radius, y + c * radius, 0.30],
+                    0.06,
+                    0.06,
+                    p.b,
+                );
+            }
+        });
     } else {
         m.box_part([0.0, 0.17, -0.59], [0.28, 0.045, 0.28], p.b);
         m.taper([0.21, 0.19, -0.58], [0.27, y, -0.34], 0.035, 0.035, p.a);
@@ -214,18 +221,20 @@ fn saw(m: &mut Model, p: Parts, sash: bool) {
     }
     m.box_part([0.0, h, 0.0], [0.61, 0.065, 0.075], p.b);
     m.box_part([0.0, 0.90, 0.0], [0.49, 0.045, 0.06], p.a);
-    m.box_part(
-        [0.0, (h + 0.90) * 0.5, -0.025],
-        [0.035, (h - 0.90) * 0.5, 0.012],
-        p.c,
-    );
-    for i in 0..9 {
+    m.moving([0.0; 3], [0.0, 1.0, 0.0], Motion::Slide(0.055), 1.1, |m| {
         m.box_part(
-            [0.045, 0.94 + i as f32 * (h - 0.94) / 9.0, -0.025],
-            [0.018, 0.012, 0.012],
+            [0.0, (h + 0.90) * 0.5, -0.025],
+            [0.035, (h - 0.90) * 0.5, 0.012],
             p.c,
         );
-    }
+        for i in 0..9 {
+            m.box_part(
+                [0.045, 0.94 + i as f32 * (h - 0.94) / 9.0, -0.025],
+                [0.018, 0.012, 0.012],
+                p.c,
+            );
+        }
+    });
     if sash {
         wheel(m, [0.0, 0.42, -0.40], 0.34, 0.07, p.a);
     }
@@ -239,8 +248,16 @@ fn hammer(m: &mut Model, p: Parts, helve: bool) {
         m.box_part([0.31, 0.69, z], [0.085, 0.65, 0.07], p.a);
     }
     cylinder(m, [0.31, 1.03, -0.32], [0.31, 1.03, 0.32], 0.075, p.b);
-    m.taper([-0.39, 1.03, 0.0], [0.73, 1.18, 0.0], 0.10, 0.073, p.a);
-    m.box_part([-0.37, 0.86, 0.0], [0.17, 0.15, 0.16], p.c);
+    m.moving(
+        [0.31, 1.03, 0.0],
+        [0.0, 0.0, 1.0],
+        Motion::Rock(0.055),
+        1.1,
+        |m| {
+            m.taper([-0.39, 1.03, 0.0], [0.73, 1.18, 0.0], 0.10, 0.073, p.a);
+            m.box_part([-0.37, 0.86, 0.0], [0.17, 0.15, 0.16], p.c);
+        },
+    );
     if helve {
         wheel(m, [0.49, 0.48, -0.41], 0.36, 0.065, p.a);
         cylinder(m, [0.31, 1.03, -0.34], [0.31, 1.03, -0.26], 0.10, p.d);
@@ -254,10 +271,12 @@ fn drill(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
     if id == EQUIPMENT_STONE_FLYWHEEL_PUMP_DRILL {
         cylinder(m, [0.0, 0.25, 0.0], [0.0, 0.36, 0.0], 0.30, p.a);
         m.taper([0.0, 0.06, 0.0], [0.0, 1.10, 0.0], 0.035, 0.035, p.b);
-        m.box_part([0.0, 0.68, 0.0], [0.38, 0.05, 0.045], p.b);
-        for x in [-0.34, 0.34] {
-            m.taper([x, 0.69, 0.0], [0.0, 1.08, 0.0], 0.013, 0.013, DARK);
-        }
+        m.moving([0.0; 3], [0.0, 1.0, 0.0], Motion::Slide(0.055), 1.1, |m| {
+            m.box_part([0.0, 0.68, 0.0], [0.38, 0.05, 0.045], p.b);
+            for x in [-0.34, 0.34] {
+                m.taper([x, 0.69, 0.0], [0.0, 1.08, 0.0], 0.013, 0.013, DARK);
+            }
+        });
     } else {
         let tripod = id == EQUIPMENT_TIMBER_TRIPOD_CORE_DRILL;
         let h = if tripod { 2.05 } else { 1.44 };
@@ -280,7 +299,15 @@ fn drill(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
             p.c,
         );
         cylinder(m, [0.0, h - 0.34, 0.0], [0.0, h - 0.25, 0.0], 0.20, p.a);
-        m.box_part([0.0, h - 0.21, 0.0], [0.40, 0.035, 0.035], p.b);
+        m.moving(
+            [0.0, h - 0.21, 0.0],
+            [0.0, 1.0, 0.0],
+            Motion::Spin,
+            1.1,
+            |m| {
+                m.box_part([0.0, h - 0.21, 0.0], [0.40, 0.035, 0.035], p.b);
+            },
+        );
         cylinder(m, [0.0, h - 0.42, 0.0], [0.0, h - 0.34, 0.0], 0.075, p.d);
     }
 }
@@ -293,7 +320,9 @@ fn lathe(m: &mut Model, p: Parts, flywheel: bool) {
     for x in [-0.58, 0.58] {
         m.box_part([x, 0.97, 0.0], [0.10, 0.21, 0.14], p.b);
     }
-    cylinder(m, [-0.49, 1.10, 0.0], [0.49, 1.10, 0.0], 0.062, p.c);
+    m.moving([0.0, 1.10, 0.0], [1.0, 0.0, 0.0], Motion::Spin, 1.1, |m| {
+        cylinder(m, [-0.49, 1.10, 0.0], [0.49, 1.10, 0.0], 0.062, p.c);
+    });
     m.box_part([0.0, 0.95, -0.20], [0.39, 0.045, 0.045], p.a);
     if flywheel {
         wheel(m, [-0.52, 0.43, -0.39], 0.37, 0.065, p.a);
@@ -308,7 +337,9 @@ fn lathe(m: &mut Model, p: Parts, flywheel: bool) {
 
 fn grindstone(m: &mut Model, p: Parts, flywheel: bool) {
     frame(m, p.a, 0.55, 0.40, 0.83);
-    cylinder(m, [0.0, 0.90, -0.19], [0.0, 0.90, 0.19], 0.36, p.c);
+    m.moving([0.0, 0.90, 0.0], [0.0, 0.0, 1.0], Motion::Spin, 1.1, |m| {
+        cylinder(m, [0.0, 0.90, -0.19], [0.0, 0.90, 0.19], 0.36, p.c);
+    });
     cylinder(m, [0.0, 0.90, -0.43], [0.0, 0.90, 0.43], 0.065, p.b);
     m.box_part([0.0, 0.64, 0.0], [0.42, 0.07, 0.25], p.a);
     m.box_part([0.0, 0.80, -0.26], [0.31, 0.04, 0.07], p.b);
@@ -403,9 +434,11 @@ fn drawbench(m: &mut Model, p: Parts, flywheel: bool) {
     for y in [0.83, 0.93, 1.03] {
         cylinder(m, [-0.49, y, 0.0], [-0.48, y, 0.0], 0.025, DARK);
     }
-    cylinder(m, [0.44, 0.90, -0.23], [0.44, 0.90, 0.23], 0.13, p.d);
-    cylinder(m, [0.44, 0.90, -0.25], [0.44, 0.90, -0.20], 0.21, p.b);
-    cylinder(m, [0.44, 0.90, 0.20], [0.44, 0.90, 0.25], 0.21, p.b);
+    m.moving([0.44, 0.90, 0.0], [0.0, 0.0, 1.0], Motion::Spin, 1.1, |m| {
+        cylinder(m, [0.44, 0.90, -0.23], [0.44, 0.90, 0.23], 0.13, p.d);
+        cylinder(m, [0.44, 0.90, -0.25], [0.44, 0.90, -0.20], 0.21, p.b);
+        cylinder(m, [0.44, 0.90, 0.20], [0.44, 0.90, 0.25], 0.21, p.b);
+    });
     m.taper([-0.40, 0.93, 0.0], [0.44, 1.03, 0.0], 0.012, 0.012, p.d);
     if flywheel {
         wheel(m, [0.44, 0.44, -0.40], 0.36, 0.065, p.a);
@@ -418,13 +451,15 @@ fn misc(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
     match id {
         EQUIPMENT_STONE_MORTAR_AND_PESTLE => {
             basin(m, [0.0, 0.0, 0.0], 0.30, 0.25, p.a, 12);
-            m.profile(
-                [0.05, 0.14, 0.0],
-                [0.34, 0.54, 0.0],
-                &[(0.0, 0.07, 0.07), (0.3, 0.06, 0.06), (1.0, 0.04, 0.04)],
-                8,
-                p.b,
-            );
+            m.moving([0.0; 3], [0.0, 1.0, 0.0], Motion::Slide(0.075), 1.1, |m| {
+                m.profile(
+                    [0.05, 0.14, 0.0],
+                    [0.34, 0.54, 0.0],
+                    &[(0.0, 0.07, 0.07), (0.3, 0.06, 0.06), (1.0, 0.04, 0.04)],
+                    8,
+                    p.b,
+                );
+            });
         }
         EQUIPMENT_TIMBER_DRESSING_BENCH => {
             bench(m, p.a, 0.72, 0.40, 0.72);
@@ -531,6 +566,19 @@ pub fn mesh_machine(
     yaw: f32,
     light: f32,
 ) -> Option<SectionMesh> {
+    machine_with_motion(registries, textures, id, anchor, yaw, light, 0.0)
+}
+
+/// Speed is a presentation cycle multiplier, not an asserted mechanical RPM.
+pub(super) fn machine_with_motion(
+    registries: &Registries,
+    textures: &BakedTextureArray,
+    id: EquipmentDefinitionId,
+    anchor: P,
+    yaw: f32,
+    light: f32,
+    speed: f32,
+) -> Option<SectionMesh> {
     let object = registries.textures().get_equipment_appearance(id)?.object();
     let slots = textures.get_object(object)?.textures();
     let a = Paint::texture(slots.first()?.gpu_key());
@@ -541,7 +589,7 @@ pub fn mesh_machine(
         c: paint(2),
         d: paint(3),
     };
-    let mut m = Model::new(anchor, yaw, [1.0; 3], light);
+    let mut m = Model::new(anchor, yaw, [1.0; 3], light).with_motion(speed);
     shape(&mut m, p, id)?;
     let mut mesh = SectionMesh::default();
     mesh.pass_mut(false).append(m.mesh);

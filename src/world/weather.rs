@@ -397,7 +397,7 @@ fn wind_reaches_clear_cell(
     )
 }
 
-pub(super) fn local_airflow_at(
+pub(crate) fn local_airflow_at(
     registries: &Registries,
     state: &AppState,
     position: VoxelCoord,
