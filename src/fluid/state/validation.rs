@@ -121,6 +121,9 @@ fn validate_fluid_store(
     current: SimulationTick,
 ) -> Result<(), FluidValidationError> {
     validate_fluid_store_identity(key, record.id)?;
+    if record.is_water_jar() {
+        validate_water_jar_body(materials, state, record)?;
+    }
     if record.capacity.is_zero() {
         return Err(FluidValidationError::ZeroCapacity { store: record.id });
     }
@@ -132,6 +135,58 @@ fn validate_fluid_store(
             created_at: record.created_at,
             current,
         });
+    }
+    Ok(())
+}
+
+fn validate_water_jar_body(
+    materials: &MaterialRegistry,
+    state: &FluidState,
+    record: &FluidStoreRecord,
+) -> Result<(), FluidValidationError> {
+    use crate::fluid::water_jar::{WATER_JAR_BODY, WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY};
+    let body = record.jar_body().expect("jar body");
+    if state.is_natural_spring(record.id())
+        || record.supported_by().is_some()
+        || record.capacity() != WATER_JAR_CAPACITY
+        || crate::inventory::checked_consumed_material_mass(body) != Some(WATER_JAR_BODY_MASS)
+        || body.iter().any(|trace| {
+            trace
+                .validate_hand_assembly_state(materials, record.created_at())
+                .ok()
+                != Some(WATER_JAR_BODY)
+        })
+        || record.contents().is_some_and(|contents| {
+            contents.fluid() != FLUID_WATER
+                || contents.temperature() > crate::material::MAX_HAND_SAFE_MATERIAL_TEMPERATURE
+        })
+    {
+        return Err(FluidValidationError::InvalidWaterJar { store: record.id() });
+    }
+    Ok(())
+}
+
+/// Each material-backed jar has exactly one stationary or carried location.
+pub(crate) fn validate_loaded_water_jar_custody(
+    state: &AppState,
+) -> Result<(), FluidValidationError> {
+    let carried = state.logistics().carried_water_jar();
+    if let Some(store) = carried {
+        if state.logistics().player().is_none()
+            || !state
+                .fluid()
+                .get_store(store)
+                .is_some_and(FluidStoreRecord::is_water_jar)
+        {
+            return Err(FluidValidationError::InvalidWaterJar { store });
+        }
+    }
+    for record in state.fluid().stores().filter(|store| store.is_water_jar()) {
+        let id = record.id();
+        let located = state.logistics().fluid_store_position(id).is_some();
+        if located == (carried == Some(id)) {
+            return Err(FluidValidationError::InvalidWaterJar { store: id });
+        }
     }
     Ok(())
 }

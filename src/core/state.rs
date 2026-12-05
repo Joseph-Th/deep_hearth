@@ -275,7 +275,12 @@ impl AppState {
         let player_position = self.player_observation_position();
         player_position
             .into_iter()
-            .flat_map(move |position| self.systems.logistics.fluid_stores_at(position))
+            .flat_map(move |position| {
+                self.systems
+                    .logistics
+                    .fluid_stores_at(position)
+                    .chain(self.systems.logistics.carried_water_jar())
+            })
             .map(|store| {
                 self.systems.fluid.get_store(store).unwrap_or_else(|| {
                     panic!(

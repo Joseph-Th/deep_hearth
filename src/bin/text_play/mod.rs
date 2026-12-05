@@ -19,6 +19,7 @@ mod stepping;
 mod storage;
 mod thermal;
 mod view;
+mod water;
 mod woodland;
 mod workshop;
 

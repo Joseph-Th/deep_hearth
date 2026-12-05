@@ -234,7 +234,15 @@ fn calculate_storage_infrastructure_mass(
         state
             .inventory()
             .stockpiles()
-            .map(|stockpile| AggregateMass::from_mass(stockpile.embodied_mass())),
+            .map(|stockpile| AggregateMass::from_mass(stockpile.embodied_mass()))
+            .chain(
+                state
+                    .fluid()
+                    .stores()
+                    .filter_map(|store| store.jar_body())
+                    .flatten()
+                    .map(|trace| AggregateMass::from_mass(trace.mass())),
+            ),
         MatterAccountingError::StorageInfrastructureMassOverflow,
     )
 }

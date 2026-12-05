@@ -1,0 +1,188 @@
+//! Portable water custody, full-load reservations, stale actions and strict saves.
+
+use super::*;
+use crate::content::{FLUID_WATER, FORM_LUMP, MATERIAL_STONE, build_registries};
+use crate::fluid::{
+    add_fluid_store_with_contents_for_fixture, calculate_fluid_volume_accounting,
+    validate_transfer_fluid_between_local_stores,
+};
+use crate::inventory::deposit_lot_for_test;
+use crate::logistics::{relocate_player_for_test, validate_place_fluid_store};
+use crate::matter::calculate_matter_accounting;
+use crate::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+use crate::player::{validate_admit_player, validate_respawn_player};
+use crate::survival::{Vitality, player_record};
+
+const ORIGIN: VoxelCoord = VoxelCoord::new(0, 0, 0);
+const ROOM: Temperature = Temperature::from_millikelvin(293_150);
+
+fn fixture() -> (Registries, AppState, FluidStoreId) {
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let pack = validate_admit_player(&registries, &state, ORIGIN)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        pack,
+        WATER_JAR_BODY,
+        WATER_JAR_BODY_MASS,
+        ROOM,
+    )
+    .unwrap();
+    let jar = validate_water_jar_action(&registries, &state, WaterJarAction::Create)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    (registries, state, jar)
+}
+
+#[test]
+fn full_load_reservation_blocks_pickup_even_when_empty() {
+    let (registries, mut state, jar) = fixture();
+    let pack = state.logistics().player().unwrap().carried_stockpile();
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        pack,
+        CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+        Mass::from_milligrams(23_000_000),
+        ROOM,
+    )
+    .unwrap();
+    let before = state.clone();
+    assert!(matches!(
+        validate_water_jar_action(&registries, &state, WaterJarAction::Pickup(jar)),
+        Err(WaterJarError::InventoryCapacity)
+    ));
+    assert_eq!(before, state);
+}
+
+#[test]
+fn stale_pickup_and_remote_jar_actions_do_not_mutate_state() {
+    let (registries, mut state, jar) = fixture();
+    let first =
+        validate_water_jar_action(&registries, &state, WaterJarAction::Pickup(jar)).unwrap();
+    let stale =
+        validate_water_jar_action(&registries, &state, WaterJarAction::Pickup(jar)).unwrap();
+    first.commit(&mut state).unwrap();
+    let before = state.clone();
+    assert_eq!(stale.commit(&mut state), Err(WaterJarError::StaleAction));
+    assert_eq!(before, state);
+    validate_water_jar_action(&registries, &state, WaterJarAction::Drop)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    relocate_player_for_test(&mut state, VoxelCoord::new(1, 0, 0));
+    let before = state.clone();
+    assert!(matches!(
+        validate_water_jar_action(&registries, &state, WaterJarAction::Dismantle(jar)),
+        Err(WaterJarError::NotLocalJar)
+    ));
+    assert_eq!(before, state);
+}
+
+#[test]
+fn filled_jar_remains_in_death_cache_and_loads_with_exact_custody() {
+    let (registries, mut state, jar) = fixture();
+    let source = add_fluid_store_with_contents_for_fixture(
+        &registries,
+        &mut state,
+        WATER_JAR_CAPACITY,
+        FLUID_WATER,
+        WATER_JAR_CAPACITY,
+        ROOM,
+    )
+    .unwrap();
+    validate_place_fluid_store(&state, source, ORIGIN)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let volume = Volume::from_microliters(500_001);
+    let _ = validate_transfer_fluid_between_local_stores(&registries, &state, source, jar, volume)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    validate_water_jar_action(&registries, &state, WaterJarAction::Pickup(jar))
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let saved = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
+    assert_eq!(
+        serde_json::from_value::<LoadedSaveEnvelope>(saved.clone())
+            .unwrap()
+            .into_state(&registries)
+            .unwrap(),
+        state
+    );
+    let mut duplicate = saved.clone();
+    duplicate["state"]["systems"]["logistics"]["fluid_store_locations"][jar.value().to_string()] =
+        serde_json::to_value(ORIGIN).unwrap();
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(duplicate)
+            .unwrap()
+            .into_state(&registries)
+            .is_err()
+    );
+    let mut missing = saved.clone();
+    missing["state"]["systems"]["logistics"]
+        .as_object_mut()
+        .unwrap()
+        .remove("carried_water_jar")
+        .unwrap();
+    assert!(serde_json::from_value::<LoadedSaveEnvelope>(missing).is_err());
+    let mut altered = saved;
+    altered["state"]["systems"]["fluid"]["records"][jar.value().to_string()]["capacity"] =
+        serde_json::json!(1);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(altered)
+            .unwrap()
+            .into_state(&registries)
+            .is_err()
+    );
+    relocate_player_for_test(&mut state, VoxelCoord::new(2, 0, 0));
+    let p = *state.survival().player().unwrap();
+    let rev = state.survival().revision();
+    state.survival_state_mut().apply_player(
+        rev,
+        rev + 1,
+        player_record(
+            p.metabolic_energy(),
+            p.hydration(),
+            Vitality::ZERO,
+            p.nutrition(),
+            p.vitality_recovery_remainder(),
+        ),
+    );
+    let matter = calculate_matter_accounting(&state).unwrap();
+    let fluids = calculate_fluid_volume_accounting(&state).unwrap();
+    let respawn = validate_respawn_player(&registries, &state)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(state.logistics().carried_water_jar(), None);
+    assert_eq!(
+        state.logistics().fluid_store_position(jar),
+        Some(respawn.death_cache_position())
+    );
+    assert_eq!(
+        state.fluid().get_store(jar).unwrap().stored_volume(),
+        volume
+    );
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        matter.total()
+    );
+    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), fluids);
+    let encoded = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
+    assert_eq!(
+        serde_json::from_value::<LoadedSaveEnvelope>(encoded)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap(),
+        state
+    );
+}

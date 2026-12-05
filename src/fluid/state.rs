@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::core::quantity::{Temperature, Volume};
+use crate::core::quantity::{Mass, Temperature, Volume};
 use crate::core::time::SimulationTick;
+use crate::inventory::ConsumedMaterialTrace;
 use crate::spatial::VoxelCoord;
 use crate::structural::{
     StructuralElementId, apply_support_index_change, assert_support_index_change_available,
@@ -71,9 +72,31 @@ pub struct FluidStoreRecord {
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
     pub(super) supported_by: Option<StructuralElementId>,
     pub(super) created_at: SimulationTick,
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    pub(super) jar_body: Option<Vec<ConsumedMaterialTrace>>,
 }
 
 impl FluidStoreRecord {
+    /// The ceramic body is embodied in fluid custody, not in the water volume.
+    pub fn jar_body(&self) -> Option<&[ConsumedMaterialTrace]> {
+        self.jar_body.as_deref()
+    }
+
+    #[must_use]
+    pub const fn is_water_jar(&self) -> bool {
+        self.jar_body.is_some()
+    }
+
+    /// Actual carried jar load. Water has exactly one mg per microliter in this model.
+    #[must_use]
+    pub fn jar_loaded_mass(&self) -> Option<Mass> {
+        self.is_water_jar().then(|| {
+            super::WATER_JAR_BODY_MASS
+                .checked_add(Mass::from_milligrams(self.stored_volume().microliters()))
+                .expect("bounded jar load")
+        })
+    }
+
     #[must_use]
     pub const fn id(&self) -> FluidStoreId {
         self.id
@@ -245,6 +268,17 @@ impl FluidState {
             && self.next_store_id == 1
             && self.records.is_empty()
             && self.spring_soil.is_empty()
+    }
+
+    /// Remove a prevalidated empty ceramic jar, retaining the monotonic ID cursor.
+    pub(super) fn remove_empty_jar(&mut self, store: FluidStoreId, next_revision: u64) {
+        assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        let record = self.records.remove(&store).expect("validated jar exists");
+        assert!(
+            record.is_water_jar() && record.contents.is_none() && record.supported_by.is_none()
+        );
+        assert!(!self.spring_soil.contains_key(&store));
+        self.revision = next_revision;
     }
 
     /// Batch natural-water creation consumes all IDs with one reserved revision.
@@ -422,4 +456,7 @@ impl FluidState {
 mod validation;
 
 pub use validation::FluidValidationError;
-pub(crate) use validation::{validate_loaded_fluid, validate_loaded_natural_spring_locations};
+pub(crate) use validation::{
+    validate_loaded_fluid, validate_loaded_natural_spring_locations,
+    validate_loaded_water_jar_custody,
+};

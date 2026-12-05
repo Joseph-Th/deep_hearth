@@ -118,6 +118,20 @@ pub fn inventory(registries: &Registries, state: &AppState) -> Result<String, St
         grams(load.capacity()),
         grams(load.equipment())
     );
+    if let Some(jar) = state
+        .logistics()
+        .carried_water_jar()
+        .and_then(|id| state.fluid().get_store(id))
+    {
+        let _ = writeln!(
+            output,
+            "Carried ceramic water jar: {} / {} mL | {} g actual load | {} g pack capacity reserved",
+            super::milliliters(jar.stored_volume()),
+            super::milliliters(jar.capacity()),
+            grams(load.water_jar()),
+            grams(deep_hearth::fluid::WATER_JAR_RESERVED_MASS)
+        );
+    }
     if let Some(height) = project_player_jump_rise_bound(registries, state) {
         let _ = writeln!(
             output,

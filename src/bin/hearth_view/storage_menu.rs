@@ -15,8 +15,12 @@ use deep_hearth::logistics::{
     validate_quick_move_player_stack,
 };
 
+#[path = "water_menu.rs"]
+mod water_menu;
+
 #[derive(Clone)]
 pub(super) enum StorageAction {
+    Water(water_menu::WaterAction),
     Place(StorageDefinitionId),
     DesignateGround,
     Move {
@@ -50,12 +54,19 @@ fn material_name(scene: &Scene, stack: &MaterialStackProjection) -> String {
 impl StorageAction {
     pub(super) fn needs_boundary(&self) -> bool {
         matches!(self, Self::Dismantle { .. })
+            || matches!(self, Self::Water(action) if action.needs_boundary())
+    }
+
+    pub(super) fn keeps_menu_open(&self) -> bool {
+        !matches!(self, Self::Dismantle { .. })
+            && !matches!(self, Self::Water(action) if action.needs_boundary())
     }
 
     pub(super) fn execute(&self, scene: &mut Scene) -> Result<String, String> {
         let reg = &scene.registries;
         let state = &mut scene.state;
         match self {
+            Self::Water(action) => action.execute(scene),
             Self::DesignateGround => {
                 if let Some(id) = player_open_ground_stockpile(state) {
                     return Ok(format!("Open ground #{} already available", id.value()));
@@ -237,6 +248,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     };
     let carried = inventory.carried();
     let mut rows = Vec::new();
+    water_menu::rows(scene, &mut rows);
     for local in inventory.local_containers() {
         local_rows(scene, carried, local, &mut rows);
     }

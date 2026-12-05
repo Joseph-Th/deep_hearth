@@ -256,7 +256,6 @@ impl LogisticsState {
         self.revision = next_revision;
     }
 
-    #[cfg(any(test, feature = "test-gameplay"))]
     pub(crate) fn apply_fluid_store_placement(
         &mut self,
         expected_revision: u64,
@@ -277,6 +276,64 @@ impl LogisticsState {
             .or_default()
             .insert(store);
         self.revision = next_revision;
+    }
+
+    /// Move an already validated portable jar from stationary custody into the player's jar slot.
+    pub(crate) fn apply_water_jar_pickup(
+        &mut self,
+        expected: u64,
+        next: u64,
+        store: FluidStoreId,
+        position: VoxelCoord,
+    ) {
+        assert_eq!(self.revision, expected);
+        assert_eq!(expected.checked_add(1), Some(next));
+        assert!(self.carried_water_jar.is_none());
+        self.remove_fluid_location(store, position);
+        self.carried_water_jar = Some(store);
+        self.revision = next;
+    }
+
+    /// Move the carried jar into stationary custody without changing its fluid contents.
+    pub(crate) fn apply_water_jar_drop(
+        &mut self,
+        expected: u64,
+        next: u64,
+        store: FluidStoreId,
+        position: VoxelCoord,
+    ) {
+        assert_eq!(self.revision, expected);
+        assert_eq!(expected.checked_add(1), Some(next));
+        assert_eq!(self.carried_water_jar, Some(store));
+        assert!(!self.fluid_store_locations.contains_key(&store));
+        self.carried_water_jar = None;
+        self.apply_fluid_store_placement(expected, next, store, position);
+    }
+
+    fn remove_fluid_location(&mut self, store: FluidStoreId, position: VoxelCoord) {
+        assert_eq!(self.fluid_store_locations.remove(&store), Some(position));
+        let ids = self
+            .fluid_stores_by_position
+            .get_mut(&position)
+            .expect("located fluid store indexed");
+        assert!(ids.remove(&store));
+        if ids.is_empty() {
+            self.fluid_stores_by_position.remove(&position);
+        }
+    }
+
+    /// Remove location custody of an empty dismantled jar.
+    pub(crate) fn apply_water_jar_removal(
+        &mut self,
+        expected: u64,
+        next: u64,
+        store: FluidStoreId,
+        position: VoxelCoord,
+    ) {
+        assert_eq!(self.revision, expected);
+        assert_eq!(expected.checked_add(1), Some(next));
+        self.remove_fluid_location(store, position);
+        self.revision = next;
     }
 
     /// Atomically locate natural surface water already allocated by the

@@ -365,6 +365,12 @@ fn validate_transfer_fluid(
             found: before_source.fluid(),
         });
     }
+    if destination_record.is_water_jar() && before_source.fluid() != crate::content::FLUID_WATER {
+        return Err(FluidTransferError::WaterJarRequiresWater {
+            store: destination,
+            found: before_source.fluid(),
+        });
+    }
     let before_destination = destination_record.contents();
     if let Some(existing) = before_destination
         && existing.fluid() != before_source.fluid()

@@ -154,6 +154,8 @@ pub struct LogisticsState {
     #[serde(skip)]
     traversal_neighbors: BTreeMap<VoxelCoord, BTreeSet<VoxelCoord>>,
     carried_equipment: Vec<EquipmentId>,
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    carried_water_jar: Option<FluidStoreId>,
     quick_access_slots: [Option<PlayerActiveSelection>; PLAYER_QUICK_ACCESS_SLOT_COUNT],
     active_quick_access_slot: PlayerQuickAccessSlot,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
@@ -199,6 +201,7 @@ impl LogisticsState {
             traversable_edges: Vec::new(),
             traversal_neighbors: BTreeMap::new(),
             carried_equipment: Vec::new(),
+            carried_water_jar: None,
             quick_access_slots: [None; PLAYER_QUICK_ACCESS_SLOT_COUNT],
             active_quick_access_slot: PlayerQuickAccessSlot::FIRST,
             pending_secondary_use: None,
@@ -293,6 +296,19 @@ impl LogisticsState {
             );
         }
         self.carried_equipment.clear();
+        if let Some(jar) = self.carried_water_jar.take() {
+            assert!(
+                self.fluid_store_locations
+                    .insert(jar, cache_position)
+                    .is_none()
+            );
+            assert!(
+                self.fluid_stores_by_position
+                    .entry(cache_position)
+                    .or_default()
+                    .insert(jar)
+            );
+        }
         for selection in &mut self.quick_access_slots {
             if matches!(selection, Some(PlayerActiveSelection::Equipment(_))) {
                 *selection = None;
@@ -451,6 +467,7 @@ pub struct PlayerCarryingAssessment {
     stored: Mass,
     available: Mass,
     equipment: Mass,
+    water_jar: Mass,
 }
 
 impl PlayerCarryingAssessment {
@@ -483,6 +500,11 @@ impl PlayerCarryingAssessment {
     pub const fn equipment(self) -> Mass {
         self.equipment
     }
+
+    #[must_use]
+    pub const fn water_jar(self) -> Mass {
+        self.water_jar
+    }
 }
 
 /// Returns the player's current position and total load across material and portable equipment.
@@ -513,13 +535,30 @@ pub fn assess_player_carrying(state: &AppState) -> Option<PlayerCarryingAssessme
                 .checked_add(mass)
                 .unwrap_or_else(|| panic!("carried equipment mass overflowed"))
         });
+    let water_jar = state
+        .logistics()
+        .carried_water_jar()
+        .map_or(Mass::ZERO, |id| {
+            state
+                .fluid()
+                .get_store(id)
+                .and_then(|store| store.jar_loaded_mass())
+                .expect("validated carried water jar")
+        });
+    let reserved_jar = if state.logistics().carried_water_jar().is_some() {
+        crate::fluid::WATER_JAR_RESERVED_MASS
+    } else {
+        Mass::ZERO
+    };
     let capacity = stockpile
         .capacity()
         .checked_add(equipment)
+        .and_then(|mass| mass.checked_add(reserved_jar))
         .unwrap_or_else(|| panic!("player body carrying capacity overflowed"));
     let stored = stockpile
         .stored_mass()
         .checked_add(equipment)
+        .and_then(|mass| mass.checked_add(water_jar))
         .unwrap_or_else(|| panic!("player total carried mass overflowed"));
     Some(PlayerCarryingAssessment {
         position: player.position(),
@@ -528,6 +567,7 @@ pub fn assess_player_carrying(state: &AppState) -> Option<PlayerCarryingAssessme
         stored,
         available: stockpile.available_capacity(),
         equipment,
+        water_jar,
     })
 }
 

@@ -175,6 +175,9 @@ pub fn validate_mount_fluid_store(
         .get_store(store)
         .ok_or(FluidSupportError::UnknownStore { store })?;
     validate_player_fluid_store_access(state, store).map_err(FluidSupportError::Access)?;
+    if record.is_water_jar() {
+        return Err(FluidSupportError::PortableWaterJar { store });
+    }
     if state.fluid().is_natural_spring(store) {
         return Err(FluidSupportError::NaturalPoolIsNotAVessel { store });
     }

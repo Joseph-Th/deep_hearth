@@ -107,7 +107,7 @@ fn stored_fluid_contents_and_support_fields_are_required_on_load() {
         fixture.state
     );
     for store in [fixture.source, fixture.destination] {
-        for field in ["contents", "supported_by"] {
+        for field in ["contents", "supported_by", "jar_body"] {
             let mut incomplete = saved.clone();
             assert!(
                 incomplete["state"]["systems"]["fluid"]["records"][store.value().to_string()]

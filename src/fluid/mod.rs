@@ -13,6 +13,7 @@ mod spring_cycle;
 mod state;
 mod structural_integration;
 mod transfer;
+mod water_jar;
 
 pub use accounting::{
     FluidVolumeAccounting, FluidVolumeAccountingError, calculate_fluid_volume_accounting,
@@ -28,6 +29,10 @@ pub use transfer::{
     PlayerFluidTransferRoute, ValidatedFluidTransfer, player_fluid_transfer_options,
     validate_gravity_feed_fluid_to_lower_store, validate_player_fluid_transfer_option,
     validate_transfer_fluid_between_local_stores,
+};
+pub use water_jar::{
+    ValidatedWaterJarAction, WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY, WATER_JAR_RESERVED_MASS,
+    WaterJarAction, WaterJarError, validate_water_jar_action,
 };
 
 pub(crate) use catchment::{RootWaterAllocation, root_water_sources};
@@ -46,7 +51,10 @@ pub(crate) use soil_pores::{pore_capacity_for_mass, spring_pore_cut_blocker};
 pub(crate) use spring_cycle::{
     NaturalWaterCycleError, apply_natural_water_cycle, decide_natural_water_cycle,
 };
-pub(crate) use state::{validate_loaded_fluid, validate_loaded_natural_spring_locations};
+pub(crate) use state::{
+    validate_loaded_fluid, validate_loaded_natural_spring_locations,
+    validate_loaded_water_jar_custody,
+};
 pub(crate) use structural_integration::validate_existing_fluid_load;
 
 #[cfg(test)]

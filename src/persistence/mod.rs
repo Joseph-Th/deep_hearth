@@ -12,7 +12,7 @@ use crate::player::{PlayerAdmissionState, player_admission_state};
 use crate::registry::{Registries, RegistrySchemaVersion};
 
 /// Save schema emitted and accepted by this build.
-pub const CURRENT_SAVE_SCHEMA_VERSION: u32 = 139;
+pub const CURRENT_SAVE_SCHEMA_VERSION: u32 = 140;
 
 /// Borrowed versioned save payload suitable for any Serde encoding adapter.
 ///
@@ -126,11 +126,18 @@ fn validate_persisted_player_admission(
                 .ok_or(LoadError::PlayerCarriedCapacityOverflow {
                     stockpile: stockpile.id(),
                 })?;
-            let actual_capacity = stockpile.capacity().checked_add(equipment_mass).ok_or(
-                LoadError::PlayerCarriedCapacityOverflow {
+            let reserved_jar = if state.logistics().carried_water_jar().is_some() {
+                crate::fluid::WATER_JAR_RESERVED_MASS
+            } else {
+                Mass::ZERO
+            };
+            let actual_capacity = stockpile
+                .capacity()
+                .checked_add(equipment_mass)
+                .and_then(|mass| mass.checked_add(reserved_jar))
+                .ok_or(LoadError::PlayerCarriedCapacityOverflow {
                     stockpile: stockpile.id(),
-                },
-            )?;
+                })?;
             if actual_capacity != expected_capacity {
                 return Err(LoadError::PlayerCarriedCapacityMismatch {
                     stockpile: stockpile.id(),

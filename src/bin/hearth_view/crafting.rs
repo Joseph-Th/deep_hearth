@@ -264,11 +264,7 @@ impl CraftRow {
     pub fn keeps_menu_open(&self) -> bool {
         matches!(
             &self.action,
-            Some(Action::Storage(
-                StorageAction::Move { .. }
-                    | StorageAction::Place(_)
-                    | StorageAction::DesignateGround
-            ))
+            Some(Action::Storage(action)) if action.keeps_menu_open()
         )
     }
 

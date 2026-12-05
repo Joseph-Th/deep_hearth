@@ -106,9 +106,8 @@ pub fn player_fluid_transfer_options(
         .checked_sub(1)
         .map(|y| VoxelCoord::new(position.x(), y, position.z()));
     let mut destinations = state
-        .logistics()
-        .fluid_stores_at(position)
-        .map(|store| (store, PlayerFluidTransferRoute::SameVoxel))
+        .available_local_fluid_stores()
+        .map(|store| (store.id(), PlayerFluidTransferRoute::SameVoxel))
         .chain(below.into_iter().flat_map(|below| {
             state
                 .logistics()

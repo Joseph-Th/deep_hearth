@@ -232,6 +232,9 @@ pub fn validate_player_fluid_store_access(
     let Some(player) = state.logistics().player().copied() else {
         return Ok(());
     };
+    if state.logistics().carried_water_jar() == Some(store) {
+        return Ok(());
+    }
     validate_known_local_position(
         player.position(),
         state.logistics().fluid_store_position(store),

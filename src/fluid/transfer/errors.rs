@@ -52,6 +52,10 @@ pub enum FluidTransferError {
         expected: FluidDefinitionId,
         found: FluidDefinitionId,
     },
+    WaterJarRequiresWater {
+        store: FluidStoreId,
+        found: FluidDefinitionId,
+    },
     NaturalSpringRequiresWater {
         store: FluidStoreId,
         found: FluidDefinitionId,
@@ -162,6 +166,12 @@ impl Display for FluidTransferError {
                 found.value(),
                 expected.value()
             ),
+            Self::WaterJarRequiresWater { store, found } => write!(
+                formatter,
+                "ceramic water jar {} cannot contain fluid definition {}",
+                store.value(),
+                found.value()
+            ),
             Self::NaturalSpringRequiresWater { store, found } => write!(
                 formatter,
                 "natural spring {} can contain only water, not fluid definition {}",
@@ -227,6 +237,7 @@ impl Error for FluidTransferError {
             | Self::InsufficientVolume { .. }
             | Self::UnknownDefinition { .. }
             | Self::IncompatibleFluid { .. }
+            | Self::WaterJarRequiresWater { .. }
             | Self::NaturalSpringRequiresWater { .. }
             | Self::UnsafeHandTemperature { .. }
             | Self::UnrepresentableEquilibriumTemperature { .. }

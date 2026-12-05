@@ -149,6 +149,7 @@ pub(crate) fn validate_generate_fluid_stores(
             contents: Some(contents),
             supported_by: None,
             created_at: state.tick(),
+            jar_body: None,
         });
     }
     assert!(!records.is_empty(), "generated fluid batch requires water");
@@ -282,6 +283,7 @@ pub(crate) fn validate_generate_fluid_store(
             contents: Some(contents),
             supported_by: None,
             created_at: state.tick(),
+            jar_body: None,
         },
         next_store_id,
         next_revision,

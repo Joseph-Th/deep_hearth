@@ -114,6 +114,9 @@ pub enum FluidSupportError {
     PlayerDead,
     PlayerBusy,
     PreparedStrikeActive,
+    PortableWaterJar {
+        store: FluidStoreId,
+    },
     NaturalPoolIsNotAVessel {
         store: FluidStoreId,
     },
@@ -150,6 +153,11 @@ impl Display for FluidSupportError {
             }
             Self::PreparedStrikeActive => formatter.write_str(
                 "player must lower the prepared weapon before moving fluid-store support",
+            ),
+            Self::PortableWaterJar { store } => write!(
+                formatter,
+                "portable ceramic water jar {} cannot be mounted as a structural fluid store",
+                store.value()
             ),
             Self::NaturalPoolIsNotAVessel { store } => write!(
                 formatter,
@@ -205,6 +213,7 @@ impl Error for FluidSupportError {
             Self::PlayerDead
             | Self::PlayerBusy
             | Self::PreparedStrikeActive
+            | Self::PortableWaterJar { .. }
             | Self::NaturalPoolIsNotAVessel { .. }
             | Self::UnknownStore { .. }
             | Self::AlreadyMounted { .. }

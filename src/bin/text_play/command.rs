@@ -2,7 +2,7 @@
 
 use super::{
     Session, cooling, crafting, equipment, fire, gathering::GatheringOrder, geology, ore, power,
-    powered_ore, storage, thermal, view, woodland, workshop,
+    powered_ore, storage, thermal, view, water, woodland, workshop,
 };
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};
 use deep_hearth::simulation::PlayerDirectControlInput;
@@ -161,6 +161,9 @@ impl Session {
             "eat" if !args.is_empty() => self.eat(&args.join(" "))?,
             "drink" if args.is_empty() => view::drink_options(&self.registries, &self.state),
             "drink" if args.len() == 1 => self.drink(args[0])?,
+            "water" if args.is_empty() => water::catalog(&self.registries, &self.state),
+            "jar" => water::jar(&self.registries, &mut self.state, args)?,
+            "pour" if args.len() == 3 => water::pour(&self.registries, &mut self.state, args)?,
             "surveys" if args.len() <= 1 => {
                 let width = args.first().map_or(Ok(1_usize), |value| {
                     value

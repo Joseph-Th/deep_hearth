@@ -123,6 +123,15 @@ fn account_storage_infrastructure_material(
     state: &AppState,
     accounting: &mut ExplicitEnergyAccounting,
 ) -> Result<(), ExplicitEnergyAccountingError> {
+    for store in state.fluid().stores() {
+        for trace in store.jar_body().into_iter().flatten() {
+            add_trace_thermal_energy(
+                registries,
+                &mut accounting.storage_infrastructure_material_thermal,
+                trace,
+            )?;
+        }
+    }
     for stockpile in state.inventory().stockpiles() {
         let Some(enclosure) = stockpile.enclosure() else {
             continue;

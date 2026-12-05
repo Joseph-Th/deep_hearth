@@ -58,7 +58,7 @@ F opens one-batch manual crafting, G opens equipment assembly, H opens exact-loc
 resource gathering, and T opens local storage. Storage shows container capacities and reservations,
 placement, open ground designation (10 kg), ceramic temperature and conditional cooldown estimates,
 maximum-fit transfers between the pack and containers, and separate timed dismantling
-actions. Placement and transfers leave the menu open. Use arrows to select and Enter to act. B explicitly advances neutral
+actions. Water-jar rows create, lift, place, recover, fill/decant and drink from a selected local jar; pours use the maximum fitting exact volume, with canonical temperature checks. Placement and transfers leave the menu open. Use arrows to select and Enter to act. B explicitly advances neutral
 control steps to the next work boundary if admission requires it; choose the row again
 there. Escape closes a menu or releases the mouse to pause; click to resume, or press
 Escape again outside menus to exit. Menus pause ordinary stepping. `--menu inventory`,

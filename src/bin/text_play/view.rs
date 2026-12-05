@@ -376,9 +376,10 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
     }
     // Exact-local access is not a sight ray. A roof or darkness can hide
     // a spring that the actor is physically standing at and can drink from.
-    if let Some(report) =
-        drink_sources_report(&available_local_drink_sources(registries, state).collect::<Vec<_>>())
-    {
+    if let Some(report) = drink_sources_report(
+        state,
+        &available_local_drink_sources(registries, state).collect::<Vec<_>>(),
+    ) {
         output.push_str(&report);
     }
     output.push_str(&natural_spring_report(registries, state));

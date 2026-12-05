@@ -1,0 +1,401 @@
+//! Material-backed portable water jars. Fluid owns liquid and ceramic body;
+//! logistics owns ground/carried custody. Inventory reserves full loaded weight.
+
+use std::error::Error;
+use std::fmt::{Display, Formatter};
+
+use crate::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
+use crate::core::quantity::{Mass, Temperature, Volume};
+use crate::core::state::AppState;
+use crate::core::time::ControlTick;
+use crate::inventory::{
+    ConsumptionSelectionError, MaterialIngressEntry, TemperatureLimitedSelectionError,
+    ValidatedMaterialEgress, ValidatedMaterialIngress, ValidatedStockpileCapacityChange,
+    apply_material_egress, apply_material_ingress, validate_material_egress_from_selection,
+    validate_material_ingress, validate_stockpile_capacity_change,
+    validate_temperature_limited_consumption_selection,
+};
+use crate::logistics::player_stationary_placement_supported;
+use crate::material::{CommodityKey, MAX_HAND_SAFE_MATERIAL_TEMPERATURE, MaterialInputSpec};
+use crate::player::{PlayerActionGuard, PlayerActionValidationError, validate_player_action};
+use crate::registry::Registries;
+use crate::spatial::VoxelCoord;
+
+use super::{FluidStoreId, FluidStoreRecord};
+
+pub const WATER_JAR_BODY_MASS: Mass = Mass::from_milligrams(1_600_000);
+pub const WATER_JAR_CAPACITY: Volume = Volume::from_microliters(1_000_000);
+/// Reserve room for a full jar, including its body, so filling can never overload the pack.
+/// Water's authored density is 1000 kg/m³ (one milligram per microliter).
+pub const WATER_JAR_RESERVED_MASS: Mass = Mass::from_milligrams(2_600_000);
+pub(crate) const WATER_JAR_BODY: CommodityKey = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaterJarAction {
+    Create,
+    Pickup(FluidStoreId),
+    Drop,
+    Dismantle(FluidStoreId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WaterJarError {
+    PlayerNotAdmitted,
+    PlayerDead,
+    PlayerBusy,
+    PreparedStrike,
+    NeedFixedFooting,
+    AlreadyCarrying,
+    NoCarriedJar,
+    NotLocalJar,
+    JarNotEmpty,
+    MissingBody { available: Mass },
+    HotBody { temperature: Temperature },
+    InventoryCapacity,
+    RevisionExhausted,
+    IdentityExhausted,
+    StaleAction,
+}
+
+impl Display for WaterJarError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PlayerNotAdmitted => f.write_str("water jar actions require an admitted player"),
+            Self::PlayerDead => f.write_str("dead player cannot handle water jars"),
+            Self::PlayerBusy => f.write_str("finish active work before handling a water jar"),
+            Self::PreparedStrike => {
+                f.write_str("lower the prepared weapon before handling a water jar")
+            }
+            Self::NeedFixedFooting => {
+                f.write_str("stand on fixed ground before placing or lifting a water jar")
+            }
+            Self::AlreadyCarrying => {
+                f.write_str("one water jar can be carried at a time; drop the current jar first")
+            }
+            Self::NoCarriedJar => f.write_str("no water jar is carried"),
+            Self::NotLocalJar => {
+                f.write_str("select a ceramic water jar on the ground at your current position")
+            }
+            Self::JarNotEmpty => f.write_str("empty the jar before dismantling it"),
+            Self::MissingBody { available } => write!(
+                f,
+                "requires 1600 g cool fired ceramic crock body; {} mg available",
+                available.milligrams()
+            ),
+            Self::HotBody { temperature } => write!(
+                f,
+                "fired ceramic body at {} mK is too hot; cool it to the 353150 mK handling limit or lower",
+                temperature.millikelvin()
+            ),
+            Self::InventoryCapacity => {
+                f.write_str("not enough unreserved pack space for the jar or recovered body")
+            }
+            Self::RevisionExhausted => {
+                f.write_str("water jar action exceeds available owner revision space")
+            }
+            Self::IdentityExhausted => {
+                f.write_str("water jar action exceeds available identity space")
+            }
+            Self::StaleAction => {
+                f.write_str("water jar action became stale; inspect current custody and try again")
+            }
+        }
+    }
+}
+
+impl Error for WaterJarError {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Snapshot {
+    tick: ControlTick,
+    inventory: u64,
+    logistics: u64,
+    fluid: u64,
+    world: u64,
+    structures: u64,
+    work: u64,
+    combat: u64,
+}
+
+impl Snapshot {
+    fn capture(state: &AppState) -> Self {
+        Self {
+            tick: state.control_tick(),
+            inventory: state.inventory().revision(),
+            logistics: state.logistics().revision(),
+            fluid: state.fluid().revision(),
+            world: state.world().revision(),
+            structures: state.structures().revision(),
+            work: state.player_work().revision(),
+            combat: state.combat().revision(),
+        }
+    }
+}
+
+enum Plan {
+    Create {
+        record: FluidStoreRecord,
+        egress: ValidatedMaterialEgress,
+        next_id: u64,
+    },
+    Pickup(ValidatedStockpileCapacityChange),
+    Drop(ValidatedStockpileCapacityChange),
+    Dismantle(ValidatedMaterialIngress),
+}
+
+#[must_use]
+pub struct ValidatedWaterJarAction {
+    action: PlayerActionGuard,
+    expected: Snapshot,
+    store: FluidStoreId,
+    position: VoxelCoord,
+    plan: Plan,
+}
+
+impl ValidatedWaterJarAction {
+    #[must_use]
+    pub const fn store(&self) -> FluidStoreId {
+        self.store
+    }
+
+    pub fn commit(self, state: &mut AppState) -> Result<FluidStoreId, WaterJarError> {
+        if Snapshot::capture(state) != self.expected || self.action.precheck(state).is_err() {
+            return Err(WaterJarError::StaleAction);
+        }
+        let logistics = self.expected.logistics;
+        let next_logistics = logistics + 1;
+        match self.plan {
+            Plan::Create {
+                record,
+                egress,
+                next_id,
+            } => {
+                egress.assert_matches_state(state.inventory());
+                apply_material_egress(state.inventory_state_mut(), egress);
+                state
+                    .fluid_state_mut()
+                    .insert_store(record, next_id, self.expected.fluid + 1);
+                state.logistics_state_mut().apply_fluid_store_placement(
+                    logistics,
+                    next_logistics,
+                    self.store,
+                    self.position,
+                );
+            }
+            Plan::Pickup(capacity) => {
+                capacity
+                    .precheck(state)
+                    .map_err(|_| WaterJarError::StaleAction)?;
+                capacity.apply(state);
+                state.logistics_state_mut().apply_water_jar_pickup(
+                    logistics,
+                    next_logistics,
+                    self.store,
+                    self.position,
+                );
+            }
+            Plan::Drop(capacity) => {
+                capacity
+                    .precheck(state)
+                    .map_err(|_| WaterJarError::StaleAction)?;
+                capacity.apply(state);
+                state.logistics_state_mut().apply_water_jar_drop(
+                    logistics,
+                    next_logistics,
+                    self.store,
+                    self.position,
+                );
+            }
+            Plan::Dismantle(ingress) => {
+                let _ = apply_material_ingress(state.inventory_state_mut(), ingress);
+                state
+                    .fluid_state_mut()
+                    .remove_empty_jar(self.store, self.expected.fluid + 1);
+                state.logistics_state_mut().apply_water_jar_removal(
+                    logistics,
+                    next_logistics,
+                    self.store,
+                    self.position,
+                );
+            }
+        }
+        Ok(self.store)
+    }
+}
+
+fn local_jar(
+    state: &AppState,
+    store: FluidStoreId,
+    position: VoxelCoord,
+) -> Result<&FluidStoreRecord, WaterJarError> {
+    state
+        .fluid()
+        .get_store(store)
+        .filter(|record| {
+            record.is_water_jar()
+                && record.supported_by().is_none()
+                && state.logistics().fluid_store_position(store) == Some(position)
+        })
+        .ok_or(WaterJarError::NotLocalJar)
+}
+
+fn create_plan(
+    state: &AppState,
+    pack: crate::inventory::StockpileId,
+) -> Result<(FluidStoreId, Plan), WaterJarError> {
+    let selection = validate_temperature_limited_consumption_selection(
+        state.inventory(),
+        pack,
+        &[MaterialInputSpec::new(WATER_JAR_BODY, WATER_JAR_BODY_MASS)],
+        MAX_HAND_SAFE_MATERIAL_TEMPERATURE,
+    )
+    .map_err(|error| match error {
+        TemperatureLimitedSelectionError::TooHot { temperature, .. } => {
+            WaterJarError::HotBody { temperature }
+        }
+        TemperatureLimitedSelectionError::Selection(
+            ConsumptionSelectionError::InsufficientMass { available, .. },
+        ) => WaterJarError::MissingBody { available },
+        _ => WaterJarError::InventoryCapacity,
+    })?;
+    let egress = validate_material_egress_from_selection(state.inventory(), selection)
+        .map_err(|_| WaterJarError::RevisionExhausted)?;
+    let id = FluidStoreId::new(state.fluid().next_store_id());
+    let next_id = id
+        .value()
+        .checked_add(1)
+        .ok_or(WaterJarError::IdentityExhausted)?;
+    let record = FluidStoreRecord {
+        id,
+        capacity: WATER_JAR_CAPACITY,
+        contents: None,
+        supported_by: None,
+        created_at: state.tick(),
+        jar_body: Some(egress.consumed_inputs().to_vec()),
+    };
+    Ok((
+        id,
+        Plan::Create {
+            record,
+            egress,
+            next_id,
+        },
+    ))
+}
+
+fn dismantle_plan(
+    registries: &Registries,
+    state: &AppState,
+    pack: crate::inventory::StockpileId,
+    record: &FluidStoreRecord,
+) -> Result<Plan, WaterJarError> {
+    if record.contents().is_some() {
+        return Err(WaterJarError::JarNotEmpty);
+    }
+    let ingress = validate_material_ingress(
+        registries,
+        state.inventory(),
+        pack,
+        record
+            .jar_body()
+            .expect("validated jar")
+            .iter()
+            .map(MaterialIngressEntry::from_consumed_trace),
+        state.tick(),
+    )
+    .map_err(|_| WaterJarError::InventoryCapacity)?;
+    if !state.has_material_lot_id_headroom_from(ingress.next_lot_id(), 0) {
+        return Err(WaterJarError::IdentityExhausted);
+    }
+    Ok(Plan::Dismantle(ingress))
+}
+
+fn carry_plan(
+    state: &AppState,
+    pack: crate::inventory::StockpileId,
+    pickup: bool,
+) -> Result<Plan, WaterJarError> {
+    let capacity = state
+        .inventory()
+        .get_stockpile(pack)
+        .expect("admitted pack")
+        .capacity();
+    let next = if pickup {
+        capacity.checked_sub(WATER_JAR_RESERVED_MASS)
+    } else {
+        capacity.checked_add(WATER_JAR_RESERVED_MASS)
+    }
+    .ok_or(WaterJarError::InventoryCapacity)?;
+    let plan = validate_stockpile_capacity_change(state.inventory(), pack, next)
+        .map_err(|_| WaterJarError::InventoryCapacity)?;
+    Ok(if pickup {
+        Plan::Pickup(plan)
+    } else {
+        Plan::Drop(plan)
+    })
+}
+
+/// All jar body, volume and custody changes use revision-bound owner operations.
+pub fn validate_water_jar_action(
+    registries: &Registries,
+    state: &AppState,
+    request: WaterJarAction,
+) -> Result<ValidatedWaterJarAction, WaterJarError> {
+    let action = validate_player_action(state).map_err(|error| match error {
+        PlayerActionValidationError::PlayerNotAdmitted => WaterJarError::PlayerNotAdmitted,
+        PlayerActionValidationError::PlayerDead => WaterJarError::PlayerDead,
+    })?;
+    if state.player_work().active().is_some() || state.logistics().has_pending_direct_action() {
+        return Err(WaterJarError::PlayerBusy);
+    }
+    if state.combat().has_prepared_strike() {
+        return Err(WaterJarError::PreparedStrike);
+    }
+    if !player_stationary_placement_supported(registries, state) {
+        return Err(WaterJarError::NeedFixedFooting);
+    }
+    if !state.can_spend_inventory_revisions(1)
+        || !state.can_spend_logistics_revisions(1)
+        || (matches!(
+            request,
+            WaterJarAction::Create | WaterJarAction::Dismantle(_)
+        ) && state.fluid().revision().checked_add(1).is_none())
+    {
+        return Err(WaterJarError::RevisionExhausted);
+    }
+    let player = state.logistics().player().expect("admitted player");
+    let pack = player.carried_stockpile();
+    let position = player.position();
+    let (store, plan) = match request {
+        WaterJarAction::Create => create_plan(state, pack)?,
+        WaterJarAction::Pickup(id) => {
+            if state.logistics().carried_water_jar().is_some() {
+                return Err(WaterJarError::AlreadyCarrying);
+            }
+            local_jar(state, id, position)?;
+            (id, carry_plan(state, pack, true)?)
+        }
+        WaterJarAction::Drop => {
+            let id = state
+                .logistics()
+                .carried_water_jar()
+                .ok_or(WaterJarError::NoCarriedJar)?;
+            (id, carry_plan(state, pack, false)?)
+        }
+        WaterJarAction::Dismantle(id) => (
+            id,
+            dismantle_plan(registries, state, pack, local_jar(state, id, position)?)?,
+        ),
+    };
+    Ok(ValidatedWaterJarAction {
+        action,
+        expected: Snapshot::capture(state),
+        store,
+        position,
+        plan,
+    })
+}
+
+#[cfg(test)]
+#[path = "water_jar_tests.rs"]
+mod tests;

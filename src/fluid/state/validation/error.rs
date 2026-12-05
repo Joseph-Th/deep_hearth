@@ -14,6 +14,9 @@ use super::super::FluidStoreId;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FluidValidationError {
     InvalidIdCursor,
+    InvalidWaterJar {
+        store: FluidStoreId,
+    },
     InvalidNaturalSpring {
         store: FluidStoreId,
     },
@@ -82,6 +85,11 @@ impl Display for FluidValidationError {
             Self::InvalidNaturalSpring { store } => write!(
                 formatter,
                 "natural water pocket {} has invalid finite catchment custody or location",
+                store.value()
+            ),
+            Self::InvalidWaterJar { store } => write!(
+                formatter,
+                "water jar {} has invalid body, contents or custody",
                 store.value()
             ),
             Self::InvalidIdCursor => formatter.write_str("fluid store ID cursor is invalid"),

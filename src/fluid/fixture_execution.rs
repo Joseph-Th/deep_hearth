@@ -121,6 +121,7 @@ fn allocate_fluid_store(
         contents,
         supported_by: None,
         created_at: state.tick(),
+        jar_body: None,
     };
 
     state

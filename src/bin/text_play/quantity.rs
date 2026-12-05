@@ -1,12 +1,21 @@
 //! Exact player-entered solid quantities, independent of the action that owns them.
 
-use deep_hearth::core::quantity::Mass;
+use deep_hearth::core::quantity::{Mass, Volume};
 
 /// Parse all player-selected solid-matter quantities at inventory's exact
 /// milligram precision. Gathering, extraction and hand processing must use
 /// the same representation instead of stranding fractional physical remains.
 pub(super) fn parse_decimal_grams(text: &str, quantity: &str) -> Result<Mass, String> {
-    let invalid = || format!("{quantity} must be decimal grams (up to three fractional digits)");
+    parse_decimal_milli(text, quantity, "grams").map(Mass::from_milligrams)
+}
+
+/// Parse milliliters at fluid custody's exact microliter precision.
+pub(super) fn parse_decimal_ml(text: &str, quantity: &str) -> Result<Volume, String> {
+    parse_decimal_milli(text, quantity, "milliliters").map(Volume::from_microliters)
+}
+
+fn parse_decimal_milli(text: &str, quantity: &str, units: &str) -> Result<u64, String> {
+    let invalid = || format!("{quantity} must be decimal {units} (up to three fractional digits)");
     let (whole, fractional) = match text.split_once('.') {
         Some((whole, fractional)) if (1..=3).contains(&fractional.len()) => {
             (whole, Some(fractional))
@@ -40,5 +49,5 @@ pub(super) fn parse_decimal_grams(text: &str, quantity: &str) -> Result<Mass, St
         .checked_mul(1_000)
         .and_then(|amount| amount.checked_add(fractional_milligrams))
         .ok_or_else(|| format!("{quantity} is too large"))?;
-    Ok(Mass::from_milligrams(milligrams))
+    Ok(milligrams)
 }

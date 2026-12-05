@@ -14,6 +14,12 @@ use super::{
 };
 
 impl LogisticsState {
+    /// A single carried ceramic jar follows the player, not a stationary voxel.
+    #[must_use]
+    pub const fn carried_water_jar(&self) -> Option<FluidStoreId> {
+        self.carried_water_jar
+    }
+
     /// Returns the world voxel of one finite fluid store when logistics owns a location.
     #[must_use]
     pub fn fluid_store_position(&self, store: FluidStoreId) -> Option<VoxelCoord> {
@@ -188,6 +194,7 @@ impl LogisticsState {
             && self.player.is_none()
             && self.traversable_edges.is_empty()
             && self.carried_equipment.is_empty()
+            && self.carried_water_jar.is_none()
             && self.quick_access_slots.iter().all(Option::is_none)
             && self.active_quick_access_slot == PlayerQuickAccessSlot::FIRST
             && self.pending_secondary_use.is_none()

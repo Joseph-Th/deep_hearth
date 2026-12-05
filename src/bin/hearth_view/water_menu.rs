@@ -1,0 +1,233 @@
+//! Water jar controls in the exact-local storage menu.
+use super::{Action, CraftRow, StorageAction};
+use crate::icons::Icon;
+use crate::scene::Scene;
+use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
+use deep_hearth::core::quantity::Volume;
+use deep_hearth::fluid::{
+    FluidContents, FluidStoreId, FluidStoreRecord, WATER_JAR_BODY_MASS, WaterJarAction,
+    validate_transfer_fluid_between_local_stores, validate_water_jar_action,
+};
+use deep_hearth::material::CommodityKey;
+use deep_hearth::survival::validate_drink_store_to_full;
+
+#[derive(Clone)]
+pub(in crate::crafting) enum WaterAction {
+    Jar(WaterJarAction),
+    Pour {
+        source: FluidStoreId,
+        destination: FluidStoreId,
+        volume: Volume,
+        source_before: Option<FluidContents>,
+        destination_before: Option<FluidContents>,
+    },
+    Drink(FluidStoreId),
+}
+
+impl WaterAction {
+    pub(super) fn needs_boundary(&self) -> bool {
+        matches!(self, Self::Drink(_))
+    }
+
+    pub(super) fn execute(&self, scene: &mut Scene) -> Result<String, String> {
+        let reg = &scene.registries;
+        let state = &mut scene.state;
+        match self {
+            Self::Jar(request) => {
+                let id = validate_water_jar_action(reg, state, *request)
+                    .map_err(|e| e.to_string())?
+                    .commit(state)
+                    .map_err(|e| e.to_string())?;
+                let verb = match request {
+                    WaterJarAction::Create => "Created",
+                    WaterJarAction::Pickup(_) => "Took",
+                    WaterJarAction::Drop => "Placed",
+                    WaterJarAction::Dismantle(_) => "Recovered body of",
+                };
+                Ok(format!("{verb} water jar #{}", id.value()))
+            }
+            Self::Pour {
+                source,
+                destination,
+                volume,
+                source_before,
+                destination_before,
+            } => {
+                let plan = validate_transfer_fluid_between_local_stores(
+                    reg,
+                    state,
+                    *source,
+                    *destination,
+                    *volume,
+                )
+                .map_err(|e| e.to_string())?;
+                if state.fluid().get_store(*source).and_then(|s| s.contents()) != *source_before
+                    || state
+                        .fluid()
+                        .get_store(*destination)
+                        .and_then(|s| s.contents())
+                        != *destination_before
+                {
+                    return Err("Water contents changed; inspect the current pour".to_owned());
+                }
+                let _ = plan.commit(state).map_err(|e| e.to_string())?;
+                Ok(format!("Poured {} mL", ml(*volume)))
+            }
+            Self::Drink(store) => {
+                let Some(plan) =
+                    validate_drink_store_to_full(reg, state, *store).map_err(|e| e.to_string())?
+                else {
+                    return Err("Hydration already full".to_owned());
+                };
+                let _ = plan.commit(state).map_err(|e| e.to_string())?;
+                Ok("Started drinking from selected jar".to_owned())
+            }
+        }
+    }
+}
+
+fn ml(volume: Volume) -> String {
+    let ul = volume.microliters();
+    if ul % 1000 == 0 {
+        (ul / 1000).to_string()
+    } else {
+        format!("{}.{:03}", ul / 1000, ul % 1000)
+    }
+}
+
+fn icon() -> Icon {
+    Icon::Material(CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK))
+}
+
+fn name(scene: &Scene, store: &FluidStoreRecord) -> String {
+    let kind = if scene.state.logistics().carried_water_jar() == Some(store.id()) {
+        "Carried jar"
+    } else if store.is_water_jar() {
+        "Ground jar"
+    } else {
+        "Local source"
+    };
+    format!("{kind} #{}", store.id().value())
+}
+
+fn handling_row(scene: &Scene, label: String, request: WaterJarAction) -> CraftRow {
+    let plan = validate_water_jar_action(&scene.registries, &scene.state, request);
+    let status = plan
+        .as_ref()
+        .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
+    CraftRow {
+        label: format!("{label} | {status}"),
+        icon: icon(),
+        action: plan
+            .ok()
+            .map(|_| Action::Storage(StorageAction::Water(WaterAction::Jar(request)))),
+    }
+}
+
+pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    let state = &scene.state;
+    let local = state.available_local_fluid_stores().collect::<Vec<_>>();
+    let body = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
+    if state
+        .logistics()
+        .player()
+        .and_then(|p| state.inventory().get_stockpile(p.carried_stockpile()))
+        .is_some_and(|pack| pack.get_mass(body) >= WATER_JAR_BODY_MASS)
+    {
+        rows.push(handling_row(
+            scene,
+            "Create 1 L ceramic jar".to_owned(),
+            WaterJarAction::Create,
+        ));
+    }
+    if !local.iter().any(|s| s.is_water_jar()) {
+        return;
+    }
+    for store in &local {
+        let label = name(scene, store);
+        rows.push(CraftRow {
+            label: format!(
+                "{label} | {} / {} mL",
+                ml(store.stored_volume()),
+                ml(store.capacity())
+            ),
+            icon: icon(),
+            action: None,
+        });
+        if !store.is_water_jar() {
+            continue;
+        }
+        let id = store.id();
+        if state.logistics().carried_water_jar() == Some(id) {
+            rows.push(handling_row(
+                scene,
+                "Place carried jar".to_owned(),
+                WaterJarAction::Drop,
+            ));
+        } else {
+            rows.push(handling_row(
+                scene,
+                format!("Take jar #{}", id.value()),
+                WaterJarAction::Pickup(id),
+            ));
+            rows.push(handling_row(
+                scene,
+                format!("Recover jar #{} body", id.value()),
+                WaterJarAction::Dismantle(id),
+            ));
+        }
+        if !store.stored_volume().is_zero() {
+            rows.push(CraftRow {
+                label: format!("Drink from jar #{}", id.value()),
+                icon: icon(),
+                action: Some(Action::Storage(StorageAction::Water(WaterAction::Drink(
+                    id,
+                )))),
+            });
+        }
+    }
+    for source in &local {
+        for dest in &local {
+            if source.id() == dest.id() || !(source.is_water_jar() || dest.is_water_jar()) {
+                continue;
+            }
+            let amount = source.stored_volume().microliters().min(
+                dest.capacity()
+                    .microliters()
+                    .saturating_sub(dest.stored_volume().microliters()),
+            );
+            if amount == 0 {
+                continue;
+            }
+            let volume = Volume::from_microliters(amount);
+            let plan = validate_transfer_fluid_between_local_stores(
+                &scene.registries,
+                state,
+                source.id(),
+                dest.id(),
+                volume,
+            );
+            let status = plan
+                .as_ref()
+                .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
+            rows.push(CraftRow {
+                label: format!(
+                    "Pour #{} > #{} | {} mL | {status}",
+                    source.id().value(),
+                    dest.id().value(),
+                    ml(volume)
+                ),
+                icon: icon(),
+                action: plan.ok().map(|_| {
+                    Action::Storage(StorageAction::Water(WaterAction::Pour {
+                        source: source.id(),
+                        destination: dest.id(),
+                        volume,
+                        source_before: source.contents(),
+                        destination_before: dest.contents(),
+                    }))
+                }),
+            });
+        }
+    }
+}

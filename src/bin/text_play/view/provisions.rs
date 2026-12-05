@@ -18,13 +18,16 @@ use crate::text_play::{activity, errors, fire, gathering::DefaultGatheringBatch}
 /// Choosing one still revalidates the actual finite source on the input tick.
 pub fn drink_options(registries: &Registries, state: &AppState) -> String {
     let sources = available_local_drink_sources(registries, state).collect::<Vec<_>>();
-    let mut output = drink_sources_report(&sources)
+    let mut output = drink_sources_report(state, &sources)
         .unwrap_or_else(|| "No drinkable source at your current location.\n".to_owned());
     output.push_str(&natural_spring_report(registries, state));
     output
 }
 
-pub(super) fn drink_sources_report(sources: &[LocalDrinkSource]) -> Option<String> {
+pub(super) fn drink_sources_report(
+    state: &AppState,
+    sources: &[LocalDrinkSource],
+) -> Option<String> {
     if sources.is_empty() {
         return None;
     }
@@ -33,10 +36,21 @@ pub(super) fn drink_sources_report(sources: &[LocalDrinkSource]) -> Option<Strin
         let celsius = celsius(source.temperature());
         let _ = writeln!(
             output,
-            "  {}. {} mL available | {} C",
+            "  {}. {} mL available | {} C{}",
             index + 1,
             milliliters(source.available_volume()),
             celsius,
+            if state.logistics().carried_water_jar() == Some(source.store()) {
+                " | carried ceramic jar"
+            } else if state
+                .fluid()
+                .get_store(source.store())
+                .is_some_and(|store| store.is_water_jar())
+            {
+                " | ground ceramic jar"
+            } else {
+                ""
+            },
         );
     }
     Some(output)
