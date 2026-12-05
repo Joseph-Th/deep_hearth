@@ -38,7 +38,8 @@ use bounded solid/air crossing centroids, coherent sub-cell deformation, cached 
 curved edge patches and continuous volumetric materials. Shared corner illumination, normals and soil fractions keep adjacent terrain faces
 continuous; edges against authored nonterrain blocks stay straight. Four filtered volumetric fields
 describe broad grass and earth color masses, stone strata and restrained surface marks without
-a repeating terrain texture or relief normals. Living trees use species-dependent faceted tapered
+a repeating terrain texture or relief normals. Turf pigment responds to moisture, exposure, slope
+and seasonal dormancy; dry scrub is ochre, moist ground green, and caves retain bare earth. Living trees use species-dependent faceted tapered
 trunks, branches, buttresses and overlapping broad leaf sprays with transparent margins. Evergreen species use distinct
 needle sprays; deciduous foliage varies by season. The preview meshes seasonal grass tufts,
 small broadleaf rosettes and loose stones on the rendered natural upward triangles, sampling
@@ -46,7 +47,7 @@ moisture, exposure and slope. These opaque vertex-colored details are visual onl
 deterministic wood and foliage streams keep branching stable across seasons at the same growth
 stage. Bedrock retains restrained plane faceting, and loose stones have irregular upper and lower
 rings. Folded leaf sprays use broad cards and a thin-foliage transmission term. The adapter
-uses a 4096-square shadow map, height haze, density-shaded clouds, half-resolution HDR bloom,
+uses a 4096-square shadow map, height haze, broad two-tone clouds, half-resolution HDR bloom,
 depth-based contact occlusion and a directional edge filter.
 The free camera supports `--offset-x` and `--offset-z` in addition to rise and angles.
 For a repeatable capture-scene performance measurement, add `--benchmark-frames 20` to a
@@ -129,6 +130,7 @@ Their shared UV lanes carry soil fraction and moisture; the surface shader evalu
 three-dimensional pigment fields at the fragment's position using the mesh normal. Noise
 frequencies fade with the pixel footprint to limit aliasing. Append `terrain_origin: vec4<f32>` to
 `SurfaceFrame` (272 bytes total); its xyz lanes contain the integer render origin modulo 1024 metres.
+The w lane is turf dormancy (0 for active spring/summer, 0.65 for autumn, 1 for winter).
 The hash domain wraps at that distance to preserve phase across rebases and chunk edges. No
 small repeating terrain image is sampled. Other surfaces keep authored UV and equal keys (zero
 blend weight, or -1 for thin living foliage); cutout coverage is unchanged. The reserved texture key `0xffffffff` in both

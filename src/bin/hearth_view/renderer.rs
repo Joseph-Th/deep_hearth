@@ -9,6 +9,7 @@ use glam::camera::rh::view::look_to_mat4;
 use glam::{Mat4, Vec3};
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 
+use deep_hearth::core::time::Season;
 use deep_hearth::meshing::SurfaceMesh;
 use deep_hearth::texture::BakedTextureArray;
 
@@ -482,7 +483,17 @@ impl Renderer {
                 scene.origin.x().rem_euclid(1024) as f32,
                 scene.origin.y().rem_euclid(1024) as f32,
                 scene.origin.z().rem_euclid(1024) as f32,
-                0.0,
+                match scene
+                    .registries
+                    .core()
+                    .calendar()
+                    .date_at(scene.tick)
+                    .season()
+                {
+                    Season::Spring | Season::Summer => 0.0,
+                    Season::Autumn => 0.65,
+                    Season::Winter => 1.0,
+                },
             ],
         })
     }
@@ -576,7 +587,7 @@ impl Renderer {
             .vec4(extend(daylight.sun_color, 1.0))
             .vec4(extend(daylight.zenith, 1.0))
             .vec4(extend(daylight.horizon, 1.0))
-            .vec4([0.54, 0.006, 0.0025, 0.84])
+            .vec4([0.53, 0.006, 0.0025, 0.94])
             .vec4([0.008, 0.012, 0.030, daylight.night]);
         self.queue.write_buffer(&self.buffers.sky, 0, &sky.0);
         let (bw, bh) = (

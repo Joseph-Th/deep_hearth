@@ -146,10 +146,11 @@ fn scatter_face(mesh: &mut SurfaceMesh, face: &[SurfaceVertex], cell: [i128; 3],
             continue;
         }
         let growth = (point.moisture * 0.72 + patch * 0.42).clamp(0.0, 1.0);
-        let chance = point.soil.powf(0.82) * (0.08 + growth * 0.70) * point.slope;
+        let chance =
+            point.soil.powf(0.82) * (0.06 + growth * growth * 1.30).min(0.94) * point.slope;
         if rng.next() < chance {
             if growth > 0.58
-                && rng.next() < 0.035
+                && rng.next() < 0.09
                 && matches!(season, Season::Spring | Season::Summer)
             {
                 rosette(mesh, &point, &mut rng);
@@ -197,8 +198,8 @@ fn grass(
                 [0.0, -0.035, 0.0],
             ),
         );
-        let h = rng.range(0.18, 0.39) * (0.58 + growth * 0.75);
-        let w = rng.range(0.035, 0.063);
+        let h = rng.range(0.16, 0.43) * (0.48 + growth * 0.90);
+        let w = h * rng.range(0.11, 0.19);
         let mid = add(root, add(scale(direction, h * 0.18), [0.0, h * 0.58, 0.0]));
         let tip = add(
             root,

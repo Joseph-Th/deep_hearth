@@ -41,7 +41,7 @@ fn sky_fs(input: SkyVertexOutput) -> @location(0) vec4<f32> {
     let sun_direction = dh_safe_normalize(-sky_frame.sun_direction_intensity.xyz);
     let sun_alignment = dh_saturate(dot(view_direction, sun_direction));
     let sun_disc = smoothstep(0.99955, 0.99992, sun_alignment);
-    let sun_glow = pow(sun_alignment, 96.0) * 0.35;
+    let sun_glow = pow(sun_alignment, 96.0) * 0.18;
     color += sky_frame.sun_color.rgb * sky_frame.sun_direction_intensity.w * (sun_disc + sun_glow);
 
     if (view_direction.y > 0.02) {
@@ -50,18 +50,17 @@ fn sky_fs(input: SkyVertexOutput) -> @location(0) vec4<f32> {
         let cloud_noise = dh_fbm_2d_3(cloud_position);
         let cloud_density = smoothstep(
             sky_frame.cloud_coverage_speed.x,
-            min(sky_frame.cloud_coverage_speed.x + 0.18, 0.98),
+            min(sky_frame.cloud_coverage_speed.x + 0.075, 0.98),
             cloud_noise,
         ) * smoothstep(0.02, 0.22, view_direction.y);
-        // Dense cores shade the cloud body while thin edges scatter sunlight.
-        // Height fades the projected layer into the horizon instead of drawing
-        // flat white cutouts at the same opacity everywhere.
-        let core = smoothstep(0.55, 0.82, cloud_noise);
+        // Broad ivory tops and blue-gray cores keep cloud shapes readable.
+        // Soft horizon fade avoids a hard edge at the projected layer boundary.
+        let core = smoothstep(0.60, 0.72, cloud_noise);
         let daylight = dh_saturate(sun_direction.y * 2.2 + 0.12);
-        let shade = mix(sky_frame.horizon_color.rgb * 0.68, vec3<f32>(0.55, 0.62, 0.70), daylight);
+        let shade = mix(sky_frame.horizon_color.rgb * 0.68, vec3<f32>(0.61, 0.71, 0.84), daylight);
         let bright = mix(sky_frame.horizon_color.rgb * 1.22, vec3<f32>(1.18, 1.16, 1.10), daylight);
         let rim = pow(sun_alignment, 10.0) * (1.0 - core);
-        let cloud_light = mix(bright, shade, core * 0.66) + sky_frame.sun_color.rgb * rim * 0.18;
+        let cloud_light = mix(bright, shade, core * 0.48) + sky_frame.sun_color.rgb * rim * 0.18;
         color = mix(color, cloud_light, cloud_density * sky_frame.cloud_coverage_speed.w);
     }
 

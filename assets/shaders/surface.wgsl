@@ -143,7 +143,7 @@ fn terrain_noise(p: vec3<f32>, frequency: vec3<f32>, phase: vec3<f32>, footprint
 
 // Broad grass caps, ochre earth and cool stone. Shared material fractions
 // preserve chunk continuity; filtered marks remain stable at distance.
-fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, footprint: f32) -> vec3<f32> {
+fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, sky_light: f32, footprint: f32) -> vec3<f32> {
     let broad = terrain_noise(p, vec3<f32>(0.25), vec3<f32>(11.3, 2.8, 7.6), footprint);
     let mottle = terrain_noise(p, vec3<f32>(1.0), vec3<f32>(4.8, 17.2, 31.5), footprint);
     let marks = terrain_noise(p, vec3<f32>(8.0), vec3<f32>(19.7, 23.1, 5.8), footprint);
@@ -152,15 +152,21 @@ fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, fo
     let damp = clamp(moisture * 0.85 + (broad - 0.5) * 0.30, 0.0, 1.0);
     let up = max(normal.y, 0.0);
     let earth = mix(vec3<f32>(0.37, 0.224, 0.109), vec3<f32>(0.21, 0.112, 0.055), damp);
-    let grass = mix(vec3<f32>(0.22, 0.28, 0.065), vec3<f32>(0.085, 0.24, 0.055), damp);
-    let turf = smoothstep(0.35, 0.78, up + (mottle - 0.5) * 0.24);
+    // Dry scrub reads as straw and ochre, moist woodland as olive and fern.
+    // Seasonal dormancy changes only the turf pigment, not stone or soil.
+    let lush = smoothstep(0.18, 0.76, damp);
+    let active_grass = mix(vec3<f32>(0.32, 0.265, 0.09), vec3<f32>(0.075, 0.235, 0.075), lush);
+    let dormant_grass = mix(vec3<f32>(0.32, 0.225, 0.105), vec3<f32>(0.225, 0.215, 0.09), lush);
+    let grass = mix(active_grass, dormant_grass, surface_frame.terrain_origin.w);
+    let turf = smoothstep(0.48, 0.82, up + (mottle - 0.5) * 0.23)
+        * smoothstep(0.34, 0.80, sky_light) * mix(0.58, 1.0, lush);
     // Paint-like marks have a clear value but fade to a neutral tone at distance.
-    let patch_value = mix(0.78, 1.16, smoothstep(0.32, 0.68, mottle));
+    let patch_value = mix(0.75, 1.15, smoothstep(0.37, 0.63, mottle));
     let fleck_value = 1.0 + (smoothstep(0.36, 0.64, marks) - 0.5) * 0.20;
     let soil_color = mix(earth, grass, turf) * patch_value * fleck_value;
     let rock = mix(vec3<f32>(0.235, 0.255, 0.255), vec3<f32>(0.40, 0.365, 0.29), broad);
     let band = smoothstep(0.36, 0.64, bedding);
-    let rock_color = rock * (0.81 + band * 0.28) * fleck_value;
+    let rock_color = rock * (0.75 + band * 0.38) * fleck_value;
     return mix(rock_color, soil_color, cover);
 }
 
@@ -262,7 +268,7 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
         pigment = vec4<f32>(1.0);
     } else if (input.secondary_texture_key != input.texture_key) {
         let terrain = terrain_pigment(input.world_position + surface_frame.terrain_origin.xyz,
-            normal, input.uv.x, input.uv.y, footprint);
+            normal, input.uv.x, input.uv.y, sky_light, footprint);
         pigment = vec4<f32>(terrain, 1.0);
     } else {
         pigment = surface_palette_sample(input.uv, mip_level, input.texture_key, shade_delta);
