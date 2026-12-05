@@ -83,7 +83,7 @@ fn storage_definition_requires_nonempty_name() {
 }
 
 #[test]
-fn storage_definition_rejects_liquid_compatible_containment() {
+fn storage_definition_rejects_preserving_or_mixed_phase_liquid_containment() {
     for profile in [
         StockpileStorageProfile::with_preservation(
             false,
@@ -113,7 +113,7 @@ fn storage_definition_rejects_liquid_compatible_containment() {
                 )
             })
             .is_err(),
-            "dismantling always restores dry stockpile containment, so enclosure definitions must not admit liquid matter"
+            "liquid vessels must be dedicated, non-preserving enclosures"
         );
     }
 }

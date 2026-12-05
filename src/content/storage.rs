@@ -37,6 +37,7 @@ pub const STORAGE_FIRED_CERAMIC_PROVISIONS_CROCK: StorageDefinitionId =
     StorageDefinitionId::new(10);
 pub const STORAGE_STONE_AND_TIMBER_WINTER_CACHE: StorageDefinitionId = StorageDefinitionId::new(11);
 pub const STORAGE_PRIMITIVE_FUELWOOD_RACK: StorageDefinitionId = StorageDefinitionId::new(12);
+pub const STORAGE_REFRACTORY_COPPER_VESSEL: StorageDefinitionId = StorageDefinitionId::new(13);
 const PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE: Temperature = Temperature::from_millikelvin(333_150);
 const STORAGE_DISMANTLE_MILLIGRAMS_PER_TICK: u64 = 100_000;
 
@@ -157,6 +158,19 @@ pub(crate) fn build_storage_registry() -> StorageRegistry {
         StockpileStorageProfile::new(true, false, PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE)
             .unwrap_or_else(|error| panic!("fuelwood rack storage profile failed: {error}"));
     StorageRegistry::new([
+        // Stationary liquid-only custody: a fired vessel is not a backpack,
+        // a provisions crock, or an unbounded source of heat.
+        storage_definition(
+            STORAGE_REFRACTORY_COPPER_VESSEL,
+            "refractory molten metal vessel",
+            Mass::from_milligrams(80_000),
+            StockpileStorageProfile::new(false, true, Temperature::from_millikelvin(1_450_000))
+                .expect("refractory vessel storage profile"),
+            MaterialAssemblyProfile::new(vec![MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+                CLAY_CERAMIC_CROCK_BODY_MASS,
+            )]),
+        ),
         // An insulated, joined timber enclosure faced with local stone provides
         // the physical seal behind this bulk cache's fourfold preservation.
         // Loose boards alone cannot provide the same protection.

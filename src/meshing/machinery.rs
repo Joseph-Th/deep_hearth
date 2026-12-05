@@ -357,7 +357,17 @@ fn furnace(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
     let electric = id == EQUIPMENT_ELECTRIC_FURNACE;
     let width = if four { 0.78 } else { 0.47 };
     m.box_part([0.0, 0.20, 0.0], [width, 0.20, width], p.a);
-    if electric {
+    if id == EQUIPMENT_FUELED_COPPER_CRUCIBLE {
+        // A covered refractory chamber with a low draft opening and rear chimney,
+        // not the electrode frame used by the electrical crucibles.
+        m.box_part([0.0, 0.60, 0.0], [0.44, 0.20, 0.43], p.b);
+        m.box_part([0.0, 0.55, -0.44], [0.17, 0.09, 0.018], DARK);
+        m.box_part([0.0, 0.83, -0.04], [0.43, 0.04, 0.38], p.a);
+        basin(m, [0.0, 0.87, -0.13], 0.25, 0.14, p.b, 12);
+        m.box_part([0.0, 0.91, 0.32], [0.17, 0.34, 0.15], p.a);
+        m.box_part([0.0, 1.26, 0.32], [0.20, 0.04, 0.18], p.b);
+        m.box_part([0.0, 1.31, 0.32], [0.10, 0.012, 0.085], DARK);
+    } else if electric {
         m.box_part([0.0, 0.61, 0.0], [width, 0.24, width], p.a);
         m.box_part([0.0, 0.61, -width - 0.02], [0.31, 0.20, 0.04], p.b);
         m.box_part([0.0, 0.62, -width - 0.07], [0.24, 0.14, 0.014], DARK);
@@ -538,7 +548,8 @@ fn shape(m: &mut Model, p: Parts, id: EquipmentDefinitionId) -> Option<()> {
         EQUIPMENT_ELECTRIC_FURNACE
         | EQUIPMENT_STONE_ARC_CRUCIBLE_FURNACE
         | EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE
-        | EQUIPMENT_STONE_PIT_KILN => furnace(m, p, id),
+        | EQUIPMENT_STONE_PIT_KILN
+        | EQUIPMENT_FUELED_COPPER_CRUCIBLE => furnace(m, p, id),
         EQUIPMENT_CASTING_MOLD
         | EQUIPMENT_STONE_INGOT_MOLD
         | EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD

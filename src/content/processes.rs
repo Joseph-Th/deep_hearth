@@ -123,6 +123,8 @@ pub const PROCESS_COOL_FIRED_CLAY_INGOT_MOLD: ProcessId = ProcessId::new(107);
 pub const PROCESS_CRUSH_CERAMIC_INGOT_MOLD: ProcessId = ProcessId::new(108);
 pub const PROCESS_SORT_WILD_NUTS_FOR_WINTER: ProcessId = ProcessId::new(109);
 pub const PROCESS_CURE_WILD_TUBERS: ProcessId = ProcessId::new(110);
+/// Pure-metal remelting before electrical generation; not ore reduction.
+pub const PROCESS_MELT_FUELED_COPPER: ProcessId = ProcessId::new(111);
 
 mod chemical;
 mod fabrication;

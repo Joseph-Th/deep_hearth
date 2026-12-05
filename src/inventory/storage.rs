@@ -66,10 +66,16 @@ impl StorageDefinition {
         storage_profile
             .validate()
             .unwrap_or_else(|error| panic!("storage definition has invalid profile: {error}"));
+        // Liquid-only vessels are legitimate enclosures, but they cannot
+        // preserve food or mix solid and molten material. Dismantling already
+        // validates every remaining lot against the restored dry profile and
+        // rejects reserved inbound matter, so a vessel must first be emptied.
         assert!(
-            storage_profile.can_store_phase(MaterialPhase::Solid)
-                && !storage_profile.can_store_phase(MaterialPhase::Liquid),
-            "constructible stockpile enclosures must remain within the dry-storage containment envelope restored by dismantling"
+            !storage_profile.can_store_phase(MaterialPhase::Liquid)
+                || (!storage_profile.can_store_phase(MaterialPhase::Solid)
+                    && storage_profile.preservation_multiplier_ppm()
+                        == AMBIENT_PRESERVATION_MULTIPLIER_PPM),
+            "liquid enclosures must be dedicated non-preserving vessels"
         );
         assert!(
             storage_profile.preservation_multiplier_ppm() >= AMBIENT_PRESERVATION_MULTIPLIER_PPM,
@@ -100,7 +106,7 @@ impl StorageDefinition {
     /// Its non-preserving ambient environment is appropriate for spoil, chips and scrap.
     #[must_use]
     pub fn with_residual_only(mut self) -> Self {
-        assert!(!self.residual_only);
+        assert!(!self.residual_only && self.storage_profile.can_store_phase(MaterialPhase::Solid));
         self.residual_only = true;
         self
     }

@@ -107,6 +107,16 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
             CAMPFIRE_FUEL_MASS,
             CAMPFIRE_FUEL_THERMAL_ENERGY,
         ))
+        .with_alternative_combustion_profile(CombustionProfile::new(
+            CommodityKey::new(MATERIAL_WOOD, FORM_CHIP),
+            CAMPFIRE_CHIP_FUEL_MASS,
+            CAMPFIRE_CHIP_FUEL_THERMAL_ENERGY,
+        ))
+        .with_alternative_combustion_profile(CombustionProfile::new(
+            CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+            CAMPFIRE_BOARD_FUEL_MASS,
+            CAMPFIRE_BOARD_FUEL_THERMAL_ENERGY,
+        ))
         .with_passive_dissipation_power(Power::from_microwatts(3_000_000_000))
         .with_assembly_profile(MaterialAssemblyProfile::new(vec![
             MaterialInputSpec::pure(

@@ -2,17 +2,19 @@
 
 use crate::capability::CapabilityValue;
 use crate::content::capabilities::{
-    CAPABILITY_COOLING_POWER, CAPABILITY_HEATING_POWER, CAPABILITY_KILN_COOLING_POWER,
-    CAPABILITY_KILN_HEATING_POWER, CAPABILITY_SULFIDE_PRECIPITATION_FLOW, CAPABILITY_THERMAL_BATCH,
+    CAPABILITY_COOLING_POWER, CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER, CAPABILITY_HEATING_POWER,
+    CAPABILITY_KILN_COOLING_POWER, CAPABILITY_KILN_HEATING_POWER,
+    CAPABILITY_SULFIDE_PRECIPITATION_FLOW, CAPABILITY_THERMAL_BATCH,
     CAPABILITY_THERMAL_MAX_TEMPERATURE, CAPABILITY_TREADLE_DYNAMO_OUTPUT,
     CAPABILITY_TREADLE_POWER_OUTPUT,
 };
 use crate::content::crafted_parts::{
-    CLAY_CERAMIC_INGOT_MOLD_BODY_MASS, COPPER_ELECTRICAL_WINDING_MASS, TIMBER_FLYWHEEL_MASS,
+    CLAY_CERAMIC_CROCK_BODY_MASS, CLAY_CERAMIC_INGOT_MOLD_BODY_MASS,
+    COPPER_ELECTRICAL_WINDING_MASS, TIMBER_FLYWHEEL_MASS,
 };
 use crate::content::materials::{
-    FORM_BOARD, FORM_ELECTRICAL_WINDING, FORM_FIRED_INGOT_MOLD, FORM_FLYWHEEL, FORM_HANDLE,
-    FORM_INGOT, FORM_LUMP, FORM_PACKED_CLAY_BINDER, FORM_REINFORCEMENT, FORM_SCRAP,
+    FORM_BOARD, FORM_ELECTRICAL_WINDING, FORM_FIRED_CROCK, FORM_FIRED_INGOT_MOLD, FORM_FLYWHEEL,
+    FORM_HANDLE, FORM_INGOT, FORM_LUMP, FORM_PACKED_CLAY_BINDER, FORM_REINFORCEMENT, FORM_SCRAP,
     FORM_STONE_CROCK_BODY, MATERIAL_CLAY, MATERIAL_COPPER, MATERIAL_STONE, MATERIAL_WOOD,
 };
 use crate::core::quantity::{Energy, Mass, Power, Temperature, Volume};
@@ -29,9 +31,9 @@ use super::super::authoring::{
 use super::super::{
     EQUIPMENT_CLAY_FACED_STONE_CASTING_BED, EQUIPMENT_DOUBLE_WOUND_TREADLE_DYNAMO,
     EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD, EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD,
-    EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE, EQUIPMENT_STONE_ARC_CRUCIBLE_FURNACE,
-    EQUIPMENT_STONE_INGOT_MOLD, EQUIPMENT_STONE_PIT_KILN, EQUIPMENT_TIMBER_TREADLE_DRIVE,
-    EQUIPMENT_TIMBER_TREADLE_DYNAMO,
+    EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE, EQUIPMENT_FUELED_COPPER_CRUCIBLE,
+    EQUIPMENT_STONE_ARC_CRUCIBLE_FURNACE, EQUIPMENT_STONE_INGOT_MOLD, EQUIPMENT_STONE_PIT_KILN,
+    EQUIPMENT_TIMBER_TREADLE_DRIVE, EQUIPMENT_TIMBER_TREADLE_DYNAMO,
 };
 
 /// Primitive pit-kiln firing chamber. A fired-ceramic process must still bind
@@ -94,6 +96,52 @@ const COPPER_ELECTRICAL_COMPONENT_MASS: Mass = Mass::from_milligrams(40_000);
 const FIRST_FOUNDRY_BATCH: Mass = Mass::from_milligrams(20_000);
 const SETTLEMENT_FOUNDRY_BATCH: Mass = Mass::from_milligrams(80_000);
 const CASTING_BED_CLAY_BINDER_MASS: Mass = Mass::from_milligrams(2_000_000);
+
+/// Small insulated natural-draft chamber for remelting already recovered pure copper.
+/// Its distinct capability and temperature limit do not make the lower-temperature
+/// pottery kiln or an electric furnace eligible for wood-fueled metal melting.
+/// Heat comes from a separate finite combustion store, not from the equipment.
+pub(super) fn fueled_copper_crucible() -> EquipmentDefinition {
+    assembled_definition_with_condition_curves(
+        EQUIPMENT_FUELED_COPPER_CRUCIBLE,
+        "drafted ceramic copper crucible furnace",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+                CLAY_CERAMIC_CROCK_BODY_MASS,
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+                Mass::from_milligrams(800_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_CLAY, FORM_PACKED_CLAY_BINDER),
+                Mass::from_milligrams(500_000),
+            ),
+        ]),
+        profile([
+            (
+                CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER,
+                CapabilityValue::Power(Power::from_microwatts(100_000_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_MAX_TEMPERATURE,
+                CapabilityValue::Temperature(Temperature::from_millikelvin(1_450_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_BATCH,
+                CapabilityValue::Mass(FIRST_FOUNDRY_BATCH),
+            ),
+        ]),
+        thresholds(),
+        vec![power_condition_curve(
+            CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER,
+            500_000,
+            Power::from_microwatts(50_000_000),
+        )],
+    )
+    .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_CLAY, FORM_PACKED_CLAY_BINDER))
+}
 
 fn casting_bed_binder_maintenance() -> EquipmentMaintenanceProfile {
     EquipmentMaintenanceProfile::new_component_replacement(

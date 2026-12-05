@@ -33,7 +33,7 @@ different tool tiers.
 | The player wants efficient boards without a permanent saw bench | Hand shaping and an installed copper saw bench with higher-yield ripping | A portable copper-frame saw consumes the same cold-worked saw blade as the bench. It yields 90% boards against hand shaping's 80%, at lower throughput than the bench | Tree cutting, wood grain/species differences and worksite power distribution |
 | Copper recovered from a surveyed and hand-dressed ore deposit should enable other engineering work | Cold-worked reinforcement, stone crock and copper upgrade routes | A small assembled copper chisel spends existing reinforcement and reduces the 3 kg stone-crock shaping job from 180 to 110 base ticks; its working edge needs physical service | Targeted block chiseling, detail geometry and reusable stone component families |
 | Raw clay should become durable vessels and molds | Unfired clay binder and a clay-faced casting station | Separate greenware crock and ingot mold, conserved trimmings, fueled kiln firing, finite-sink cooldown, sealed provisions crock, reusable ceramic casting equipment, and recovery/repair | Water-bound drying/shrinkage, firing soak and atmosphere, cracked rejects, passive ambient cooling, carried-item heat injury, fuel exhaust |
-| Copper should lead to more than one metal technology | Native copper, graded ore, selective sulfide processing, iron salvage and copper casting | Hand-saw/chisel investment competes for the same mined and manually recovered native copper as reinforcement and storage | Bronze alloy composition, charcoal smelting, blooms/slag, forging and heat treatment |
+| Copper should lead to more than one metal technology | Native copper, graded ore, selective sulfide processing, iron salvage and copper casting | Hand-saw/chisel investment competes for the same mined and manually recovered native copper as reinforcement and storage; fired ceramics unlock fuel-fired native-copper remelting and casting without electricity | Bronze alloy composition, charcoal smelting, blooms/slag, forging and heat treatment |
 | Industrial machines should free up a field engineer | Finite-power crushing, sorting, saws, lathes, foundry and maintenance | The new hand and portable specialist operations sharpen the meaningful pre-mechanized comparison | Steam generation/pressure, power-routing networks, industrial acquisition, autonomous logistics |
 | Exploration should expose scarce alternatives | Bounded generated opening, copper/ore clues, survey evidence | The clay/flint outcrop points toward a weathered copper deposit that requires stone-tool surveying and extraction rather than a ready metal pickup | Regional rock strata, more-than-opening discovery and unseeded source selection |
 
@@ -84,15 +84,12 @@ copper batch using the ceramic mold: it runs faster than carved stone,
 retains generated heat in a finite sink, and conserves copper mass.
 Molten copper is supplied by a controlled fixture for this comparison,
 so the episode does not prove ordinary electrical-furnace acquisition.
-Ambient cooling, carried-hot-item injury, kiln chemistry and regional
-clay acquisition remain unsupported.
+A separate end-to-end maintained-seed text-play regression now gathers clay, stone and timber, fires and cools two crock bodies and a mold, assembles the drafted copper crucible and refractory vessel, mines 400 g of weathered ore and hand-dresses 26 g native copper. Wood chips fuel the hearth. It melts 20 g into the vessel and casts a cooled ingot, leaving 6 g native copper, without electricity. It verifies exact custody, mass conservation, rejection of wrong gear and oversized batches, molten-pack rejection, and deterministic save/load during both jobs. The vessel cannot be dismantled while molten contents or inbound reservations remain. This proves the maintained opening route, not arbitrary natural-world reachability. Ambient cooling, carried-hot-item injury, kiln chemistry and regional clay acquisition remain unsupported.
 
 ## Highest-value remaining content slices
 
 Complete greenware moisture and drying, firing soak and atmosphere,
 passive ambient cooldown, hot-item injury and readable cracked rejects.
-Then connect the ceramic casting mold to player-acquired molten copper
-in one uninterrupted journey; follow with charcoal, alloys and heat
-treatment under full chemical/thermal custody. Add powered machines only
+Build on the completed primitive pure-copper casting route with charcoal, alloys and heat treatment under full chemical/thermal custody. Drafted crucible heat transfer is an authored abstraction, not an atmosphere, reduction or combustion-chemistry model. Add powered machines only
 where their manual counterparts and energy/logistics costs make
 delegation worth the investment.

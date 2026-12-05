@@ -218,6 +218,7 @@ pub(super) fn storage(
         STORAGE_CARVED_STONE_PROVISIONS_CROCK => crock(&mut m, stone, None),
         STORAGE_COPPER_BANDED_STONE_PROVISIONS_CROCK => crock(&mut m, stone, Some(copper)),
         STORAGE_FIRED_CERAMIC_PROVISIONS_CROCK => crock(&mut m, clay.tint(0.78), None),
+        STORAGE_REFRACTORY_COPPER_VESSEL => crock(&mut m, clay.tint(0.48), None),
         STORAGE_PRIMITIVE_FUELWOOD_RACK => rack(&mut m, wood, end),
         STORAGE_TIMBER_PROVISIONS_CHEST
         | STORAGE_DOUBLE_WALL_TIMBER_PROVISIONS_CHEST

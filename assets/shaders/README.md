@@ -94,7 +94,7 @@ belts and role-specific pouch, collar, rivet and robe trim details reinforce the
 Eighteen handheld equipment definitions have 3D meshes
 using their registered object material slots, including stone, copper-reinforced and iron
 picks, hammers, adzes, shovel, knife, saw, chisel, club, spear and hand cranks. Stationary
-tools lie flat at their nominal cell floor. The remaining 44 built-in equipment definitions
+tools lie flat at their nominal cell floor. The remaining 45 built-in equipment definitions
 use upright or grounded compound models: open molds and vessels, slatted screens,
 framed crushers, timber benches, spoked drives, copper-wound dynamos, saws, drills, lathes,
 grindstones, hammers and furnaces. Equipment geometry uses registered object material slots
@@ -108,8 +108,8 @@ their flame geometry, and smoke drift uses the source-local wind and shelter que
 Only moving model meshes retain CPU vertices for per-frame posing; the same posed vertex buffer
 feeds both shadow and color passes, with conservative swept bounds for culling.
 
-All 12 storage definitions and 17 energy-store definitions have authored models, including
-closed boxes, crocks, open waste bays, fuel racks, drive accumulators, heat sinks, electrical
+All 13 storage definitions and 17 energy-store definitions have authored models, including
+closed boxes, crocks, a refractory molten-metal vessel, open waste bays, fuel racks, drive accumulators, heat sinks, electrical
 buffers and hearths. Finite located fluid stores other than natural springs use an open vessel
 and a water plane derived from the stored fraction. World material models cover every registered
 commodity with form-dependent geometry and authored texture slots or material pigments.

@@ -300,7 +300,7 @@ impl Session {
             "feed-heat" if args.len() == 2 => {
                 thermal::fuel(&self.registries, &mut self.state, args)?
             }
-            "heat" if args.len() == 4 || args.len() == 5 => {
+            "heat" if (4..=7).contains(&args.len()) => {
                 thermal::start(&self.registries, &mut self.state, args)?
             }
             "select" if args.len() == 1 => self.select(args[0])?,

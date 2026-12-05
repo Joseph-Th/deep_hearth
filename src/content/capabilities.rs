@@ -50,6 +50,7 @@ pub(crate) const CAPABILITY_MAGNETIC_SEPARATOR_BATCH: CapabilityId = CapabilityI
 pub(crate) const CAPABILITY_STONE_CHISELING_FLOW: CapabilityId = CapabilityId::new(43);
 pub(crate) const CAPABILITY_KILN_HEATING_POWER: CapabilityId = CapabilityId::new(44);
 pub(crate) const CAPABILITY_KILN_COOLING_POWER: CapabilityId = CapabilityId::new(45);
+pub(crate) const CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER: CapabilityId = CapabilityId::new(46);
 
 fn higher_is_better(
     id: CapabilityId,
@@ -285,6 +286,11 @@ pub(crate) fn build_capability_registry() -> CapabilityRegistry {
         higher_is_better(
             CAPABILITY_KILN_COOLING_POWER,
             "pit-kiln annealing/cooling heat transfer power",
+            CapabilityValueKind::Power,
+        ),
+        higher_is_better(
+            CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER,
+            "drafted crucible heat transfer power",
             CapabilityValueKind::Power,
         ),
     ] {

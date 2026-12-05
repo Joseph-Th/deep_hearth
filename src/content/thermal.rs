@@ -10,8 +10,9 @@ use crate::thermal::{
 };
 
 use super::capabilities::{
-    CAPABILITY_COOLING_POWER, CAPABILITY_HEATING_POWER, CAPABILITY_KILN_COOLING_POWER,
-    CAPABILITY_KILN_HEATING_POWER, CAPABILITY_THERMAL_BATCH, CAPABILITY_THERMAL_MAX_TEMPERATURE,
+    CAPABILITY_COOLING_POWER, CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER, CAPABILITY_HEATING_POWER,
+    CAPABILITY_KILN_COOLING_POWER, CAPABILITY_KILN_HEATING_POWER, CAPABILITY_THERMAL_BATCH,
+    CAPABILITY_THERMAL_MAX_TEMPERATURE,
 };
 use super::materials::{
     FORM_BLOCK, FORM_CHIP, FORM_FIRED_CROCK, FORM_FIRED_INGOT_MOLD, FORM_GREENWARE_CROCK,
@@ -23,8 +24,9 @@ use super::processes::{
     PROCESS_CAST_IRON_INGOT, PROCESS_CAST_LEAD_INGOT, PROCESS_CAST_PURE_COPPER,
     PROCESS_CAST_TIN_INGOT, PROCESS_CAST_ZINC_INGOT, PROCESS_COOL_FIRED_CLAY_CROCK,
     PROCESS_COOL_FIRED_CLAY_INGOT_MOLD, PROCESS_FIRE_CLAY_CROCK, PROCESS_FIRE_CLAY_INGOT_MOLD,
-    PROCESS_HEAT_MATERIAL_BATCH, PROCESS_MELT_PURE_COPPER, PROCESS_MELT_RECYCLED_IRON,
-    PROCESS_MELT_RECYCLED_LEAD, PROCESS_MELT_RECYCLED_TIN, PROCESS_MELT_RECYCLED_ZINC,
+    PROCESS_HEAT_MATERIAL_BATCH, PROCESS_MELT_FUELED_COPPER, PROCESS_MELT_PURE_COPPER,
+    PROCESS_MELT_RECYCLED_IRON, PROCESS_MELT_RECYCLED_LEAD, PROCESS_MELT_RECYCLED_TIN,
+    PROCESS_MELT_RECYCLED_ZINC,
 };
 
 pub(crate) fn build_thermal_registry() -> ThermalRegistry {
@@ -36,6 +38,15 @@ pub(crate) fn build_thermal_registry() -> ThermalRegistry {
             EnergyCarrier::Electrical,
             10,
         )
+    };
+    let copper_solid_forms = || {
+        vec![
+            FORM_INGOT,
+            FORM_CHIP,
+            FORM_REINFORCEMENT,
+            FORM_NATIVE_METAL,
+            FORM_SCRAP,
+        ]
     };
     let casting_profile = || {
         PhaseChangeProcessProfile::new(
@@ -94,13 +105,20 @@ pub(crate) fn build_thermal_registry() -> ThermalRegistry {
                     10,
                 ),
                 MATERIAL_COPPER,
-                vec![
-                    FORM_INGOT,
-                    FORM_CHIP,
-                    FORM_REINFORCEMENT,
-                    FORM_NATIVE_METAL,
-                    FORM_SCRAP,
-                ],
+                copper_solid_forms(),
+                FORM_MOLTEN,
+            ),
+            MeltingProcessDefinition::new(
+                PROCESS_MELT_FUELED_COPPER,
+                PhaseChangeProcessProfile::new(
+                    CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER,
+                    CAPABILITY_THERMAL_MAX_TEMPERATURE,
+                    CAPABILITY_THERMAL_BATCH,
+                    EnergyCarrier::Thermal,
+                    20,
+                ),
+                MATERIAL_COPPER,
+                copper_solid_forms(),
                 FORM_MOLTEN,
             ),
             MeltingProcessDefinition::new(

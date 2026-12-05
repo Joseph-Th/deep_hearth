@@ -97,6 +97,277 @@ fn stack_index(session: &Session, key: CommodityKey) -> usize {
         + 1
 }
 
+fn finish_primitive_work(session: &mut Session) -> String {
+    let mut report = String::new();
+    for _ in 0..200 {
+        if session.state.player_work().active().is_none()
+            && session.state.production().jobs().next().is_none()
+        {
+            return report;
+        }
+        report.push_str(&session.command("wait finish").unwrap().0);
+    }
+    panic!("primitive workshop work did not finish: {report}");
+}
+
+fn primitive_command(session: &mut Session, command: &str) -> String {
+    session
+        .command(command)
+        .unwrap_or_else(|error| panic!("{command}: {error}"))
+        .0
+}
+
+#[test]
+fn primitive_foundry_from_gathered_clay_wood_stone_and_mined_copper() {
+    use deep_hearth::content::{
+        FORM_CHIP, FORM_CRUSHED, FORM_FIRED_INGOT_MOLD, FORM_GREENWARE_INGOT_MOLD, FORM_INGOT,
+        FORM_MOLTEN, FORM_NATIVE_METAL, FORM_ORE, MATERIAL_COPPER,
+    };
+    use deep_hearth::matter::calculate_matter_accounting;
+
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "e 20",
+        "wait 10",
+        "e 20",
+        "wait 10",
+        "e 20",
+        "wait 10",
+        "gather 1 5000",
+        "gather 1 3800",
+        "w 20",
+        "wait 10",
+        "s 20",
+        "wait 10",
+        "gather 1 4000",
+        "w 20",
+        "wait 10",
+        "s 20",
+        "wait 10",
+        "gather 1 5000",
+        "gather 1 1500",
+        "craft 101 2",
+        "craft 105",
+        "craft 61 3",
+        "craft 14",
+        "craft 7 2",
+        "craft 8 2",
+        "assemble 21",
+        "take 1",
+        "assemble 6",
+        "take 1",
+        "assemble 61",
+        "build-heat 16",
+        "build-heat 17",
+    ] {
+        primitive_command(&mut session, command);
+        finish_primitive_work(&mut session);
+    }
+
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let chips = CommodityKey::new(MATERIAL_WOOD, FORM_CHIP);
+    let fuel = format!("feed-heat 1 {}", stack_index(&session, chips));
+    primitive_command(&mut session, &fuel);
+    let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
+    let fired = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
+    let green_mold = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_INGOT_MOLD);
+    let fired_mold = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_INGOT_MOLD);
+    let firing = format!("heat 102 {} 1 1 1600", stack_index(&session, green));
+    primitive_command(&mut session, &firing);
+    finish_primitive_work(&mut session);
+    let hot = snapshot(&session);
+    assert!(session.command("assemble 63").is_err());
+    assert_eq!(snapshot(&session), hot);
+    let cooling = format!("heat 104 {} 1 2", stack_index(&session, fired));
+    primitive_command(&mut session, &cooling);
+    finish_primitive_work(&mut session);
+    primitive_command(&mut session, "assemble 63");
+    let fuel = format!("feed-heat 1 {}", stack_index(&session, chips));
+    primitive_command(&mut session, &fuel);
+    let firing = format!("heat 102 {} 1 1", stack_index(&session, green));
+    primitive_command(&mut session, &firing);
+    finish_primitive_work(&mut session);
+    let cooling = format!("heat 104 {} 1 2", stack_index(&session, fired));
+    primitive_command(&mut session, &cooling);
+    finish_primitive_work(&mut session);
+    primitive_command(&mut session, "place-store 13");
+
+    let firing = format!("heat 106 {} 1 1", stack_index(&session, green_mold));
+    primitive_command(&mut session, &firing);
+    finish_primitive_work(&mut session);
+    let cooling = format!("heat 107 {} 1 2", stack_index(&session, fired_mold));
+    primitive_command(&mut session, &cooling);
+    finish_primitive_work(&mut session);
+    primitive_command(&mut session, "assemble 62");
+
+    primitive_command(&mut session, "prospect copper 2 with 1");
+    finish_primitive_work(&mut session);
+    for _ in 0..2 {
+        primitive_command(&mut session, "mine copper 200 with 2");
+        finish_primitive_work(&mut session);
+    }
+    let ore = CommodityKey::new(MATERIAL_COPPER, FORM_ORE);
+    let crushed = CommodityKey::new(MATERIAL_COPPER, FORM_CRUSHED);
+    let native = CommodityKey::new(MATERIAL_COPPER, FORM_NATIVE_METAL);
+    let molten = CommodityKey::new(MATERIAL_COPPER, FORM_MOLTEN);
+    let ingot = CommodityKey::new(MATERIAL_COPPER, FORM_INGOT);
+    for _ in 0..4 {
+        let break_ore = format!("dress 15 {} 100", stack_index(&session, ore));
+        primitive_command(&mut session, &break_ore);
+        finish_primitive_work(&mut session);
+        let sort = format!("dress 13 {} 100", stack_index(&session, crushed));
+        primitive_command(&mut session, &sort);
+        finish_primitive_work(&mut session);
+    }
+    let fuel = format!("feed-heat 1 {}", stack_index(&session, chips));
+    primitive_command(&mut session, &fuel);
+    let index = stack_index(&session, native);
+    let before = snapshot(&session);
+    for bad in [
+        "build-heat 0".to_owned(),
+        format!("heat 111 {index} 2 1 20"),
+        format!("heat 111 {index} 1 1 20 to 1"),
+        format!("heat 2 {index} 2 1 20 to 1"),
+        format!("heat 111 {index} 2 2 20 to 1"),
+        format!("heat 111 {index} 2 1 26 to 1"),
+        format!("heat 111 {index} 2 1 20 to 2"),
+    ] {
+        assert!(session.command(&bad).is_err(), "{bad}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let melting = format!("heat 111 {index} 2 1 20 to 1");
+    let catalog = primitive_command(&mut session, "thermal");
+    assert!(catalog.contains(&format!("{melting} | ready")), "{catalog}");
+    primitive_command(&mut session, &melting);
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    let vessel = inv.local_containers()[0].stockpile();
+    let pack = inv.carried().stockpile();
+    assert_eq!(
+        inv.local_containers()[0].reserved_inbound(),
+        Mass::from_milligrams(20_000)
+    );
+    let pending = snapshot(&session);
+    assert!(
+        deep_hearth::inventory::validate_start_storage_enclosure_dismantling(
+            &session.registries,
+            &session.state,
+            vessel,
+            pack,
+        )
+        .is_err()
+    );
+    assert_eq!(snapshot(&session), pending);
+    let saved = snapshot(&session);
+    let mut restored = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(
+        finish_primitive_work(&mut session),
+        finish_primitive_work(&mut restored)
+    );
+    assert_eq!(snapshot(&session), snapshot(&restored));
+
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    let liquid = &inv.local_containers()[0].stacks()[0];
+    assert_eq!(liquid.commodity(), molten);
+    assert!(
+        inv.carried()
+            .stacks()
+            .iter()
+            .all(|stack| stack.commodity() != molten)
+    );
+    let full = snapshot(&session);
+    assert!(session.command("withdraw 1 1").is_err());
+    assert!(
+        deep_hearth::inventory::validate_start_storage_enclosure_dismantling(
+            &session.registries,
+            &session.state,
+            vessel,
+            pack,
+        )
+        .is_err()
+    );
+    assert_eq!(snapshot(&session), full);
+    assert_eq!(liquid.mass(), Mass::from_milligrams(20_000));
+    assert_eq!(
+        liquid.temperature(),
+        Temperature::from_millikelvin(1_357_770)
+    );
+    let casting = "heat 3 1:1 3 2 20";
+    let catalog = primitive_command(&mut session, "thermal");
+    assert!(catalog.contains("heat 3 1:1 3 2 | ready"), "{catalog}");
+    primitive_command(&mut session, casting);
+    let saved = snapshot(&session);
+    let mut restored = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(
+        finish_primitive_work(&mut session),
+        finish_primitive_work(&mut restored)
+    );
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    let cast = &inv.carried().stacks()[stack_index(&session, ingot) - 1];
+    assert_eq!(cast.mass(), Mass::from_milligrams(20_000));
+    assert_eq!(cast.temperature(), Temperature::from_millikelvin(293_150));
+    assert_eq!(
+        inv.carried().stacks()[stack_index(&session, native) - 1].mass(),
+        Mass::from_milligrams(6_000)
+    );
+    assert!(inv.local_containers()[0].stacks().is_empty());
+    primitive_command(&mut session, "craft 55");
+    finish_primitive_work(&mut session);
+    let reinforcement =
+        CommodityKey::new(MATERIAL_COPPER, deep_hearth::content::FORM_REINFORCEMENT);
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(
+        inv.carried().stacks()[stack_index(&session, reinforcement) - 1].mass(),
+        Mass::from_milligrams(20_000)
+    );
+    let _ = deep_hearth::inventory::validate_start_storage_enclosure_dismantling(
+        &session.registries,
+        &session.state,
+        vessel,
+        pack,
+    )
+    .unwrap()
+    .commit(&mut session.state)
+    .unwrap();
+    finish_primitive_work(&mut session);
+    assert!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(vessel)
+            .unwrap()
+            .enclosure()
+            .is_none()
+    );
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(
+        inv.carried().stacks()[stack_index(&session, fired) - 1].mass(),
+        Mass::from_milligrams(1_600_000)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
+        Ok(())
+    );
+}
+
 fn fueled_workshop() -> Session {
     let mut session = workshop();
     let fuel = format!(
