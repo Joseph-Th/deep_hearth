@@ -84,7 +84,7 @@ Use the [`README.md`](README.md) task map to resolve `authority / owner / stage 
 
 ## Guardrails
 
-- **Build location (hard):** Verify both Cargo paths use `H:/ManagedDevCache/entries/deep_hearth/cargo-target` on this host. Never override or fall back. Follow [build cache](TESTING.md#build-cache).
+- **Build location (hard):** Verify both Cargo paths use `H:/ManagedDevCache/entries/deep_hearth/cargo-target` on this host. Never override paths, flags or maintained profiles, or fall back. Follow [build cache](TESTING.md#build-cache).
 
 - Change consequential behavior only through its authoritative subsystem and canonical operation. Tests, harnesses, and tools reuse production paths.
 - Preserve deterministic continuation, strict trusted-load validation, checked physical arithmetic, typed ownership, and exact represented matter, fluid, and energy accounting.

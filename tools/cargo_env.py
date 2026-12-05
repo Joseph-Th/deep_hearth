@@ -68,10 +68,15 @@ def local_cargo_environment(
         "RUSTFLAGS",
         "CARGO_ENCODED_RUSTFLAGS",
         "CARGO_INCREMENTAL",
+        "CARGO_BUILD_INCREMENTAL",
+        "CARGO_BUILD_RUSTFLAGS",
+        "CARGO_BUILD_TARGET",
         "CARGO_BUILD_JOBS",
     ):
         environment.pop(key, None)
     for key in tuple(environment):
-        if key.startswith(("CARGO_PROFILE_TEST_", "CARGO_PROFILE_UNIT_TEST_")):
+        if key.startswith("CARGO_PROFILE_") or (
+            key.startswith("CARGO_TARGET_") and key.endswith("_RUSTFLAGS")
+        ):
             environment.pop(key)
     return environment
