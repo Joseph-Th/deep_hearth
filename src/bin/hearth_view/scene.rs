@@ -114,11 +114,11 @@ impl Scene {
             })
             .collect();
         let mesher = SectionMesher::new(&self.registries, &self.textures);
-        let world = self.state.world();
+        let state = &self.state;
         let origin = self.origin;
         let tick = self.tick;
         self.terrain = parallel_map(&jobs, |&(chunk, y)| {
-            let mesh = mesher.mesh_landscape_section(world, chunk, y, origin, tick);
+            let mesh = mesher.mesh_landscape_section(state, chunk, y, origin, tick);
             let (min, max) = mesh_bounds(&mesh)?;
             Some(Placed { min, max, mesh })
         });

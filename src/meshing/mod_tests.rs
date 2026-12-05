@@ -261,7 +261,7 @@ fn landscape_cover_is_deterministic_bounded_and_preserves_the_base_mesh() {
     for chunk in neighborhood() {
         for y in section_ys(&state, chunk) {
             let bare = mesher.mesh_section(state.world(), chunk, y, origin);
-            let decorated = mesher.mesh_landscape_section(state.world(), chunk, y, origin, tick);
+            let decorated = mesher.mesh_landscape_section(&state, chunk, y, origin, tick);
             let opaque = decorated.opaque();
             let original = bare.opaque().vertices().len();
             assert_eq!(&opaque.vertices()[..original], bare.opaque().vertices());
@@ -277,13 +277,21 @@ fn landscape_cover_is_deterministic_bounded_and_preserves_the_base_mesh() {
             details += detail.len();
             assert_eq!(
                 decorated,
-                mesher.mesh_landscape_section(state.world(), chunk, y, origin, tick)
+                mesher.mesh_landscape_section(&state, chunk, y, origin, tick)
+            );
+            let cosmetic = ground::mesh_cover(&bare, origin, Season::Summer);
+            assert_eq!(&detail[..cosmetic.vertices().len()], cosmetic.vertices());
+            assert!(
+                cosmetic
+                    .vertices()
+                    .iter()
+                    .all(|v| (0.72..=1.0001).contains(&v.light()[0]))
             );
             for vertex in detail {
                 assert_eq!(vertex.texture_key(), u32::MAX);
                 assert_eq!(vertex.secondary_texture_key(), u32::MAX);
                 assert!(vertex.position().into_iter().all(f32::is_finite));
-                assert!((0.72..=1.0001).contains(&vertex.light()[0]));
+                assert!((0.0..=1.0001).contains(&vertex.light()[0]));
                 let min = [
                     chunk.x() * SECTION_SIDE as i64,
                     y * SECTION_SIDE as i64,
@@ -305,6 +313,112 @@ fn landscape_cover_is_deterministic_bounded_and_preserves_the_base_mesh() {
         }
     }
     assert!(details > 0, "natural ground must contain cosmetic cover");
+}
+
+#[test]
+fn forage_geometry_tracks_seeded_crops_and_senescence() {
+    use crate::content::{
+        MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
+    };
+    use crate::surface::SurfaceResourceKind;
+    use crate::world::{HabitatKind, apply_natural_forage_cycle, generate_natural_world_start};
+
+    let registries = build_registries();
+    let textures = bake(&registries);
+    let mesher = SectionMesher::new(&registries, &textures);
+    let seed = WorldGenerationSeed::new(1);
+    let mut seen = [false; 4];
+    for habitat in [HabitatKind::DampGrove, HabitatKind::DryScrub] {
+        let (mut state, origin) =
+            generate_natural_world_start(&registries, seed, Some(habitat)).unwrap();
+        let center = ChunkCoord::containing(origin);
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                let chunk = ChunkCoord::new(center.x() + dx, center.z() + dz);
+                if state.world().get_chunk(chunk).is_none() {
+                    validate_generate_natural_chunk(
+                        &registries,
+                        &mut state,
+                        seed,
+                        chunk,
+                        BLOCK_STATE_STONE,
+                    )
+                    .unwrap()
+                    .commit(&mut state)
+                    .unwrap();
+                }
+            }
+        }
+        let sites: Vec<_> = state
+            .surface()
+            .resources()
+            .filter(|r| r.kind() == SurfaceResourceKind::Opportunity)
+            .filter_map(|r| {
+                let kind = match r.commodity().material() {
+                    MATERIAL_BERRIES => 0,
+                    MATERIAL_WILD_NUTS => 1,
+                    MATERIAL_WILD_TUBERS => 2,
+                    MATERIAL_EDIBLE_FUNGI => 3,
+                    _ => return None,
+                };
+                Some((kind, r.position()))
+            })
+            .collect();
+        let pigments = [
+            [0.48, 0.035, 0.065],
+            [0.37, 0.20, 0.055],
+            [0.15, 0.31, 0.075],
+            [0.42, 0.24, 0.105],
+        ];
+        let mesh_at = |state: &AppState, site: VoxelCoord| {
+            let chunk = ChunkCoord::containing(site);
+            let y = (site.y() - 1).div_euclid(SECTION_SIDE as i64);
+            let bare = mesher.mesh_section(state.world(), chunk, y, site);
+            forage::mesh_forage(&bare, state, chunk, site)
+        };
+        let has_pigment = |mesh: &SurfaceMesh, kind: usize| {
+            mesh.vertices().iter().any(|v| {
+                v.tint()[..3] == pigments[kind]
+                    && v.position().iter().all(|p| (-0.6..=1.6).contains(p))
+            })
+        };
+        for &(kind, site) in &sites {
+            let before = mesh_at(&state, site);
+            assert!(has_pigment(&before, kind), "missing forage at {site:?}");
+            assert_eq!(before, mesh_at(&state, site));
+            if !seen[kind] {
+                eprintln!(
+                    "forage kind {kind}, habitat {habitat:?}, camera relative offset ({}, {}, {})",
+                    site.x() - origin.x(),
+                    site.y() - origin.y(),
+                    site.z() - origin.z()
+                );
+            }
+            seen[kind] = true;
+        }
+        apply_natural_forage_cycle(&registries, &mut state, SimulationTick::new(48_000)).unwrap();
+        for (kind, site) in sites {
+            let after = mesh_at(&state, site);
+            assert_eq!(
+                has_pigment(&after, kind),
+                kind == 2,
+                "crop lifecycle at {site:?}"
+            );
+            if kind < 2 {
+                assert!(
+                    after
+                        .vertices()
+                        .iter()
+                        .any(|v| v.position().iter().all(|p| (-0.6..=1.6).contains(p))),
+                    "dormant shrub must keep visible leaves"
+                );
+            }
+        }
+    }
+    assert!(
+        seen.into_iter().all(|value| value),
+        "seeded habitats should exercise all four food appearances"
+    );
 }
 
 fn bake(registries: &Registries) -> BakedTextureArray {

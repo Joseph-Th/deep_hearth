@@ -77,7 +77,7 @@ pub(in crate::content::textures) fn foliage_pattern() -> TexturePattern {
         }
         let x = ix as f32 / TEXTURE_SIDE as f32;
         let y = iy as f32 / TEXTURE_SIDE as f32;
-        let fine = hash_2d(0x9a4c_1e83, index % TEXTURE_SIDE, index / TEXTURE_SIDE);
+        let fine = hash_2d(0x9a4c_1e83, ix / 2, iy / 2);
         let mut shade = 0;
         for (cx, cy, angle, length, width) in LEAVES {
             let (sin, cos) = angle.sin_cos();
@@ -86,7 +86,7 @@ pub(in crate::content::textures) fn foliage_pattern() -> TexturePattern {
             let along = (dx * sin - dy * cos) / length;
             let across = (dx * cos + dy * sin) / width;
             // Elliptical lens with narrower tips and a subtle central vein.
-            let shape = along.abs().powf(1.35) + across * across;
+            let shape = along.abs().powf(1.12) + across.abs().powf(1.6);
             if shape < 1.0 {
                 let leaf = 9 + i32::from(across < -0.16) + i32::from(across.abs() < 0.12)
                     - i32::from(shape > 0.76) * 2
@@ -116,7 +116,7 @@ pub(in crate::content::textures) fn needle_pattern() -> TexturePattern {
         }
         let x = ix as f32 / TEXTURE_SIDE as f32;
         let y = iy as f32 / TEXTURE_SIDE as f32;
-        let fine = hash_2d(0x43ca_8f12, ix, iy);
+        let fine = hash_2d(0x43ca_8f12, ix / 2, iy / 2);
         let mut shade = 0;
         for i in 0..11 {
             let base_y = 0.23 + i as f32 * 0.062;
@@ -128,7 +128,7 @@ pub(in crate::content::textures) fn needle_pattern() -> TexturePattern {
                 let t = (offset[0] * direction[0] + offset[1] * direction[1])
                     / (direction[0] * direction[0] + direction[1] * direction[1]);
                 let distance = (offset[0] - direction[0] * t).hypot(offset[1] - direction[1] * t);
-                if (0.0..=1.0).contains(&t) && distance < 0.025 - t * 0.012 {
+                if (0.0..=1.0).contains(&t) && distance < 0.031 - t * 0.018 {
                     shade = shade.max(5 + (i % 4) as u8 + (fine % 4) as u8 + u8::from(t > 0.6));
                 }
             }

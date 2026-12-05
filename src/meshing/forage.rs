@@ -1,0 +1,329 @@
+//! Derived, ground-anchored representations of finite wild foods.
+//! No marker is invented by the renderer: surface custody determines presence.
+
+use std::collections::BTreeMap;
+use std::f32::consts::TAU;
+
+use crate::content::{
+    MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
+};
+use crate::core::state::AppState;
+use crate::spatial::VoxelCoord;
+use crate::surface::{SurfaceResourceKind, SurfaceResourceLifecycle, SurfaceResourceRecord};
+use crate::world::ChunkCoord;
+
+use super::vertex::{SectionMesh, SurfaceMesh, SurfaceVertex};
+
+type Point = [f32; 3];
+
+#[derive(Clone, Copy)]
+enum Plant {
+    Shrub { fruit: Option<Point>, nut: bool },
+    Tuber,
+    Fungi,
+}
+
+fn appearance(resource: &SurfaceResourceRecord) -> Option<Plant> {
+    if resource.kind() != SurfaceResourceKind::Opportunity {
+        return None;
+    }
+    let available = resource.lifecycle() == SurfaceResourceLifecycle::Available;
+    let living = resource.rooted_biomass_occupies_site();
+    match resource.commodity().material() {
+        MATERIAL_BERRIES if living => Some(Plant::Shrub {
+            fruit: available.then_some([0.48, 0.035, 0.065]),
+            nut: false,
+        }),
+        MATERIAL_WILD_NUTS if living => Some(Plant::Shrub {
+            fruit: available.then_some([0.37, 0.20, 0.055]),
+            nut: true,
+        }),
+        MATERIAL_WILD_TUBERS if available => Some(Plant::Tuber),
+        MATERIAL_EDIBLE_FUNGI if available => Some(Plant::Fungi),
+        _ => None,
+    }
+}
+
+pub(super) fn mesh_forage(
+    terrain: &SectionMesh,
+    state: &AppState,
+    chunk: ChunkCoord,
+    origin: VoxelCoord,
+) -> SurfaceMesh {
+    let sites: BTreeMap<_, _> = state
+        .surface()
+        .available_resources_in_chunk(chunk)
+        .chain(state.surface().perennial_resources_in_chunk(chunk))
+        .filter_map(|resource| {
+            let p = resource.position();
+            appearance(resource).map(|plant| {
+                (
+                    [i128::from(p.x()), i128::from(p.y()), i128::from(p.z())],
+                    plant,
+                )
+            })
+        })
+        .collect();
+    let mut mesh = SurfaceMesh::default();
+    if sites.is_empty() {
+        return mesh;
+    }
+    for (cell, face) in super::ground::upward_patches(terrain, origin) {
+        if let Some(&plant) = sites.get(&cell) {
+            let center = face[8];
+            let root = center.position();
+            let light = center.light()[0];
+            let angle = (cell[0]
+                .wrapping_mul(73)
+                .wrapping_add(cell[2].wrapping_mul(151))
+                .rem_euclid(360) as f32)
+                .to_radians();
+            emit_plant(&mut mesh, plant, root, light, angle, face);
+        }
+    }
+    mesh
+}
+
+fn offset(p: Point, x: f32, y: f32, z: f32) -> Point {
+    [p[0] + x, p[1] + y, p[2] + z]
+}
+
+fn shade(color: Point, factor: f32) -> Point {
+    color.map(|c| c * factor)
+}
+
+fn leaf(
+    mesh: &mut SurfaceMesh,
+    root: Point,
+    angle: f32,
+    reach: f32,
+    rise: f32,
+    width: f32,
+    color: Point,
+    light: f32,
+) {
+    let (s, c) = angle.sin_cos();
+    let tip = offset(root, c * reach, rise, s * reach);
+    let at = |t: f32, lateral: f32, crease: f32| {
+        offset(
+            root,
+            c * reach * t - s * lateral,
+            rise * t + crease,
+            s * reach * t + c * lateral,
+        )
+    };
+    let n = [-c * 0.3, 0.95, -s * 0.3];
+    let v = |p, k| SurfaceVertex::colored(p, n, shade(color, k), light);
+    let base = v(root, 0.70);
+    let near_l = v(at(0.27, width * 0.65, 0.0), 1.0);
+    let far_l = v(at(0.67, width, 0.015), 1.05);
+    let ridge = v(at(0.53, 0.0, 0.045), 1.22);
+    let far_r = v(at(0.67, -width, 0.015), 0.82);
+    let near_r = v(at(0.27, -width * 0.65, 0.0), 0.80);
+    mesh.push_double_quad([base, near_l, far_l, ridge]);
+    mesh.push_double_quad([ridge, far_l, v(tip, 1.08), far_r]);
+    mesh.push_double_quad([base, ridge, far_r, near_r]);
+}
+
+/// A tapered hexagonal stem. The short wood and mushroom stems share this solid shape.
+fn stem(
+    mesh: &mut SurfaceMesh,
+    base: Point,
+    tip: Point,
+    r0: f32,
+    r1: f32,
+    color: Point,
+    light: f32,
+) {
+    let ring = |center, radius, i| {
+        let a = i as f32 * TAU / 6.0;
+        offset(center, radius * a.cos(), 0.0, radius * a.sin())
+    };
+    for i in 0..6 {
+        let j = (i + 1) % 6;
+        let a = (i as f32 + 0.5) * TAU / 6.0;
+        let n = [a.cos(), 0.0, a.sin()];
+        let v = |p| SurfaceVertex::colored(p, n, color, light);
+        mesh.push_quad(
+            [
+                v(ring(base, r0, i)),
+                v(ring(tip, r1, i)),
+                v(ring(tip, r1, j)),
+                v(ring(base, r0, j)),
+            ],
+            false,
+        );
+    }
+}
+
+/// A shallow domed cap with an ivory underside and a broad upper shoulder.
+fn mushroom(mesh: &mut SurfaceMesh, base: Point, radius: f32, light: f32) {
+    let cap = offset(base, 0.0, radius * 1.15, 0.0);
+    let stem_color = [0.66, 0.55, 0.35];
+    stem(
+        mesh,
+        offset(base, 0.0, -0.025, 0.0),
+        cap,
+        radius * 0.22,
+        radius * 0.17,
+        stem_color,
+        light,
+    );
+    let ring = |i: usize, r: f32, y: f32| {
+        let a = i as f32 * TAU / 8.0;
+        offset(cap, r * a.cos(), y, r * a.sin())
+    };
+    for i in 0..8 {
+        let j = (i + 1) % 8;
+        let a = (i as f32 + 0.5) * TAU / 8.0;
+        let n = [a.cos() * 0.58, 0.82, a.sin() * 0.58];
+        let v = |p| SurfaceVertex::colored(p, n, [0.42, 0.24, 0.105], light);
+        let upper = |p| SurfaceVertex::colored(p, [0.0, 1.0, 0.0], [0.49, 0.31, 0.15], light);
+        let underside = |p| SurfaceVertex::colored(p, [0.0, -1.0, 0.0], stem_color, light);
+        let a0 = ring(i, radius, 0.0);
+        let b0 = ring(j, radius, 0.0);
+        let a1 = ring(i, radius * 0.65, radius * 0.32);
+        let b1 = ring(j, radius * 0.65, radius * 0.32);
+        mesh.push_quad([v(b0), v(a0), v(a1), v(b1)], false);
+        mesh.push_triangle([
+            upper(b1),
+            upper(a1),
+            upper(offset(cap, 0.0, radius * 0.39, 0.0)),
+        ]);
+        mesh.push_triangle([underside(a0), underside(b0), underside(cap)]);
+    }
+}
+
+/// A faceted rounded mass with a broad ring for berries and nuts.
+fn lobe(
+    mesh: &mut SurfaceMesh,
+    center: Point,
+    radius: f32,
+    top: f32,
+    bottom: f32,
+    color: Point,
+    light: f32,
+) {
+    let ring: [Point; 6] = std::array::from_fn(|i| {
+        let a = i as f32 * TAU / 6.0;
+        offset(center, radius * a.cos(), 0.0, radius * a.sin())
+    });
+    let upper = offset(center, 0.0, top, 0.0);
+    let lower = offset(center, 0.0, -bottom, 0.0);
+    for i in 0..6 {
+        let j = (i + 1) % 6;
+        let a = (i as f32 + 0.5) * TAU / 6.0;
+        let n = [a.cos() * 0.65, 0.76, a.sin() * 0.65];
+        let low_n = [a.cos() * 0.65, -0.76, a.sin() * 0.65];
+        let v = |p| SurfaceVertex::colored(p, n, color, light);
+        let low = |p| SurfaceVertex::colored(p, low_n, shade(color, 0.62), light);
+        mesh.push_triangle([v(ring[j]), v(ring[i]), v(upper)]);
+        mesh.push_triangle([low(ring[i]), low(ring[j]), low(lower)]);
+    }
+}
+
+fn emit_plant(
+    mesh: &mut SurfaceMesh,
+    plant: Plant,
+    root: Point,
+    light: f32,
+    angle: f32,
+    face: &[SurfaceVertex],
+) {
+    match plant {
+        Plant::Shrub { fruit, nut } => shrub(mesh, root, light, angle, fruit, nut),
+        Plant::Tuber => {
+            stem(
+                mesh,
+                root,
+                offset(root, 0.0, 0.14, 0.0),
+                0.025,
+                0.015,
+                [0.25, 0.095, 0.075],
+                light,
+            );
+            for i in 0..7 {
+                let a = angle + i as f32 * 2.399_963;
+                let crown = offset(root, 0.0, 0.075 + (i % 3) as f32 * 0.025, 0.0);
+                leaf(
+                    mesh,
+                    crown,
+                    a,
+                    0.33 + (i % 3) as f32 * 0.035,
+                    0.09 + (i % 2) as f32 * 0.04,
+                    0.11,
+                    [0.15, 0.31, 0.075],
+                    light,
+                );
+            }
+        }
+        Plant::Fungi => {
+            for (i, size) in [0.15, 0.11, 0.08].into_iter().enumerate() {
+                // Each stem stands on a triangle between the patch center and edge.
+                let edge = face[4 + i].position();
+                let base = std::array::from_fn(|axis| root[axis] * 0.62 + edge[axis] * 0.38);
+                mushroom(mesh, base, size, light);
+            }
+        }
+    }
+}
+
+fn shrub(
+    mesh: &mut SurfaceMesh,
+    root: Point,
+    light: f32,
+    angle: f32,
+    fruit: Option<Point>,
+    nut: bool,
+) {
+    let color = if nut {
+        [0.19, 0.29, 0.075]
+    } else {
+        [0.07, 0.25, 0.11]
+    };
+    for i in 0..7 {
+        let a = angle + i as f32 * 2.399_963;
+        let (s, c) = a.sin_cos();
+        let h = 0.26 + (i % 4) as f32 * 0.085;
+        let reach = 0.12 + (i % 3) as f32 * 0.045;
+        let branch = offset(root, c * reach, h, s * reach);
+        stem(
+            mesh,
+            offset(root, 0.0, -0.04, 0.0),
+            branch,
+            0.024,
+            0.012,
+            [0.20, 0.13, 0.06],
+            light,
+        );
+        for j in 0..3 {
+            let side = (j as f32 - 1.0) * 0.88;
+            leaf(
+                mesh,
+                branch,
+                a + side,
+                0.21 + (j % 2) as f32 * 0.055,
+                0.08 + (j % 2) as f32 * 0.07,
+                if nut { 0.08 } else { 0.075 },
+                color,
+                light,
+            );
+        }
+        if let Some(pigment) = fruit {
+            let r = if nut { 0.048 } else { 0.043 };
+            let p = offset(branch, c * 0.14, 0.10 + (i % 2) as f32 * 0.04, s * 0.14);
+            lobe(mesh, p, r, r * 1.2, r, pigment, light);
+            if !nut {
+                lobe(
+                    mesh,
+                    offset(p, -s * r * 1.5, -r * 0.7, c * r * 1.5),
+                    r * 0.86,
+                    r,
+                    r * 0.85,
+                    pigment,
+                    light,
+                );
+            }
+        }
+    }
+}

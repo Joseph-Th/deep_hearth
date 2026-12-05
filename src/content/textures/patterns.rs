@@ -66,5 +66,5 @@ pub(super) use natural::{foliage_pattern, host_rock_pattern, needle_pattern, soi
 pub(super) use ore::ore_pattern;
 pub(super) use panel::panel_pattern;
 pub(super) use processed::{aggregate_pattern, molten_pattern, slag_pattern};
-pub(super) use wood::{wood_end_pattern, wood_side_pattern};
+pub(super) use wood::{birch_bark_pattern, wood_end_pattern, wood_side_pattern};
 pub(super) use workshop::{refractory_pattern, screen_pattern, working_metal_pattern};

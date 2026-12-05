@@ -251,7 +251,7 @@ fn edge_sample(a: SurfaceSample, b: SurfaceSample) -> SurfaceSample {
             .sum::<f64>();
         for i in 0..3 {
             let soil = f64::from((a.uv[0] + b.uv[0]) * 0.5);
-            let curvature = 0.035 + 0.090 * soil;
+            let curvature = 0.020 + 0.075 * soil;
             mid.position[i] +=
                 ((db * f64::from(nb[i]) - da * f64::from(na[i])) * curvature).clamp(-0.10, 0.10);
         }
@@ -259,7 +259,7 @@ fn edge_sample(a: SurfaceSample, b: SurfaceSample) -> SurfaceSample {
     mid
 }
 
-/// Smooth shared corners while retaining a small amount of stone faceting.
+/// Smooth shared soil corners while retaining broad readable stone planes.
 fn mixed_normal(face: [f32; 3], hint: Option<[f32; 3]>, soil: f32) -> [f32; 3] {
     let Some(hint) = hint else {
         return face;
@@ -267,8 +267,8 @@ fn mixed_normal(face: [f32; 3], hint: Option<[f32; 3]>, soil: f32) -> [f32; 3] {
     if face.iter().zip(hint).map(|(a, b)| a * b).sum::<f32>() <= 0.0 {
         return face;
     }
-    // Bedrock retains a little of the actual plane, while earth stays smooth.
-    let faceting = (1.0 - soil) * 0.24;
+    // Broad mineral planes contrast with the softer soil transitions.
+    let faceting = (1.0 - soil) * 0.48;
     let normal: [f32; 3] = std::array::from_fn(|i| hint[i] * (1.0 - faceting) + face[i] * faceting);
     let length = normal.iter().map(|v| v * v).sum::<f32>().sqrt();
     normal.map(|v| v / length)

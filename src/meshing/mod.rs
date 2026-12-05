@@ -7,6 +7,7 @@
 //! greedily. Trees use tapered branches and rotated leaf sprays. Every surface carries ambient
 //! occlusion plus a bounded presentation skylight sample.
 
+mod forage;
 mod ground;
 mod quad;
 mod section;
@@ -15,6 +16,7 @@ mod trees;
 mod vertex;
 mod volume;
 
+use crate::core::state::AppState;
 use crate::core::time::{CalendarDefinition, SimulationTick};
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
@@ -82,6 +84,7 @@ pub struct SectionMesher<'a> {
     trunk: Option<BakedBlockAppearance>,
     foliage: Option<BakedBlockAppearance>,
     needles: Option<u32>,
+    birch_bark: Option<u32>,
 }
 
 impl<'a> SectionMesher<'a> {
@@ -92,6 +95,9 @@ impl<'a> SectionMesher<'a> {
             calendar: registries.core().calendar(),
             trunk: textures.get_block(crate::content::BLOCK_TREE_TRUNK),
             foliage: textures.get_block(crate::content::BLOCK_FOLIAGE),
+            birch_bark: textures
+                .get_descriptor(crate::content::TEXTURE_BIRCH_BARK)
+                .map(|desc| desc.gpu_key()),
             needles: textures
                 .get_descriptor(crate::content::TEXTURE_NEEDLES)
                 .map(|desc| desc.gpu_key()),
@@ -111,20 +117,22 @@ impl<'a> SectionMesher<'a> {
         section::mesh_section(&self.looks, world, chunk, section_y, origin)
     }
 
-    /// Terrain with deterministic seasonal ground detail, generated from its actual
-    /// surface triangles. The bare section mesh remains available for geometry queries.
+    /// Terrain with seasonal ground detail and authoritative wild-food geometry,
+    /// rooted in its actual surface triangles. The bare section mesh remains available.
     #[must_use]
     pub fn mesh_landscape_section(
         &self,
-        world: &WorldState,
+        state: &AppState,
         chunk: ChunkCoord,
         section_y: i64,
         origin: VoxelCoord,
         at: SimulationTick,
     ) -> SectionMesh {
-        let mut mesh = self.mesh_section(world, chunk, section_y, origin);
+        let mut mesh = self.mesh_section(state.world(), chunk, section_y, origin);
         let cover = ground::mesh_cover(&mesh, origin, self.calendar.date_at(at).season());
+        let forage = forage::mesh_forage(&mesh, state, chunk, origin);
         mesh.pass_mut(false).append(cover);
+        mesh.pass_mut(false).append(forage);
         mesh
     }
 

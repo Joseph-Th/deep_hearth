@@ -11,9 +11,9 @@ mod bindings;
 mod patterns;
 
 use patterns::{
-    aggregate_pattern, foliage_pattern, host_rock_pattern, molten_pattern, needle_pattern,
-    ore_pattern, panel_pattern, refractory_pattern, screen_pattern, slag_pattern, soil_pattern,
-    wood_end_pattern, wood_side_pattern, working_metal_pattern,
+    aggregate_pattern, birch_bark_pattern, foliage_pattern, host_rock_pattern, molten_pattern,
+    needle_pattern, ore_pattern, panel_pattern, refractory_pattern, screen_pattern, slag_pattern,
+    soil_pattern, wood_end_pattern, wood_side_pattern, working_metal_pattern,
 };
 
 const RAMP_WOOD: PaletteRampId = PaletteRampId::new(1);
@@ -33,6 +33,7 @@ const RAMP_TRANSPARENT: PaletteRampId = PaletteRampId::new(15);
 const RAMP_CLAY_EARTH: PaletteRampId = PaletteRampId::new(16);
 const RAMP_FOLIAGE: PaletteRampId = PaletteRampId::new(17);
 const RAMP_LIVING_BARK: PaletteRampId = PaletteRampId::new(18);
+const RAMP_BIRCH_BARK: PaletteRampId = PaletteRampId::new(19);
 
 pub const TEXTURE_WOOD_SIDE: TextureId = TextureId::new(1);
 pub const TEXTURE_WOOD_END: TextureId = TextureId::new(2);
@@ -66,6 +67,7 @@ pub const TEXTURE_HOST_ROCK: TextureId = TextureId::new(30);
 pub const TEXTURE_FOLIAGE: TextureId = TextureId::new(31);
 pub const TEXTURE_BARK: TextureId = TextureId::new(32);
 pub const TEXTURE_NEEDLES: TextureId = TextureId::new(33);
+pub const TEXTURE_BIRCH_BARK: TextureId = TextureId::new(34);
 
 pub const BLOCK_TIMBER: BlockAppearanceId = BlockAppearanceId::new(1);
 pub const BLOCK_STONE: BlockAppearanceId = BlockAppearanceId::new(2);
@@ -314,6 +316,16 @@ fn build_palette_ramps() -> Vec<PaletteRampDefinition> {
             RAMP_LIVING_BARK,
             "living gray-brown bark",
             [(13, 12, 13), (38, 33, 30), (74, 64, 54), (124, 112, 94)],
+        ),
+        ramp(
+            RAMP_BIRCH_BARK,
+            "papery birch bark",
+            [
+                (56, 52, 46),
+                (111, 109, 94),
+                (180, 180, 161),
+                (238, 231, 201),
+            ],
         ),
         ramp(
             RAMP_FOLIAGE,
@@ -565,6 +577,13 @@ fn build_textures() -> Vec<TextureDefinition> {
             &[RAMP_TRANSPARENT, RAMP_FOLIAGE],
             TextureAlphaMode::Cutout,
             foliage_pattern(),
+        ),
+        texture(
+            TEXTURE_BIRCH_BARK,
+            "birch bark and lenticels",
+            &[RAMP_BIRCH_BARK, RAMP_LIVING_BARK],
+            TextureAlphaMode::Opaque,
+            birch_bark_pattern(),
         ),
         texture(
             TEXTURE_NEEDLES,

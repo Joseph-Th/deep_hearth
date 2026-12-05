@@ -45,6 +45,7 @@ const PATTERN_FAMILIES: &[&[TextureId]] = &[
     &[TEXTURE_HOST_ROCK],
     &[TEXTURE_FOLIAGE],
     &[TEXTURE_NEEDLES],
+    &[TEXTURE_BIRCH_BARK],
 ];
 
 #[test]

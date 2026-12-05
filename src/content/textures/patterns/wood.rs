@@ -61,6 +61,27 @@ pub(in crate::content::textures) fn wood_side_pattern() -> TexturePattern {
     texels
 }
 
+/// Cream bark with staggered, horizontal lenticels and larger dark scars.
+/// The pattern is tileable along both trunk axes.
+pub(in crate::content::textures) fn birch_bark_pattern() -> TexturePattern {
+    std::array::from_fn(|index| {
+        let x = index % TEXTURE_SIDE;
+        let y = index / TEXTURE_SIDE;
+        let row = y / 4;
+        let offset = (hash_2d(0xa219_453a, 0, row) % 16) as usize;
+        let sx = (x + offset) % TEXTURE_SIDE;
+        let scar = hash_2d(0x91ae_6281, sx / 8, row);
+        let streak = y % 4 == (scar % 3) as usize && sx % 8 < 2 + ((scar >> 8) % 5) as usize;
+        let knot = scar.is_multiple_of(5) && sx % 8 < 3 && y % 4 < 2;
+        let shade = layered_shade(11, 3, 0xbb31_47ac, x, y);
+        if streak || knot {
+            packed(1, varied_shade(6, 2, scar))
+        } else {
+            packed(0, shade)
+        }
+    })
+}
+
 pub(in crate::content::textures) fn wood_end_pattern() -> TexturePattern {
     let mut texels = [packed(0, 8); TEXTURE_TEXEL_COUNT];
     for y in 0..TEXTURE_SIDE {

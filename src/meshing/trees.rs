@@ -67,12 +67,6 @@ impl Variation {
     fn range(&mut self, lo: f32, hi: f32) -> f32 {
         lo + (hi - lo) * self.next()
     }
-    fn direction(&mut self) -> Point {
-        let y = self.range(-1.0, 1.0);
-        let angle = self.range(0.0, TAU);
-        let radius = (1.0 - y * y).sqrt();
-        [angle.cos() * radius, y, angle.sin() * radius]
-    }
 }
 
 struct TreeForm {
@@ -93,12 +87,12 @@ impl TreeForm {
         let species = tree.species();
         let radius = f32::from(tree.canopy_radius_voxels(at));
         let (height, spread, girth, tint, bark) = match species {
-            TreeSpecies::Alder => (1.12, 0.98, 0.93, [0.83, 0.90, 0.72], [0.91, 0.87, 0.82]),
-            TreeSpecies::Willow => (0.93, 1.20, 0.87, [0.83, 0.94, 0.76], [0.90, 0.84, 0.72]),
-            TreeSpecies::Oak => (1.05, 1.22, 1.28, [0.75, 0.84, 0.69], [0.89, 0.78, 0.63]),
-            TreeSpecies::Birch => (1.42, 0.70, 0.68, [0.89, 0.96, 0.80], [1.70, 1.65, 1.44]),
-            TreeSpecies::Pinyon => (0.96, 1.06, 1.02, [0.58, 0.75, 0.72], [0.95, 0.79, 0.62]),
-            TreeSpecies::Juniper => (0.88, 0.81, 0.87, [0.58, 0.72, 0.75], [1.03, 0.84, 0.69]),
+            TreeSpecies::Alder => (1.12, 0.92, 0.93, [0.72, 0.94, 0.73], [0.91, 0.87, 0.82]),
+            TreeSpecies::Willow => (0.96, 1.38, 0.87, [0.96, 1.02, 0.71], [0.90, 0.84, 0.72]),
+            TreeSpecies::Oak => (1.02, 1.32, 1.48, [0.68, 0.82, 0.58], [0.89, 0.78, 0.63]),
+            TreeSpecies::Birch => (1.50, 0.63, 0.65, [1.02, 1.08, 0.66], [1.0, 1.0, 1.0]),
+            TreeSpecies::Pinyon => (0.91, 1.20, 1.12, [0.50, 0.77, 0.77], [0.95, 0.79, 0.62]),
+            TreeSpecies::Juniper => (1.18, 0.69, 0.87, [0.50, 0.70, 0.85], [1.03, 0.84, 0.69]),
             TreeSpecies::Pioneer => (1.0, 0.88, 0.75, [0.93, 0.98, 0.76], [0.92, 0.85, 0.76]),
         };
         let mut rng = Variation(seed);
@@ -163,14 +157,17 @@ impl TreeMesh<'_> {
             );
         }
         let evergreen = self.form.species.evergreen();
-        let branches = (7.0 + spread * 3.3) as usize;
+        let branches = (5.0 + spread * 2.7) as usize;
         for i in 0..branches {
             let t = (i as f32 + self.rng.range(0.15, 0.85)) / branches as f32;
             let a = angle + i as f32 * GOLDEN_ANGLE + self.rng.range(-0.28, 0.28);
-            let y = if evergreen {
-                0.29 + t * 0.64
-            } else {
-                0.43 + t * 0.42
+            // Crown height and branch spacing distinguish species at a distance.
+            let y = match self.form.species {
+                TreeSpecies::Juniper => 0.22 + t * 0.71,
+                TreeSpecies::Pinyon => 0.44 + t * 0.43,
+                TreeSpecies::Birch => 0.47 + t * 0.47,
+                TreeSpecies::Willow => 0.35 + t * 0.47,
+                _ => 0.40 + t * 0.44,
             };
             let start = if y < 0.47 {
                 mix(base, middle, y / 0.47)
@@ -189,22 +186,22 @@ impl TreeMesh<'_> {
         let spread = self.form.spread;
         let height = self.form.height;
         let girth = self.form.girth;
-        let profile = if evergreen {
-            if self.form.species == TreeSpecies::Juniper {
-                (1.0 - t * 0.70).sqrt()
-            } else {
-                1.0 - t * 0.80
-            }
-        } else {
-            (1.0 - (t * 1.5 - 0.55).powi(2)).max(0.25).sqrt()
+        let dome =
+            |center: f32, width: f32| (1.0 - ((t - center) / width).powi(2)).max(0.10).sqrt();
+        let profile = match self.form.species {
+            TreeSpecies::Juniper => 1.0 - t * 0.84,
+            TreeSpecies::Pinyon => dome(0.52, 0.64),
+            TreeSpecies::Birch => dome(0.38, 0.64),
+            TreeSpecies::Willow => dome(0.34, 0.72),
+            _ => dome(0.48, 0.68),
         };
         let reach = spread * profile * self.rng.range(0.72, 1.08);
-        let lift = if self.form.species == TreeSpecies::Willow {
-            -0.13
-        } else if evergreen {
-            0.06
-        } else {
-            0.29
+        let lift = match self.form.species {
+            TreeSpecies::Willow => -0.23,
+            TreeSpecies::Juniper => 0.34,
+            TreeSpecies::Pinyon => 0.10,
+            TreeSpecies::Birch => 0.62,
+            _ => 0.28,
         };
         let end = add(
             start,
@@ -215,11 +212,11 @@ impl TreeMesh<'_> {
             ],
         );
         let bend = add(mix(start, end, 0.55), [0.0, reach * 0.12, 0.0]);
-        let thickness = girth * (0.32 - t * 0.18);
+        let thickness = girth * (0.40 - t * 0.22);
         self.wood(start, bend, thickness, thickness * 0.58);
         self.wood(bend, end, thickness * 0.58, thickness * 0.10);
-        for j in 0..3 {
-            let u = 0.42 + j as f32 * 0.26;
+        for j in 0..2 {
+            let u = 0.40 + j as f32 * 0.48;
             let fork = mix(bend, end, u);
             let side = if j % 2 == 0 { 1.0 } else { -1.0 };
             let twig_angle = a + side * self.rng.range(0.55, 1.20);
@@ -234,12 +231,12 @@ impl TreeMesh<'_> {
             );
             self.wood(fork, twig, thickness * 0.30, thickness * 0.055);
             if self.leafed {
-                let size = (0.39 + spread * 0.18) * self.leaves.range(0.8, 1.18);
+                let size = (0.48 + spread * 0.25) * self.leaves.range(0.88, 1.14);
                 self.spray(twig, size, evergreen);
             }
         }
         if self.leafed {
-            let size = (0.44 + spread * 0.25) * self.leaves.range(0.85, 1.12);
+            let size = (0.54 + spread * 0.32) * self.leaves.range(0.90, 1.12);
             self.spray(end, size, evergreen);
         }
     }
@@ -282,9 +279,23 @@ impl TreeMesh<'_> {
     /// the canopy in a planar shell or axis-aligned leaf cube.
     fn spray(&mut self, center: Point, size: f32, evergreen: bool) {
         let trailing = self.form.species == TreeSpecies::Willow;
-        for _ in 0..8 {
-            let radial = self.leaves.direction();
-            let mut pos = add(center, scale(radial, size * self.leaves.range(0.10, 0.66)));
+        let crown_shape = match self.form.species {
+            TreeSpecies::Willow => [1.0, 1.28, 1.0],
+            TreeSpecies::Juniper => [0.80, 1.42, 0.80],
+            TreeSpecies::Pinyon => [1.20, 0.70, 1.20],
+            TreeSpecies::Birch => [0.82, 1.20, 0.82],
+            _ => [1.0, 0.90, 1.0],
+        };
+        let angle = self.leaves.range(0.0, TAU);
+        for i in 0..8 {
+            // Stratify orientations around the lobe rather than leaving random
+            // gaps in the crown silhouette. Keep the top and lower faces distinct.
+            let a = angle + i as f32 * GOLDEN_ANGLE;
+            let h = 1.0 - (i as f32 + 0.5) * 0.25;
+            let r = (1.0 - h * h).sqrt();
+            let radial = [a.cos() * r, h, a.sin() * r];
+            let offset = std::array::from_fn(|axis| radial[axis] * crown_shape[axis]);
+            let mut pos = add(center, scale(offset, size * self.leaves.range(0.27, 0.60)));
             if trailing {
                 pos[1] -= size * self.leaves.range(0.05, 0.48);
             }
@@ -293,9 +304,9 @@ impl TreeMesh<'_> {
             let theta = self.leaves.range(0.0, TAU);
             let x = add(scale(u, theta.cos()), scale(v, theta.sin()));
             let y = cross(normal, x);
-            let half_x = size * self.leaves.range(0.39, 0.60);
+            let half_x = size * self.leaves.range(0.48, 0.70);
             let half_y = size
-                * self.leaves.range(0.41, 0.65)
+                * self.leaves.range(0.45, 0.68)
                 * if trailing {
                     1.50
                 } else if evergreen {
@@ -305,7 +316,10 @@ impl TreeMesh<'_> {
                 };
             let dx = scale(x, half_x);
             let dy = scale(y, half_y);
-            let tint = scale(self.form.tint, self.leaves.range(0.90, 1.12));
+            let tint = scale(
+                self.form.tint,
+                (0.79 + 0.21 * (h + 1.0) * 0.5) * self.leaves.range(0.93, 1.10),
+            );
             // Fold each spray gently down its midrib. Rounded crown normals
             // prevent each card from reading as a uniformly lit flat rectangle.
             let bend = scale(normal, size * 0.095);
@@ -382,7 +396,13 @@ pub(super) fn mesh_chunk_trees(
         let leaves = Variation(mix64(form.seed ^ 0x9e37_79b9_7f4a_7c15));
         TreeMesh {
             mesh: &mut mesh,
-            bark_key: trunk.texture(CubeFace::East).gpu_key(),
+            bark_key: if form.species == TreeSpecies::Birch {
+                mesher
+                    .birch_bark
+                    .unwrap_or_else(|| trunk.texture(CubeFace::East).gpu_key())
+            } else {
+                trunk.texture(CubeFace::East).gpu_key()
+            },
             foliage_key: if form.species.evergreen() {
                 mesher
                     .needles

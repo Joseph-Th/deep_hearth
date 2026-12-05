@@ -98,26 +98,42 @@ fn sample(face: &[SurfaceVertex], rng: &mut Scatter) -> GroundPoint {
     }
 }
 
-/// Walk source faces (four lattice corners, then five patch samples). Scatter
-/// only on natural upward surfaces; cliffs, roofs, caves and cutouts are excluded.
-pub(super) fn mesh_cover(terrain: &SectionMesh, origin: VoxelCoord, season: Season) -> SurfaceMesh {
-    let mut result = SurfaceMesh::default();
+/// Walk the source mesh's upward natural patches and recover the air cell
+/// immediately above each face. Both cosmetic cover and actual forage use
+/// this same geometry/coordinate contract, before any details are appended.
+pub(super) fn upward_patches(
+    terrain: &SectionMesh,
+    origin: VoxelCoord,
+) -> impl Iterator<Item = ([i128; 3], &[SurfaceVertex])> {
     let mut vertices = terrain.opaque().vertices();
     let origin = [origin.x(), origin.y(), origin.z()];
-    while let Some(first) = vertices.first() {
-        let natural = first.texture_key() != first.secondary_texture_key();
-        let (face, rest) = vertices.split_at(if natural { 9 } else { 4 });
-        vertices = rest;
-        if !natural {
-            continue;
+    std::iter::from_fn(move || {
+        while let Some(first) = vertices.first() {
+            let natural = first.texture_key() != first.secondary_texture_key();
+            let (face, rest) = vertices.split_at(if natural { 9 } else { 4 });
+            vertices = rest;
+            if !natural {
+                continue;
+            }
+            let [a, b, c, d] =
+                std::array::from_fn::<_, 4, _>(|i| face[i].position().map(f32::round));
+            if b[1] != a[1] || c[1] != a[1] || d[1] != a[1] || cross(sub(b, a), sub(d, a))[1] <= 0.0
+            {
+                continue;
+            }
+            let cell = std::array::from_fn(|i| {
+                i128::from(origin[i]) + a[i].min(b[i]).min(c[i]).min(d[i]) as i128
+            });
+            return Some((cell, face));
         }
-        let [a, b, c, d] = std::array::from_fn::<_, 4, _>(|i| face[i].position().map(f32::round));
-        if b[1] != a[1] || c[1] != a[1] || d[1] != a[1] || cross(sub(b, a), sub(d, a))[1] <= 0.0 {
-            continue;
-        }
-        let cell = std::array::from_fn(|i| {
-            i128::from(origin[i]) + a[i].min(b[i]).min(c[i]).min(d[i]) as i128
-        });
+        None
+    })
+}
+
+/// Scatter only on upward natural surfaces with sufficient slope and light.
+pub(super) fn mesh_cover(terrain: &SectionMesh, origin: VoxelCoord, season: Season) -> SurfaceMesh {
+    let mut result = SurfaceMesh::default();
+    for (cell, face) in upward_patches(terrain, origin) {
         scatter_face(&mut result, face, cell, season);
     }
     result

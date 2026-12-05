@@ -39,14 +39,19 @@ curved edge patches and continuous volumetric materials. Shared corner illuminat
 continuous; edges against authored nonterrain blocks stay straight. Four filtered volumetric fields
 describe broad grass and earth color masses, stone strata and restrained surface marks without
 a repeating terrain texture or relief normals. Turf pigment responds to moisture, exposure, slope
-and seasonal dormancy; dry scrub is ochre, moist ground green, and caves retain bare earth. Living trees use species-dependent faceted tapered
-trunks, branches, buttresses and overlapping broad leaf sprays with transparent margins. Evergreen species use distinct
-needle sprays; deciduous foliage varies by season. The preview meshes seasonal grass tufts,
-small broadleaf rosettes and loose stones on the rendered natural upward triangles, sampling
-moisture, exposure and slope. These opaque vertex-colored details are visual only. Separate
-deterministic wood and foliage streams keep branching stable across seasons at the same growth
-stage. Bedrock retains restrained plane faceting, and loose stones have irregular upper and lower
-rings. Folded leaf sprays use broad cards and a thin-foliage transmission term. The adapter
+and seasonal dormancy; dry scrub is ochre, moist ground green, and caves retain bare earth.
+Living trees use species-dependent faceted tapered trunks, branch heights and crown profiles:
+wide oaks, trailing willows, slender cream-barked birches, spreading pinyons and tapered junipers.
+Overlapping, stratified folded sprays give each crown a coherent silhouette; evergreen needles and
+deciduous leaves use distinct indexed cutouts. Separate deterministic wood and foliage streams
+keep branching stable across seasons at the same growth stage. Bedrock uses broader angular
+planes and less contour deformation than soil. Seasonal grass, broadleaf rosettes and loose stones
+are cosmetic vertex-colored details rooted in the actual upward terrain triangles.
+The landscape mesher also projects authoritative wild-food opportunities into berry and nut shrubs,
+tuber leaves and mushroom caps at their actual sites. Dormant living shrubs lose their fruit;
+depleted fungi and tubers are not drawn. These meshes confer no gathering or visibility rights.
+The viewer's display season affects decorative ground and crowns, not the simulation's stored
+surface-resource lifecycle. Folded leaf sprays use a thin-foliage transmission term. The adapter
 uses a 4096-square shadow map, height haze, broad two-tone clouds, half-resolution HDR bloom,
 depth-based contact occlusion and a directional edge filter.
 The free camera supports `--offset-x` and `--offset-z` in addition to rise and angles.
@@ -135,7 +140,7 @@ The hash domain wraps at that distance to preserve phase across rebases and chun
 small repeating terrain image is sampled. Other surfaces keep authored UV and equal keys (zero
 blend weight, or -1 for thin living foliage); cutout coverage is unchanged. The reserved texture key `0xffffffff` in both
 key lanes selects an opaque vertex-colored surface: the shader uses the linear tint directly
-without a palette lookup. It is used only for presentation ground cover in the opaque pass.
+without a palette lookup. It is used for cosmetic ground cover and wild-food geometry in the opaque pass.
 
 The opaque shadow pass reads only world position and has no fragment stage. The cutout shadow pass
 reuses surface locations 0, 1, 3, and 4, including vertex tint alpha, and samples palette alpha,
