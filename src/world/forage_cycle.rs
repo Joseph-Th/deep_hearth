@@ -123,17 +123,29 @@ fn recovery_ticks(habitat: HabitatKind) -> u64 {
     }
 }
 
+/// Current blockers to the same biological ripening decision used by the field cycle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForageGrowthBlocker {
+    NotDormant,
+    NoGeneratedTerrain,
+    Season,
+    Recovery { remaining_ticks: u64 },
+    Temperature { millikelvin: u32 },
+    SoilOrObstruction,
+    Light,
+}
+
 /// Resolve the real ecological gates before surveying nearby finite water.
 /// Mushrooms may fruit below a canopy or roof, but still require rooted
 /// substrate, cool temperatures, an appropriate season and an intact site.
-fn ripening_site_shade(
+fn ripening_site(
     registries: &Registries,
     state: &AppState,
     source: &SurfaceResourceRecord,
     seed: super::WorldGenerationSeed,
     season: Season,
     at: SimulationTick,
-) -> Option<u8> {
+) -> Result<u8, ForageGrowthBlocker> {
     let fungal = source.commodity().material() == MATERIAL_EDIBLE_FUNGI;
     // Wild nuts retain their seeded spring availability and summer recovery,
     // but also ripen from their finite roots during autumn. The old shared
@@ -144,11 +156,14 @@ fn ripening_site_shade(
         MATERIAL_BERRIES => matches!(season, Season::Spring | Season::Summer),
         _ => false,
     };
-    if source.lifecycle() != SurfaceResourceLifecycle::Depleted
-        || !season_allows
-        || !state.world().has_generated_terrain_at(source.position())
-    {
-        return None;
+    if source.lifecycle() != SurfaceResourceLifecycle::Depleted {
+        return Err(ForageGrowthBlocker::NotDormant);
+    }
+    if !season_allows {
+        return Err(ForageGrowthBlocker::Season);
+    }
+    if !state.world().has_generated_terrain_at(source.position()) {
+        return Err(ForageGrowthBlocker::NoGeneratedTerrain);
     }
     let habitat = habitat_at(seed, source.position().x(), source.position().z());
     let recovery = if fungal {
@@ -160,8 +175,19 @@ fn ripening_site_shade(
     } else {
         recovery_ticks(habitat)
     };
-    if at.value().checked_sub(source.depleted_at()?.value())? < recovery {
-        return None;
+    let since = source
+        .depleted_at()
+        .ok_or(ForageGrowthBlocker::NotDormant)?
+        .max(
+            source
+                .last_shrub_transplant_at()
+                .unwrap_or(SimulationTick::ZERO),
+        );
+    let elapsed = at.value().saturating_sub(since.value());
+    if elapsed < recovery {
+        return Err(ForageGrowthBlocker::Recovery {
+            remaining_ticks: recovery - elapsed,
+        });
     }
     let temperature = weather_at(registries, seed.value(), source.position(), at)
         .ambient_temperature()
@@ -171,20 +197,64 @@ fn ripening_site_shade(
     } else {
         (283_150..=303_150).contains(&temperature)
     }) {
-        return None;
+        return Err(ForageGrowthBlocker::Temperature {
+            millikelvin: temperature,
+        });
     }
     if !state.world().has_rootable_soil_floor(source.position())
         || state.structures().blocks_full_cell(source.position())
         || state.has_enclosed_stockpile_at(source.position())
     {
-        return None;
+        return Err(ForageGrowthBlocker::SoilOrObstruction);
     }
     if !has_open_sky(registries, state, source.position()) {
-        return fungal.then_some(MAX_SKYLIGHT_LEVEL);
+        return fungal
+            .then_some(MAX_SKYLIGHT_LEVEL)
+            .ok_or(ForageGrowthBlocker::Light);
     }
     let shade = living_canopy_shade_at(registries, state, source.position(), at);
     (fungal || daylight_exposure_after_canopy(registries.core().calendar(), shade) > 0)
         .then_some(shade)
+        .ok_or(ForageGrowthBlocker::Light)
+}
+
+fn ripening_site_shade(
+    registries: &Registries,
+    state: &AppState,
+    source: &SurfaceResourceRecord,
+    seed: super::WorldGenerationSeed,
+    season: Season,
+    at: SimulationTick,
+) -> Option<u8> {
+    ripening_site(registries, state, source, seed, season, at).ok()
+}
+
+/// Current conditions only; weather, crop availability and finite uptake may change before a front.
+pub(crate) fn shrub_recovery_at(
+    seed: super::WorldGenerationSeed,
+    position: crate::spatial::VoxelCoord,
+) -> u64 {
+    recovery_ticks(habitat_at(seed, position.x(), position.z()))
+}
+
+pub(crate) fn assess_forage_growth(
+    registries: &Registries,
+    state: &AppState,
+    source: &SurfaceResourceRecord,
+) -> Result<(), ForageGrowthBlocker> {
+    let profile = state
+        .world()
+        .generation_profile()
+        .ok_or(ForageGrowthBlocker::NoGeneratedTerrain)?;
+    ripening_site(
+        registries,
+        state,
+        source,
+        profile.seed(),
+        registries.core().calendar().season_at(state.tick()),
+        state.tick(),
+    )
+    .map(|_| ())
 }
 
 /// Soil support is a continuous physical resource, not just a block label.

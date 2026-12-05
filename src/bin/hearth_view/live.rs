@@ -233,6 +233,7 @@ impl Live {
             KeyCode::KeyG => self.toggle_menu(Menu::Assembly),
             KeyCode::KeyH => self.toggle_menu(Menu::Gather),
             KeyCode::KeyT => self.toggle_menu(Menu::Storage),
+            KeyCode::KeyJ => self.toggle_menu(Menu::Garden),
             KeyCode::KeyQ if !self.menu_open() => self.drop = true,
             KeyCode::KeyB if self.menu_open() => self.align_boundary(scene),
             KeyCode::KeyR => {

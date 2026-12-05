@@ -520,7 +520,7 @@ impl Canvas {
                 "ACTIVE SLOT {}  -  UP/DOWN SELECT  ENTER BIND/TAKE",
                 active + 1
             )
-        } else if menu == Menu::Storage {
+        } else if matches!(menu, Menu::Storage | Menu::Garden) {
             "UP/DOWN SELECT  ENTER ACT  B SETTLE".to_owned()
         } else {
             "UP/DOWN SELECT  ENTER START  B SETTLE WORK CLOCK".to_owned()
@@ -540,6 +540,7 @@ impl Canvas {
                     match menu {
                         Menu::Gather => "NO LOCAL GATHERING OPTIONS",
                         Menu::Storage => "NO LOCAL STORAGE OR MATCHING BODY MATERIAL",
+                        Menu::Garden => "NO LIVING SHRUBS HERE OR BESIDE YOU",
                         _ => "NO RECIPES MATCH CARRIED MATERIALS",
                     }
                 },
@@ -586,7 +587,7 @@ impl Canvas {
             x + 24.0,
             y + 389.0,
             1.6,
-            "E PACK  F CRAFT  G ASSEMBLE  H GATHER  T STORAGE  ESC CLOSE",
+            "E PACK  F CRAFT  G ASSEMBLE  H GATHER  T STORAGE  J GARDEN  ESC CLOSE",
             MUTED,
             70,
         );
@@ -703,7 +704,7 @@ impl Canvas {
             16.0,
             self.height - 17.0,
             1.4,
-            "E PACK  F CRAFT  G ASSEMBLE  H GATHER  T STORAGE  Q DROP  R RESPAWN  ESC PAUSE",
+            "E PACK  F CRAFT  G ASSEMBLE  H GATHER  T STORAGE  J GARDEN  Q DROP  R RESPAWN  ESC PAUSE",
             MUTED,
             90,
         );

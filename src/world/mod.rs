@@ -64,9 +64,10 @@ pub(crate) use footing::{
     unsupported_loose_stockpile_position, validate_stockpile_landing,
 };
 pub use footing::{StockpileLandingConflict, StockpileLandingError};
+pub use forage_cycle::ForageGrowthBlocker;
 pub(crate) use forage_cycle::{
-    NaturalForageCycleError, apply_natural_forage_cycle,
-    forage_cycle_deferred_for_surface_reservation,
+    NaturalForageCycleError, apply_natural_forage_cycle, assess_forage_growth,
+    forage_cycle_deferred_for_surface_reservation, shrub_recovery_at,
 };
 pub use forage_scent::{
     ForageScent, ForageScentIntensity, ForageScentKind, assess_player_forage_scents,
@@ -109,6 +110,7 @@ pub use targeting::{
 };
 pub(crate) use targeting::{player_can_see_distant_cell, player_eye_voxel};
 pub(crate) use targeting::{raycast_player_air_voxel, raycast_player_air_voxel_with_reach};
+pub(crate) use transplant::destination_clear as rooted_transplant_destination_clear;
 pub use transplant::{
     PlayerSaplingTransplantOption, SaplingTransplantCommitError, SaplingTransplantError,
     SaplingTransplantOutcome, ValidatedSaplingTransplant, player_sapling_transplant_options,

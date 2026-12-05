@@ -539,8 +539,19 @@ sapling, seed, log parcel or inventory item. Both admission and commit check loc
 obstructions, including harvested-but-living perennial roots, actor position, time,
 combat and owner revisions. The surface root-position index makes that check
 local even when the surface retains many depleted historical parcels.
-No manual seed planting, distributed root-volume model or timed
-uprooting work is modeled. The canopy radius
+The surface owner also admits `validate_transplant_shrub` for stripped living berry
+and nut shrubs on the player's cell or adjacent level soil, moving to another
+adjacent level cell. Admission and commit share grounded, idle, stationary actor
+and rootable, unoccupied destination checks. The original resource identity,
+biomass and harvest ledger are preserved; recovery restarts from the move tick.
+The origin-chunk index is independent of the current position index, so chunk
+generation and trusted-load seed validation cannot treat relocated plants as
+new seed sites. Save schema 141 retains ordered local relocation histories;
+validation checks continuity, time, revision uniqueness, generated endpoints,
+seed identity, current occupancy and post-move recovery. The garden projections
+share the actual seasonal, thermal, light, site and recovery gates, not a
+promised yield. No manual seed planting, renewable crop biomass, distributed
+root-volume model or timed uprooting work is modeled. The canopy radius
 attenuates direct skylight but does not create a leaf collision body. Overlapping
 crowns accumulate diffuse shade up to the full 15-level skylight scale.
 Attenuation remains strongest in the trunk's nearest ring, concealing adjacent

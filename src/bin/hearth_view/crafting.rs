@@ -17,11 +17,13 @@ use deep_hearth::inventory::MaterialStackProjection;
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::registry::ProcessEquipmentRole;
 use deep_hearth::surface::{
-    PlayerSurfaceGatheringOption, player_surface_gathering_options,
-    validate_start_player_surface_gathering_option,
+    PlayerShrubOption, PlayerSurfaceGatheringOption, player_surface_gathering_options,
+    validate_player_shrub_option, validate_start_player_surface_gathering_option,
 };
 use std::num::NonZeroU64;
 
+#[path = "garden_menu.rs"]
+mod garden_menu;
 #[path = "storage_menu.rs"]
 mod storage_menu;
 use storage_menu::StorageAction;
@@ -33,6 +35,7 @@ pub enum Menu {
     Assembly,
     Gather,
     Storage,
+    Garden,
 }
 
 impl Menu {
@@ -43,6 +46,7 @@ impl Menu {
             Self::Assembly => "EQUIPMENT ASSEMBLY",
             Self::Gather => "LOCAL GATHERING",
             Self::Storage => "LOCAL STORAGE",
+            Self::Garden => "LOCAL GARDEN",
         }
     }
 }
@@ -56,6 +60,7 @@ enum Action {
     Assemble(EquipmentDefinitionId),
     Gather(PlayerSurfaceGatheringOption, Mass),
     Storage(StorageAction),
+    Shrub(PlayerShrubOption),
 }
 
 pub struct CraftRow {
@@ -248,6 +253,7 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
         Menu::Assembly => assembly_rows(scene),
         Menu::Gather => gathering_rows(scene),
         Menu::Storage => storage_menu::rows(scene),
+        Menu::Garden => garden_menu::rows(scene),
         Menu::Inventory => Vec::new(),
     }
 }
@@ -265,7 +271,7 @@ impl CraftRow {
         matches!(
             &self.action,
             Some(Action::Storage(action)) if action.keeps_menu_open()
-        )
+        ) || matches!(&self.action, Some(Action::Shrub(_)))
     }
 
     pub fn execute(&self, scene: &mut Scene) -> Result<String, String> {
@@ -303,6 +309,13 @@ impl CraftRow {
                     .map_err(|e| e.to_string())?;
             }
             Action::Storage(action) => return action.execute(scene),
+            Action::Shrub(option) => {
+                validate_player_shrub_option(reg, state, *option)
+                    .map_err(|e| e.to_string())?
+                    .commit(reg, state)
+                    .map_err(|e| e.to_string())?;
+                return Ok("Transplanted living shrub; recovery restarts".to_owned());
+            }
             Action::Assemble(definition) => {
                 let carried = state
                     .logistics()

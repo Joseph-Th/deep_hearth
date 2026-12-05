@@ -3,7 +3,9 @@
 use std::fmt::Write as _;
 
 use deep_hearth::spatial::{CubeFace, VoxelCoord};
+use deep_hearth::surface::{player_shrub_options, player_shrub_plots, validate_transplant_shrub};
 use deep_hearth::survival::Vitality;
+use deep_hearth::world::ForageGrowthBlocker;
 use deep_hearth::world::{
     SaplingTransplantError, player_sapling_transplant_options, validate_transplant_juvenile,
 };
@@ -94,6 +96,106 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
         );
     }
     Ok(out)
+}
+
+fn growth_label(blocker: Option<ForageGrowthBlocker>) -> String {
+    use ForageGrowthBlocker::*;
+    match blocker {
+        None => "current conditions allow ripening; check after the next weather front".to_owned(),
+        Some(Recovery { remaining_ticks }) => format!(
+            "recovering; at least {} more",
+            super::activity::gathering_duration(remaining_ticks)
+        ),
+        Some(Temperature { millikelvin }) => format!(
+            "outside ripening temperature ({} C; needs 10-30 C)",
+            view::celsius(deep_hearth::core::quantity::Temperature::from_millikelvin(
+                millikelvin
+            ))
+        ),
+        Some(Season) => "outside the growing season".to_owned(),
+        Some(SoilOrObstruction) => "needs intact rootable soil and clear ground".to_owned(),
+        Some(Light) => "too shaded to ripen; needs daylight".to_owned(),
+        Some(NoGeneratedTerrain | NotDormant) => "not currently able to ripen".to_owned(),
+    }
+}
+
+pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String, String> {
+    let player = standing_position(state)?;
+    let mut out =
+        String::from("Local garden (shrub FROM TO; source here/n/s/e/w, destination n/s/e/w):\n");
+    let plots = player_shrub_plots(registries, state);
+    if plots.is_empty() {
+        out.push_str("  No living berry or nut shrub here or beside you. Find visible wild shrubs, gather the ripe crop, then stand on or beside the stripped plant.\n");
+    }
+    for plot in plots {
+        let name = registries
+            .materials()
+            .commodity_name(plot.commodity)
+            .unwrap_or("shrub");
+        let site = if plot.position == player {
+            "here"
+        } else {
+            direction(player, plot.position)
+        };
+        let status = if plot.ripe {
+            "ripe crop; stand on the patch and gather".to_owned()
+        } else {
+            growth_label(plot.growth)
+        };
+        let _ = writeln!(
+            out,
+            "  {site}: {name}{} | {status}",
+            if plot.transplanted_at.is_some() {
+                " (transplanted)"
+            } else {
+                ""
+            }
+        );
+    }
+    for option in player_shrub_options(registries, state) {
+        let name = registries
+            .materials()
+            .commodity_name(option.commodity)
+            .unwrap_or("shrub");
+        let status = option
+            .blocker
+            .map_or_else(|| "ready".to_owned(), |error| error.to_string());
+        let _ = writeln!(
+            out,
+            "  shrub {} {} | {name} | {status}",
+            if player == option.from {
+                "here"
+            } else {
+                direction(player, option.from)
+            },
+            direction(player, option.to)
+        );
+    }
+    out.push_str("Moving a stripped shrub retains its finite roots and restarts local recovery. No new biomass is created.\n");
+    Ok(out)
+}
+
+pub(super) fn transplant_shrub(
+    registries: &Registries,
+    state: &mut AppState,
+    source: &str,
+    destination: &str,
+) -> Result<String, String> {
+    let player = standing_position(state)?;
+    let from = if source == "here" {
+        player
+    } else {
+        position(player, source)?
+    };
+    let to = position(player, destination)?;
+    validate_transplant_shrub(registries, state, from, to)
+        .map_err(|error| error.to_string())?
+        .commit(registries, state)
+        .map_err(|error| error.to_string())?;
+    Ok(format!(
+        "Transplanted stripped shrub from {source} to {destination}. Root biomass is retained; recovery restarts.\n{}",
+        garden(registries, state)?
+    ))
 }
 
 pub(super) fn transplant(

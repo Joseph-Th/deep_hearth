@@ -146,7 +146,7 @@ fn beside(player: VoxelCoord, target: VoxelCoord) -> bool {
     player.y() == target.y() && player.is_face_adjacent_to(target)
 }
 
-pub(super) fn destination_clear(
+pub(crate) fn destination_clear(
     registries: &Registries,
     state: &AppState,
     root: VoxelCoord,

@@ -9,6 +9,7 @@ mod material_drop;
 mod observation;
 mod pickup;
 mod scavenging;
+mod shrub;
 mod state;
 
 #[cfg(test)]
@@ -49,6 +50,11 @@ pub use pickup::SurfaceDropPickupOutcome;
 pub(crate) use pickup::{
     apply_automatic_surface_drop_pickup, automatic_surface_pickup_requires_control_stepping,
     decide_automatic_surface_drop_pickup,
+};
+pub use shrub::{
+    PlayerShrubOption, PlayerShrubPlot, ShrubTransplantError, ValidatedShrubTransplant,
+    player_shrub_options, player_shrub_plots, validate_player_shrub_option,
+    validate_transplant_shrub,
 };
 
 pub(crate) use scavenging::{

@@ -117,6 +117,62 @@ fn opening_scene(tag: &str) -> Scene {
 }
 
 #[test]
+fn graphical_garden_harvest_and_transplant_use_live_owner_actions() {
+    use deep_hearth::spatial::VoxelCoord;
+    use deep_hearth::surface::player_shrub_plots;
+    let mut scene = opening_scene("garden");
+    let mut live = Live::default();
+    for _ in 0..11 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    walk_cell(&mut scene, 0, -1_000_000);
+    let origin = VoxelCoord::new(19, 2, 7);
+    assert_eq!(scene.state.logistics().player().unwrap().position(), origin);
+    live.key(&mut scene, KeyCode::KeyJ);
+    assert_eq!(live.menu(), Some(Menu::Garden));
+    assert!(
+        menu_labels(&live, &scene)
+            .iter()
+            .any(|row| row.contains("harvest first"))
+    );
+    live.close_menu();
+    for _ in 0..5 {
+        choose(&mut live, &mut scene, KeyCode::KeyH, "wild nuts");
+        finish_work(&mut scene);
+    }
+    let plots = player_shrub_plots(&scene.registries, &scene.state);
+    assert!(
+        plots
+            .iter()
+            .any(|plot| plot.position == origin && !plot.ripe)
+    );
+    walk_cell(&mut scene, 0, 1_000_000);
+    live.key(&mut scene, KeyCode::KeyJ);
+    let rows = crafting::rows(&scene, Menu::Garden);
+    let index = rows
+        .iter()
+        .position(|row| row.label.starts_with("Move N > W") && row.label.ends_with("ready"))
+        .expect("ready garden move");
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert_eq!(live.menu(), Some(Menu::Garden));
+    let plots = player_shrub_plots(&scene.registries, &scene.state);
+    assert!(!plots.iter().any(|plot| plot.position == origin));
+    assert!(
+        plots.iter().any(
+            |plot| plot.position == VoxelCoord::new(18, 2, 8) && plot.transplanted_at.is_some()
+        )
+    );
+    assert!(
+        menu_labels(&live, &scene)
+            .iter()
+            .any(|row| row.contains("(moved)") && row.contains("recover"))
+    );
+}
+
+#[test]
 fn graphical_ground_designation_reuses_local_custody() {
     use deep_hearth::logistics::{
         PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, player_open_ground_stockpile,

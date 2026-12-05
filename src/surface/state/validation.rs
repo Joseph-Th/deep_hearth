@@ -1,6 +1,6 @@
 //! Trusted-load validation for finite loose surface-resource state.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::core::state::AppState;
 use crate::core::time::{ControlTick, SimulationTick};
@@ -141,6 +141,62 @@ fn validate_perennial_budget(
         {
             return Err(SurfaceResourceValidationError::InvalidPerennialBudget { resource: key });
         }
+    }
+    Ok(())
+}
+
+/// Relocation history is bounded by original seed geometry, time and owner revisions.
+fn validate_shrub_history(
+    app: &AppState,
+    record: &SurfaceResourceRecord,
+    transplant_revisions: &mut BTreeSet<u64>,
+) -> Result<(), SurfaceResourceValidationError> {
+    let invalid = || SurfaceResourceValidationError::InvalidPerennialBudget {
+        resource: record.id(),
+    };
+    if record.shrub_moves.is_empty() {
+        return Ok(());
+    }
+    let plant = record.perennial.ok_or_else(invalid)?;
+    if !matches!(
+        record.commodity().material(),
+        crate::content::MATERIAL_BERRIES | crate::content::MATERIAL_WILD_NUTS
+    ) {
+        return Err(invalid());
+    }
+    let mut previous = record.perennial_origin();
+    let mut revision = 0;
+    let mut at = record.created_at();
+    for movement in &record.shrub_moves {
+        if movement.from != previous
+            || !super::super::shrub::is_local_shrub_step(movement.from, movement.to)
+            || movement.revision <= revision
+            || movement.revision > app.surface().revision()
+            || !transplant_revisions.insert(movement.revision)
+            || movement.at < at
+            || movement.at > app.tick()
+            || !app.world().has_generated_terrain_at(movement.from)
+            || !app.world().has_generated_terrain_at(movement.to)
+        {
+            return Err(invalid());
+        }
+        previous = movement.to;
+        revision = movement.revision;
+        at = movement.at;
+    }
+    if previous != record.position() {
+        return Err(invalid());
+    }
+    if plant.ripened_at > at {
+        let profile = app.world().generation_profile().ok_or_else(invalid)?;
+        let recovery = crate::world::shrub_recovery_at(profile.seed(), record.position());
+        if plant.ripened_at.value() - at.value() < recovery {
+            return Err(invalid());
+        }
+    } else if record.lifecycle() != SurfaceResourceLifecycle::Depleted
+        || record.depleted_at().is_none_or(|depleted| depleted > at)
+    {
+        return Err(invalid());
     }
     Ok(())
 }
@@ -359,6 +415,8 @@ pub(crate) fn validate_loaded_surface_resources(
     // fungus colony. Two alternate candidate sites of the *same* family
     // cannot both be loaded, even when each is individually seed-plausible.
     let mut perennial_by_chunk = BTreeMap::<(ChunkCoord, bool), SurfaceResourceId>::new();
+    let mut living_sites = BTreeMap::<VoxelCoord, SurfaceResourceId>::new();
+    let mut transplant_revisions = BTreeSet::new();
     for (key, record) in &state.resources {
         validate_surface_resource_record(
             registries.materials(),
@@ -367,6 +425,7 @@ pub(crate) fn validate_loaded_surface_resources(
             app.tick(),
             app.control_tick(),
         )?;
+        validate_shrub_history(app, record, &mut transplant_revisions)?;
         if let Some(plant) = record.perennial {
             // Natural biomass enters custody only with the terrain chunk that
             // generated it. A seed-plausible site in an unexplored chunk is
@@ -377,10 +436,24 @@ pub(crate) fn validate_loaded_surface_resources(
                     position: record.position(),
                 });
             }
+            let origin = record.perennial_origin();
+            if !world.has_generated_terrain_at(origin) {
+                return Err(SurfaceResourceValidationError::PerennialSiteNotGenerated {
+                    resource: *key,
+                    position: origin,
+                });
+            }
+            if record.rooted_biomass_occupies_site()
+                && living_sites.insert(record.position(), *key).is_some()
+            {
+                return Err(SurfaceResourceValidationError::InvalidPerennialBudget {
+                    resource: *key,
+                });
+            }
             if !world.generation_profile().is_some_and(|profile| {
                 crate::world::seeded_perennial_matches(
                     profile,
-                    record.position(),
+                    origin,
                     record.commodity(),
                     plant.original_fruit,
                 )
@@ -389,7 +462,7 @@ pub(crate) fn validate_loaded_surface_resources(
                     resource: *key,
                 });
             }
-            let chunk = ChunkCoord::containing(record.position());
+            let chunk = ChunkCoord::containing(origin);
             let fungal = record.commodity().material() == crate::content::MATERIAL_EDIBLE_FUNGI;
             if let Some(previous) = perennial_by_chunk.insert((chunk, fungal), *key) {
                 return Err(SurfaceResourceValidationError::DuplicateSeededPerennial {

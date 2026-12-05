@@ -1,6 +1,9 @@
 //! Natural woodland and winter provisioning through ordinary player commands.
 
 use super::*;
+
+#[path = "garden_tests.rs"]
+mod garden_tests;
 use deep_hearth::content::{
     FORM_CHIP, FORM_FOOD, FORM_WINTER_PROVISIONS, MATERIAL_FLINT, MATERIAL_WILD_NUTS,
 };

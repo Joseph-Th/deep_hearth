@@ -125,7 +125,7 @@ pub(super) fn seeded_forage_spec(
     // mint new biomass on expansion after that patch was harvested.
     if state
         .surface()
-        .perennial_resources_in_chunk(coord)
+        .perennial_origins_in_chunk(coord)
         .any(|source| {
             matches!(
                 source.commodity().material(),

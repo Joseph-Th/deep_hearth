@@ -1,0 +1,105 @@
+//! Actor-local garden menu over the canonical living shrub observation and transplant operation.
+
+use super::{Action, CraftRow};
+use crate::icons::Icon;
+use crate::scene::Scene;
+use deep_hearth::spatial::{CubeFace, VoxelCoord};
+use deep_hearth::surface::{ShrubTransplantError, player_shrub_options, player_shrub_plots};
+use deep_hearth::world::ForageGrowthBlocker;
+
+fn direction(player: VoxelCoord, site: VoxelCoord) -> &'static str {
+    if player == site {
+        return "Here";
+    }
+    [
+        (CubeFace::North, "N"),
+        (CubeFace::South, "S"),
+        (CubeFace::East, "E"),
+        (CubeFace::West, "W"),
+    ]
+    .into_iter()
+    .find_map(|(face, label)| (face.adjacent_voxel(player) == Some(site)).then_some(label))
+    .unwrap_or("?")
+}
+
+fn growth_status(blocker: Option<ForageGrowthBlocker>) -> String {
+    use ForageGrowthBlocker::*;
+    match blocker {
+        None => "conditions suitable".to_owned(),
+        Some(Recovery { remaining_ticks }) => format!(
+            "recover ~{} min",
+            remaining_ticks.saturating_mul(36).div_ceil(600)
+        ),
+        Some(Temperature { millikelvin }) => format!(
+            "temperature {:.1} C outside 10-30",
+            f64::from(millikelvin) / 1000.0 - 273.15
+        ),
+        Some(Season) => "outside growing season".to_owned(),
+        Some(Light) => "needs daylight".to_owned(),
+        Some(SoilOrObstruction) => "needs clear rootable soil".to_owned(),
+        Some(NoGeneratedTerrain | NotDormant) => "not ready".to_owned(),
+    }
+}
+
+fn handling_status(error: ShrubTransplantError) -> &'static str {
+    use ShrubTransplantError::*;
+    match error {
+        HarvestFirst => "harvest first",
+        DestinationBlocked => "blocked or non-rootable soil",
+        PlayerMoving => "stop moving",
+        NeedGround => "stand on ground",
+        PlayerBusy => "finish work",
+        PreparedStrike => "cancel strike",
+        _ => "unavailable",
+    }
+}
+
+pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
+    let Some(player) = scene.state.logistics().player().map(|p| p.position()) else {
+        return Vec::new();
+    };
+    let mut result = Vec::new();
+    for plot in player_shrub_plots(&scene.registries, &scene.state) {
+        let name = scene
+            .registries
+            .materials()
+            .commodity_name(plot.commodity)
+            .unwrap_or("shrub");
+        let status = if plot.ripe {
+            "ripe; gather".to_owned()
+        } else {
+            growth_status(plot.growth)
+        };
+        result.push(CraftRow {
+            label: format!(
+                "{} {name}{} | {status}",
+                direction(player, plot.position),
+                if plot.transplanted_at.is_some() {
+                    " (moved)"
+                } else {
+                    ""
+                }
+            ),
+            icon: Icon::Material(plot.commodity),
+            action: None,
+        });
+    }
+    for option in player_shrub_options(&scene.registries, &scene.state) {
+        let name = scene
+            .registries
+            .materials()
+            .commodity_name(option.commodity)
+            .unwrap_or("shrub");
+        let status = option.blocker.map_or("ready", handling_status);
+        result.push(CraftRow {
+            label: format!(
+                "Move {} > {} | {name} | {status}",
+                direction(player, option.from),
+                direction(player, option.to)
+            ),
+            icon: Icon::Material(option.commodity),
+            action: option.blocker.is_none().then_some(Action::Shrub(option)),
+        });
+    }
+    result
+}

@@ -331,7 +331,7 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
     for shrub in available_visible_dormant_shrub_landmarks(registries, state) {
         let _ = writeln!(
             output,
-            "Dormant {} shrub {} at {} (no harvestable crop)",
+            "Dormant {} shrub {} at {} (no harvestable crop; use garden when nearby)",
             name(registries, shrub.commodity()),
             from.map_or_else(
                 || "unlocated".to_owned(),

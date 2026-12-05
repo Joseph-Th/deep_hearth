@@ -1,0 +1,290 @@
+//! Deliberate local movement of living harvested shrubs, preserving seeded provenance and root mass.
+
+use std::error::Error;
+use std::fmt::{Display, Formatter};
+
+use crate::content::{MATERIAL_BERRIES, MATERIAL_WILD_NUTS};
+use crate::core::state::AppState;
+use crate::core::time::{ControlTick, SimulationTick};
+use crate::material::CommodityKey;
+use crate::player::{PlayerActionGuard, PlayerActionValidationError, validate_player_action};
+use crate::registry::Registries;
+use crate::spatial::{CubeFace, HorizontalVelocity, VoxelCoord};
+
+use super::{SurfaceResourceId, SurfaceResourceLifecycle, SurfaceResourceRecord};
+
+const FACES: [CubeFace; 4] = [
+    CubeFace::North,
+    CubeFace::South,
+    CubeFace::East,
+    CubeFace::West,
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShrubTransplantError {
+    PlayerNotAdmitted,
+    PlayerDead,
+    PlayerBusy,
+    PreparedStrike,
+    PlayerMoving,
+    NeedGround,
+    OutOfReach,
+    NoLivingShrub,
+    HarvestFirst,
+    DestinationBlocked,
+    RevisionExhausted,
+    StaleAction,
+}
+
+impl Display for ShrubTransplantError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::PlayerNotAdmitted | Self::PlayerDead => "a living admitted player is required",
+            Self::PlayerBusy => "finish current work first",
+            Self::PreparedStrike => "cancel the prepared strike first",
+            Self::PlayerMoving => "stop moving before transplanting",
+            Self::NeedGround => "stand on fixed ground",
+            Self::OutOfReach => "source must be here or beside you; destination must be beside you at the same level",
+            Self::NoLivingShrub => "no living berry or nut shrub at the local source",
+            Self::HarvestFirst => "gather the remaining ripe crop before transplanting",
+            Self::DestinationBlocked => "destination needs clear, unoccupied rootable soil",
+            Self::RevisionExhausted => "surface owner cannot reserve another change",
+            Self::StaleAction => "plant or player conditions changed; inspect again",
+        })
+    }
+}
+impl Error for ShrubTransplantError {}
+
+fn shrub(record: &SurfaceResourceRecord) -> bool {
+    record.rooted_biomass_occupies_site()
+        && matches!(
+            record.commodity().material(),
+            MATERIAL_BERRIES | MATERIAL_WILD_NUTS
+        )
+}
+
+fn at(state: &AppState, position: VoxelCoord) -> Option<&SurfaceResourceRecord> {
+    state
+        .surface()
+        .perennial_resources_at(position)
+        .find(|record| shrub(record))
+}
+
+fn beside(player: VoxelCoord, target: VoxelCoord) -> bool {
+    player.y() == target.y() && player.is_face_adjacent_to(target)
+}
+
+/// A source at the player's feet can move one cell; two distinct adjacent
+/// roots can move two cells across or around the player.
+pub(super) fn is_local_shrub_step(from: VoxelCoord, to: VoxelCoord) -> bool {
+    from.y() == to.y()
+        && matches!(
+            from.x()
+                .abs_diff(to.x())
+                .checked_add(from.z().abs_diff(to.z())),
+            Some(1 | 2)
+        )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Snapshot {
+    control: ControlTick,
+    surface: u64,
+    world: u64,
+    logistics: u64,
+    work: u64,
+    combat: u64,
+    structure: u64,
+    inventory: u64,
+}
+
+impl Snapshot {
+    fn capture(state: &AppState) -> Self {
+        Self {
+            control: state.control_tick(),
+            surface: state.surface().revision(),
+            world: state.world().revision(),
+            logistics: state.logistics().revision(),
+            work: state.player_work().revision(),
+            combat: state.combat().revision(),
+            structure: state.structures().revision(),
+            inventory: state.inventory().revision(),
+        }
+    }
+}
+
+#[must_use]
+pub struct ValidatedShrubTransplant {
+    source: SurfaceResourceId,
+    from: VoxelCoord,
+    to: VoxelCoord,
+    expected: Snapshot,
+    guard: PlayerActionGuard,
+}
+
+impl ValidatedShrubTransplant {
+    pub fn commit(
+        self,
+        registries: &Registries,
+        state: &mut AppState,
+    ) -> Result<(), ShrubTransplantError> {
+        if self.expected != Snapshot::capture(state) || self.guard.precheck(state).is_err() {
+            return Err(ShrubTransplantError::StaleAction);
+        }
+        let current = validate_transplant_shrub(registries, state, self.from, self.to)
+            .map_err(|_| ShrubTransplantError::StaleAction)?;
+        if current.source != self.source {
+            return Err(ShrubTransplantError::StaleAction);
+        }
+        let tick = state.tick();
+        state.surface_state_mut().apply_shrub_transplant(
+            self.source,
+            self.from,
+            self.to,
+            tick,
+            self.expected.surface + 1,
+        );
+        Ok(())
+    }
+}
+
+pub fn validate_transplant_shrub(
+    registries: &Registries,
+    state: &AppState,
+    from: VoxelCoord,
+    to: VoxelCoord,
+) -> Result<ValidatedShrubTransplant, ShrubTransplantError> {
+    let guard = validate_player_action(state).map_err(|error| match error {
+        PlayerActionValidationError::PlayerNotAdmitted => ShrubTransplantError::PlayerNotAdmitted,
+        PlayerActionValidationError::PlayerDead => ShrubTransplantError::PlayerDead,
+    })?;
+    if state.player_work().active().is_some() || state.logistics().has_pending_direct_action() {
+        return Err(ShrubTransplantError::PlayerBusy);
+    }
+    if state.combat().has_prepared_strike() {
+        return Err(ShrubTransplantError::PreparedStrike);
+    }
+    let player = state.logistics().player().expect("admitted player");
+    if !crate::logistics::player_body_is_grounded(registries, state) {
+        return Err(ShrubTransplantError::NeedGround);
+    }
+    if player.body().horizontal_velocity() != HorizontalVelocity::ZERO
+        || player.body().vertical_velocity().nanometers_per_second() != 0
+    {
+        return Err(ShrubTransplantError::PlayerMoving);
+    }
+    if from == to
+        || (player.position() != from && !beside(player.position(), from))
+        || !beside(player.position(), to)
+    {
+        return Err(ShrubTransplantError::OutOfReach);
+    }
+    let plant = at(state, from).ok_or(ShrubTransplantError::NoLivingShrub)?;
+    if plant.lifecycle() != SurfaceResourceLifecycle::Depleted {
+        return Err(ShrubTransplantError::HarvestFirst);
+    }
+    if !crate::world::rooted_transplant_destination_clear(registries, state, to) {
+        return Err(ShrubTransplantError::DestinationBlocked);
+    }
+    if !state.can_spend_surface_revisions(1) {
+        return Err(ShrubTransplantError::RevisionExhausted);
+    }
+    Ok(ValidatedShrubTransplant {
+        source: plant.id(),
+        from,
+        to,
+        expected: Snapshot::capture(state),
+        guard,
+    })
+}
+
+/// Immediate adjacent transplant choices. No subterranean biomass amounts are exposed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerShrubOption {
+    source: SurfaceResourceId,
+    pub from: VoxelCoord,
+    pub to: VoxelCoord,
+    pub commodity: CommodityKey,
+    pub blocker: Option<ShrubTransplantError>,
+}
+
+pub fn player_shrub_options(registries: &Registries, state: &AppState) -> Vec<PlayerShrubOption> {
+    let Some(player) = state.player_observation_position() else {
+        return Vec::new();
+    };
+    let neighbors: Vec<_> = FACES
+        .into_iter()
+        .filter_map(|face| face.adjacent_voxel(player))
+        .collect();
+    let mut result = Vec::new();
+    for from in std::iter::once(player).chain(neighbors.iter().copied()) {
+        let Some(plant) = at(state, from) else {
+            continue;
+        };
+        for &to in &neighbors {
+            if from == to {
+                continue;
+            }
+            result.push(PlayerShrubOption {
+                source: plant.id(),
+                from,
+                to,
+                commodity: plant.commodity(),
+                blocker: validate_transplant_shrub(registries, state, from, to).err(),
+            });
+        }
+    }
+    result
+}
+
+/// Revalidate a projected row without redirecting it to a different plant.
+pub fn validate_player_shrub_option(
+    registries: &Registries,
+    state: &AppState,
+    option: PlayerShrubOption,
+) -> Result<ValidatedShrubTransplant, ShrubTransplantError> {
+    let plan = validate_transplant_shrub(registries, state, option.from, option.to)?;
+    if option.blocker.is_some() || plan.source != option.source {
+        return Err(ShrubTransplantError::StaleAction);
+    }
+    Ok(plan)
+}
+
+/// Read-only local orchard observation. Recovery state is evaluated by the same
+/// ecology gate as the actual seasonal cycle; it is not a guaranteed harvest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerShrubPlot {
+    pub position: VoxelCoord,
+    pub commodity: CommodityKey,
+    pub ripe: bool,
+    pub growth: Option<crate::world::ForageGrowthBlocker>,
+    pub transplanted_at: Option<SimulationTick>,
+}
+
+pub fn player_shrub_plots(registries: &Registries, state: &AppState) -> Vec<PlayerShrubPlot> {
+    let Some(player) = state.player_observation_position() else {
+        return Vec::new();
+    };
+    std::iter::once(player)
+        .chain(
+            FACES
+                .into_iter()
+                .filter_map(|face| face.adjacent_voxel(player)),
+        )
+        .filter_map(|position| {
+            let plant = at(state, position)?;
+            let ripe = plant.lifecycle() == SurfaceResourceLifecycle::Available;
+            Some(PlayerShrubPlot {
+                position,
+                commodity: plant.commodity(),
+                ripe,
+                growth: if ripe {
+                    None
+                } else {
+                    crate::world::assess_forage_growth(registries, state, plant).err()
+                },
+                transplanted_at: plant.last_shrub_transplant_at(),
+            })
+        })
+        .collect()
+}

@@ -79,6 +79,17 @@ impl SurfaceMaterialParcel {
     }
 }
 
+/// A deliberate same-level move of a stripped, living shrub. The first
+/// departure preserves its seeded origin even after relocation across chunks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShrubRelocation {
+    revision: u64,
+    at: SimulationTick,
+    from: VoxelCoord,
+    to: VoxelCoord,
+}
+
 /// Location changes of digestible wood and humus are retained in the surface owner's
 /// exact revision order. A later drag cannot move a prior decay event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +108,7 @@ pub struct SurfaceResourceRecord {
     position: VoxelCoord,
     material: SurfaceMaterialParcel,
     organic_moves: Vec<OrganicRelocation>,
+    shrub_moves: Vec<ShrubRelocation>,
     remaining_mass: Mass,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
     pub(crate) perennial: Option<PerennialForage>,
@@ -135,6 +147,7 @@ impl SurfaceResourceRecord {
             position,
             material,
             organic_moves: Vec::new(),
+            shrub_moves: Vec::new(),
             remaining_mass: visible,
             perennial,
             lifecycle: SurfaceResourceLifecycle::Available,
@@ -264,6 +277,17 @@ impl SurfaceResourceRecord {
         }
     }
 
+    /// Original seed-selected site, independent of later player stewardship.
+    pub(crate) fn perennial_origin(&self) -> VoxelCoord {
+        self.shrub_moves
+            .first()
+            .map_or(self.position, |movement| movement.from)
+    }
+
+    pub(crate) fn last_shrub_transplant_at(&self) -> Option<SimulationTick> {
+        self.shrub_moves.last().map(|movement| movement.at)
+    }
+
     /// A perennial retains a physical footprint while either live roots or
     /// its final fruit crop still has mass. Its exhausted provenance record
     /// alone does not reserve land indefinitely.
@@ -298,6 +322,9 @@ pub struct SurfaceResourceState {
     /// Local root footprints, including harvest-depleted shrubs. Derived, never serialized.
     #[serde(skip)]
     perennial_by_position: BTreeMap<VoxelCoord, BTreeSet<SurfaceResourceId>>,
+    /// Stable seed provenance by original chunk, even after transplantation.
+    #[serde(skip)]
+    perennial_by_origin: BTreeMap<crate::world::ChunkCoord, BTreeSet<SurfaceResourceId>>,
 }
 
 /// Keeps ordinary diagnostics from becoming a global world-resource oracle.
@@ -347,6 +374,7 @@ impl SurfaceResourceState {
             perennial_ids: self.perennial_ids.clone(),
             perennial_records: self.perennial_records.clone(),
             perennial_by_position: self.perennial_by_position.clone(),
+            perennial_by_origin: self.perennial_by_origin.clone(),
         }
     }
 
@@ -361,6 +389,7 @@ impl SurfaceResourceState {
             perennial_ids: BTreeSet::new(),
             perennial_records: Vec::new(),
             perennial_by_position: BTreeMap::new(),
+            perennial_by_origin: BTreeMap::new(),
         }
     }
 
@@ -369,10 +398,17 @@ impl SurfaceResourceState {
         self.perennial_ids.clear();
         self.perennial_records.clear();
         self.perennial_by_position.clear();
+        self.perennial_by_origin.clear();
         for (id, record) in &self.resources {
             if record.perennial.is_some() {
                 self.perennial_ids.insert(*id);
                 self.perennial_records.push(record.clone());
+                self.perennial_by_origin
+                    .entry(crate::world::ChunkCoord::containing(
+                        record.perennial_origin(),
+                    ))
+                    .or_default()
+                    .insert(*id);
                 self.perennial_by_position
                     .entry(record.position)
                     .or_default()
@@ -393,9 +429,17 @@ impl SurfaceResourceState {
         let mut expected = BTreeMap::<VoxelCoord, BTreeSet<SurfaceResourceId>>::new();
         let mut perennial = BTreeSet::new();
         let mut perennial_positions = BTreeMap::<VoxelCoord, BTreeSet<SurfaceResourceId>>::new();
+        let mut perennial_origins =
+            BTreeMap::<crate::world::ChunkCoord, BTreeSet<SurfaceResourceId>>::new();
         for (id, record) in &self.resources {
             if record.perennial.is_some() {
                 perennial.insert(*id);
+                perennial_origins
+                    .entry(crate::world::ChunkCoord::containing(
+                        record.perennial_origin(),
+                    ))
+                    .or_default()
+                    .insert(*id);
                 perennial_positions
                     .entry(record.position)
                     .or_default()
@@ -410,6 +454,7 @@ impl SurfaceResourceState {
         expected == self.available_by_position
             && perennial == self.perennial_ids
             && perennial_positions == self.perennial_by_position
+            && perennial_origins == self.perennial_by_origin
             && self.perennial_records
                 == self
                     .resources
@@ -443,6 +488,29 @@ impl SurfaceResourceState {
                     unreachable!("surface location index references missing resource")
                 })
             })
+    }
+
+    /// Point-local rooted record lookup, including stripped shrubs.
+    pub(crate) fn perennial_resources_at(
+        &self,
+        position: VoxelCoord,
+    ) -> impl Iterator<Item = &SurfaceResourceRecord> {
+        self.perennial_by_position
+            .get(&position)
+            .into_iter()
+            .flatten()
+            .map(|id| self.resources.get(id).expect("indexed perennial"))
+    }
+
+    pub(crate) fn perennial_origins_in_chunk(
+        &self,
+        chunk: crate::world::ChunkCoord,
+    ) -> impl Iterator<Item = &SurfaceResourceRecord> {
+        self.perennial_by_origin
+            .get(&chunk)
+            .into_iter()
+            .flatten()
+            .map(|id| self.resources.get(id).expect("indexed perennial origin"))
     }
 
     /// A harvested perennial may retain buried biomass after its last visible
@@ -584,6 +652,14 @@ impl SurfaceResourceState {
             if record.perennial.is_some() {
                 assert!(self.perennial_ids.insert(record.id));
                 assert!(
+                    self.perennial_by_origin
+                        .entry(crate::world::ChunkCoord::containing(
+                            record.perennial_origin()
+                        ))
+                        .or_default()
+                        .insert(record.id)
+                );
+                assert!(
                     self.perennial_by_position
                         .entry(record.position)
                         .or_default()
@@ -613,6 +689,45 @@ impl SurfaceResourceState {
         }
         assert_eq!(expected_id, next_resource_id);
         self.next_resource_id = next_resource_id;
+        self.revision = next_revision;
+    }
+
+    /// Relocate a stripped shrub without altering the physical root or harvest ledger.
+    pub(crate) fn apply_shrub_transplant(
+        &mut self,
+        id: SurfaceResourceId,
+        from: VoxelCoord,
+        to: VoxelCoord,
+        at: SimulationTick,
+        next_revision: u64,
+    ) {
+        assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        let record = self.resources.get_mut(&id).expect("validated shrub");
+        assert_eq!(record.position, from);
+        assert_eq!(record.lifecycle, SurfaceResourceLifecycle::Depleted);
+        assert!(!record.perennial_root_mass().is_zero());
+        record.shrub_moves.push(ShrubRelocation {
+            revision: next_revision,
+            at,
+            from,
+            to,
+        });
+        record.position = to;
+        let updated = record.clone();
+        let old = self
+            .perennial_by_position
+            .get_mut(&from)
+            .expect("indexed root");
+        assert!(old.remove(&id));
+        if old.is_empty() {
+            self.perennial_by_position.remove(&from);
+        }
+        assert!(self.perennial_by_position.entry(to).or_default().insert(id));
+        *self
+            .perennial_records
+            .iter_mut()
+            .find(|entry| entry.id == id)
+            .expect("root view") = updated;
         self.revision = next_revision;
     }
 
