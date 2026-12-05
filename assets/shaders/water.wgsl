@@ -98,19 +98,25 @@ fn water_fs(input: WaterVertexOutput) -> @location(0) vec4<f32> {
     let transmittance = exp(-water_frame.absorption_roughness.rgb * thickness);
     let scattered = water_frame.scatter_refraction.rgb * (vec3<f32>(1.0) - transmittance);
     let fresnel = 0.24 + 0.76 * pow(1.0 - dh_saturate(dot(normal, view_direction)), 3.0);
+    // Reflect the actual ray elevation, not the slope of the water itself:
+    // glancing views pick up the bright horizon and overhead views the zenith.
+    let reflection = reflect(-view_direction, normal);
+    let sun = dh_safe_normalize(-water_frame.sun_direction_intensity.xyz);
     let sky_reflection = mix(
         water_frame.fog_color_density.rgb,
         water_frame.sky_color.rgb,
-        dh_saturate(normal.y * 0.75 + 0.25),
+        pow(dh_saturate(reflection.y), 0.42),
     );
     let reflected_sun = pow(
-        dh_saturate(dot(reflect(-view_direction, normal),
-            dh_safe_normalize(-water_frame.sun_direction_intensity.xyz))),
+        dh_saturate(dot(reflection, sun)),
         mix(96.0, 12.0, water_frame.absorption_roughness.w),
     ) * water_frame.sun_color.rgb * water_frame.sun_direction_intensity.w;
     let water_tint = water_frame.scatter_refraction.rgb;
     let body = mix(refracted * transmittance + scattered, water_tint, 0.62);
-    var color = mix(body, sky_reflection + reflected_sun, fresnel);
+    let night = 1.0 - smoothstep(-0.23, 0.12, sun.y);
+    let reflected_moon = vec3<f32>(0.16, 0.20, 0.26) *
+        pow(dh_saturate(dot(reflection, -sun)), 96.0) * night * smoothstep(0.0, 0.10, -sun.y);
+    var color = mix(body, sky_reflection + reflected_sun + reflected_moon, fresnel);
 
     let foam_noise = dh_value_noise_2d(
         input.world_position.xz * 0.43 + water_frame.camera_position_time.w * vec2<f32>(0.035, -0.027),
@@ -120,7 +126,8 @@ fn water_fs(input: WaterVertexOutput) -> @location(0) vec4<f32> {
     let shore_foam = 1.0 - smoothstep(0.002, 0.018, thickness);
     let crest_foam = smoothstep(0.83, 0.99, input.wave_crest + (foam_noise - 0.5) * 0.16);
     let foam = dh_saturate(shore_foam * 0.32 + crest_foam * 0.22);
-    color = mix(color, vec3<f32>(0.57, 0.80, 0.84), foam * 0.65);
+    let foam_pigment = vec3<f32>(0.57, 0.80, 0.84) * mix(1.0, 0.07, night);
+    color = mix(color, foam_pigment, foam * 0.65);
     color *= input.color.rgb;
 
     let fog = dh_height_fog_amount(

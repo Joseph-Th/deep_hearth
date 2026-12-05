@@ -65,6 +65,8 @@ impl Daylight {
         let to_sun = Vec3::new(angle.cos(), angle.sin() * 0.92, 0.38).normalize();
         let elevation = to_sun.y;
         let day = smoothstep(-0.10, 0.20, elevation);
+        // The sky retains twilight after the landscape loses direct sunlight.
+        let sky_day = smoothstep(-0.23, 0.12, elevation);
         // Capped below 1 so full sun lifts palette shades by one step rather than bleaching them.
         let sun_intensity = smoothstep(-0.02, 0.16, elevation) * 0.7;
         let warm = Vec3::new(1.0, 0.46, 0.20);
@@ -72,11 +74,11 @@ impl Daylight {
         // Fades through twilight so clouds and the sun glow do not stay lit after sunset.
         let twilight = smoothstep(-0.16, 0.04, elevation);
         let sun_color = warm.lerp(white, smoothstep(0.02, 0.45, elevation)) * 2.2 * twilight;
-        let sunset = (-(elevation / 0.14).powi(2)).exp() * day;
-        let zenith = Vec3::new(0.010, 0.014, 0.028).lerp(Vec3::new(0.075, 0.23, 0.63), day);
+        let sunset = (-(elevation / 0.15).powi(2)).exp() * sky_day;
+        let zenith = Vec3::new(0.005, 0.009, 0.025).lerp(Vec3::new(0.055, 0.20, 0.53), sky_day);
         let horizon = Vec3::new(0.020, 0.025, 0.040)
-            .lerp(Vec3::new(0.46, 0.65, 0.84), day)
-            .lerp(Vec3::new(0.95, 0.46, 0.24), sunset * 0.7);
+            .lerp(Vec3::new(0.46, 0.65, 0.84), sky_day)
+            .lerp(Vec3::new(0.31, 0.18, 0.20), sunset * 0.72);
         // Night keeps a dim cool moonlit ambient so terrain stays legible without a light source.
         let sky_ambient = Vec3::new(0.085, 0.095, 0.125).lerp(Vec3::new(0.53, 0.59, 0.66), day);
         Self {
@@ -86,9 +88,9 @@ impl Daylight {
             sky_ambient,
             zenith,
             horizon,
-            night: 1.0 - day,
-            exposure: 0.86 + (1.0 - day) * 2.1,
-            saturation: 0.45 + day * 0.62,
+            night: 1.0 - sky_day,
+            exposure: 0.86 + (1.0 - sky_day) * 2.1,
+            saturation: 0.45 + sky_day * 0.62,
         }
     }
 }

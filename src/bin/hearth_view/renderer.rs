@@ -89,6 +89,7 @@ pub struct Renderer {
     terrain: Vec<Drawable>,
     trees: Vec<Drawable>,
     terrain_origin: [f32; 4],
+    cloud_height: f32,
 }
 
 fn upload(device: &wgpu::Device, mesh: &SurfaceMesh) -> Option<GpuMesh> {
@@ -409,7 +410,7 @@ impl Renderer {
         let buffers = FrameBuffers {
             surface: uniform_buffer(&device, "surface frame", 272),
             shadow: uniform_buffer(&device, "shadow frame", 80),
-            sky: uniform_buffer(&device, "sky frame", 176),
+            sky: uniform_buffer(&device, "sky frame", 192),
             water: uniform_buffer(&device, "water frame", 288),
             post: uniform_buffer(&device, "post frame", 160),
             bloom: uniform_buffer(&device, "bloom frame", 48),
@@ -507,6 +508,7 @@ impl Renderer {
             targets,
             terrain,
             trees,
+            cloud_height: 96.0 - scene.origin.y() as f32,
             terrain_origin: [
                 scene.origin.x().rem_euclid(1024) as f32,
                 scene.origin.y().rem_euclid(1024) as f32,
@@ -649,8 +651,14 @@ impl Renderer {
             .vec4(extend(daylight.sun_color, 1.0))
             .vec4(extend(daylight.zenith, 1.0))
             .vec4(extend(daylight.horizon, 1.0))
-            .vec4([0.53, 0.006, 0.0025, 0.94])
-            .vec4([0.008, 0.012, 0.030, daylight.night]);
+            .vec4([0.53, 0.42, 0.18, 0.96])
+            .vec4([0.008, 0.012, 0.030, daylight.night])
+            .vec4([
+                self.terrain_origin[0],
+                self.terrain_origin[2],
+                self.cloud_height,
+                0.0,
+            ]);
         self.queue.write_buffer(&self.buffers.sky, 0, &sky.0);
         let water = Uniform::default()
             .matrix(view_projection)
