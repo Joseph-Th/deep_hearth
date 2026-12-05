@@ -531,6 +531,60 @@ fn boundary_chunk_mesh_does_not_wrap_or_overflow_lighting_margin() {
 }
 
 #[test]
+fn flat_soil_shelf_stays_nearly_planar() {
+    let (registries, mut state) = generated(&[ChunkCoord::new(0, 0)]);
+    let surface = (crate::world::WORLD_MIN_Y..crate::world::WORLD_MAX_Y_EXCLUSIVE)
+        .rev()
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(8, y, 8))
+                .is_some_and(BlockStateId::is_natural_ground)
+        })
+        .unwrap();
+    for x in 3..=12 {
+        for z in 3..=12 {
+            for y in surface - 2..=surface + 2 {
+                set_generated_block_for_test(
+                    registries.world(),
+                    &mut state,
+                    VoxelCoord::new(x, y, z),
+                    if y <= surface {
+                        crate::content::BLOCK_STATE_SOIL
+                    } else {
+                        BlockStateId::AIR
+                    },
+                );
+            }
+        }
+    }
+    let textures = bake(&registries);
+    let mesher = SectionMesher::new(&registries, &textures);
+    let origin = VoxelCoord::new(0, surface + 1, 0);
+    let mesh = mesher.mesh_section(
+        state.world(),
+        ChunkCoord::new(0, 0),
+        surface.div_euclid(SECTION_SIDE as i64),
+        origin,
+    );
+    let mut checked = 0;
+    for (cell, _, face) in ground::upward_patches(&mesh, origin) {
+        if cell[1] != i128::from(surface + 1)
+            || !(5..=10).contains(&cell[0])
+            || !(5..=10).contains(&cell[2])
+        {
+            continue;
+        }
+        for vertex in face {
+            assert!(vertex.position()[1].abs() <= 0.03);
+            assert!(vertex.normal()[1] > 0.999);
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 36);
+}
+
+#[test]
 fn shaped_section_mesh_covers_exactly_the_exposed_terrain_faces() {
     let (registries, state) = generated(&neighborhood());
     let textures = bake(&registries);

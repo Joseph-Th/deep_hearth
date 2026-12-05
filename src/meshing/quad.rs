@@ -251,9 +251,9 @@ fn edge_sample(a: SurfaceSample, b: SurfaceSample) -> SurfaceSample {
             .sum::<f64>();
         for i in 0..3 {
             let soil = f64::from((a.uv[0] + b.uv[0]) * 0.5);
-            let curvature = 0.020 + 0.075 * soil;
+            let curvature = 0.012 + 0.024 * soil;
             mid.position[i] +=
-                ((db * f64::from(nb[i]) - da * f64::from(na[i])) * curvature).clamp(-0.10, 0.10);
+                ((db * f64::from(nb[i]) - da * f64::from(na[i])) * curvature).clamp(-0.04, 0.04);
         }
     }
     mid

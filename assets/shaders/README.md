@@ -139,8 +139,10 @@ cargo run --locked --profile test --features graphics --bin hearth-view -- --gal
 
 Outside gallery mode, the seed and optional `--habitat damp-grove|mixed-woodland|dry-scrub` select a real starting
 district through the world owner's `generate_natural_world_start`. Natural soil and bedrock
-use bounded solid/air crossing centroids, coherent sub-cell deformation, cached shared corners,
-curved edge patches and continuous volumetric materials. Shared corner illumination, normals and soil fractions keep adjacent terrain faces
+use bounded solid/air crossing centroids with stronger vertical soil-step beveling, restrained
+six-cell-scale deformation, cached shared corners, shallow curved edge patches and continuous
+volumetric materials. A four-cell-wide filtered occupancy gradient smooths terrain normals,
+while flat soil shelves stay nearly planar. Shared corner illumination, normals and soil fractions keep adjacent terrain faces
 continuous; edges against authored nonterrain blocks stay straight. Four filtered volumetric fields
 describe broad grass and earth color masses, mineral plates, broken bedding seams and restrained
 surface marks without a repeating terrain texture or relief normals. Seam contrast is strongest

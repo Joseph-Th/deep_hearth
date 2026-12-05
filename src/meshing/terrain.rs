@@ -82,7 +82,7 @@ impl<'a> TerrainSurface<'a> {
         let world = std::array::from_fn(|i| i128::from(self.minimum[i]) + i128::from(local[i]));
         let corner = TerrainCorner::gather(self.volume, local);
         let soil = corner.soil_fraction();
-        let normal = corner.normal();
+        let normal = corner.smoothed_normal(self.volume, local);
         let displacement = corner.displacement(world);
         let position = std::array::from_fn(|i| position[i] + displacement[i]);
         // The natural-material path uses the UV lanes for continuous soil fraction
@@ -185,6 +185,46 @@ impl TerrainCorner {
         (!self.pinned && length > 0.0).then(|| self.direction.map(|v| (-v / length) as f32))
     }
 
+    // Filter the occupancy gradient over a four-cell-wide neighborhood. Adjacent
+    // terraces then share the hillside's general slope instead of alternating
+    // between steep voxel-corner normals. The existing padded volume supplies
+    // the same samples on both sides of a section seam.
+    fn smoothed_normal(&self, volume: &PaddedVolume, corner: [i64; 3]) -> Option<[f32; 3]> {
+        let local = self.normal()?;
+        let weights = [1.0_f32, 3.0, 3.0, 1.0];
+        let derivatives = [-1.0_f32, -2.0, 2.0, 1.0];
+        let mut gradient = [0.0_f32; 3];
+        for x in 0..4 {
+            for y in 0..4 {
+                for z in 0..4 {
+                    let cell = [x, y, z];
+                    if !volume.is_opaque(std::array::from_fn(|i| corner[i] + cell[i] as i64 - 2)) {
+                        continue;
+                    }
+                    for axis in 0..3 {
+                        gradient[axis] -= derivatives[cell[axis]]
+                            * weights[cell[(axis + 1) % 3]]
+                            * weights[cell[(axis + 2) % 3]];
+                    }
+                }
+            }
+        }
+        let length = gradient.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if length <= 0.01 {
+            return Some(local);
+        }
+        let broad = gradient.map(|v| v / length);
+        // A thin ridge or cave wall can oppose the broader slope. Never flip its
+        // normal into the solid; retain the local contour when the hints disagree.
+        if local.iter().zip(broad).map(|(a, b)| a * b).sum::<f32>() <= 0.0 {
+            return Some(local);
+        }
+        let blend = 0.28 + self.soil_fraction() * 0.52;
+        let normal: [f32; 3] = std::array::from_fn(|i| local[i] * (1.0 - blend) + broad[i] * blend);
+        let length = normal.iter().map(|v| v * v).sum::<f32>().sqrt();
+        Some(normal.map(|v| v / length))
+    }
+
     fn displacement(&self, world: [i128; 3]) -> [f64; 3] {
         if self.pinned {
             return [0.0; 3];
@@ -216,28 +256,26 @@ impl TerrainCorner {
         }
         let soil = f64::from(self.soil_fraction());
         let normal = self.normal().unwrap_or([0.0; 3]);
-        let rough = f64::from(noise(world, 10)) * (0.035 - 0.015 * soil);
-        // Keep exposed rock shoulders wide instead of squeezing each solitary
-        // upper cell into a needle. A coherent sub-metre deformation breaks
-        // long, ruler-straight steps without randomizing adjacent face edges.
-        let round = (0.45 + soil * 0.40) / f64::from(crossings.max(1));
-        let crest = if self.solid <= 3 && normal[1] > 0.35 {
-            -0.17 * f64::from(normal[1])
-        } else {
-            0.0
-        };
+        // Favor vertical beveling of soil steps over lateral pinching. Flat
+        // shelves have a zero crossing centroid and remain nearly flat.
+        let crossings = f64::from(crossings.max(1));
+        let rough = f64::from(noise(world, 10)) * (0.012 - 0.008 * soil);
         std::array::from_fn(|i| {
-            let warp = f64::from(coherent_noise(world, 21 + i as u64)) * (0.13 + 0.04 * soil);
-            let displacement = contour[i] * round + f64::from(normal[i]) * rough + warp;
-            (displacement + if i == 1 { crest } else { 0.0 }).clamp(-0.46, 0.46)
+            let round = if i == 1 {
+                0.65 + soil * 0.85
+            } else {
+                0.42 + soil * 0.18
+            } / crossings;
+            let warp = f64::from(coherent_noise(world, 21 + i as u64)) * (0.035 - 0.015 * soil);
+            (contour[i] * round + f64::from(normal[i]) * rough + warp).clamp(-0.46, 0.46)
         })
     }
 }
 
 fn coherent_noise(world: [i128; 3], salt: u64) -> f32 {
-    let cell = world.map(|v| v.div_euclid(3));
+    let cell = world.map(|v| v.div_euclid(6));
     let t = world.map(|v| {
-        let f = v.rem_euclid(3) as f32 / 3.0;
+        let f = v.rem_euclid(6) as f32 / 6.0;
         f * f * (3.0 - 2.0 * f)
     });
     (0..8)
