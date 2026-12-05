@@ -5,16 +5,20 @@ use crate::icons::Icon;
 use crate::scene::Scene;
 use deep_hearth::core::quantity::Mass;
 use deep_hearth::inventory::{
-    MaterialStackProjection, StockpileId, StorageDefinitionId, validate_place_player_storage,
+    MaterialStackProjection, StockpileId, StorageDefinitionId,
+    project_player_ambient_ceramic_cooling, validate_place_player_storage,
     validate_start_storage_enclosure_dismantling,
 };
 use deep_hearth::logistics::{
-    PlayerStockpileProjection, project_player_inventory, validate_quick_move_player_stack,
+    PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, PlayerStockpileProjection, player_open_ground_stockpile,
+    project_player_inventory, validate_allocate_player_ground_stockpile,
+    validate_quick_move_player_stack,
 };
 
 #[derive(Clone)]
 pub(super) enum StorageAction {
     Place(StorageDefinitionId),
+    DesignateGround,
     Move {
         stack: MaterialStackProjection,
         destination: StockpileId,
@@ -52,6 +56,20 @@ impl StorageAction {
         let reg = &scene.registries;
         let state = &mut scene.state;
         match self {
+            Self::DesignateGround => {
+                if let Some(id) = player_open_ground_stockpile(state) {
+                    return Ok(format!("Open ground #{} already available", id.value()));
+                }
+                let id = validate_allocate_player_ground_stockpile(
+                    reg,
+                    state,
+                    PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY,
+                )
+                .map_err(|e| e.to_string())?
+                .commit(state)
+                .map_err(|e| e.to_string())?;
+                Ok(format!("Designated open ground #{}", id.value()))
+            }
             Self::Place(definition) => {
                 let id = validate_place_player_storage(reg, state, *definition)
                     .map_err(|e| e.to_string())?
@@ -114,6 +132,13 @@ fn move_row(
     }
 }
 
+fn ground_icon() -> Icon {
+    Icon::Material(deep_hearth::material::CommodityKey::new(
+        deep_hearth::content::MATERIAL_STONE,
+        deep_hearth::content::FORM_LUMP,
+    ))
+}
+
 fn local_rows(
     scene: &Scene,
     carried: &PlayerStockpileProjection,
@@ -156,6 +181,37 @@ fn local_rows(
                 })
             }),
         });
+    } else {
+        rows.push(CraftRow {
+            label: format!(
+                "{tag} {name} | {} / {} | {} reserved",
+                grams(local.stored()),
+                grams(local.capacity()),
+                grams(local.reserved_inbound())
+            ),
+            icon: ground_icon(),
+            action: None,
+        });
+        if let Some(cooling) = project_player_ambient_ceramic_cooling(
+            &scene.registries,
+            &scene.state,
+            local.stockpile(),
+        ) {
+            let temperature = f64::from(cooling.hottest().millikelvin()) / 1000.0 - 273.15;
+            let status = match cooling.handling_horizon() {
+                Some(span) if span.is_zero() => "hand-safe".to_owned(),
+                Some(span) => format!(
+                    "~{} min to safe (constant air)",
+                    span.value().saturating_mul(36).div_ceil(600)
+                ),
+                None => "air too hot".to_owned(),
+            };
+            rows.push(CraftRow {
+                label: format!("{tag} ceramic {temperature:.1} C | {status}"),
+                icon: ground_icon(),
+                action: None,
+            });
+        }
     }
     for (index, stack) in local.stacks().iter().enumerate() {
         rows.push(move_row(
@@ -212,6 +268,23 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             action: readiness
                 .ok()
                 .map(|_| Action::Storage(StorageAction::Place(definition.id()))),
+        });
+    }
+    if player_open_ground_stockpile(&scene.state).is_none() {
+        let readiness = validate_allocate_player_ground_stockpile(
+            &scene.registries,
+            &scene.state,
+            PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY,
+        );
+        let status = readiness
+            .as_ref()
+            .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
+        rows.push(CraftRow {
+            label: format!("Designate open ground | 10 kg | {status}"),
+            icon: ground_icon(),
+            action: readiness
+                .ok()
+                .map(|_| Action::Storage(StorageAction::DesignateGround)),
         });
     }
     rows

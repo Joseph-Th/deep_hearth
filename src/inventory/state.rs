@@ -6,6 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::structural::StructuralElementId;
 
+mod ambient_cooling;
+pub(crate) use ambient_cooling::apply_ambient_ceramic_cooling;
+pub use ambient_cooling::{
+    AmbientCeramicCoolingProjection, project_player_ambient_ceramic_cooling,
+};
 mod enclosure;
 mod indexes;
 mod lot_mutation;

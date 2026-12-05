@@ -265,7 +265,9 @@ impl CraftRow {
         matches!(
             &self.action,
             Some(Action::Storage(
-                StorageAction::Move { .. } | StorageAction::Place(_)
+                StorageAction::Move { .. }
+                    | StorageAction::Place(_)
+                    | StorageAction::DesignateGround
             ))
         )
     }

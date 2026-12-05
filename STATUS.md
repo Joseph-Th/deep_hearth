@@ -18,7 +18,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Prospecting and mining | Weathered 10%-grade copper ore needs a stone pick, survey, mining and hand dressing; reserves stay private. |
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste). Fresh food only; routed waste, flint/copper tools, kiln, molds, maintenance. |
 | Power | Crank, treadle, flywheels, buffers and straight timber shafts (50 W; 20% loss/roller). No gears or electric networks. |
-| Processing | Ore dressing, powered fabrication and crusher batches; wood-fueled pure copper remelting (20 g), casting, electric remelting, PbS+Fe smelting, kiln firing and finite cooling. No general reduction or passive cooling. |
+| Processing | Ore dressing, powered fabrication and crusher batches; wood-fueled pure copper remelting (20 g), casting, electric remelting, PbS+Fe smelting, kiln firing and finite cooling. No general reduction; ambient ceramic cooldown. |
 | Opening wilderness acquisition | Scouts forage, drink, steal and warn; thirst limits raids. Firelight/boxes deter theft; loot is recoverable. Tracks, sounds and staggers; injuries scenario-only. |
 | Natural starts | Seeded hills, ore, raw matter, species/site-dependent trees, soil horizons, four wild foods and seasonal fungi; local juvenile tree transplanting; no guaranteed supplies. |
 | Structures | Timed carried-stack posts, framing, 195 g grounded shaft rollers and a 6.5 kg cover panel; activation on completion. |

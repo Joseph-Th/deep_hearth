@@ -35,7 +35,8 @@ pub(crate) use allocation::validate_allocate_ground_stockpile;
 pub(crate) use allocation::validate_allocate_player_ground_stockpile_at;
 pub use allocation::{
     GroundStockpileAllocationCommitError, GroundStockpileAllocationError,
-    PlayerGroundStockpileAllocationError, ValidatedGroundStockpileAllocation,
+    PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, PlayerGroundStockpileAllocationError,
+    ValidatedGroundStockpileAllocation, player_open_ground_stockpile,
     validate_allocate_player_ground_stockpile,
 };
 pub use transfer::{

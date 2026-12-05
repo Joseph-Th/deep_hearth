@@ -1655,6 +1655,16 @@ explicit ingress, egress, reform, relocation, or reserved-output operations.
 Same-material reform may change form without changing phase and preserves temperature, composition, particle
 state, provenance, and storage history. Phase change belongs to thermal processing.
 
+Fired ceramic crock and ingot-mold lots in unsupported, unenclosed stationary stockpiles
+at generated positions cool on each 20-slow-tick boundary (72 simulated seconds), excluding
+lots newly created on that boundary. The inventory owner subtracts the positive temperature
+excess over generated regional air divided by 30, rounded upward to a millikelvin, without
+crossing ambient. One inventory revision covers the batch, subject to reserved-work revision
+headroom. Lot identity, mass, composition, and storage history do not change. Removed thermal
+energy leaves explicit accounting as environmental dissipation. This is a ceramic-only lumped
+model, not local radiant heat exchange, drying, or passive metal phase change. Exact-local
+cooling estimates reuse the recurrence at constant air temperature and never authorize handling.
+
 Storage exposure is checkpointed when the effective preservation multiplier changes. Equivalent physical
 histories remain equivalent across relocation, reform, split/merge, and enclosure changes. Edible-material
 history survives non-edible intermediate forms. Freshness projections use the same rational history arithmetic

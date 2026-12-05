@@ -17,6 +17,8 @@ mod stack_projection;
 mod state;
 mod storage;
 mod storage_validation;
+pub(crate) use state::apply_ambient_ceramic_cooling;
+pub use state::{AmbientCeramicCoolingProjection, project_player_ambient_ceramic_cooling};
 mod structural_integration;
 #[cfg(test)]
 mod test_support;

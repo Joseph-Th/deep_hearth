@@ -61,8 +61,9 @@ pub(crate) use ground::validate_allocate_player_ground_stockpile_at;
 pub use ground::{
     GroundMaterialTransferCommitError, GroundMaterialTransferError,
     GroundStockpileAllocationCommitError, GroundStockpileAllocationError,
-    PlayerGroundStockpileAllocationError, ValidatedGroundMaterialTransfer,
-    ValidatedGroundStockpileAllocation, validate_allocate_player_ground_stockpile,
+    PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, PlayerGroundStockpileAllocationError,
+    ValidatedGroundMaterialTransfer, ValidatedGroundStockpileAllocation,
+    player_open_ground_stockpile, validate_allocate_player_ground_stockpile,
     validate_drop_stack_to_ground, validate_drop_to_ground, validate_pickup_from_ground,
     validate_pickup_stack_from_ground,
 };

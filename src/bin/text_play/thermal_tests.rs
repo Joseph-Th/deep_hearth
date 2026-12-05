@@ -1,6 +1,9 @@
 //! Production-backed ceramic workshop and unattended settlement regressions.
 
 use super::*;
+
+#[path = "ambient_cooling_play_tests.rs"]
+mod ambient_cooling_play_tests;
 use deep_hearth::content::{
     FORM_FIRED_CROCK, FORM_GREENWARE_CROCK, FORM_LOG, MATERIAL_CLAY, MATERIAL_WOOD,
 };

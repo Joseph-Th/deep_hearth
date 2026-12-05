@@ -3,6 +3,7 @@
 mod activity;
 mod command;
 mod consumption;
+mod cooling;
 mod crafting;
 mod equipment;
 mod errors;

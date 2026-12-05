@@ -66,6 +66,35 @@ pub(super) fn destination(
     Ok(local[parse_index(choice, local.len())? - 1].stockpile())
 }
 
+/// Designate finite open ground storage for solid material, including hot kiln ware.
+pub(super) fn ground(registries: &Registries, state: &mut AppState) -> Result<String, String> {
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    if let Some((index, _)) =
+        inventory
+            .local_containers()
+            .iter()
+            .enumerate()
+            .find(|(_, container)| {
+                Some(container.stockpile())
+                    == deep_hearth::logistics::player_open_ground_stockpile(state)
+            })
+    {
+        return Ok(format!(
+            "Open ground stockpile already available as container {}. Use it as a thermal output destination.\n",
+            index + 1
+        ));
+    }
+    let _ = deep_hearth::logistics::validate_allocate_player_ground_stockpile(
+        registries,
+        state,
+        deep_hearth::logistics::PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY,
+    )
+    .map_err(|e| e.to_string())?
+    .commit(state)
+    .map_err(|e| e.to_string())?;
+    Ok("Designated a 10000 g open ground stockpile. It holds solids, including hot fired ceramics, without an enclosure or preservation bonus. Use storage for its local container index.\n".to_owned())
+}
+
 pub(super) fn dismantle(
     registries: &Registries,
     state: &mut AppState,

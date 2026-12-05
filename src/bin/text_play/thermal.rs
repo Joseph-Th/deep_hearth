@@ -112,7 +112,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let source = inventory.carried().stockpile();
     let mut out = String::from(
-        "Thermal workshop: use 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\n",
+        "Thermal workshop: use 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\nUse 'ground' to designate an open solid stockpile. Fire clay ware with 'heat ... to CONTAINER'; exposed fired ware cools gradually in local ambient air. The finite cooling bed is faster. Wait until the ware is safe to handle before withdrawing it.\n",
     );
     for definition in registries
         .energy()

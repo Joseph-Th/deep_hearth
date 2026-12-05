@@ -15,6 +15,20 @@ use crate::player::{PlayerActionGuard, validate_optional_player_action};
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
 
+/// Default capacity of an actor-designated open ground stockpile.
+pub const PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY: Mass = Mass::from_milligrams(10_000_000);
+
+/// Existing open ground storage at the actor's exact observable position.
+pub fn player_open_ground_stockpile(state: &AppState) -> Option<StockpileId> {
+    let position = state.player_observation_position()?;
+    state.logistics().stockpiles_at(position).find(|id| {
+        state
+            .inventory()
+            .get_stockpile(*id)
+            .is_some_and(|store| store.enclosure().is_none() && store.supported_by().is_none())
+    })
+}
+
 /// Failure while allocating one empty loose ground stockpile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroundStockpileAllocationError {

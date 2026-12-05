@@ -117,6 +117,43 @@ fn opening_scene(tag: &str) -> Scene {
 }
 
 #[test]
+fn graphical_ground_designation_reuses_local_custody() {
+    use deep_hearth::logistics::{
+        PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, player_open_ground_stockpile,
+    };
+    use deep_hearth::matter::calculate_matter_accounting;
+    let mut scene = opening_scene("ground");
+    let before = calculate_matter_accounting(&scene.state).unwrap().total();
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::KeyT);
+    let rows = menu_labels(&live, &scene);
+    let index = rows
+        .iter()
+        .position(|row| row.contains("Designate open ground"))
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(live.menu_open(), "{}", live.notice);
+    let id = player_open_ground_stockpile(&scene.state).unwrap();
+    let record = scene.state.inventory().get_stockpile(id).unwrap();
+    assert_eq!(record.capacity(), PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY);
+    assert!(record.enclosure().is_none());
+    let labels = menu_labels(&live, &scene);
+    assert!(labels.iter().any(|row| row.contains("open pile")));
+    assert!(
+        !labels
+            .iter()
+            .any(|row| row.contains("Designate open ground"))
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        before
+    );
+}
+
+#[test]
 fn graphical_storage_round_trip_and_recovery_from_gathered_materials() {
     use deep_hearth::content::{FORM_CHIP, FORM_ROUGH_BOX_BODY, MATERIAL_WOOD};
     use deep_hearth::core::quantity::Mass;

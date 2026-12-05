@@ -1,7 +1,7 @@
 //! Text-play command parsing and dispatch; session setup and stepping remain in the parent.
 
 use super::{
-    Session, crafting, equipment, fire, gathering::GatheringOrder, geology, ore, power,
+    Session, cooling, crafting, equipment, fire, gathering::GatheringOrder, geology, ore, power,
     powered_ore, storage, thermal, view, woodland, workshop,
 };
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};
@@ -246,6 +246,7 @@ impl Session {
                 let target = parse_voxel(args[1], args[2], args[3])?;
                 self.build_at(stack, target, verb == "plan-at")?
             }
+            "ground" if args.is_empty() => storage::ground(&self.registries, &mut self.state)?,
             "storage" if args.is_empty() || args == ["all"] => {
                 storage::catalog(&self.registries, &self.state, args == ["all"])?
             }
@@ -314,6 +315,8 @@ impl Session {
                 powered_ore::start(&self.registries, &mut self.state, args)?
             }
             "thermal" if args.is_empty() => thermal::catalog(&self.registries, &self.state)?,
+            "cooling" if args.is_empty() => cooling::catalog(&self.registries, &self.state)?,
+            "wait" if args.len() == 2 && args[0] == "cool" => cooling::wait(self, args[1])?,
             "build-heat" if args.len() == 1 => {
                 thermal::build(&self.registries, &mut self.state, args[0])?
             }
