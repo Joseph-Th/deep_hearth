@@ -1,0 +1,474 @@
+//! Graphical thermal workshop over exact local stack, station, energy and destination choices.
+
+use super::{Action, CraftRow};
+use crate::icons::Icon;
+use crate::scene::Scene;
+use deep_hearth::core::quantity::{Energy, Mass};
+use deep_hearth::energy::{
+    EnergyCarrier, EnergySinkError, EnergyStoreAssemblyError, EnergyStoreDefinitionId,
+    EnergyStoreId, EnergySupplyError, validate_assemble_energy_store, validate_combust_stack_fuel,
+};
+use deep_hearth::equipment::EquipmentId;
+use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
+use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
+use deep_hearth::production::{
+    ProcessId, ProductionOccupancyRelease, project_player_local_production_jobs,
+};
+use deep_hearth::thermal::{
+    PlayerThermalBatchError, PlayerThermalRecipe, player_thermal_batch_choices,
+    player_thermal_recipes, validate_start_player_thermal_batch_from_stack,
+};
+use std::error::Error;
+
+pub(super) enum ThermalAction {
+    Build(EnergyStoreDefinitionId),
+    Fuel {
+        store: EnergyStoreId,
+        stack: MaterialStackProjection,
+    },
+    Batch {
+        process: ProcessId,
+        stack: MaterialStackProjection,
+        mass: Mass,
+        station: EquipmentId,
+        energy: EnergyStoreId,
+        destination: StockpileId,
+    },
+}
+
+impl ThermalAction {
+    pub(super) fn needs_boundary(&self) -> bool {
+        matches!(self, Self::Batch { .. })
+    }
+    pub(super) fn keeps_menu_open(&self) -> bool {
+        !self.needs_boundary()
+    }
+    pub(super) fn execute(&self, scene: &mut Scene) -> Result<String, String> {
+        let reg = &scene.registries;
+        let state = &mut scene.state;
+        match self {
+            Self::Build(id) => {
+                let pack = state
+                    .logistics()
+                    .player()
+                    .ok_or("No admitted player")?
+                    .carried_stockpile();
+                let store = validate_assemble_energy_store(reg, state, *id, pack)
+                    .map_err(|e| e.to_string())?
+                    .commit(state)
+                    .map_err(|e| e.to_string())?;
+                Ok(format!("Built heat store H{}", store.value()))
+            }
+            Self::Fuel { store, stack } => {
+                let plan =
+                    validate_combust_stack_fuel(reg, state, *store, stack.stockpile(), stack)
+                        .map_err(|e| e.to_string())?;
+                let mass = plan.consumed_mass();
+                let energy = plan.released_energy();
+                plan.commit(state).map_err(|e| e.to_string())?;
+                Ok(format!(
+                    "Fueled H{} with {}: {}",
+                    store.value(),
+                    grams(mass),
+                    heat(energy)
+                ))
+            }
+            Self::Batch {
+                process,
+                stack,
+                mass,
+                station,
+                energy,
+                destination,
+            } => {
+                let plan = validate_start_player_thermal_batch_from_stack(
+                    reg,
+                    state,
+                    *process,
+                    stack,
+                    *mass,
+                    *station,
+                    *energy,
+                    *destination,
+                )
+                .map_err(|e| e.to_string())?;
+                plan.commit(state).map_err(|e| e.to_string())?;
+                Ok(format!(
+                    "Started {}",
+                    reg.production()
+                        .get_process(*process)
+                        .expect("authored thermal process")
+                        .name()
+                ))
+            }
+        }
+    }
+}
+
+fn grams(mass: Mass) -> String {
+    let mg = mass.milligrams();
+    if mg % 1000 == 0 {
+        format!("{}g", mg / 1000)
+    } else {
+        format!("{}.{:03}g", mg / 1000, mg % 1000)
+    }
+}
+fn heat(energy: Energy) -> String {
+    let mj = energy.nanojoules() / 1_000_000_000_000;
+    format!("{}.{:03}MJ", mj / 1000, mj % 1000)
+}
+
+fn batch_status(error: &PlayerThermalBatchError) -> String {
+    let mut cause: Option<&(dyn Error + 'static)> = Some(error);
+    while let Some(current) = cause {
+        if let Some(EnergySupplyError::InsufficientEnergy {
+            available,
+            requested,
+            ..
+        }) = current.downcast_ref::<EnergySupplyError>()
+        {
+            return format!("{} available; need {}", heat(*available), heat(*requested));
+        }
+        if let Some(EnergySinkError::InsufficientCapacity {
+            stored,
+            requested,
+            capacity,
+            ..
+        }) = current.downcast_ref::<EnergySinkError>()
+        {
+            return format!(
+                "sink {} + {} exceeds {}",
+                heat(*stored),
+                heat(*requested),
+                heat(*capacity)
+            );
+        }
+        if current.is::<deep_hearth::core::time::SimulationBoundaryError>() {
+            return "press B to settle work clock".to_owned();
+        }
+        cause = current.source();
+    }
+    error.to_string()
+}
+
+fn destination_label(scene: &Scene, pack: StockpileId, id: StockpileId) -> String {
+    if pack == id {
+        "PACK".to_owned()
+    } else if scene
+        .state
+        .inventory()
+        .get_stockpile(id)
+        .is_some_and(|pile| pile.enclosure().is_none() && pile.supported_by().is_none())
+    {
+        format!("GROUND#{}", id.value())
+    } else {
+        format!("#{}", id.value())
+    }
+}
+
+fn assembly_status(scene: &Scene, error: &EnergyStoreAssemblyError) -> String {
+    match error {
+        EnergyStoreAssemblyError::InsufficientMaterial {
+            commodity,
+            available,
+            required,
+            ..
+        } => {
+            let name = scene
+                .registries
+                .materials()
+                .commodity_name(*commodity)
+                .unwrap_or("material");
+            format!(
+                "need {} {name} (have {})",
+                grams(*required),
+                grams(*available)
+            )
+        }
+        _ => error.to_string(),
+    }
+}
+
+fn build_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut Vec<CraftRow>) {
+    for definition in scene
+        .registries
+        .energy()
+        .definitions()
+        .filter(|d| d.carrier() == EnergyCarrier::Thermal)
+    {
+        let Some(profile) = definition.assembly_profile() else {
+            continue;
+        };
+        let ready = validate_assemble_energy_store(
+            &scene.registries,
+            &scene.state,
+            definition.id(),
+            inventory.carried().stockpile(),
+        );
+        let status = ready
+            .as_ref()
+            .map_or_else(|e| assembly_status(scene, e), |_| "ready".to_owned());
+        rows.push(CraftRow {
+            label: format!("Build {} | {status}", definition.name()),
+            icon: Icon::Material(profile.inputs()[0].commodity()),
+            action: ready
+                .ok()
+                .map(|_| Action::Thermal(ThermalAction::Build(definition.id()))),
+        });
+    }
+}
+
+fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut Vec<CraftRow>) {
+    let recipes = player_thermal_recipes(&scene.registries);
+    for station in scene
+        .state
+        .available_local_equipment()
+        .filter(|r| !scene.state.logistics().is_equipment_carried(r.id()))
+    {
+        let definition = scene
+            .registries
+            .equipment()
+            .get_equipment(station.definition())
+            .expect("local equipment");
+        if !recipes.iter().any(|recipe| {
+            scene
+                .registries
+                .process_topology(recipe.process)
+                .is_some_and(|topology| {
+                    topology.nominal_providers().contains(&station.definition())
+                })
+        }) {
+            continue;
+        }
+        rows.push(CraftRow {
+            label: format!("E{}: {}", station.id().value(), definition.name()),
+            icon: Icon::Equipment(station.definition()),
+            action: None,
+        });
+    }
+    for store in scene.state.available_local_energy_stores() {
+        let definition = scene
+            .registries
+            .energy()
+            .get_store(store.definition())
+            .expect("local store");
+        if !matches!(
+            definition.carrier(),
+            EnergyCarrier::Thermal | EnergyCarrier::Electrical
+        ) {
+            continue;
+        }
+        let icon = definition
+            .assembly_profile()
+            .and_then(|p| p.inputs().first())
+            .map(|p| Icon::Material(p.commodity()))
+            .unwrap_or(Icon::Material(deep_hearth::material::CommodityKey::new(
+                deep_hearth::content::MATERIAL_STONE,
+                deep_hearth::content::FORM_LUMP,
+            )));
+        rows.push(CraftRow {
+            label: format!(
+                "H{}: {} {}/{}",
+                store.id().value(),
+                definition.name(),
+                heat(store.stored()),
+                heat(definition.capacity())
+            ),
+            icon,
+            action: None,
+        });
+        for (i, stack) in inventory
+            .carried()
+            .stacks()
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| definition.combustion_profile_for(s.commodity()).is_some())
+        {
+            let name = scene
+                .registries
+                .materials()
+                .commodity_name(stack.commodity())
+                .unwrap_or("fuel");
+            let result = validate_combust_stack_fuel(
+                &scene.registries,
+                &scene.state,
+                store.id(),
+                stack.stockpile(),
+                stack,
+            );
+            let status = result.as_ref().map_or_else(
+                |e| e.to_string(),
+                |plan| {
+                    format!(
+                        "{} / {}",
+                        grams(plan.consumed_mass()),
+                        heat(plan.released_energy())
+                    )
+                },
+            );
+            rows.push(CraftRow {
+                label: format!("Fuel H{} P{} {name} | {status}", store.id().value(), i + 1),
+                icon: Icon::Material(stack.commodity()),
+                action: result.ok().map(|_| {
+                    Action::Thermal(ThermalAction::Fuel {
+                        store: store.id(),
+                        stack: stack.clone(),
+                    })
+                }),
+            });
+        }
+    }
+}
+
+fn verb(scene: &Scene, recipe: &PlayerThermalRecipe) -> &'static str {
+    let thermal = scene.registries.thermal();
+    if thermal.get_sensible_heating(recipe.process).is_some() {
+        "Fire"
+    } else if thermal.get_sensible_cooling(recipe.process).is_some() {
+        "Cool"
+    } else if thermal.get_melting(recipe.process).is_some() {
+        "Melt"
+    } else {
+        "Cast"
+    }
+}
+
+fn recipe_rows(
+    scene: &Scene,
+    inventory: &PlayerInventoryProjection,
+    recipe: &PlayerThermalRecipe,
+    stack: &MaterialStackProjection,
+    from: &str,
+    rows: &mut Vec<CraftRow>,
+) {
+    let reg = &scene.registries;
+    let state = &scene.state;
+    let pack = inventory.carried().stockpile();
+    let icon = Icon::Material(stack.commodity());
+    let destinations = recipe.destinations(state, inventory);
+    let verb = verb(scene, recipe);
+    if destinations.is_empty() {
+        rows.push(CraftRow {
+            label: format!("{verb} {from}: needs local liquid vessel (T STORAGE)"),
+            icon,
+            action: None,
+        });
+        return;
+    }
+    let mut found = false;
+    for destination in destinations {
+        for choice in player_thermal_batch_choices(reg, state, recipe, stack, destination) {
+            found = true;
+            let status = choice
+                .admission
+                .as_ref()
+                .map_or_else(batch_status, |_| "ready".to_owned());
+            rows.push(CraftRow {
+                label: format!(
+                    "{verb} {from} {} > {} E{} H{} | {status}",
+                    grams(choice.mass),
+                    destination_label(scene, pack, destination),
+                    choice.equipment.value(),
+                    choice.energy.value()
+                ),
+                icon,
+                action: choice.admission.ok().map(|_| {
+                    Action::Thermal(ThermalAction::Batch {
+                        process: recipe.process,
+                        stack: stack.clone(),
+                        mass: choice.mass,
+                        station: choice.equipment,
+                        energy: choice.energy,
+                        destination,
+                    })
+                }),
+            });
+        }
+    }
+    if !found {
+        rows.push(CraftRow {
+            label: format!("{verb} {from}: needs compatible local gear and energy store"),
+            icon,
+            action: None,
+        });
+    }
+}
+
+fn batch_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut Vec<CraftRow>) {
+    let reg = &scene.registries;
+    let pack = inventory.carried().stockpile();
+    let recipes = player_thermal_recipes(reg);
+    for source in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
+        for (i, stack) in source.stacks().iter().enumerate() {
+            let matches: Vec<_> = recipes
+                .iter()
+                .filter(|recipe| recipe.matches(stack))
+                .collect();
+            if matches.is_empty() {
+                continue;
+            }
+            let from = if source.stockpile() == pack {
+                format!("P{}", i + 1)
+            } else {
+                format!("#{}:{}", source.stockpile().value(), i + 1)
+            };
+            let name = reg
+                .materials()
+                .commodity_name(stack.commodity())
+                .unwrap_or("material");
+            rows.push(CraftRow {
+                label: format!(
+                    "{from}: {name} | {} | {:.1} C",
+                    grams(stack.mass()),
+                    f64::from(stack.temperature().millikelvin()) / 1000.0 - 273.15
+                ),
+                icon: Icon::Material(stack.commodity()),
+                action: None,
+            });
+            for recipe in matches {
+                recipe_rows(scene, inventory, recipe, stack, &from, rows);
+            }
+        }
+    }
+}
+
+fn schedule_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    let recipes = player_thermal_recipes(&scene.registries);
+    for job in project_player_local_production_jobs(&scene.state) {
+        let Some(recipe) = recipes.iter().find(|r| r.process == job.process) else {
+            continue;
+        };
+        let status = match job.release {
+            ProductionOccupancyRelease::Scheduled(tick) => {
+                let seconds = tick
+                    .value()
+                    .saturating_sub(scene.state.tick().value())
+                    .saturating_mul(36)
+                    .div_ceil(10);
+                format!("{}m {}s remaining", seconds / 60, seconds % 60)
+            }
+            ProductionOccupancyRelease::AwaitingResume => "suspended".to_owned(),
+        };
+        rows.push(CraftRow {
+            label: format!(
+                "Job {}: {} | {status} (resume play)",
+                job.job.value(),
+                verb(scene, recipe)
+            ),
+            icon: Icon::Material(recipe.inputs[0]),
+            action: None,
+        });
+    }
+}
+
+pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
+    let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    schedule_rows(scene, &mut rows);
+    local_rows(scene, &inventory, &mut rows);
+    batch_rows(scene, &inventory, &mut rows);
+    build_rows(scene, &inventory, &mut rows);
+    rows
+}

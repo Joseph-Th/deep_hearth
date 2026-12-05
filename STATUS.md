@@ -30,7 +30,7 @@ Missing ordinary edges:
 | Implemented side | Missing ordinary edge |
 | --- | --- |
 | Settlement batch foundry | Industrial-scale foundry acquisition, support, and high-power infrastructure. |
-| First-person play + local menus | Broader graphical actions, placement, residency and remote discovery. |
+| First-person play + local/thermal menus | Graphical mining, powered work, residency and remote discovery. |
 | Structural physics | Broader panels/joints, cascade demolition, and terrain support. |
 | Player equipment service/recovery | Maintenance-tool requirements and service-site transport beyond exact-local carried stock. |
 | Finite energy stores | Branching, gears, electrical distribution and conversion beyond straight timber shaft runs. |
@@ -56,7 +56,7 @@ Owners may lack ordinary acquisition.
 | Storage recovery | Timed storage dismantling, exact body recovery; empty energy-store recovery. |
 | Structures | Support/load/failure; timed posts, framing, cover and grounded timber roller; timed primary-break recovery. |
 | Block world | Excavatable soil and bedrock, mineral provinces, biome trees, rooted forage, springs, ruins; finite water. |
-| Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, preview/PNG capture, live first-person controls, local gathering/craft/assembly/inventory/storage menus and shared saves. |
+| Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, preview/PNG capture, live first-person controls, local gathering/craft/assembly/inventory/storage/thermal menus and shared saves. |
 
 ## Capability-only evaluation
 

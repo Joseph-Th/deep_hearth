@@ -234,6 +234,7 @@ impl Live {
             KeyCode::KeyH => self.toggle_menu(Menu::Gather),
             KeyCode::KeyT => self.toggle_menu(Menu::Storage),
             KeyCode::KeyJ => self.toggle_menu(Menu::Garden),
+            KeyCode::KeyK => self.toggle_menu(Menu::Thermal),
             KeyCode::KeyQ if !self.menu_open() => self.drop = true,
             KeyCode::KeyB if self.menu_open() => self.align_boundary(scene),
             KeyCode::KeyR => {

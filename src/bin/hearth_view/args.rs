@@ -15,7 +15,7 @@ Usage: hearth-view [options]
   --play                live first-person control through the simulation (default preview only)
   --load <file>         read a validated JSON save without modifying it
   --save-to <file>      publish a new save on normal exit in live mode (never overwrite)
-  --menu <name>         open inventory | recipes | assembly | gather | storage | garden at live startup
+  --menu <name>         open inventory | recipes | assembly | gather | storage | garden | thermal at live startup
   --seed <u64>          world seed (default 1)
   --habitat <name>      damp-grove | mixed-woodland | dry-scrub (default any)
   --radius <chunks>     generated chunk radius around the spawn, 1-16 (preview default 6, live default 1)
@@ -34,7 +34,7 @@ Usage: hearth-view [options]
 Window controls: click to capture the mouse, Esc to release, WASD to move, Space/C to rise
 and sink, Shift to move faster, [ and ] to change the hour, T to let time run.\n\
 Live --play: WASD walk, Space jump, C crouch, Shift sprint, Ctrl climb; mouse break/use,\n\
-1-9 slots, Q drop, E inventory, F recipes, G assembly, H gather, T storage, J garden, R respawn.\n\
+1-9 slots, Q drop, E inventory, F recipes, G assembly, H gather, T storage, J garden, K thermal, R respawn.\n\
 Menus: arrows select, Enter act, B settle to a work boundary, Escape close.\n\
 Escape releases mouse and pauses outside menus; click to resume.";
 
@@ -155,6 +155,7 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
                 "gather" => Menu::Gather,
                 "storage" => Menu::Storage,
                 "garden" => Menu::Garden,
+                "thermal" => Menu::Thermal,
                 _ => return Err(format!("unknown live menu {value:?}")),
             })
         }

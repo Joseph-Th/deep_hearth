@@ -85,12 +85,12 @@ copper batch using the ceramic mold: it runs faster than carved stone,
 retains generated heat in a finite sink, and conserves copper mass.
 Molten copper is supplied by a controlled fixture for this comparison,
 so the episode does not prove ordinary electrical-furnace acquisition.
-A separate end-to-end maintained-seed text-play regression now gathers clay, stone and timber, fires and cools two crock bodies and a mold, assembles the drafted copper crucible and refractory vessel, mines 400 g of weathered ore and hand-dresses 26 g native copper. Wood chips fuel the hearth. It melts 20 g into the vessel and casts a cooled ingot, leaving 6 g native copper, without electricity. It verifies exact custody, mass conservation, rejection of wrong gear and oversized batches, molten-pack rejection, and deterministic save/load during both jobs. The vessel cannot be dismantled while molten contents or inbound reservations remain. This proves the maintained opening route, not arbitrary natural-world reachability. Ambient cooling, carried-hot-item injury, kiln chemistry and regional clay acquisition remain unsupported.
+A separate end-to-end maintained-seed text-play regression now gathers clay, stone and timber, fires and cools two crock bodies and a mold, assembles the drafted copper crucible and refractory vessel, mines 400 g of weathered ore and hand-dresses 26 g native copper. Wood chips fuel the hearth. It melts 20 g into the vessel and casts a cooled ingot, leaving 6 g native copper, without electricity. It verifies exact custody, mass conservation, rejection of wrong gear and oversized batches, molten-pack rejection, and deterministic save/load during both jobs. The vessel cannot be dismantled while molten contents or inbound reservations remain. This proves the maintained opening route, not arbitrary natural-world reachability. Ambient cooling now works for exposed fired ceramics; carried-hot-item injury, kiln chemistry and regional clay acquisition remain unsupported. A graphical menu regression also walks the maintained opening, gathers stone/timber/clay, builds and fuels the kiln, fires into ground custody, actively cools into the pack, creates a water jar and fills it at a spring. Both clients enumerate the same validated thermal routes; open ground is preferred for firing.
 
 ## Highest-value remaining content slices
 
 Complete greenware moisture and drying, firing soak and atmosphere,
-passive ambient cooldown, hot-item injury and readable cracked rejects.
+general material cooldown, hot-item injury and readable cracked rejects.
 Build on the completed primitive pure-copper casting route with charcoal, alloys and heat treatment under full chemical/thermal custody. Drafted crucible heat transfer is an authored abstraction, not an atmosphere, reduction or combustion-chemistry model. Add powered machines only
 where their manual counterparts and energy/logistics costs make
 delegation worth the investment.

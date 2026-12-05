@@ -2,18 +2,16 @@
 
 use std::fmt::Write as _;
 
-use deep_hearth::core::quantity::{Mass, Temperature};
+use deep_hearth::core::quantity::Mass;
 use deep_hearth::energy::{
     EnergyCarrier, EnergyStoreDefinition, EnergyStoreDefinitionId, EnergyStoreId,
     validate_assemble_energy_store, validate_combust_stack_fuel,
 };
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
-use deep_hearth::material::{CommodityKey, MaterialPhase};
 use deep_hearth::production::ProcessId;
 use deep_hearth::thermal::{
-    CastingResolutionError, MeltingResolutionError, PlayerThermalBatchError,
-    SensibleCoolingResolutionError, SensibleHeatingResolutionError,
+    PlayerThermalRecipe, player_thermal_batch_choices, player_thermal_recipes,
     validate_start_player_thermal_batch_from_stack,
 };
 use deep_hearth::{AppState, Registries};
@@ -37,74 +35,6 @@ fn stores(registries: &Registries, state: &AppState) -> Vec<EnergyStoreId> {
                 })
         })
         .map(|record| record.id())
-        .collect()
-}
-
-struct ThermalRecipe {
-    process: ProcessId,
-    inputs: Vec<CommodityKey>,
-    target: Temperature,
-    require_hotter: bool,
-}
-
-fn thermal_recipes(registries: &Registries) -> Vec<ThermalRecipe> {
-    let firing = registries
-        .thermal()
-        .sensible_heating_definitions()
-        .filter_map(|definition| {
-            let conversion = definition.firing_conversion()?;
-            Some(ThermalRecipe {
-                process: definition.process(),
-                inputs: vec![conversion.input()],
-                target: conversion.minimum_temperature(),
-                require_hotter: false,
-            })
-        });
-    let cooling = registries
-        .thermal()
-        .sensible_cooling_definitions()
-        .map(|definition| ThermalRecipe {
-            process: definition.process(),
-            inputs: vec![definition.commodity()],
-            target: definition.target_temperature(),
-            require_hotter: true,
-        });
-    let melting = registries
-        .thermal()
-        .melting_definitions()
-        .map(|definition| ThermalRecipe {
-            process: definition.process(),
-            inputs: definition
-                .solid_forms()
-                .iter()
-                .map(|form| CommodityKey::new(definition.material(), *form))
-                .collect(),
-            target: registries
-                .materials()
-                .get_material(definition.material())
-                .expect("authored melting material")
-                .properties()
-                .thermal()
-                .melting_point()
-                .expect("authored fusion temperature"),
-            require_hotter: false,
-        });
-    let casting = registries
-        .thermal()
-        .casting_definitions()
-        .map(|definition| ThermalRecipe {
-            process: definition.process(),
-            inputs: vec![CommodityKey::new(
-                definition.material(),
-                definition.liquid_form(),
-            )],
-            target: definition.output_temperature(),
-            require_hotter: false,
-        });
-    firing
-        .chain(cooling)
-        .chain(melting)
-        .chain(casting)
         .collect()
 }
 
@@ -186,7 +116,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
         out.push_str("  (none)\n");
     }
     out.push_str("Firing, cooling, melting and casting (heat PROCESS STACK|C:STACK STATION STORE [grams] [to CONTAINER]; stations use 'gear' indices, containers use 'storage' indices):\n");
-    for recipe in thermal_recipes(registries) {
+    for recipe in player_thermal_recipes(registries) {
         let process = recipe.process;
         let name = registries
             .production()
@@ -205,11 +135,9 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
             process.value(),
             view::celsius(recipe.target)
         );
-        let destinations = thermal_destinations(registries, state, &inventory, process);
-        for (index, stack) in storage::stacks(&inventory).filter(|(_, stack)| {
-            recipe.inputs.contains(&stack.commodity())
-                && (!recipe.require_hotter || stack.temperature() > recipe.target)
-        }) {
+        let destinations = recipe.destinations(state, &inventory);
+        for (index, stack) in storage::stacks(&inventory).filter(|(_, stack)| recipe.matches(stack))
+        {
             let _ = writeln!(
                 out,
                 "     Stack {index}: {} g | {} C",
@@ -226,9 +154,10 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
                 describe_batch_choices(
                     registries,
                     state,
-                    process,
+                    &recipe,
                     (stack, &index),
-                    destination,
+                    *destination,
+                    &inventory,
                     &local_stores,
                     &mut out,
                 );
@@ -238,143 +167,57 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     Ok(out)
 }
 
-struct ThermalDestination {
-    stockpile: StockpileId,
-    suffix: String,
-}
-
-fn thermal_destinations(
-    registries: &Registries,
-    state: &AppState,
-    inventory: &PlayerInventoryProjection,
-    process: ProcessId,
-) -> Vec<ThermalDestination> {
-    if registries.thermal().get_melting(process).is_none() {
-        return vec![ThermalDestination {
-            stockpile: inventory.carried().stockpile(),
-            suffix: String::new(),
-        }];
-    }
-    inventory
-        .local_containers()
-        .iter()
-        .enumerate()
-        .filter_map(|(index, container)| {
-            let stockpile = container.stockpile();
-            state
-                .inventory()
-                .get_stockpile(stockpile)?
-                .storage_profile()
-                .can_store_phase(MaterialPhase::Liquid)
-                .then(|| ThermalDestination {
-                    stockpile,
-                    suffix: format!(" to {}", index + 1),
-                })
-        })
-        .collect()
-}
-
-fn batch_limit(error: &PlayerThermalBatchError) -> Option<Mass> {
-    match error {
-        PlayerThermalBatchError::Firing(
-            SensibleHeatingResolutionError::BatchMassExceedsEquipmentCapacity { maximum, .. },
-        )
-        | PlayerThermalBatchError::Cooling(
-            SensibleCoolingResolutionError::BatchMassExceedsEquipmentCapacity { maximum, .. },
-        )
-        | PlayerThermalBatchError::Melting(
-            MeltingResolutionError::BatchMassExceedsEquipmentCapacity { maximum, .. },
-        )
-        | PlayerThermalBatchError::Casting(
-            CastingResolutionError::BatchMassExceedsEquipmentCapacity { maximum, .. },
-        ) => Some(*maximum),
-        _ => None,
-    }
-}
-
 fn describe_batch_choices(
     registries: &Registries,
     state: &AppState,
-    process: ProcessId,
+    recipe: &PlayerThermalRecipe,
     source: (&MaterialStackProjection, &str),
-    destination: &ThermalDestination,
+    destination: StockpileId,
+    inventory: &PlayerInventoryProjection,
     local_stores: &[EnergyStoreId],
     out: &mut String,
 ) {
     let (stack, stack_index) = source;
-    let topology = registries
-        .process_topology(process)
-        .expect("authored thermal topology");
     let stations = equipment::local_stationary(state);
-    let mut found = false;
-    for (k, station) in stations.iter().enumerate() {
-        let record = state
-            .equipment()
-            .get_equipment(*station)
-            .expect("local station");
-        if !topology.nominal_providers().contains(&record.definition()) {
-            continue;
-        }
-        for (l, energy) in local_stores.iter().enumerate() {
-            let store = state
-                .energy()
-                .get_store(*energy)
-                .expect("local energy store");
-            if !topology
-                .compatible_energy_stores()
-                .contains(&store.definition())
-            {
-                continue;
-            }
-            found = true;
-            let candidate = validate_start_player_thermal_batch_from_stack(
-                registries,
-                state,
-                process,
-                stack,
-                stack.mass(),
-                *station,
-                *energy,
-                destination.stockpile,
-            );
-            let limit = candidate.as_ref().err().and_then(batch_limit);
-            let _ = writeln!(
-                out,
-                "     heat {} {} {} {}{} | {}",
-                process.value(),
-                stack_index,
-                k + 1,
-                l + 1,
-                destination.suffix,
-                candidate.map_or_else(super::errors::work_start_error, |_| "ready".to_owned())
-            );
-            if let Some(mass) = limit.filter(|mass| !mass.is_zero() && *mass < stack.mass()) {
-                let partial = validate_start_player_thermal_batch_from_stack(
-                    registries,
-                    state,
-                    process,
-                    stack,
-                    mass,
-                    *station,
-                    *energy,
-                    destination.stockpile,
-                );
-                let _ = writeln!(
-                    out,
-                    "     heat {} {} {} {} {}{} | {}",
-                    process.value(),
-                    stack_index,
-                    k + 1,
-                    l + 1,
-                    view::grams(mass),
-                    destination.suffix,
-                    partial.map_or_else(super::errors::work_start_error, |_| "ready".to_owned())
-                );
-            }
-        }
-    }
-    if !found {
+    let suffix = if destination == inventory.carried().stockpile() {
+        String::new()
+    } else {
+        let index = inventory
+            .local_containers()
+            .iter()
+            .position(|container| container.stockpile() == destination)
+            .expect("local destination");
+        format!(" to {}", index + 1)
+    };
+    let choices = player_thermal_batch_choices(registries, state, recipe, stack, destination);
+    if choices.is_empty() {
         out.push_str("     Needs compatible local gear and heat store.\n");
+    }
+    for choice in choices {
+        let k = stations
+            .iter()
+            .position(|station| *station == choice.equipment)
+            .expect("local stationary equipment");
+        let l = local_stores
+            .iter()
+            .position(|store| *store == choice.energy)
+            .expect("local heat store");
+        let mass = if choice.mass == stack.mass() {
+            String::new()
+        } else {
+            format!(" {}", view::grams(choice.mass))
+        };
+        let _ = writeln!(
+            out,
+            "     heat {} {} {} {}{mass}{suffix} | {}",
+            recipe.process.value(),
+            stack_index,
+            k + 1,
+            l + 1,
+            choice
+                .admission
+                .map_or_else(super::errors::work_start_error, |_| "ready".to_owned())
+        );
     }
 }
 

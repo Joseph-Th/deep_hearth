@@ -10,9 +10,9 @@ use deep_hearth::inventory::{
     validate_start_storage_enclosure_dismantling,
 };
 use deep_hearth::logistics::{
-    PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, PlayerStockpileProjection, player_open_ground_stockpile,
-    project_player_inventory, validate_allocate_player_ground_stockpile,
-    validate_quick_move_player_stack,
+    GroundMaterialTransferError, PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, PlayerQuickMoveError,
+    PlayerStockpileProjection, player_open_ground_stockpile, project_player_inventory,
+    validate_allocate_player_ground_stockpile, validate_quick_move_player_stack,
 };
 
 #[path = "water_menu.rs"]
@@ -49,6 +49,21 @@ fn material_name(scene: &Scene, stack: &MaterialStackProjection) -> String {
         .commodity_name(stack.commodity())
         .unwrap_or("material")
         .to_owned()
+}
+
+fn move_blocker(error: &PlayerQuickMoveError) -> String {
+    match error {
+        PlayerQuickMoveError::Transfer(GroundMaterialTransferError::MaterialTooHot {
+            temperature,
+            maximum,
+            ..
+        }) => format!(
+            "too hot: {:.3} C / max {:.3} C",
+            f64::from(temperature.millikelvin()) / 1000.0 - 273.15,
+            f64::from(maximum.millikelvin()) / 1000.0 - 273.15,
+        ),
+        _ => error.to_string(),
+    }
 }
 
 impl StorageAction {
@@ -94,7 +109,7 @@ impl StorageAction {
                     .commodity_name(stack.commodity())
                     .unwrap_or("material");
                 let moved = validate_quick_move_player_stack(reg, state, stack, *destination)
-                    .map_err(|e| e.to_string())?
+                    .map_err(|e| move_blocker(&e))?
                     .commit(state)
                     .map_err(|e| e.to_string())?;
                 Ok(format!("Moved {} {name}", grams(moved.mass())))
@@ -132,7 +147,11 @@ fn move_row(
                 })),
             ),
             Err(error) => (
-                format!("{verb} {} | {error}", material_name(scene, stack)),
+                format!(
+                    "{verb} {} | {}",
+                    move_blocker(&error),
+                    material_name(scene, stack)
+                ),
                 None,
             ),
         };

@@ -11,10 +11,33 @@ use deep_hearth::inventory::{
     validate_start_storage_enclosure_dismantling,
 };
 use deep_hearth::logistics::{
-    PlayerInventoryProjection, project_player_inventory, validate_drop_stack_to_ground,
-    validate_pickup_stack_from_ground, validate_quick_move_player_stack,
+    GroundMaterialTransferError, PlayerInventoryProjection, project_player_inventory,
+    validate_drop_stack_to_ground, validate_pickup_stack_from_ground,
+    validate_quick_move_player_stack,
 };
 use deep_hearth::{AppState, Registries};
+
+fn transfer_blocker(registries: &Registries, error: impl std::error::Error + 'static) -> String {
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&error);
+    while let Some(current) = cause {
+        if let Some(GroundMaterialTransferError::MaterialTooHot {
+            commodity,
+            temperature,
+            maximum,
+        }) = current.downcast_ref::<GroundMaterialTransferError>()
+        {
+            return view::unsafe_handling_material(
+                registries,
+                *commodity,
+                *temperature,
+                *maximum,
+                "hand pickup",
+            );
+        }
+        cause = current.source();
+    }
+    error.to_string()
+}
 
 pub(super) fn stacks(
     inventory: &PlayerInventoryProjection,
@@ -290,12 +313,12 @@ pub fn move_stack(
         } else {
             validate_drop_stack_to_ground(registries, state, destination, stack, mass)
         }
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| transfer_blocker(registries, error))?;
         transfer.commit(state).map_err(|error| error.to_string())?;
         mass
     } else {
         validate_quick_move_player_stack(registries, state, stack, destination)
-            .map_err(|error| error.to_string())?
+            .map_err(|error| transfer_blocker(registries, error))?
             .commit(state)
             .map_err(|error| error.to_string())?
             .mass()

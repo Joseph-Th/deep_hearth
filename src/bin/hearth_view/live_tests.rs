@@ -3,6 +3,9 @@
 use super::*;
 use crate::args::Options;
 
+#[path = "thermal_menu_tests.rs"]
+mod thermal_menu_tests;
+
 fn menu_labels(live: &Live, scene: &Scene) -> Vec<String> {
     match live.menu() {
         Some(Menu::Inventory) => inventory_rows(scene).into_iter().map(|r| r.label).collect(),

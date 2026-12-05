@@ -64,6 +64,17 @@ fn exposed_fired_crock_cools_on_real_ground_and_becomes_provisions_storage() {
             CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK)
         )
     );
+    let before_catalog = snapshot(&session);
+    let catalog = primitive_command(&mut session, "thermal");
+    let ground_choice = format!("{firing} | ready");
+    let pack_choice = format!("{} | ready", firing.strip_suffix(" to 1").unwrap());
+    assert!(catalog.contains(&ground_choice), "{catalog}");
+    assert!(catalog.contains(&pack_choice), "{catalog}");
+    assert!(
+        catalog.find(&ground_choice) < catalog.find(&pack_choice),
+        "ground output should precede hot pack output"
+    );
+    assert_eq!(snapshot(&session), before_catalog);
     primitive_command(&mut session, &firing);
     let report = finish_primitive_work(&mut session);
     assert!(
@@ -76,7 +87,14 @@ fn exposed_fired_crock_cools_on_real_ground_and_becomes_provisions_storage() {
     assert_eq!(lot.temperature(), Temperature::from_millikelvin(1_100_000));
     assert_eq!(lot.mass(), Mass::from_milligrams(1_600_000));
     let rejected = snapshot(&session);
-    assert!(session.command("withdraw 1 1").is_err());
+    for command in ["withdraw 1 1", "withdraw 1 1 1600"] {
+        let error = session.command(command).unwrap_err().to_string();
+        assert!(
+            error.contains("fired ceramic provisions crock body"),
+            "{error}"
+        );
+        assert!(error.contains("826.85 C; maximum 80 C"), "{error}");
+    }
     assert_eq!(snapshot(&session), rejected);
     let stale = project_player_inventory(&session.registries, &session.state)
         .unwrap()

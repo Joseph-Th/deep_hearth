@@ -7,6 +7,7 @@ mod phase_change_batch;
 mod physics;
 mod planning;
 mod player_batch;
+mod player_options;
 mod processes;
 
 pub use casting_execution::{
@@ -28,6 +29,10 @@ pub use planning::{
     assess_casting_lot_mass_envelope, assess_melting_lot_mass_envelope,
 };
 pub use player_batch::{PlayerThermalBatchError, validate_start_player_thermal_batch_from_stack};
+pub use player_options::{
+    PlayerThermalBatchChoice, PlayerThermalRecipe, player_thermal_batch_choices,
+    player_thermal_recipes,
+};
 pub use processes::{
     CastingPhaseChange, CastingProcessDefinition, FiringConversion, MeltingProcessDefinition,
     PhaseChangeForms, PhaseChangeProcessProfile, ResolvedSensibleCooling, ResolvedSensibleHeating,

@@ -27,6 +27,9 @@ mod garden_menu;
 #[path = "storage_menu.rs"]
 mod storage_menu;
 use storage_menu::StorageAction;
+#[path = "thermal_menu.rs"]
+mod thermal_menu;
+use thermal_menu::ThermalAction;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
@@ -36,6 +39,7 @@ pub enum Menu {
     Gather,
     Storage,
     Garden,
+    Thermal,
 }
 
 impl Menu {
@@ -47,6 +51,7 @@ impl Menu {
             Self::Gather => "LOCAL GATHERING",
             Self::Storage => "LOCAL STORAGE",
             Self::Garden => "LOCAL GARDEN",
+            Self::Thermal => "THERMAL WORKSHOP",
         }
     }
 }
@@ -61,6 +66,7 @@ enum Action {
     Gather(PlayerSurfaceGatheringOption, Mass),
     Storage(StorageAction),
     Shrub(PlayerShrubOption),
+    Thermal(ThermalAction),
 }
 
 pub struct CraftRow {
@@ -254,6 +260,7 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
         Menu::Gather => gathering_rows(scene),
         Menu::Storage => storage_menu::rows(scene),
         Menu::Garden => garden_menu::rows(scene),
+        Menu::Thermal => thermal_menu::rows(scene),
         Menu::Inventory => Vec::new(),
     }
 }
@@ -262,6 +269,7 @@ impl CraftRow {
     pub fn needs_boundary(&self) -> bool {
         match &self.action {
             Some(Action::Storage(action)) => action.needs_boundary(),
+            Some(Action::Thermal(action)) => action.needs_boundary(),
             Some(Action::Manual { .. } | Action::Gather(..)) => true,
             _ => false,
         }
@@ -272,6 +280,7 @@ impl CraftRow {
             &self.action,
             Some(Action::Storage(action)) if action.keeps_menu_open()
         ) || matches!(&self.action, Some(Action::Shrub(_)))
+            || matches!(&self.action, Some(Action::Thermal(action)) if action.keeps_menu_open())
     }
 
     pub fn execute(&self, scene: &mut Scene) -> Result<String, String> {
@@ -309,6 +318,7 @@ impl CraftRow {
                     .map_err(|e| e.to_string())?;
             }
             Action::Storage(action) => return action.execute(scene),
+            Action::Thermal(action) => return action.execute(scene),
             Action::Shrub(option) => {
                 validate_player_shrub_option(reg, state, *option)
                     .map_err(|e| e.to_string())?

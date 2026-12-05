@@ -1,0 +1,255 @@
+//! Live thermal menu proof using gathered clay, stone and timber, not seeded finished goods.
+
+use super::*;
+use deep_hearth::content::{FORM_FIRED_CROCK, FORM_GREENWARE_CROCK, MATERIAL_CLAY};
+use deep_hearth::core::quantity::{Mass, Temperature};
+use deep_hearth::logistics::player_open_ground_stockpile;
+use deep_hearth::material::CommodityKey;
+use deep_hearth::matter::calculate_matter_accounting;
+
+fn select(live: &mut Live, scene: &mut Scene, menu: KeyCode, predicate: impl Fn(&str) -> bool) {
+    live.close_menu();
+    live.key(scene, menu);
+    live.key(scene, KeyCode::KeyB);
+    let rows = menu_labels(live, scene);
+    let index = rows
+        .iter()
+        .position(|row| predicate(row))
+        .unwrap_or_else(|| panic!("missing choice: {rows:?}"));
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    live.key(scene, KeyCode::Enter);
+}
+
+fn gather(live: &mut Live, scene: &mut Scene, name: &str, batches: usize) {
+    for _ in 0..batches {
+        choose(live, scene, KeyCode::KeyH, name);
+        finish_work(scene);
+    }
+}
+
+fn craft(live: &mut Live, scene: &mut Scene, name: &str) {
+    choose(live, scene, KeyCode::KeyF, name);
+    finish_work(scene);
+}
+
+fn finish_thermal(scene: &mut Scene) {
+    assert!(scene.state.production().jobs().next().is_some());
+    for _ in 0..12_000 {
+        if scene.state.production().jobs().next().is_none() {
+            return;
+        }
+        step(scene, 0, 0);
+    }
+    panic!("thermal job did not finish");
+}
+
+#[test]
+fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
+    let mut scene = opening_scene("thermal");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    gather(&mut live, &mut scene, "stone", 6);
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    gather(&mut live, &mut scene, "timber log", 3);
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    gather(&mut live, &mut scene, "clay-rich earth", 3);
+    craft(&mut live, &mut scene, "shape dry-clay greenware crock");
+    craft(
+        &mut live,
+        &mut scene,
+        "pack clay-rich earth into binder stock",
+    );
+    craft(
+        &mut live,
+        &mut scene,
+        "pack clay-rich earth into binder stock",
+    );
+    craft(&mut live, &mut scene, "shape timber boards");
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyG,
+        "stone pit kiln with clay lining",
+    );
+    for name in [
+        "Build fueled stone pit-kiln hearth",
+        "Build stone ceramic cooling bed",
+    ] {
+        select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+            row.starts_with(name) && row.ends_with("ready")
+        });
+        assert_eq!(live.menu(), Some(Menu::Thermal), "{}", live.notice);
+        assert!(
+            live.notice.starts_with("Built heat store"),
+            "{}",
+            live.notice
+        );
+    }
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Designate open ground") && row.ends_with("ready")
+    });
+    let ground = player_open_ground_stockpile(&scene.state).unwrap();
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyK);
+    assert!(
+        menu_labels(&live, &scene)
+            .iter()
+            .any(|row| row.starts_with("Fire ")
+                && row.contains("0.000")
+                && !row.ends_with("ready"))
+    );
+    select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+        row.starts_with("Fuel H") && row.contains("timber log") && row.contains("12.000MJ")
+    });
+    assert!(live.notice.starts_with("Fueled"), "{}", live.notice);
+    let rows = menu_labels(&live, &scene);
+    let ground_tag = format!("GROUND#{}", ground.value());
+    let ready_ground = rows
+        .iter()
+        .position(|row| {
+            row.starts_with("Fire ") && row.contains(&ground_tag) && row.ends_with("ready")
+        })
+        .unwrap();
+    let ready_pack = rows
+        .iter()
+        .position(|row| {
+            row.starts_with("Fire ") && row.contains("> PACK") && row.ends_with("ready")
+        })
+        .unwrap();
+    assert!(ready_ground < ready_pack);
+    let stale = crafting::rows(&scene, Menu::Thermal)
+        .into_iter()
+        .nth(ready_ground)
+        .unwrap();
+    select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+        row.starts_with("Fire ") && row.contains(&ground_tag) && row.ends_with("ready")
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .reserved_inbound(),
+        Mass::from_milligrams(1_600_000)
+    );
+    assert!(stale.execute(&mut scene).is_err());
+    assert!(
+        crafting::rows(&scene, Menu::Thermal)
+            .iter()
+            .any(|row| row.label.starts_with("Job ") && row.label.contains("remaining"))
+    );
+    finish_thermal(&mut scene);
+    let fired = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
+    let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
+    let pack = scene
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(green),
+        Mass::ZERO
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(fired),
+        Mass::ZERO
+    );
+    let hot = scene.state.inventory().lot_ids(ground).next().unwrap();
+    assert_eq!(
+        scene.state.inventory().get_lot(hot).unwrap().temperature(),
+        Temperature::from_millikelvin(1_100_000)
+    );
+    let stale_hot = crafting::rows(&scene, Menu::Storage)
+        .into_iter()
+        .find(|row| row.label.starts_with("Take ") && row.label.contains("fired ceramic"))
+        .unwrap();
+    assert!(
+        stale_hot
+            .label
+            .contains("too hot: 826.850 C / max 80.000 C")
+    );
+    assert!(stale_hot.execute(&mut scene).is_err());
+    select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+        row.starts_with("Cool #") && row.contains("> PACK") && row.ends_with("ready")
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_thermal(&mut scene);
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(fired),
+        Mass::ZERO
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(fired),
+        Mass::from_milligrams(1_600_000)
+    );
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Create 1 L ceramic jar") && row.ends_with("ready")
+    });
+    assert!(
+        live.notice.starts_with("Created water jar"),
+        "{}",
+        live.notice
+    );
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Take jar #") && row.ends_with("ready")
+    });
+    let jar = scene
+        .state
+        .logistics()
+        .carried_water_jar()
+        .expect("took finished jar");
+    live.close_menu();
+    walk_cell(&mut scene, 0, -1_000_000);
+    let source = scene
+        .state
+        .available_local_fluid_stores()
+        .find(|store| !store.is_water_jar())
+        .expect("local spring")
+        .id();
+    let pour = format!("Pour #{} > #{}", source.value(), jar.value());
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with(&pour) && row.ends_with("ready")
+    });
+    assert_eq!(
+        scene.state.fluid().get_store(jar).unwrap().stored_volume(),
+        deep_hearth::fluid::WATER_JAR_CAPACITY
+    );
+    live.close_menu();
+    walk_cell(&mut scene, 0, 1_000_000);
+    assert_eq!(scene.state.logistics().carried_water_jar(), Some(jar));
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
