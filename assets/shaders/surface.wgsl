@@ -162,7 +162,8 @@ fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, sk
         * smoothstep(0.34, 0.80, sky_light) * mix(0.58, 1.0, lush);
     // Paint-like marks have a clear value but fade to a neutral tone at distance.
     let patch_value = mix(0.75, 1.15, smoothstep(0.37, 0.63, mottle));
-    let fleck_value = 1.0 + (smoothstep(0.36, 0.64, marks) - 0.5) * 0.20;
+    // Small, bold pigment strokes read as texture rather than noisy relief.
+    let fleck_value = 1.0 + (smoothstep(0.42, 0.58, marks) - 0.5) * 0.26;
     let soil_color = mix(earth, grass, turf) * patch_value * fleck_value;
     let rock = mix(vec3<f32>(0.235, 0.255, 0.255), vec3<f32>(0.40, 0.365, 0.29), broad);
     let band = smoothstep(0.36, 0.64, bedding);
@@ -257,7 +258,11 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
     let sky_light = dh_saturate(input.light.x);
     let block_light = dh_saturate(input.light.y);
     let ramp_light = max(sky_light * surface_frame.sun_direction_intensity.w, block_light);
+    let leaf = input.secondary_weight < 0.0;
     let shade_delta = i32(round((ramp_light - 0.5) * 5.0));
+    // Living leaves already receive direct light and transmission. Avoid lifting
+    // their authored pigment a second time at noon; retain the dim-light ramp.
+    let palette_delta = select(shade_delta, min(shade_delta, 0), leaf);
     // Derivatives are taken before material branching. The material itself
     // uses the continuous 3D position, not a 2D projection.
     let mip_level = dh_indexed_texture_mip_level(input.uv);
@@ -271,7 +276,7 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
             normal, input.uv.x, input.uv.y, sky_light, footprint);
         pigment = vec4<f32>(terrain, 1.0);
     } else {
-        pigment = surface_palette_sample(input.uv, mip_level, input.texture_key, shade_delta);
+        pigment = surface_palette_sample(input.uv, mip_level, input.texture_key, palette_delta);
     }
     let base = pigment * input.tint;
     if (base.a < DH_INDEXED_ALPHA_DISCARD_THRESHOLD) {
@@ -301,9 +306,11 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
     );
     // Thin living foliage transmits a little sunlight through the leaf. Only
     // the tree mesher marks these cutouts; screens and other materials stay opaque.
-    let leaf = input.secondary_weight < 0.0;
-    let backlight = max(dot(-shading_normal,dh_safe_normalize(-surface_frame.sun_direction_intensity.xyz)),0.0);
-    let transmission = select(vec3<f32>(0.0), surface_frame.sun_color.rgb * surface_frame.sun_direction_intensity.w * (0.09+backlight*0.18) * mix(0.25,1.0,shadow)*vec3<f32>(0.62,1.0,0.35),leaf);
+    let backlight = max(dot(-shading_normal, dh_safe_normalize(-surface_frame.sun_direction_intensity.xyz)), 0.0);
+    let transmission = select(vec3<f32>(0.0),
+        surface_frame.sun_color.rgb * surface_frame.sun_direction_intensity.w *
+        (0.055 + backlight * 0.14) * mix(0.18, 1.0, shadow) * vec3<f32>(0.78, 1.0, 0.48),
+        leaf);
     var color = base.rgb * (sky_ambient + sun_radiance + block_radiance + local_radiance + transmission);
     let fog = dh_height_fog_amount(
         input.world_position,

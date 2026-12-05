@@ -126,7 +126,10 @@ impl Scene {
             .terrain
             .iter()
             .map(|placed| {
-                (placed.mesh.opaque().indices().len() + placed.mesh.cutout().indices().len()) / 3
+                (placed.mesh.opaque().indices().len()
+                    + placed.mesh.cutout().indices().len()
+                    + placed.mesh.water().indices().len())
+                    / 3
             })
             .sum();
         eprintln!(
@@ -156,6 +159,7 @@ fn mesh_bounds(mesh: &SectionMesh) -> Option<([f32; 3], [f32; 3])> {
         .vertices()
         .iter()
         .chain(mesh.cutout().vertices())
+        .chain(mesh.water().vertices())
         .map(|vertex| vertex.position());
     let first = positions.next()?;
     let mut min = first;

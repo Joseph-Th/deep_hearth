@@ -1,5 +1,5 @@
 //! GPU resources and the per-frame pass sequence from the shader contract:
-//! directional shadow -> sky -> opaque/cutout surfaces -> tone-mapped display.
+//! directional shadow -> sky -> opaque/cutout surfaces -> shallow water -> tone-mapped display.
 //!
 //! Tiled point lights are bound to neutral resources while their producer is disabled.
 //! HDR bloom and depth-aware contact shading run after the scene passes.
@@ -34,12 +34,16 @@ struct Drawable {
     max: [f32; 3],
     opaque: Option<GpuMesh>,
     cutout: Option<GpuMesh>,
+    water: Option<GpuMesh>,
 }
 
 struct Targets {
     width: u32,
     height: u32,
+    hdr_texture: wgpu::Texture,
     hdr: wgpu::TextureView,
+    opaque_color: wgpu::Texture,
+    water_textures: wgpu::BindGroup,
     depth: wgpu::TextureView,
     post_textures: wgpu::BindGroup,
     bloom_textures: wgpu::BindGroup,
@@ -49,6 +53,7 @@ struct FrameBuffers {
     surface: wgpu::Buffer,
     shadow: wgpu::Buffer,
     sky: wgpu::Buffer,
+    water: wgpu::Buffer,
     post: wgpu::Buffer,
     bloom: wgpu::Buffer,
 }
@@ -59,6 +64,7 @@ struct Groups {
     lights: wgpu::BindGroup,
     shadow_frame: wgpu::BindGroup,
     sky_frame: wgpu::BindGroup,
+    water_frame: wgpu::BindGroup,
     post_frame: wgpu::BindGroup,
     bloom_frame: wgpu::BindGroup,
 }
@@ -112,6 +118,7 @@ fn drawables(device: &wgpu::Device, placed: &[Placed]) -> Vec<Drawable> {
             max: placed.max,
             opaque: upload(device, placed.mesh.opaque()),
             cutout: upload(device, placed.mesh.cutout()),
+            water: upload(device, placed.mesh.water()),
         })
         .collect()
 }
@@ -388,6 +395,7 @@ impl Renderer {
             surface: uniform_buffer(&device, "surface frame", 272),
             shadow: uniform_buffer(&device, "shadow frame", 64),
             sky: uniform_buffer(&device, "sky frame", 176),
+            water: uniform_buffer(&device, "water frame", 288),
             post: uniform_buffer(&device, "post frame", 160),
             bloom: uniform_buffer(&device, "bloom frame", 48),
         };
@@ -453,6 +461,11 @@ impl Renderer {
                 &layouts.sky_frame,
                 &[buffers.sky.as_entire_binding()],
             ),
+            water_frame: group(
+                &device,
+                &layouts.water_frame,
+                &[buffers.water.as_entire_binding()],
+            ),
             post_frame: group(
                 &device,
                 &layouts.post_frame,
@@ -506,8 +519,22 @@ impl Renderer {
     ) -> Targets {
         let (width, height) = (width.max(1), height.max(1));
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let hdr = texture_2d(device, "hdr color", (width, height), HDR_FORMAT, usage)
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let hdr_texture = texture_2d(
+            device,
+            "hdr color",
+            (width, height),
+            HDR_FORMAT,
+            usage | wgpu::TextureUsages::COPY_SRC,
+        );
+        let hdr = hdr_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let opaque_color = texture_2d(
+            device,
+            "opaque scene for water",
+            (width, height),
+            HDR_FORMAT,
+            wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let opaque_view = opaque_color.create_view(&wgpu::TextureViewDescriptor::default());
         let depth = texture_2d(device, "scene depth", (width, height), DEPTH_FORMAT, usage)
             .create_view(&wgpu::TextureViewDescriptor::default());
         let bloom = texture_2d(
@@ -518,6 +545,15 @@ impl Renderer {
             wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
         )
         .create_view(&wgpu::TextureViewDescriptor::default());
+        let water_textures = group(
+            device,
+            &layouts.water_textures,
+            &[
+                wgpu::BindingResource::TextureView(&opaque_view),
+                wgpu::BindingResource::Sampler(sampler),
+                wgpu::BindingResource::TextureView(&depth),
+            ],
+        );
         let bloom_textures = group(
             device,
             &layouts.bloom_textures,
@@ -540,7 +576,10 @@ impl Renderer {
         Targets {
             width,
             height,
+            hdr_texture,
             hdr,
+            opaque_color,
+            water_textures,
             depth,
             post_textures,
             bloom_textures,
@@ -590,6 +629,23 @@ impl Renderer {
             .vec4([0.53, 0.006, 0.0025, 0.94])
             .vec4([0.008, 0.012, 0.030, daylight.night]);
         self.queue.write_buffer(&self.buffers.sky, 0, &sky.0);
+        let water = Uniform::default()
+            .matrix(view_projection)
+            .matrix(view_projection.inverse())
+            .vec4(extend(camera, input.time_seconds))
+            .vec4(light_direction)
+            .vec4(extend(daylight.sun_color, 1.0))
+            .vec4(extend(daylight.zenith, 1.0))
+            .vec4(extend(daylight.horizon, 0.0030))
+            .vec4([-12.0, 0.035, FAR, 0.0])
+            .vec4([width, height, 1.0 / width, 1.0 / height])
+            .vec4([2.0, 0.85, 0.45, 0.45])
+            .vec4(extend(
+                Vec3::new(0.035, 0.25, 0.32) * daylight.sky_ambient.max_element(),
+                0.007,
+            ))
+            .vec4([19.0, 1.3, 0.001, 0.0]);
+        self.queue.write_buffer(&self.buffers.water, 0, &water.0);
         let (bw, bh) = (
             self.targets.width.div_ceil(2),
             self.targets.height.div_ceil(2),
@@ -632,7 +688,9 @@ impl Renderer {
             self.clear_shadow(&mut encoder);
         }
         self.sky_pass(&mut encoder);
-        self.surface_pass(&mut encoder, &Frustum::new(view_projection));
+        let frustum = Frustum::new(view_projection);
+        self.surface_pass(&mut encoder, &frustum);
+        self.water_pass(&mut encoder, &frustum, input.camera.position);
         self.bloom_pass(&mut encoder);
         self.post_pass(&mut encoder, display);
         self.queue.submit(Some(encoder.finish()));
@@ -732,6 +790,51 @@ impl Renderer {
         pass.set_pipeline(&self.pipelines.surface_cutout);
         for drawable in self.visible(frustum) {
             draw(&mut pass, drawable.cutout.as_ref());
+        }
+    }
+
+    fn water_pass(&self, encoder: &mut wgpu::CommandEncoder, frustum: &Frustum, camera: Vec3) {
+        let mut visible: Vec<_> = self
+            .visible(frustum)
+            .filter(|d| d.water.is_some())
+            .collect();
+        if visible.is_empty() {
+            return;
+        }
+        let distance = |d: &Drawable| {
+            ((Vec3::from_array(d.min) + Vec3::from_array(d.max)) * 0.5 - camera).length_squared()
+        };
+        visible.sort_by(|a, b| distance(b).total_cmp(&distance(a)));
+        encoder.copy_texture_to_texture(
+            self.targets.hdr_texture.as_image_copy(),
+            self.targets.opaque_color.as_image_copy(),
+            wgpu::Extent3d {
+                width: self.targets.width,
+                height: self.targets.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("natural water"),
+            color_attachments: &[Some(color_attachment(
+                &self.targets.hdr,
+                wgpu::LoadOp::Load,
+            ))],
+            // Read-only attachment: the fragment shader also samples this depth.
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.targets.depth,
+                depth_ops: None,
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipelines.water);
+        pass.set_bind_group(0, &self.groups.water_frame, &[]);
+        pass.set_bind_group(1, &self.targets.water_textures, &[]);
+        for d in visible {
+            draw(&mut pass, d.water.as_ref());
         }
     }
 

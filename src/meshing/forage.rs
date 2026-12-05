@@ -68,7 +68,7 @@ pub(super) fn mesh_forage(
     if sites.is_empty() {
         return mesh;
     }
-    for (cell, face) in super::ground::upward_patches(terrain, origin) {
+    for (cell, _, face) in super::ground::upward_patches(terrain, origin) {
         if let Some(&plant) = sites.get(&cell) {
             let center = face[8];
             let root = center.position();

@@ -15,7 +15,7 @@ struct WaterFrame {
 
 struct WaterVertexInput {
     @location(0) world_position: vec3<f32>,
-    @location(1) color: vec4<f32>,
+    @location(4) color: vec4<f32>,
 }
 
 struct WaterVertexOutput {
@@ -97,7 +97,7 @@ fn water_fs(input: WaterVertexOutput) -> @location(0) vec4<f32> {
 
     let transmittance = exp(-water_frame.absorption_roughness.rgb * thickness);
     let scattered = water_frame.scatter_refraction.rgb * (vec3<f32>(1.0) - transmittance);
-    let fresnel = 0.02 + 0.98 * pow(1.0 - dh_saturate(dot(normal, view_direction)), 5.0);
+    let fresnel = 0.24 + 0.76 * pow(1.0 - dh_saturate(dot(normal, view_direction)), 3.0);
     let sky_reflection = mix(
         water_frame.fog_color_density.rgb,
         water_frame.sky_color.rgb,
@@ -108,15 +108,19 @@ fn water_fs(input: WaterVertexOutput) -> @location(0) vec4<f32> {
             dh_safe_normalize(-water_frame.sun_direction_intensity.xyz))),
         mix(96.0, 12.0, water_frame.absorption_roughness.w),
     ) * water_frame.sun_color.rgb * water_frame.sun_direction_intensity.w;
-    var color = mix(refracted * transmittance + scattered, sky_reflection + reflected_sun, fresnel);
+    let water_tint = water_frame.scatter_refraction.rgb;
+    let body = mix(refracted * transmittance + scattered, water_tint, 0.62);
+    var color = mix(body, sky_reflection + reflected_sun, fresnel);
 
     let foam_noise = dh_value_noise_2d(
         input.world_position.xz * 0.43 + water_frame.camera_position_time.w * vec2<f32>(0.035, -0.027),
     );
-    let shore_foam = 1.0 - smoothstep(0.06, 1.35, thickness);
-    let crest_foam = smoothstep(0.78, 0.96, input.wave_crest + (foam_noise - 0.5) * 0.25);
-    let foam = dh_saturate(shore_foam * (0.65 + foam_noise * 0.35) + crest_foam * 0.45);
-    color = mix(color, vec3<f32>(0.82, 0.91, 0.91), foam * 0.82);
+    // Small, quiet pockets use narrow shore highlights and broken graphic ripples,
+    // not the surf foam of a large body of water.
+    let shore_foam = 1.0 - smoothstep(0.002, 0.018, thickness);
+    let crest_foam = smoothstep(0.83, 0.99, input.wave_crest + (foam_noise - 0.5) * 0.16);
+    let foam = dh_saturate(shore_foam * 0.32 + crest_foam * 0.22);
+    color = mix(color, vec3<f32>(0.57, 0.80, 0.84), foam * 0.65);
     color *= input.color.rgb;
 
     let fog = dh_height_fog_amount(
@@ -128,6 +132,6 @@ fn water_fs(input: WaterVertexOutput) -> @location(0) vec4<f32> {
         water_frame.fog_height_distance.z,
     );
     color = mix(color, water_frame.fog_color_density.rgb, fog);
-    let alpha = clamp(0.46 + thickness * 0.16 + fresnel * 0.22 + foam * 0.18, 0.46, 0.96) * input.color.a;
+    let alpha = clamp(0.75 + thickness * 0.16 + fresnel * 0.12, 0.75, 0.96) * input.color.a;
     return vec4<f32>(color * alpha, alpha);
 }

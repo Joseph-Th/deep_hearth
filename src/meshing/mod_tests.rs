@@ -260,7 +260,27 @@ fn landscape_cover_is_deterministic_bounded_and_preserves_the_base_mesh() {
     let mut details = 0;
     for chunk in neighborhood() {
         for y in section_ys(&state, chunk) {
-            let bare = mesher.mesh_section(state.world(), chunk, y, origin);
+            let mut bare = mesher.mesh_section(state.world(), chunk, y, origin);
+            let springs = water::springs(&state, chunk, y);
+            let centers: std::collections::BTreeSet<_> = ground::upward_patches(&bare, origin)
+                .filter(|(cell, _, _)| springs.contains_key(cell))
+                .map(|(_, start, _)| start + 8)
+                .collect();
+            let original_mesh = bare.clone();
+            water::shape_basins(&mut bare, origin, &springs);
+            for (i, (before, after)) in original_mesh
+                .opaque()
+                .vertices()
+                .iter()
+                .zip(bare.opaque().vertices())
+                .enumerate()
+            {
+                if !centers.contains(&i) {
+                    assert_eq!(before, after);
+                } else {
+                    assert!(after.position()[1] <= before.position()[1]);
+                }
+            }
             let decorated = mesher.mesh_landscape_section(&state, chunk, y, origin, tick);
             let opaque = decorated.opaque();
             let original = bare.opaque().vertices().len();
@@ -279,7 +299,7 @@ fn landscape_cover_is_deterministic_bounded_and_preserves_the_base_mesh() {
                 decorated,
                 mesher.mesh_landscape_section(&state, chunk, y, origin, tick)
             );
-            let cosmetic = ground::mesh_cover(&bare, origin, Season::Summer);
+            let cosmetic = ground::mesh_cover(&bare, origin, Season::Summer, &springs);
             assert_eq!(&detail[..cosmetic.vertices().len()], cosmetic.vertices());
             assert!(
                 cosmetic

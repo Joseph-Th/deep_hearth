@@ -88,7 +88,7 @@ impl Daylight {
             horizon,
             night: 1.0 - day,
             exposure: 0.86 + (1.0 - day) * 2.1,
-            saturation: 0.45 + day * 0.70,
+            saturation: 0.45 + day * 0.62,
         }
     }
 }

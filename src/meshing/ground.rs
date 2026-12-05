@@ -104,13 +104,16 @@ fn sample(face: &[SurfaceVertex], rng: &mut Scatter) -> GroundPoint {
 pub(super) fn upward_patches(
     terrain: &SectionMesh,
     origin: VoxelCoord,
-) -> impl Iterator<Item = ([i128; 3], &[SurfaceVertex])> {
+) -> impl Iterator<Item = ([i128; 3], usize, &[SurfaceVertex])> {
     let mut vertices = terrain.opaque().vertices();
+    let mut offset = 0;
     let origin = [origin.x(), origin.y(), origin.z()];
     std::iter::from_fn(move || {
         while let Some(first) = vertices.first() {
             let natural = first.texture_key() != first.secondary_texture_key();
             let (face, rest) = vertices.split_at(if natural { 9 } else { 4 });
+            let start = offset;
+            offset += face.len();
             vertices = rest;
             if !natural {
                 continue;
@@ -124,17 +127,24 @@ pub(super) fn upward_patches(
             let cell = std::array::from_fn(|i| {
                 i128::from(origin[i]) + a[i].min(b[i]).min(c[i]).min(d[i]) as i128
             });
-            return Some((cell, face));
+            return Some((cell, start, face));
         }
         None
     })
 }
 
 /// Scatter only on upward natural surfaces with sufficient slope and light.
-pub(super) fn mesh_cover(terrain: &SectionMesh, origin: VoxelCoord, season: Season) -> SurfaceMesh {
+pub(super) fn mesh_cover(
+    terrain: &SectionMesh,
+    origin: VoxelCoord,
+    season: Season,
+    springs: &super::water::Springs,
+) -> SurfaceMesh {
     let mut result = SurfaceMesh::default();
-    for (cell, face) in upward_patches(terrain, origin) {
-        scatter_face(&mut result, face, cell, season);
+    for (cell, _, face) in upward_patches(terrain, origin) {
+        if !springs.get(&cell).is_some_and(|volume| *volume > 0.0) {
+            scatter_face(&mut result, face, cell, season);
+        }
     }
     result
 }

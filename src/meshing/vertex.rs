@@ -192,6 +192,17 @@ impl SurfaceMesh {
             .collect()
     }
 
+    /// Only the interior vertex of a natural patch may be lowered for a spring.
+    /// Its shared perimeter and triangulation are unchanged.
+    pub(super) fn shape_spring_center(&mut self, index: usize, height: f32, wet: bool) {
+        let center = &mut self.vertices[index];
+        center.position[1] = height;
+        center.normal_ao[..3].copy_from_slice(&[0.0, 1.0, 0.0]);
+        if wet {
+            center.tint = [0.55, 0.66, 0.62, 1.0];
+        }
+    }
+
     pub(super) fn append(&mut self, other: Self) {
         let base = u32::try_from(self.vertices.len()).expect("bounded surface mesh");
         self.vertices.extend(other.vertices);
@@ -240,11 +251,12 @@ impl SurfaceMesh {
     }
 }
 
-/// Opaque and alpha-tested geometry; the passes differ in culling and shadow routing.
+/// Opaque, alpha-tested and water geometry; the passes differ in depth, blending and shadow routing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SectionMesh {
     opaque: SurfaceMesh,
     cutout: SurfaceMesh,
+    pub(super) water: SurfaceMesh,
 }
 
 impl SectionMesh {
@@ -259,9 +271,15 @@ impl SectionMesh {
         &self.cutout
     }
 
+    /// Shallow natural water, rendered after the opaque scene without casting shadows.
+    #[must_use]
+    pub const fn water(&self) -> &SurfaceMesh {
+        &self.water
+    }
+
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.opaque.is_empty() && self.cutout.is_empty()
+        self.opaque.is_empty() && self.cutout.is_empty() && self.water.is_empty()
     }
 
     pub(super) fn pass_mut(&mut self, cutout: bool) -> &mut SurfaceMesh {

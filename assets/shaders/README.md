@@ -49,7 +49,11 @@ planes and less contour deformation than soil. Seasonal grass, broadleaf rosette
 are cosmetic vertex-colored details rooted in the actual upward terrain triangles.
 The landscape mesher also projects authoritative wild-food opportunities into berry and nut shrubs,
 tuber leaves and mushroom caps at their actual sites. Dormant living shrubs lose their fruit;
-depleted fungi and tubers are not drawn. These meshes confer no gathering or visibility rights.
+depleted fungi and tubers are not drawn. The landscape mesher also derives shallow pools from
+located natural springs with actual standing water. Only the private center of the spring's natural
+terrain patch is lowered; shared edges and collision remain unchanged. It fits a horizontal plane
+to the stored volume inside that bounded visual basin and darkens the wet floor. Filled sites
+suppress cosmetic grass; drained sites keep the basin shape but emit no water mesh. These meshes confer no gathering or visibility rights.
 The viewer's display season affects decorative ground and crowns, not the simulation's stored
 surface-resource lifecycle. Folded leaf sprays use a thin-foliage transmission term. The adapter
 uses a 4096-square shadow map, height haze, broad two-tone clouds, half-resolution HDR bloom,
@@ -60,7 +64,7 @@ screenshot command. The adapter warms up three frames, then reports synchronized
 wall-clock median and p95 latency; this excludes generation, startup and readback. Collision,
 mining and canopy shade still use the authoritative world. The initial eye height comes from
 the authored player locomotion definition; terrain and tree culling bounds enclose the actual
-opaque and cutout mesh vertices. Text play remains the gameplay interface.
+opaque, cutout and water mesh vertices. Text play remains the gameplay interface.
 
 Keep generated screenshots under ignored `target/`; public captures belong on the
 [Deep Hearth website](https://ingenivel.com/games/deep-hearth/), not in this repository.
@@ -163,8 +167,11 @@ so no viewport-dependent culling buffers or compute dispatch are required.
 
 ## Effect inputs
 
-- Water receives opaque scene color plus matching depth. `viewport_size_inverse.xy` is viewport size and
-  `.zw` is inverse size.
+- Water receives opaque scene color plus matching depth. The desktop adapter copies HDR color only
+  when a water mesh is in the frustum, then renders premultiplied water back-to-front with a read-only
+  depth attachment before bloom. Water reuses surface vertex locations 0 (position) and 4 (linear
+  tint); `WaterFrame` is 288 bytes. `viewport_size_inverse.xy` is viewport size and `.zw` is inverse
+  size. Shallow pools use narrow shore highlights, colored body scatter and small analytic ripples.
 - Smoke instances use corners in location 0, center plus normalized age in location 1, size plus
   rotation/seed in location 2, and linear color in location 3. Soft particles use opaque depth.
   `near_far_viewport` contains near, far, viewport width, and viewport height.

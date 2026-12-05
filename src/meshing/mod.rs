@@ -15,6 +15,7 @@ mod terrain;
 mod trees;
 mod vertex;
 mod volume;
+mod water;
 
 use crate::core::state::AppState;
 use crate::core::time::{CalendarDefinition, SimulationTick};
@@ -129,7 +130,10 @@ impl<'a> SectionMesher<'a> {
         at: SimulationTick,
     ) -> SectionMesh {
         let mut mesh = self.mesh_section(state.world(), chunk, section_y, origin);
-        let cover = ground::mesh_cover(&mesh, origin, self.calendar.date_at(at).season());
+        let springs = water::springs(state, chunk, section_y);
+        water::shape_basins(&mut mesh, origin, &springs);
+        let cover = ground::mesh_cover(&mesh, origin, self.calendar.date_at(at).season(), &springs);
+        mesh.water = water::mesh_water(&mesh, origin, &springs);
         let forage = forage::mesh_forage(&mesh, state, chunk, origin);
         mesh.pass_mut(false).append(cover);
         mesh.pass_mut(false).append(forage);

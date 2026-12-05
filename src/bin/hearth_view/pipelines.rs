@@ -2,7 +2,7 @@
 
 use deep_hearth::content::{
     SHADER_BLOOM, SHADER_POST_PROCESS, SHADER_SHADOW, SHADER_SHADOW_CUTOUT, SHADER_SKY,
-    SHADER_SURFACE,
+    SHADER_SURFACE, SHADER_WATER,
 };
 use deep_hearth::meshing::{SURFACE_VERTEX_OFFSETS, SURFACE_VERTEX_STRIDE};
 use deep_hearth::shader::{BakedShaderSet, ShaderId, ShaderProgramKind};
@@ -16,6 +16,8 @@ pub struct Layouts {
     pub lights: wgpu::BindGroupLayout,
     pub shadow_frame: wgpu::BindGroupLayout,
     pub sky_frame: wgpu::BindGroupLayout,
+    pub water_frame: wgpu::BindGroupLayout,
+    pub water_textures: wgpu::BindGroupLayout,
     pub post_frame: wgpu::BindGroupLayout,
     pub post_textures: wgpu::BindGroupLayout,
     pub bloom_frame: wgpu::BindGroupLayout,
@@ -28,6 +30,7 @@ pub struct Pipelines {
     pub shadow_opaque: wgpu::RenderPipeline,
     pub shadow_cutout: wgpu::RenderPipeline,
     pub sky: wgpu::RenderPipeline,
+    pub water: wgpu::RenderPipeline,
     pub post: wgpu::RenderPipeline,
     pub bloom: wgpu::ComputePipeline,
 }
@@ -131,6 +134,24 @@ impl Layouts {
                 &[entry(0, Stage::VERTEX, uniform())],
             ),
             sky_frame: layout(device, "sky frame", &[entry(0, both, uniform())]),
+            water_frame: layout(device, "water frame", &[entry(0, both, uniform())]),
+            water_textures: layout(
+                device,
+                "water scene",
+                &[
+                    entry(
+                        0,
+                        Stage::FRAGMENT,
+                        texture(Sample::Float { filterable: true }, Dim::D2),
+                    ),
+                    entry(
+                        1,
+                        Stage::FRAGMENT,
+                        wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    ),
+                    entry(2, Stage::FRAGMENT, texture(Sample::Depth, Dim::D2)),
+                ],
+            ),
             post_frame: layout(
                 device,
                 "post frame",
@@ -258,6 +279,7 @@ struct PipelineSpec<'a> {
     cull: Option<wgpu::Face>,
     depth: Option<wgpu::DepthStencilState>,
     target: Option<wgpu::TextureFormat>,
+    blend: Option<wgpu::BlendState>,
 }
 
 fn pipeline(device: &wgpu::Device, spec: PipelineSpec<'_>) -> wgpu::RenderPipeline {
@@ -274,7 +296,7 @@ fn pipeline(device: &wgpu::Device, spec: PipelineSpec<'_>) -> wgpu::RenderPipeli
     let targets = spec.target.map(|format| {
         Some(wgpu::ColorTargetState {
             format,
-            blend: None,
+            blend: spec.blend,
             write_mask: wgpu::ColorWrites::ALL,
         })
     });
@@ -363,6 +385,9 @@ impl Pipelines {
         let shadow = program(device, shaders, SHADER_SHADOW)?;
         let shadow_cutout = program(device, shaders, SHADER_SHADOW_CUTOUT)?;
         let sky = program(device, shaders, SHADER_SKY)?;
+        let water = program(device, shaders, SHADER_WATER)?;
+        let water_layout =
+            pipeline_layout(device, &[&layouts.water_frame, &layouts.water_textures]);
         let post = program(device, shaders, SHADER_POST_PROCESS)?;
         let surface_layout = pipeline_layout(
             device,
@@ -387,6 +412,7 @@ impl Pipelines {
             cull,
             depth: depth(true, wgpu::DepthBiasState::default()),
             target: Some(HDR_FORMAT),
+            blend: None,
         };
         Ok(Self {
             bloom: bloom_pipeline(device, shaders, layouts)?,
@@ -405,6 +431,7 @@ impl Pipelines {
                     cull: None,
                     depth: depth(true, shadow_bias),
                     target: None,
+                    blend: None,
                 },
             ),
             shadow_cutout: pipeline(
@@ -417,6 +444,7 @@ impl Pipelines {
                     cull: None,
                     depth: depth(true, shadow_bias),
                     target: None,
+                    blend: None,
                 },
             ),
             sky: pipeline(
@@ -429,6 +457,20 @@ impl Pipelines {
                     cull: None,
                     depth: None,
                     target: Some(HDR_FORMAT),
+                    blend: None,
+                },
+            ),
+            water: pipeline(
+                device,
+                PipelineSpec {
+                    label: "shallow water",
+                    program: &water,
+                    layout: &water_layout,
+                    vertex_locations: &[0, 4],
+                    cull: None,
+                    depth: depth(false, wgpu::DepthBiasState::default()),
+                    target: Some(HDR_FORMAT),
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 },
             ),
             post: pipeline(
@@ -441,6 +483,7 @@ impl Pipelines {
                     cull: None,
                     depth: None,
                     target: Some(display_format),
+                    blend: None,
                 },
             ),
         })
