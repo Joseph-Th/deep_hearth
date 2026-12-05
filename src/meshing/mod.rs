@@ -36,6 +36,7 @@ use crate::spatial::VoxelCoord;
 use crate::texture::{BakedBlockAppearance, BakedTextureArray};
 use crate::world::{BlockStateId, ChunkCoord, WorldRegistry, WorldState};
 
+pub use commodities::commodity as mesh_commodity;
 pub use kobold::mesh_kobold;
 pub use machinery::mesh_machine;
 pub use model_scene::{

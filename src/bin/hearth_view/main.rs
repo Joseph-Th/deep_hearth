@@ -12,6 +12,7 @@ mod capture;
 mod crafting;
 mod daylight;
 mod hud;
+mod icons;
 mod live;
 mod pipelines;
 mod renderer;

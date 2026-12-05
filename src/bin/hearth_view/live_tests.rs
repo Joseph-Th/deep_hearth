@@ -3,6 +3,17 @@
 use super::*;
 use crate::args::Options;
 
+fn menu_labels(live: &Live, scene: &Scene) -> Vec<String> {
+    match live.menu() {
+        Some(Menu::Inventory) => inventory_rows(scene).into_iter().map(|r| r.label).collect(),
+        Some(menu) => crafting::rows(scene, menu)
+            .into_iter()
+            .map(|r| r.label)
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
 fn step(scene: &mut Scene, x: i32, z: i32) {
     let movement = PlayerControlInput::new(HorizontalControlInput::new(x, z).unwrap());
     let _ = advance_control_tick_with_direct_input(
@@ -33,7 +44,7 @@ fn walk_cell(scene: &mut Scene, x: i32, z: i32) {
 fn choose(live: &mut Live, scene: &mut Scene, menu_key: KeyCode, name: &str) {
     live.key(scene, menu_key);
     live.key(scene, KeyCode::KeyB);
-    let rows = live.menu_labels(scene);
+    let rows = menu_labels(live, scene);
     let index = rows
         .iter()
         .position(|row| row.contains(name))
@@ -131,7 +142,7 @@ fn graphical_menus_gather_craft_assemble_and_bind_real_opening_materials() {
     );
 
     live.key(&mut scene, KeyCode::KeyE);
-    let rows = live.menu_labels(&scene);
+    let rows = menu_labels(&live, &scene);
     let index = rows
         .iter()
         .position(|row| row.contains("Nearby: hafted flint woodworking knife"))

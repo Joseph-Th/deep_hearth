@@ -312,7 +312,8 @@ fn container_body(m: &mut Model, key: CommodityKey, a: Paint, b: Paint) {
 
 /// Read-only model for an authored material/form identity. Size follows mass
 /// and density but is bounded for readability at world scale, not collision.
-pub(super) fn commodity(
+#[must_use]
+pub fn commodity(
     registries: &Registries,
     textures: &BakedTextureArray,
     key: CommodityKey,

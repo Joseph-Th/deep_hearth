@@ -1,15 +1,48 @@
 //! Small adapter-owned first-person HUD. It displays canonical actor projections, not inventory copies.
 
-use crate::crafting::Menu;
-use crate::live::{Live, hotbar_labels};
+use crate::crafting::{self, Menu};
+use crate::icons::{Icon, SIDE, Thumbnail};
+use crate::live::{Live, inventory_rows, selection_name};
 use crate::scene::Scene;
+use std::rc::Rc;
+
+struct Entry {
+    label: String,
+    icon: Option<Rc<Thumbnail>>,
+    outputs: Vec<Rc<Thumbnail>>,
+}
+
+impl Entry {
+    fn new(scene: &Scene, label: String, icon: Option<Icon>) -> Self {
+        let outputs = match icon {
+            Some(Icon::Recipe(process)) => scene
+                .registries
+                .crafting()
+                .get_manual(process)
+                .map(|definition| {
+                    definition
+                        .outputs()
+                        .iter()
+                        .map(|out| scene.icons.get(scene, Icon::Material(out.commodity())))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        Self {
+            label,
+            icon: icon.map(|i| scene.icons.get(scene, i)),
+            outputs,
+        }
+    }
+}
 
 pub struct Hud {
-    slots: Vec<String>,
+    slots: Vec<Entry>,
     active: usize,
     reserves: [u8; 3],
     load: String,
-    inventory: Option<(Menu, usize, Vec<String>)>,
+    inventory: Option<(Menu, usize, Vec<Entry>)>,
     message: String,
     paused: bool,
     busy: bool,
@@ -36,11 +69,33 @@ impl Hud {
                 )
             },
         );
-        let inventory = live
-            .menu()
-            .map(|menu| (menu, live.cursor(), live.menu_labels(scene)));
+        let inventory = live.menu().map(|menu| {
+            let rows = if menu == Menu::Inventory {
+                inventory_rows(scene)
+                    .into_iter()
+                    .map(|row| Entry::new(scene, row.label, Icon::selection(scene, row.selection)))
+                    .collect()
+            } else {
+                crafting::rows(scene, menu)
+                    .into_iter()
+                    .map(|row| Entry::new(scene, row.label, Some(row.icon)))
+                    .collect()
+            };
+            (menu, live.cursor(), rows)
+        });
+        let slots = scene
+            .state
+            .logistics()
+            .quick_access_slots()
+            .map(|(_, selection)| {
+                selection.map_or_else(
+                    || Entry::new(scene, "Empty".to_owned(), None),
+                    |s| Entry::new(scene, selection_name(scene, s), Icon::selection(scene, s)),
+                )
+            })
+            .collect();
         Self {
-            slots: hotbar_labels(scene),
+            slots,
             active: scene.state.logistics().active_quick_access_slot().index(),
             reserves,
             load,
@@ -103,6 +158,7 @@ fn glyph(c: char) -> [u8; 7] {
         '%' => [25, 25, 2, 4, 8, 19, 19],
         '!' => [4, 4, 4, 4, 4, 0, 4],
         '+' => [0, 4, 4, 31, 4, 4, 0],
+        '>' => [16, 8, 4, 2, 4, 8, 16],
         '(' => [2, 4, 8, 8, 8, 4, 2],
         ')' => [8, 4, 2, 2, 2, 4, 8],
         '_' => [0, 0, 0, 0, 0, 0, 31],
@@ -160,6 +216,29 @@ impl Canvas {
             }
         }
     }
+    fn thumbnail(&mut self, x: f32, y: f32, size: f32, thumbnail: &Thumbnail) {
+        let scale = size / SIDE as f32;
+        for (row, pixels) in thumbnail.chunks_exact(SIDE).enumerate() {
+            let mut col = 0;
+            while col < SIDE {
+                let color = pixels[col];
+                let start = col;
+                col += 1;
+                while col < SIDE && pixels[col] == color {
+                    col += 1;
+                }
+                if color[3] != 0 {
+                    self.rect(
+                        x + start as f32 * scale,
+                        y + row as f32 * scale,
+                        (col - start) as f32 * scale,
+                        scale,
+                        color.map(|v| f32::from(v) / 255.0),
+                    );
+                }
+            }
+        }
+    }
     fn panel(&mut self, x: f32, y: f32, w: f32, h: f32) {
         self.rect(x, y, w, h, LINE);
         self.rect(x + 1.0, y + 1.0, w - 2.0, h - 2.0, PANEL);
@@ -199,13 +278,13 @@ impl Canvas {
     fn hotbar(&mut self, hud: &Hud) {
         let w = 77.0;
         let left = (self.width - 9.0 * w) * 0.5;
-        let y = self.height - 77.0;
-        for (i, label) in hud.slots.iter().enumerate() {
+        let y = self.height - 88.0;
+        for (i, entry) in hud.slots.iter().enumerate() {
             let x = left + i as f32 * w;
-            self.panel(x, y, w - 4.0, 53.0);
+            self.panel(x, y, w - 4.0, 64.0);
             if i == hud.active {
                 self.rect(x, y, w - 4.0, 3.0, GOLD);
-                self.rect(x, y + 50.0, w - 4.0, 3.0, GOLD);
+                self.rect(x, y + 61.0, w - 4.0, 3.0, GOLD);
             }
             self.text(
                 x + 7.0,
@@ -215,9 +294,17 @@ impl Canvas {
                 if i == hud.active { GOLD } else { MUTED },
                 1,
             );
-            self.text(x + 5.0, y + 30.0, 1.1, label, INK, 9);
+            if let Some(icon) = &entry.icon {
+                self.thumbnail(x + 20.0, y + 5.0, 36.0, icon);
+                self.text(x + 5.0, y + 47.0, 1.1, &entry.label, INK, 9);
+            } else {
+                self.text(x + 23.0, y + 30.0, 1.1, "EMPTY", MUTED, 5);
+            }
         }
-        if let Some(label) = hud.slots.get(hud.active) {
+        if hud.inventory.is_none()
+            && let Some(entry) = hud.slots.get(hud.active)
+        {
+            let label = &entry.label;
             let len = label.chars().count().min(50) as f32;
             self.text(
                 (self.width - len * 12.0) * 0.5,
@@ -229,11 +316,42 @@ impl Canvas {
             );
         }
     }
+    fn preview(&mut self, x: f32, y: f32, entry: &Entry) {
+        let Some(icon) = &entry.icon else {
+            return;
+        };
+        if entry.outputs.is_empty() {
+            self.text(x + 116.0, y + 28.0, 1.4, "SELECTED", MUTED, 8);
+            self.panel(x + 194.0, y, 64.0, 64.0);
+            self.thumbnail(x + 198.0, y + 4.0, 56.0, icon);
+            return;
+        }
+        self.text(x + 4.0, y, 1.3, "INPUT", MUTED, 5);
+        self.text(x + 82.0, y, 1.3, "OUTPUTS", MUTED, 7);
+        self.panel(x, y + 14.0, 48.0, 48.0);
+        self.thumbnail(x + 2.0, y + 16.0, 44.0, icon);
+        self.text(x + 57.0, y + 30.0, 1.6, "->", GOLD, 2);
+        for (i, output) in entry.outputs.iter().take(3).enumerate() {
+            let at = x + 82.0 + i as f32 * 51.0;
+            self.panel(at, y + 14.0, 48.0, 48.0);
+            self.thumbnail(at + 2.0, y + 16.0, 44.0, output);
+        }
+        if entry.outputs.len() > 3 {
+            self.text(
+                x + 237.0,
+                y + 32.0,
+                1.2,
+                &format!("+{}", entry.outputs.len() - 3),
+                MUTED,
+                3,
+            );
+        }
+    }
     fn inventory(
         &mut self,
         menu: Menu,
         selected: usize,
-        rows: &[String],
+        rows: &[Entry],
         active: usize,
         message: &str,
     ) {
@@ -251,6 +369,9 @@ impl Canvas {
             "UP/DOWN SELECT  ENTER START  B SETTLE WORK CLOCK".to_owned()
         };
         self.text(x + 24.0, y + 54.0, 1.6, &instructions, MUTED, 53);
+        if let Some(entry) = rows.get(selected) {
+            self.preview(x + 598.0, y + 10.0, entry);
+        }
         if rows.is_empty() {
             self.text(
                 x + 24.0,
@@ -270,7 +391,7 @@ impl Canvas {
             );
         }
         let start = selected.saturating_sub(8);
-        for (i, label) in rows.iter().enumerate().skip(start).take(10) {
+        for (i, entry) in rows.iter().enumerate().skip(start).take(10) {
             let row_y = y + 86.0 + (i - start) as f32 * 27.0;
             if i == selected {
                 self.rect(
@@ -278,16 +399,27 @@ impl Canvas {
                     row_y - 5.0,
                     width - 32.0,
                     24.0,
-                    [0.24, 0.29, 0.20, 1.0],
+                    [0.12, 0.16, 0.10, 1.0],
                 );
+                self.rect(x + 16.0, row_y - 5.0, 3.0, 24.0, GOLD);
+            }
+            if let Some(icon) = &entry.icon {
+                self.rect(
+                    x + 21.0,
+                    row_y - 5.0,
+                    25.0,
+                    24.0,
+                    [0.025, 0.031, 0.027, 1.0],
+                );
+                self.thumbnail(x + 22.0, row_y - 5.0, 24.0, icon);
             }
             self.text(
-                x + 27.0,
+                x + 53.0,
                 row_y,
                 1.8,
-                label,
+                &entry.label,
                 if i == selected { GOLD } else { INK },
-                76,
+                74,
             );
         }
         if !message.is_empty() {

@@ -42,7 +42,7 @@ pub struct InventoryRow {
     pub local: bool,
 }
 
-fn selection_name(scene: &Scene, selection: PlayerActiveSelection) -> String {
+pub fn selection_name(scene: &Scene, selection: PlayerActiveSelection) -> String {
     match selection {
         PlayerActiveSelection::Equipment(id) => scene
             .state
@@ -104,20 +104,6 @@ pub fn inventory_rows(scene: &Scene) -> Vec<InventoryRow> {
     rows
 }
 
-pub fn hotbar_labels(scene: &Scene) -> Vec<String> {
-    scene
-        .state
-        .logistics()
-        .quick_access_slots()
-        .map(|(_, selection)| {
-            selection.map_or_else(
-                || "Empty".to_owned(),
-                |selection| selection_name(scene, selection),
-            )
-        })
-        .collect()
-}
-
 fn slot_for_key(key: KeyCode) -> Option<PlayerQuickAccessSlot> {
     let index = match key {
         KeyCode::Digit1 => 0,
@@ -177,16 +163,6 @@ impl Live {
     }
     pub fn menu(&self) -> Option<Menu> {
         self.menu
-    }
-    pub fn menu_labels(&self, scene: &Scene) -> Vec<String> {
-        match self.menu {
-            Some(Menu::Inventory) => inventory_rows(scene).into_iter().map(|r| r.label).collect(),
-            Some(menu) => crafting::rows(scene, menu)
-                .into_iter()
-                .map(|r| r.label)
-                .collect(),
-            None => Vec::new(),
-        }
     }
     pub fn cursor(&self) -> usize {
         self.cursor

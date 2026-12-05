@@ -1,5 +1,6 @@
 //! Actor-local recipe and assembly menus; all starts reuse owner admission operations.
 
+use crate::icons::Icon;
 use crate::scene::Scene;
 use deep_hearth::capability::CapabilityValue;
 use deep_hearth::core::quantity::Mass;
@@ -52,6 +53,7 @@ enum Action {
 
 pub struct CraftRow {
     pub label: String,
+    pub icon: Icon,
     action: Option<Action>,
 }
 
@@ -147,6 +149,7 @@ fn recipe_rows(scene: &Scene) -> Vec<CraftRow> {
         if choices.is_empty() {
             rows.push(CraftRow {
                 label: format!("{} - needs compatible tool", process.name()),
+                icon: Icon::Recipe(option.process()),
                 action: None,
             });
             continue;
@@ -155,6 +158,7 @@ fn recipe_rows(scene: &Scene) -> Vec<CraftRow> {
             for (equipment, tool) in &choices {
                 rows.push(CraftRow {
                     label: format!("{} | {tool} | {input}", process.name()),
+                    icon: Icon::Recipe(option.process()),
                     action: Some(Action::Manual {
                         option,
                         stack: stack.clone(),
@@ -193,6 +197,7 @@ fn assembly_rows(scene: &Scene) -> Vec<CraftRow> {
             };
             CraftRow {
                 label: format!("{} | {status}", option.name()),
+                icon: Icon::Equipment(option.definition()),
                 action: ready.then(|| Action::Assemble(option.definition())),
             }
         })
@@ -223,6 +228,7 @@ fn gathering_rows(scene: &Scene) -> Vec<CraftRow> {
             );
             CraftRow {
                 label,
+                icon: Icon::Material(option.commodity()),
                 action: (!mass.is_zero()).then_some(Action::Gather(option, mass)),
             }
         })

@@ -39,6 +39,7 @@ pub struct Scene {
     pub state: AppState,
     pub textures: BakedTextureArray,
     pub shaders: BakedShaderSet,
+    pub icons: crate::icons::IconCache,
     /// Integer render origin; every mesh position is relative to this cell.
     pub origin: VoxelCoord,
     pub chunks: Vec<ChunkCoord>,
@@ -103,6 +104,7 @@ impl Scene {
             state,
             textures,
             shaders,
+            icons: crate::icons::IconCache::default(),
             origin: spawn,
             chunks,
             terrain: Vec::new(),
