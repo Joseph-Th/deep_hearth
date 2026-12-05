@@ -6,6 +6,8 @@ use crate::feedback::{self, Target, Work};
 use crate::icons::{Icon, SIDE, Thumbnail};
 use crate::live::{Live, inventory_rows, selection_available, selection_name};
 use crate::scene::Scene;
+use deep_hearth::core::time::{DayPhase, Season};
+use deep_hearth::world::{WindCondition, WindDirection, assess_player_weather};
 use std::rc::Rc;
 
 struct Entry {
@@ -44,7 +46,8 @@ impl Entry {
 pub struct Hud {
     slots: Vec<Entry>,
     active: usize,
-    reserves: [u8; 3],
+    reserves: [u8; 4],
+    environment: Environment,
     load: String,
     inventory: Option<(Menu, usize, Vec<Entry>)>,
     message: String,
@@ -62,12 +65,13 @@ impl Hud {
 
     pub fn project(scene: &Scene, camera: &Camera, live: &Live, captured: bool) -> Self {
         let reserves = deep_hearth::survival::assess_survival(&scene.registries, &scene.state)
-            .map_or([0; 3], |s| {
+            .map_or([0; 4], |s| {
                 let (food, water) = s.reserve_percentages(&scene.registries);
                 [
                     (s.vitality().parts_per_million() / 10_000) as u8,
                     food,
                     water,
+                    (s.thermal_comfort_ppm() / 10_000) as u8,
                 ]
             });
         let load = deep_hearth::logistics::assess_player_carrying(&scene.state).map_or_else(
@@ -123,6 +127,7 @@ impl Hud {
             slots,
             active: scene.state.logistics().active_quick_access_slot().index(),
             reserves,
+            environment: Environment::project(scene, camera),
             load,
             inventory,
             message: live.notice.clone(),
@@ -134,6 +139,59 @@ impl Hud {
         }
     }
 }
+
+struct Environment {
+    date: String,
+    phase: DayPhase,
+    clock: String,
+    weather: Option<(i32, WindCondition, Option<WindDirection>)>,
+    bearing: u16,
+}
+
+impl Environment {
+    fn project(scene: &Scene, camera: &Camera) -> Self {
+        let calendar = scene.registries.core().calendar();
+        let tick = scene.state.tick();
+        let date = calendar.date_at(tick);
+        let minutes =
+            (u128::from(date.day_tick()) * 1440 / u128::from(calendar.ticks_per_day())) as u16;
+        let season = match date.season() {
+            Season::Spring => "SPRING",
+            Season::Summer => "SUMMER",
+            Season::Autumn => "AUTUMN",
+            Season::Winter => "WINTER",
+        };
+        Self {
+            date: format!("{season} {}/{} Y{}", date.month(), date.day(), date.year()),
+            phase: calendar.day_phase_at(tick),
+            clock: format!("{:02}:{:02} SINCE DAWN", minutes / 60, minutes % 60),
+            weather: assess_player_weather(&scene.registries, &scene.state).map(|weather| {
+                let celsius = (i64::from(weather.ambient_temperature().millikelvin()) - 273_150)
+                    as f32
+                    / 1000.0;
+                (
+                    celsius.round() as i32,
+                    weather.wind(),
+                    weather.wind_direction(),
+                )
+            }),
+            bearing: compass_bearing(camera.yaw),
+        }
+    }
+}
+
+// +Z is south and +X is east in the world coordinate convention.
+fn compass_bearing(yaw: f32) -> u16 {
+    ((180.0 - yaw.to_degrees()).rem_euclid(360.0).round() as u16) % 360
+}
+
+const HEALTH_MARK: [u8; 7] = [0, 54, 127, 127, 62, 28, 8];
+const FOOD_MARK: [u8; 7] = [8, 20, 34, 65, 65, 62, 28];
+const WATER_MARK: [u8; 7] = [8, 8, 20, 34, 65, 65, 62];
+const WARMTH_MARK: [u8; 7] = [8, 12, 28, 58, 51, 119, 62];
+const SUN_MARK: [u8; 7] = [8, 42, 28, 119, 28, 42, 8];
+const MOON_MARK: [u8; 7] = [28, 56, 48, 48, 49, 63, 30];
+const WIND_MARK: [u8; 7] = [6, 9, 126, 0, 124, 2, 12];
 
 const INK: [f32; 4] = [0.92, 0.90, 0.82, 1.0];
 const MUTED: [f32; 4] = [0.67, 0.68, 0.62, 1.0];
@@ -271,37 +329,101 @@ impl Canvas {
         self.rect(x, y, w, h, LINE);
         self.rect(x + 1.0, y + 1.0, w - 2.0, h - 2.0, PANEL);
     }
-    fn reserve(&mut self, x: f32, y: f32, label: &str, value: u8, color: [f32; 4]) {
-        self.text(x, y, 1.7, label, INK, 8);
-        self.rect(x + 74.0, y + 1.0, 96.0, 10.0, [0.15, 0.18, 0.15, 1.0]);
-        self.rect(
-            x + 74.0,
-            y + 1.0,
-            96.0 * f32::from(value) / 100.0,
-            10.0,
-            color,
-        );
-        self.text(x + 178.0, y, 1.7, &format!("{value}%"), INK, 4);
+    fn mark(&mut self, x: f32, y: f32, mark: [u8; 7], color: [f32; 4]) {
+        for (row, bits) in mark.into_iter().enumerate() {
+            for col in 0..7 {
+                if bits & (1 << (6 - col)) != 0 {
+                    self.rect(x + col as f32 * 2.0, y + row as f32 * 2.0, 2.0, 2.0, color);
+                }
+            }
+        }
+    }
+    fn reserve(&mut self, y: f32, label: &str, value: u8, color: [f32; 4], mark: [u8; 7]) {
+        let x = 28.0;
+        self.mark(x, y - 1.0, mark, color);
+        self.text(x + 20.0, y, 1.6, label, INK, 8);
+        self.rect(x + 88.0, y + 1.0, 85.0, 10.0, [0.15, 0.18, 0.15, 1.0]);
+        let fill = 85.0 * f32::from(value.min(100)) / 100.0;
+        self.rect(x + 88.0, y + 1.0, fill, 10.0, color);
+        self.text(x + 181.0, y, 1.6, &format!("{value}%"), INK, 4);
     }
     fn status(&mut self, hud: &Hud) {
-        self.panel(16.0, 16.0, 258.0, 114.0);
+        self.panel(16.0, 16.0, 258.0, 132.0);
         self.text(27.0, 26.0, 2.0, "DEEP HEARTH", GOLD, 22);
-        self.reserve(
-            28.0,
-            48.0,
-            "HEALTH",
-            hud.reserves[0],
-            [0.69, 0.22, 0.18, 1.0],
-        );
-        self.reserve(28.0, 66.0, "FOOD", hud.reserves[1], [0.70, 0.50, 0.22, 1.0]);
-        self.reserve(
-            28.0,
-            84.0,
-            "WATER",
-            hud.reserves[2],
-            [0.22, 0.50, 0.70, 1.0],
-        );
-        self.text(28.0, 105.0, 1.6, &hud.load, MUTED, 24);
+        let rows = [
+            ("HEALTH", HEALTH_MARK, [0.87, 0.36, 0.30, 1.0]),
+            ("FOOD", FOOD_MARK, [0.84, 0.64, 0.30, 1.0]),
+            ("WATER", WATER_MARK, [0.36, 0.66, 0.87, 1.0]),
+            ("WARMTH", WARMTH_MARK, [0.92, 0.53, 0.26, 1.0]),
+        ];
+        for (i, (label, mark, color)) in rows.into_iter().enumerate() {
+            self.reserve(48.0 + i as f32 * 18.0, label, hud.reserves[i], color, mark);
+        }
+        self.text(28.0, 123.0, 1.6, &hud.load, MUTED, 24);
+    }
+    fn environment(&mut self, env: &Environment) {
+        let x = self.width - 274.0;
+        self.panel(x, 16.0, 258.0, 132.0);
+        self.text(x + 12.0, 26.0, 1.6, &env.date, GOLD, 24);
+        let (phase, mark) = match env.phase {
+            DayPhase::Morning => ("MORNING", SUN_MARK),
+            DayPhase::Afternoon => ("AFTERNOON", SUN_MARK),
+            DayPhase::Evening => ("EVENING", SUN_MARK),
+            DayPhase::Night => ("NIGHT", MOON_MARK),
+        };
+        self.mark(x + 12.0, 45.0, mark, GOLD);
+        self.text(x + 32.0, 45.0, 1.6, phase, INK, 10);
+        self.text(x + 32.0, 60.0, 1.3, &env.clock, MUTED, 20);
+        if let Some((temperature, wind, direction)) = env.weather {
+            self.text(x + 174.0, 45.0, 1.7, &format!("{temperature} C"), INK, 7);
+            let wind = match wind {
+                WindCondition::Calm => "CALM",
+                WindCondition::Breeze => "BREEZE",
+                WindCondition::Gusting => "GUSTING",
+            };
+            let direction = match direction {
+                Some(WindDirection::East) => " TO E",
+                Some(WindDirection::West) => " TO W",
+                Some(WindDirection::North) => " TO N",
+                Some(WindDirection::South) => " TO S",
+                None => "",
+            };
+            self.mark(x + 12.0, 79.0, WIND_MARK, [0.55, 0.76, 0.85, 1.0]);
+            self.text(x + 32.0, 80.0, 1.6, &format!("{wind}{direction}"), INK, 22);
+        } else {
+            self.text(x + 12.0, 80.0, 1.5, "WEATHER UNKNOWN", MUTED, 22);
+        }
+        self.compass(x + 12.0, env.bearing);
+    }
+    fn compass(&mut self, x: f32, bearing: u16) {
+        let center = x + 116.0;
+        self.rect(x, 110.0, 234.0, 1.0, LINE);
+        for offset in -4..=4 {
+            let degrees = (i32::from(bearing) / 15 + offset) * 15;
+            let delta = degrees - i32::from(bearing);
+            if delta.abs() > 57 {
+                continue;
+            }
+            let at = center + delta as f32 * 2.0;
+            let label = match degrees.rem_euclid(360) {
+                0 => "N",
+                90 => "E",
+                180 => "S",
+                270 => "W",
+                _ => "",
+            };
+            self.rect(
+                at,
+                110.0,
+                1.0,
+                if label.is_empty() { 4.0 } else { 8.0 },
+                MUTED,
+            );
+            self.text(at - 3.0, 120.0, 1.4, label, INK, 1);
+        }
+        self.rect(center - 1.0, 104.0, 3.0, 13.0, GOLD);
+        self.rect(center - 23.0, 132.0, 46.0, 13.0, PANEL);
+        self.text(center - 12.0, 133.0, 1.3, &format!("{bearing:03}"), GOLD, 3);
     }
     fn hotbar(&mut self, hud: &Hud) {
         let w = 77.0;
@@ -390,7 +512,7 @@ impl Canvas {
     ) {
         let width = 880.0;
         let x = (self.width - width) * 0.5;
-        let y = ((self.height - 420.0) * 0.5).max(136.0);
+        let y = ((self.height - 420.0) * 0.5).max(152.0);
         self.panel(x, y, width, 420.0);
         self.text(x + 24.0, y + 20.0, 3.0, menu.title(), GOLD, 28);
         let instructions = if menu == Menu::Inventory {
@@ -552,6 +674,7 @@ impl Canvas {
     }
     fn paint(mut self, hud: &Hud) -> Vec<u8> {
         self.status(hud);
+        self.environment(&hud.environment);
         self.hotbar(hud);
         let x = self.width * 0.5;
         let y = self.height * 0.5;
@@ -590,6 +713,10 @@ pub struct HudRenderer {
     pipeline: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
 }
+
+#[cfg(test)]
+#[path = "hud_tests.rs"]
+mod tests;
 
 const MAX_VERTEX_BYTES: u64 = 4 * 1024 * 1024;
 const SHADER: &str = r#"

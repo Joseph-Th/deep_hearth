@@ -61,6 +61,10 @@ there. Escape closes a menu or releases the mouse to pause; click to resume, or 
 Escape again outside menus to exit. Menus pause ordinary stepping. `--menu inventory`,
 `recipes`, `assembly` or `gather` opens the corresponding panel at live startup, also
 for headless captures. Health, food, hydration, carrying load and slots show live projections.
+The survival panel also displays thermal comfort with a fourth reserve bar and distinct
+status pictograms. A separate environmental panel shows the authoritative date, daylight
+phase, elapsed time since dawn, regional air temperature and wind direction (toward),
+plus a scrolling compass keyed to the camera heading. Unknown weather is labeled as such.
 Inventory, gathering, assembly and quick-access entries use cached, depth-tested thumbnails of
 existing world models and indexed material pigments. The selected entry has a larger preview;
 manual recipes show their authored input and output material models without implying work completion.
