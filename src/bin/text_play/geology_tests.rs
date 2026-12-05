@@ -655,6 +655,117 @@ fn repeated_dressing_matches_individual_batches_and_preserves_matter() {
     );
 }
 
+#[test]
+fn dressing_equipment_accelerates_real_work_and_repetition_preserves_custody() {
+    let mut session = equipped_for_copper_with_dressing(true);
+    run(&mut session, "prospect copper 2 with 1");
+    finish_work(&mut session);
+    run(&mut session, "mine copper 200 with 2");
+    finish_work(&mut session);
+    let ore = carried_stack(&session, "copper ore");
+    let before = snapshot(&session);
+    let catalog = run(&mut session, "ore");
+    assert!(
+        catalog.contains("with 3 (hafted stone cobbing hammer)"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("at 1 (timber cobbing and picking bench)"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before);
+    for suffix in ["with 0", "with 999", "with 2", "at 0", "at 999"] {
+        assert!(
+            session
+                .command(&format!("dress 15 {ore} 100 {suffix}"))
+                .is_err(),
+            "{suffix}"
+        );
+        assert_eq!(snapshot(&session), before);
+    }
+    let mut hand = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut hand, &format!("dress 15 {ore} 100"));
+    let hand_duration = super::activity::remaining_work_control_ticks(&hand.state).unwrap();
+    let projection = project_player_inventory(&session.registries, &session.state).unwrap();
+    let hammer = projection.equipment()[2].equipment();
+    let bench = super::equipment::local_stationary(&session.state)[0];
+    let initial_hammer = session
+        .state
+        .equipment()
+        .get_equipment(hammer)
+        .unwrap()
+        .condition();
+    let initial_bench = session
+        .state
+        .equipment()
+        .get_equipment(bench)
+        .unwrap()
+        .condition();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    run(&mut session, &format!("dress 15 {ore} 100 with 3"));
+    assert!(super::activity::remaining_work_control_ticks(&session.state).unwrap() < hand_duration);
+    let checkpoint = snapshot(&session);
+    let mut restored = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(finish_work(&mut session), finish_work(&mut restored));
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    let ore = carried_stack(&session, "copper ore");
+    assert!(
+        run(&mut session, &format!("dress 15 {ore} 100 at 1 repeat 1"))
+            .contains("Dressing repeat: 1 batches completed.")
+    );
+    let crushed = carried_stack(&session, "crushed copper ore");
+    let report = run(
+        &mut session,
+        &format!("dress 13 {crushed} 100 at 1 repeat 2"),
+    );
+    assert!(
+        report.contains("Dressing repeat: 2 batches completed."),
+        "{report}"
+    );
+    let inventory = run(&mut session, "inventory");
+    assert!(inventory.contains("native copper | 13 g"), "{inventory}");
+    assert!(
+        session
+            .state
+            .equipment()
+            .get_equipment(hammer)
+            .unwrap()
+            .condition()
+            < initial_hammer
+    );
+    assert!(
+        session
+            .state
+            .equipment()
+            .get_equipment(bench)
+            .unwrap()
+            .condition()
+            < initial_bench
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
+        Ok(())
+    );
+}
+
 fn snapshot(session: &Session) -> Vec<u8> {
     serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
 }
@@ -684,21 +795,46 @@ fn move_along(session: &mut Session, controls: &[&str]) {
 }
 
 fn equipped_for_copper_survey_and_mining() -> Session {
+    equipped_for_copper_with_dressing(false)
+}
+
+fn equipped_for_copper_with_dressing(dressing: bool) -> Session {
     let mut session = Session::new(24318).unwrap();
     // Stone tools, acquired evidence and hand dressing precede first copper.
     move_along(
         &mut session,
         &["e 20", "wait 10", "e 20", "wait 10", "e 20", "wait 10"],
     );
-    run(&mut session, "gather 1 2000");
+    run(
+        &mut session,
+        if dressing {
+            "gather 1 4000"
+        } else {
+            "gather 1 2000"
+        },
+    );
     finish_work(&mut session);
-    run(&mut session, "craft 7 2");
+    run(
+        &mut session,
+        if dressing { "craft 7 4" } else { "craft 7 2" },
+    );
     finish_work(&mut session);
     move_along(&mut session, &["w 20", "wait 10", "s 20", "wait 10"]);
+    if dressing {
+        run(&mut session, "gather 1 5000");
+        finish_work(&mut session);
+    }
     run(&mut session, "gather 1 2000");
     finish_work(&mut session);
-    run(&mut session, "craft 8 2");
+    run(
+        &mut session,
+        if dressing { "craft 8 5" } else { "craft 8 2" },
+    );
     finish_work(&mut session);
+    if dressing {
+        run(&mut session, "craft 14 2");
+        finish_work(&mut session);
+    }
 
     assert!(run(&mut session, "assemble 21").contains("stone geological sampling hammer"));
     run(&mut session, "take 1");
@@ -707,9 +843,16 @@ fn equipped_for_copper_survey_and_mining() -> Session {
     let inventory = run(&mut session, "inventory");
     assert!(inventory.contains("Carried equipment 1: stone geological sampling hammer"));
     assert!(inventory.contains("Carried equipment 2: knapped stone pick"));
+    if dressing {
+        run(&mut session, "assemble 33");
+        run(&mut session, "take 1");
+    }
     move_along(&mut session, &["w 20", "wait 10", "s 20", "wait 10"]);
     assert!(run(&mut session, "status").contains("At (9,2,10)"));
     run(&mut session, "wait boundary");
+    if dressing {
+        run(&mut session, "assemble 34");
+    }
     session
 }
 

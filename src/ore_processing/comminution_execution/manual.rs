@@ -72,6 +72,7 @@ pub enum ManualComminutionResolutionError {
     UnknownProcess { process: ProcessId },
     PlayerDead,
     StockpileAccess(PlayerStockpileAccessError),
+    EquipmentAccess(PlayerEquipmentAccessError),
     Stack(MaterialStackProjectionError),
     Input(ProcessInputError),
     Equipment(ManualOreEquipmentError),
@@ -97,6 +98,12 @@ impl Display for ManualComminutionResolutionError {
                     "manual comminution stockpile access failed: {error}"
                 )
             }
+            Self::EquipmentAccess(error) => {
+                write!(
+                    formatter,
+                    "manual comminution equipment access failed: {error}"
+                )
+            }
             Self::Stack(error) => {
                 write!(
                     formatter,
@@ -120,6 +127,7 @@ impl Error for ManualComminutionResolutionError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::StockpileAccess(error) => Some(error),
+            Self::EquipmentAccess(error) => Some(error),
             Self::Stack(error) => Some(error),
             Self::Input(error) => Some(error),
             Self::Equipment(error) => Some(error),
@@ -233,6 +241,7 @@ pub fn resolve_manual_comminution_from_stack(
     process: ProcessId,
     stack: &MaterialStackProjection,
     mass: Mass,
+    equipment: Option<EquipmentId>,
 ) -> Result<ResolvedManualComminution, ManualComminutionResolutionError> {
     // A retained actor-selected stack cannot disclose remote stockpile coordinates
     // or stale inventory history after that player dies. Capability-level
@@ -241,13 +250,18 @@ pub fn resolve_manual_comminution_from_stack(
         .map_err(|_| ManualComminutionResolutionError::PlayerDead)?;
     validate_player_stockpile_access(state, stack.stockpile())
         .map_err(ManualComminutionResolutionError::StockpileAccess)?;
+    if let Some(id) = equipment {
+        validate_player_equipment_access(state, id)
+            .map_err(ManualComminutionResolutionError::EquipmentAccess)?;
+    }
     let selections = stack
         .selections_for_mass(state, stack.stockpile(), mass)
         .map_err(ManualComminutionResolutionError::Stack)?;
+    let request = ManualComminutionRequest::new(process, stack.stockpile(), &selections);
     resolve_manual_comminution_process(
         registries,
         state,
-        ManualComminutionRequest::new(process, stack.stockpile(), &selections),
+        equipment.map_or(request, |id| request.with_equipment(id)),
     )
 }
 

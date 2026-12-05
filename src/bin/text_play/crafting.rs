@@ -24,7 +24,7 @@ fn commodity(registries: &Registries, key: deep_hearth::material::CommodityKey) 
 }
 
 #[derive(Clone, Copy)]
-enum CraftTool {
+pub(super) enum CraftTool {
     Carried(usize),
     Local(usize),
 }
@@ -39,7 +39,7 @@ impl CraftTool {
 }
 
 /// Uses the same local equipment order as 'gear' and the carried order of 'inventory'.
-fn craft_tools(
+pub(super) fn craft_tools(
     registries: &Registries,
     state: &AppState,
     carried: &[EquipmentId],
@@ -77,7 +77,7 @@ fn capability_name(registries: &Registries, capability: CapabilityId) -> &str {
         .map_or("required shaping ability", |definition| definition.name())
 }
 
-fn tool_choices_label(choices: &[(CraftTool, EquipmentId, String)]) -> String {
+pub(super) fn tool_choices_label(choices: &[(CraftTool, EquipmentId, String)]) -> String {
     choices
         .iter()
         .map(|(choice, _, name)| format!("{} ({name})", choice.label()))

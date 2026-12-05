@@ -132,7 +132,8 @@ fn dead_actor_cannot_reuse_manual_ore_stacks_to_probe_remote_custody() {
             &state,
             PROCESS_HAND_BREAK_ORE,
             &stack,
-            mass
+            mass,
+            None,
         ),
         Err(ManualComminutionResolutionError::StockpileAccess(
             PlayerStockpileAccessError::RemoteKnownStockpile { .. }
@@ -173,6 +174,7 @@ fn dead_actor_cannot_reuse_manual_ore_stacks_to_probe_remote_custody() {
                 PROCESS_HAND_BREAK_ORE,
                 &stack,
                 requested,
+                None,
             )
             .err(),
             Some(ManualComminutionResolutionError::PlayerDead),
@@ -184,6 +186,7 @@ fn dead_actor_cannot_reuse_manual_ore_stacks_to_probe_remote_custody() {
                 PROCESS_HAND_SORT_NATIVE_COPPER,
                 &stack,
                 requested,
+                None,
             )
             .err(),
             Some(ManualConstituentSeparationResolutionError::PlayerDead),
@@ -237,6 +240,7 @@ fn actor_selected_manual_ore_stacks_reject_remote_custody_before_stale_projectio
             PROCESS_HAND_BREAK_ORE,
             &stack,
             mass,
+            None,
         ),
         Err(ManualComminutionResolutionError::StockpileAccess(error)) if error == access
     ));
@@ -247,6 +251,7 @@ fn actor_selected_manual_ore_stacks_reject_remote_custody_before_stale_projectio
             PROCESS_HAND_SORT_NATIVE_COPPER,
             &stack,
             mass,
+            None,
         ),
         Err(ManualConstituentSeparationResolutionError::StockpileAccess(error)) if error == access
     ));
@@ -285,6 +290,7 @@ fn player_selected_manual_ore_stacks_enforce_exact_amounts_and_revision_freshnes
         PROCESS_HAND_BREAK_ORE,
         &stack,
         feed,
+        None,
     )
     .unwrap_or_else(|error| panic!("valid stack ore breaking rejected: {error}"));
     assert!(resolved.duration().value() > 0);
@@ -295,6 +301,7 @@ fn player_selected_manual_ore_stacks_enforce_exact_amounts_and_revision_freshnes
             PROCESS_HAND_BREAK_ORE,
             &stack,
             Mass::ZERO,
+            None,
         ),
         Err(ManualComminutionResolutionError::Stack(
             MaterialStackProjectionError::ZeroMass
@@ -307,6 +314,7 @@ fn player_selected_manual_ore_stacks_enforce_exact_amounts_and_revision_freshnes
             PROCESS_HAND_SORT_NATIVE_COPPER,
             &stack,
             Mass::from_milligrams(100_001),
+            None,
         ),
         Err(ManualConstituentSeparationResolutionError::Stack(
             MaterialStackProjectionError::MassExceedsStack { .. }
@@ -324,6 +332,7 @@ fn player_selected_manual_ore_stacks_enforce_exact_amounts_and_revision_freshnes
             PROCESS_HAND_BREAK_ORE,
             &stack,
             feed,
+            None,
         ),
         Err(ManualComminutionResolutionError::Stack(
             MaterialStackProjectionError::StaleInventoryRevision { .. }
@@ -336,6 +345,7 @@ fn player_selected_manual_ore_stacks_enforce_exact_amounts_and_revision_freshnes
             PROCESS_HAND_SORT_NATIVE_COPPER,
             &stack,
             feed,
+            None,
         ),
         Err(ManualConstituentSeparationResolutionError::Stack(
             MaterialStackProjectionError::StaleInventoryRevision { .. }

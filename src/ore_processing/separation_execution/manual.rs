@@ -72,6 +72,7 @@ pub enum ManualConstituentSeparationResolutionError {
     UnknownProcess { process: ProcessId },
     PlayerDead,
     StockpileAccess(PlayerStockpileAccessError),
+    EquipmentAccess(PlayerEquipmentAccessError),
     Stack(MaterialStackProjectionError),
     Input(ProcessInputError),
     Equipment(ManualOreEquipmentError),
@@ -93,6 +94,12 @@ impl Display for ManualConstituentSeparationResolutionError {
                 write!(
                     formatter,
                     "manual separation stockpile access failed: {error}"
+                )
+            }
+            Self::EquipmentAccess(error) => {
+                write!(
+                    formatter,
+                    "manual separation equipment access failed: {error}"
                 )
             }
             Self::Stack(error) => {
@@ -121,6 +128,7 @@ impl Error for ManualConstituentSeparationResolutionError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::StockpileAccess(error) => Some(error),
+            Self::EquipmentAccess(error) => Some(error),
             Self::Stack(error) => Some(error),
             Self::Input(error) => Some(error),
             Self::Equipment(error) => Some(error),
@@ -266,6 +274,7 @@ pub fn resolve_manual_constituent_separation_from_stack(
     process: ProcessId,
     stack: &MaterialStackProjection,
     mass: Mass,
+    equipment: Option<EquipmentId>,
 ) -> Result<ResolvedManualConstituentSeparation, ManualConstituentSeparationResolutionError> {
     // A dead actor's prior stack is not permission to inspect current world
     // custody or inventory revisions. Pure process resolution remains separate.
@@ -273,13 +282,18 @@ pub fn resolve_manual_constituent_separation_from_stack(
         .map_err(|_| ManualConstituentSeparationResolutionError::PlayerDead)?;
     validate_player_stockpile_access(state, stack.stockpile())
         .map_err(ManualConstituentSeparationResolutionError::StockpileAccess)?;
+    if let Some(id) = equipment {
+        validate_player_equipment_access(state, id)
+            .map_err(ManualConstituentSeparationResolutionError::EquipmentAccess)?;
+    }
     let selections = stack
         .selections_for_mass(state, stack.stockpile(), mass)
         .map_err(ManualConstituentSeparationResolutionError::Stack)?;
+    let request = ManualConstituentSeparationRequest::new(process, stack.stockpile(), &selections);
     resolve_manual_constituent_separation_process(
         registries,
         state,
-        ManualConstituentSeparationRequest::new(process, stack.stockpile(), &selections),
+        equipment.map_or(request, |id| request.with_equipment(id)),
     )
 }
 

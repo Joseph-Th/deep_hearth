@@ -6,11 +6,12 @@ use std::fmt::Write as _;
 use super::{Session, activity, quantity, stepping, view};
 
 use deep_hearth::core::quantity::Mass;
+use deep_hearth::equipment::EquipmentId;
 use deep_hearth::inventory::MaterialStackProjection;
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::FormId;
 use deep_hearth::ore_processing::{
-    ManualOrePhysicsError, resolve_manual_comminution_from_stack,
+    ManualOrePhysicsError, ManualOreProcessProfile, resolve_manual_comminution_from_stack,
     resolve_manual_constituent_separation_from_stack, validate_start_manual_comminution,
     validate_start_manual_constituent_separation,
 };
@@ -69,12 +70,41 @@ fn resolution_blocker(registries: &Registries, error: impl Error + 'static) -> S
     error.to_string()
 }
 
+fn append_tools(
+    output: &mut String,
+    registries: &Registries,
+    state: &AppState,
+    carried: &[EquipmentId],
+    profile: ManualOreProcessProfile,
+) {
+    if let Some(equipment) = profile.equipment_profile() {
+        let choices = super::crafting::craft_tools(
+            registries,
+            state,
+            carried,
+            equipment.mass_flow_capability(),
+        );
+        let label = if choices.is_empty() {
+            "no suitable local or carried equipment".to_owned()
+        } else {
+            super::crafting::tool_choices_label(&choices)
+        };
+        let _ = writeln!(output, "     Optional tools: {label}");
+    }
+}
+
 pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
     let inventory =
         project_player_inventory(registries, state).map_err(|error| error.to_string())?;
     let stacks = inventory.carried().stacks();
-    let mut output =
-        String::from("Hand ore processing (dress PROCESS STACK GRAMS [repeat COUNT]):\n");
+    let carried = inventory
+        .equipment()
+        .iter()
+        .map(|item| item.equipment())
+        .collect::<Vec<_>>();
+    let mut output = String::from(
+        "Hand ore processing (dress PROCESS STACK GRAMS [with TOOL | at STATION] [repeat COUNT]):\n",
+    );
     for definition in registries.ore_processing().manual_comminution_definitions() {
         let _ = writeln!(
             output,
@@ -88,6 +118,13 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             view::grams(definition.max_batch_mass()),
         );
         append_candidate_stacks(&mut output, registries, stacks, definition.input_form());
+        append_tools(
+            &mut output,
+            registries,
+            state,
+            &carried,
+            definition.operating_profile(),
+        );
     }
     for definition in registries
         .ore_processing()
@@ -106,6 +143,13 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             definition.target_recovery_ppm() / 10_000,
         );
         append_candidate_stacks(&mut output, registries, stacks, definition.input_form());
+        append_tools(
+            &mut output,
+            registries,
+            state,
+            &carried,
+            definition.operating_profile(),
+        );
     }
     output.push_str("Candidate stacks may still fail current composition, particle-size, temperature, capacity, or work admission. Outputs enter carried inventory.\n");
     Ok(output)
@@ -116,17 +160,29 @@ pub fn start(
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
-    let (process, stack, mass) = order(registries, state, args)?;
-    start_batch(registries, state, process, &stack, mass).map(|(_, report)| report)
+    let (process, stack, mass, equipment) = order(registries, state, args)?;
+    start_batch(registries, state, process, &stack, mass, equipment).map(|(_, report)| report)
 }
 
 fn order(
     registries: &Registries,
     state: &AppState,
     args: &[&str],
-) -> Result<(ProcessId, MaterialStackProjection, Mass), String> {
-    let [process, stack_index, grams] = args else {
-        return Err("usage: dress PROCESS STACK GRAMS".to_owned());
+) -> Result<
+    (
+        ProcessId,
+        MaterialStackProjection,
+        Mass,
+        Option<EquipmentId>,
+    ),
+    String,
+> {
+    let (process, stack_index, grams, tool) = match args {
+        [process, stack, grams] => (process, stack, grams, None),
+        [process, stack, grams, kind @ ("with" | "at"), index] => {
+            (process, stack, grams, Some((*kind, *index)))
+        }
+        _ => return Err("usage: dress PROCESS STACK GRAMS [with TOOL | at STATION]".to_owned()),
     };
     let process = process
         .parse::<u32>()
@@ -153,7 +209,19 @@ fn order(
                 .ok_or("stack indices begin at 1")?,
         )
         .ok_or("no carried material at that stack index")?;
-    Ok((process, stack.clone(), mass))
+    let equipment = match tool {
+        Some(("with", index)) => {
+            let index = super::command::parse_index(index, inventory.equipment().len())?;
+            Some(inventory.equipment()[index - 1].equipment())
+        }
+        Some((_, index)) => {
+            let local = super::equipment::local_stationary(state);
+            let index = super::command::parse_index(index, local.len())?;
+            Some(local[index - 1])
+        }
+        None => None,
+    };
+    Ok((process, stack.clone(), mass, equipment))
 }
 
 fn start_batch(
@@ -162,6 +230,7 @@ fn start_batch(
     process: ProcessId,
     stack: &MaterialStackProjection,
     mass: Mass,
+    equipment: Option<EquipmentId>,
 ) -> Result<(ProductionJobId, String), String> {
     let source = stack.stockpile();
     let (job, duration, product) = if registries
@@ -169,9 +238,10 @@ fn start_batch(
         .get_manual_comminution(process)
         .is_some()
     {
-        let resolved =
-            resolve_manual_comminution_from_stack(registries, state, process, stack, mass)
-                .map_err(|error| resolution_blocker(registries, error))?;
+        let resolved = resolve_manual_comminution_from_stack(
+            registries, state, process, stack, mass, equipment,
+        )
+        .map_err(|error| resolution_blocker(registries, error))?;
         let duration = resolved.duration().value();
         let validated =
             validate_start_manual_comminution(registries, state, &resolved, source, source)
@@ -184,7 +254,7 @@ fn start_batch(
         .is_some()
     {
         let resolved = resolve_manual_constituent_separation_from_stack(
-            registries, state, process, stack, mass,
+            registries, state, process, stack, mass, equipment,
         )
         .map_err(|error| resolution_blocker(registries, error))?;
         let duration = resolved.duration().value();
@@ -213,19 +283,25 @@ fn start_batch(
 impl Session {
     pub(super) fn dress_repeated(&mut self, args: &[&str], count: &str) -> Result<String, String> {
         let count = super::command::parse_repeat_count(count)?;
-        let (process, mut stack, mass) = order(&self.registries, &self.state, args)?;
+        let (process, mut stack, mass, equipment) = order(&self.registries, &self.state, args)?;
         let mut output = String::new();
         let mut completed = 0;
         for _ in 0..count {
-            let (job, started) =
-                match start_batch(&self.registries, &mut self.state, process, &stack, mass) {
-                    Ok(started) => started,
-                    Err(error) if completed == 0 => return Err(error),
-                    Err(error) => {
-                        let _ = writeln!(output, "Dressing repeat stopped: {error}");
-                        break;
-                    }
-                };
+            let (job, started) = match start_batch(
+                &self.registries,
+                &mut self.state,
+                process,
+                &stack,
+                mass,
+                equipment,
+            ) {
+                Ok(started) => started,
+                Err(error) if completed == 0 => return Err(error),
+                Err(error) => {
+                    let _ = writeln!(output, "Dressing repeat stopped: {error}");
+                    break;
+                }
+            };
             output.push_str(&started);
             let wait = activity::remaining_work_control_ticks(&self.state)
                 .ok_or("dressing started without a scheduled completion")?

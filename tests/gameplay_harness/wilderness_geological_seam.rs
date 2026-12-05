@@ -74,6 +74,7 @@ fn hand_dress_first_copper(
         PROCESS_HAND_BREAK_ORE,
         &ore_stack,
         feed,
+        None,
     )
     .unwrap_or_else(|error| panic!("hand-breaking mined ore was rejected: {error}"));
     let breaking_job =
@@ -112,6 +113,7 @@ fn hand_dress_first_copper(
                 PROCESS_HAND_BREAK_ORE,
                 &ore_stack,
                 feed,
+                None,
             ),
             Err(ManualComminutionResolutionError::Stack(
                 MaterialStackProjectionError::StaleInventoryRevision { .. }
@@ -130,6 +132,7 @@ fn hand_dress_first_copper(
         PROCESS_HAND_SORT_NATIVE_COPPER,
         &crushed_stack,
         feed,
+        None,
     )
     .unwrap_or_else(|error| panic!("hand-sorting owned crushed ore was rejected: {error}"));
     let recovered = sorted.target_mass();

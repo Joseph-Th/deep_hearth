@@ -88,6 +88,7 @@ fn dress_ore(registries: &Registries, state: &mut AppState, carried: StockpileId
         PROCESS_HAND_BREAK_ORE,
         &stack,
         feed,
+        None,
     )
     .unwrap();
     let job = validate_start_manual_comminution(registries, state, &recipe, carried, carried)
@@ -116,6 +117,7 @@ fn dress_ore(registries: &Registries, state: &mut AppState, carried: StockpileId
         PROCESS_HAND_SORT_NATIVE_COPPER,
         &stack,
         feed,
+        None,
     )
     .unwrap();
     let recovered = recipe.target_mass();
