@@ -48,6 +48,10 @@ impl PlayerComminutionOption {
     pub const fn source(&self) -> StockpileId {
         self.stack.stockpile()
     }
+    /// The exact actor-visible feed cohort, without exposing private lot selections.
+    pub const fn feed_stack(&self) -> &MaterialStackProjection {
+        &self.stack
+    }
     pub const fn feed(&self) -> CommodityKey {
         self.stack.commodity()
     }

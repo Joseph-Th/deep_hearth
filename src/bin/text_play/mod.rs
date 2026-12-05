@@ -10,6 +10,8 @@ mod fire;
 mod gathering;
 mod geology;
 mod ore;
+mod power;
+mod powered_ore;
 mod quantity;
 mod save_file;
 mod stepping;

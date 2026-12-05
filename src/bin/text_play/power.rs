@@ -1,0 +1,286 @@
+//! Manual power generation through real local equipment and finite stores.
+
+use std::fmt::Write as _;
+
+use deep_hearth::capability::CapabilityValue;
+use deep_hearth::core::quantity::Energy;
+use deep_hearth::energy::{
+    EnergyCarrier, EnergyStoreDefinitionId, EnergyStoreId, validate_assemble_energy_store,
+    validate_upgrade_energy_store,
+};
+use deep_hearth::equipment::{EquipmentId, resolve_available_equipment_provider};
+use deep_hearth::labor::{ManualPowerMethodId, ManualPowerRequest, validate_start_manual_power};
+use deep_hearth::logistics::project_player_inventory;
+use deep_hearth::{AppState, Registries};
+
+use super::{activity, command::parse_index, equipment, fire, view};
+
+pub(super) fn stores(registries: &Registries, state: &AppState) -> Vec<EnergyStoreId> {
+    state
+        .available_local_energy_stores()
+        .filter(|store| {
+            registries
+                .energy()
+                .get_store(store.definition())
+                .is_some_and(|definition| definition.carrier() != EnergyCarrier::Thermal)
+        })
+        .map(|store| store.id())
+        .collect()
+}
+
+fn positive_id(text: &str) -> Result<u32, String> {
+    text.parse::<u32>()
+        .ok()
+        .filter(|value| *value != 0)
+        .ok_or_else(|| "definition IDs must be positive integers".to_owned())
+}
+
+fn joules(text: &str) -> Result<Energy, String> {
+    let value = text
+        .parse::<u128>()
+        .map_err(|_| "energy must be positive whole joules")?;
+    if value == 0 {
+        return Err("energy must be positive whole joules".to_owned());
+    }
+    Ok(Energy::from_nanojoules(
+        value
+            .checked_mul(1_000_000_000)
+            .ok_or("energy is too large")?,
+    ))
+}
+
+fn joule_label(energy: Energy) -> String {
+    let n = energy.nanojoules();
+    let fraction = format!("{:09}", n % 1_000_000_000);
+    let fraction = fraction.trim_end_matches('0');
+    if fraction.is_empty() {
+        format!("{} J", n / 1_000_000_000)
+    } else {
+        format!("{}.{fraction} J", n / 1_000_000_000)
+    }
+}
+
+pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let source = inventory.carried().stockpile();
+    let mut out = String::from("Power stores (build-power DEFINITION):\n");
+    for definition in registries.energy().definitions().filter(|definition| {
+        definition.carrier() != EnergyCarrier::Thermal && definition.assembly_profile().is_some()
+    }) {
+        let readiness = validate_assemble_energy_store(registries, state, definition.id(), source);
+        let _ = writeln!(
+            out,
+            "  {}. {} | {} capacity | {}",
+            definition.id().value(),
+            definition.name(),
+            joule_label(definition.capacity()),
+            readiness.map_or_else(
+                |e| fire::assembly_blocker(registries, e),
+                |_| "ready".to_owned()
+            )
+        );
+        for input in definition
+            .assembly_profile()
+            .expect("assemblable store")
+            .inputs()
+        {
+            let _ = writeln!(
+                out,
+                "     Requires {} g {}",
+                view::grams(input.mass()),
+                registries
+                    .materials()
+                    .commodity_name(input.commodity())
+                    .unwrap_or("material")
+            );
+        }
+    }
+    out.push_str("Local power stores:\n");
+    let local = stores(registries, state);
+    for (index, id) in local.iter().enumerate() {
+        let record = state.energy().get_store(*id).expect("local store");
+        let definition = registries
+            .energy()
+            .get_store(record.definition())
+            .expect("authored store");
+        let _ = writeln!(
+            out,
+            "  {}. {} | {} / {}",
+            index + 1,
+            definition.name(),
+            joule_label(record.stored()),
+            joule_label(definition.capacity())
+        );
+        for target in registries.energy().definitions().filter(|target| {
+            target
+                .upgrade_profile()
+                .is_some_and(|profile| profile.from() == record.definition())
+        }) {
+            let readiness =
+                validate_upgrade_energy_store(registries, state, *id, target.id(), source);
+            let _ = writeln!(
+                out,
+                "     upgrade-power {} {}: {} | {}",
+                index + 1,
+                target.id().value(),
+                target.name(),
+                readiness.map_or_else(|e| e.to_string(), |_| "ready".to_owned())
+            );
+        }
+    }
+    if local.is_empty() {
+        out.push_str("  (none)\n");
+    }
+    let tools = inventory
+        .equipment()
+        .iter()
+        .enumerate()
+        .map(|(i, item)| (format!("with {}", i + 1), item.equipment()))
+        .chain(
+            equipment::local_stationary(state)
+                .into_iter()
+                .enumerate()
+                .map(|(i, id)| (format!("at {}", i + 1), id)),
+        )
+        .collect::<Vec<_>>();
+    out.push_str("Manual generation (generate METHOD STORE JOULES with TOOL | at STATION):\n");
+    for method in registries.labor().manual_power_definitions() {
+        let name = registries
+            .capabilities()
+            .get_capability(method.power_capability())
+            .map_or("power output", |definition| definition.name());
+        let _ = writeln!(
+            out,
+            "  {}. {name} ({:?})",
+            method.id().value(),
+            method.carrier()
+        );
+        for (label, id) in &tools {
+            let Ok(provider) = resolve_available_equipment_provider(registries, state, *id) else {
+                continue;
+            };
+            if !matches!(provider.get_capability(method.power_capability()), Some(CapabilityValue::Power(p)) if !p.is_zero())
+            {
+                continue;
+            }
+            let record = state
+                .equipment()
+                .get_equipment(*id)
+                .expect("local provider");
+            if record.supported_by().is_some() {
+                continue;
+            }
+            let definition = registries
+                .equipment()
+                .get_equipment(record.definition())
+                .expect("authored equipment");
+            let _ = writeln!(out, "     {label} ({})", definition.name());
+            for (i, store_id) in local.iter().enumerate() {
+                let store = state.energy().get_store(*store_id).expect("local store");
+                if registries
+                    .energy()
+                    .get_store(store.definition())
+                    .is_some_and(|d| d.carrier() == method.carrier())
+                {
+                    let _ = writeln!(
+                        out,
+                        "       generate {} {} JOULES {label}",
+                        method.id().value(),
+                        i + 1
+                    );
+                }
+            }
+        }
+    }
+    out.push_str("Generation spends real player labor and reserves store capacity; exact admission checks wear, headroom, survival and work boundary. Stored mechanical energy may dissipate.\n");
+    Ok(out)
+}
+
+pub(super) fn build(
+    registries: &Registries,
+    state: &mut AppState,
+    id: &str,
+) -> Result<String, String> {
+    let id = EnergyStoreDefinitionId::new(positive_id(id)?);
+    let definition = registries
+        .energy()
+        .get_store(id)
+        .filter(|definition| {
+            definition.carrier() != EnergyCarrier::Thermal
+                && definition.assembly_profile().is_some()
+        })
+        .ok_or("use an assemblable definition from 'power'")?;
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let store =
+        validate_assemble_energy_store(registries, state, id, inventory.carried().stockpile())
+            .map_err(|e| fire::assembly_blocker(registries, e))?
+            .commit(state)
+            .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Built {} (store {}).\n",
+        definition.name(),
+        store.value()
+    ))
+}
+
+pub(super) fn upgrade(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    let local = stores(registries, state);
+    let store = local[parse_index(args[0], local.len())? - 1];
+    let target = EnergyStoreDefinitionId::new(positive_id(args[1])?);
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    validate_upgrade_energy_store(
+        registries,
+        state,
+        store,
+        target,
+        inventory.carried().stockpile(),
+    )
+    .map_err(|e| e.to_string())?
+    .commit(state)
+    .map_err(|e| e.to_string())?;
+    Ok("Upgraded local power store.\n".to_owned())
+}
+
+pub(super) fn start(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    let [method, store, amount, kind, tool] = args else {
+        return Err("usage: generate METHOD STORE JOULES with TOOL | at STATION".to_owned());
+    };
+    let method = ManualPowerMethodId::new(positive_id(method)?);
+    let local = stores(registries, state);
+    let store = local[parse_index(store, local.len())? - 1];
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let id: EquipmentId = match *kind {
+        "with" => {
+            inventory.equipment()[parse_index(tool, inventory.equipment().len())? - 1].equipment()
+        }
+        "at" => {
+            let stations = equipment::local_stationary(state);
+            stations[parse_index(tool, stations.len())? - 1]
+        }
+        _ => {
+            return Err("select a carried tool with 'with N' or local gear with 'at N'".to_owned());
+        }
+    };
+    let energy = joules(amount)?;
+    let work = validate_start_manual_power(
+        registries,
+        state,
+        ManualPowerRequest::new(method, id, store, energy),
+    )
+    .map_err(super::errors::work_start_error)?
+    .commit(state)
+    .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Started generation of {}. Scheduled work: {}. Use 'wait finish'.\n",
+        joule_label(energy),
+        activity::gathering_duration(work.completes_at().value() - state.tick().value())
+    ))
+}

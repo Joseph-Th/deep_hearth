@@ -1,8 +1,8 @@
 //! Text-play command parsing and dispatch; session setup and stepping remain in the parent.
 
 use super::{
-    Session, crafting, equipment, fire, gathering::GatheringOrder, geology, ore, storage, thermal,
-    view,
+    Session, crafting, equipment, fire, gathering::GatheringOrder, geology, ore, power,
+    powered_ore, storage, thermal, view,
 };
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};
 use deep_hearth::simulation::PlayerDirectControlInput;
@@ -265,6 +265,21 @@ impl Session {
                 let stack = parse_index(args[1], usize::MAX)?;
                 let report = fire::fuel(&self.registries, &mut self.state, store, stack)?;
                 report + &fire::catalog(&self.registries, &self.state)?
+            }
+            "power" if args.is_empty() => power::catalog(&self.registries, &self.state)?,
+            "build-power" if args.len() == 1 => {
+                power::build(&self.registries, &mut self.state, args[0])?
+            }
+            "upgrade-power" if args.len() == 2 => {
+                power::upgrade(&self.registries, &mut self.state, args)?
+            }
+            "generate" => {
+                let report = power::start(&self.registries, &mut self.state, args)?;
+                report + &view::status(&self.registries, &self.state)
+            }
+            "crush" if args.is_empty() => powered_ore::catalog(&self.registries, &self.state)?,
+            "crush" if args.len() <= 2 => {
+                powered_ore::start(&self.registries, &mut self.state, args)?
             }
             "thermal" if args.is_empty() => thermal::catalog(&self.registries, &self.state)?,
             "build-heat" if args.len() == 1 => {

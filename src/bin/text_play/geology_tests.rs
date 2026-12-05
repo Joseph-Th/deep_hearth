@@ -766,6 +766,138 @@ fn dressing_equipment_accelerates_real_work_and_repetition_preserves_custody() {
     );
 }
 
+#[test]
+fn player_built_crank_and_flywheel_power_a_real_crusher_batch() {
+    use deep_hearth::core::quantity::{Energy, Mass};
+    let mut session = Session::new(24318).unwrap();
+    move_along(
+        &mut session,
+        &["e 20", "wait 10", "e 20", "wait 10", "e 20", "wait 10"],
+    );
+    for command in [
+        "gather 1 3000",
+        "gather 1 3000",
+        "craft 7 2",
+        "craft 9 2",
+        "craft 64",
+        "craft 65",
+    ] {
+        run(&mut session, command);
+        finish_work(&mut session);
+    }
+    move_along(&mut session, &["w 20", "wait 10", "s 20", "wait 10"]);
+    for command in ["gather 1 3000", "gather 1 3000", "craft 8 6"] {
+        run(&mut session, command);
+        finish_work(&mut session);
+    }
+    for command in ["assemble 21", "take 1", "assemble 6", "take 1"] {
+        run(&mut session, command);
+    }
+    move_along(&mut session, &["w 20", "wait 10", "s 20", "wait 10"]);
+    run(&mut session, "wait boundary");
+    run(&mut session, "prospect copper 2 with 1");
+    finish_work(&mut session);
+    run(&mut session, "mine copper 200 with 2");
+    finish_work(&mut session);
+    run(&mut session, "assemble 7");
+    run(&mut session, "assemble 10");
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    run(&mut session, "build-power 5");
+    let before = snapshot(&session);
+    let catalog = run(&mut session, "power");
+    assert!(catalog.contains("generate 1 1 JOULES at 1"), "{catalog}");
+    assert!(
+        catalog.contains("stone flywheel accumulator | 0 J / 500 J"),
+        "{catalog}"
+    );
+    assert!(run(&mut session, "crush").contains("No currently feasible"));
+    for command in [
+        "build-power 1",
+        "generate 1 1 0 at 1",
+        "generate 1 1 99999999 at 1",
+        "generate 1 1 300 at 2",
+        "crush 1",
+    ] {
+        assert!(session.command(command).is_err(), "{command}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let store = session
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap()
+        .id();
+    let crank = super::equipment::local_stationary(&session.state)[0];
+    let condition = session
+        .state
+        .equipment()
+        .get_equipment(crank)
+        .unwrap()
+        .condition();
+    let started = run(&mut session, "generate 1 1 400 at 1");
+    assert!(started.contains("Started generation of 400 J"), "{started}");
+    let checkpoint = snapshot(&session);
+    let mut restored = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(finish_work(&mut session), finish_work(&mut restored));
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    let charged = session.state.energy().get_store(store).unwrap().stored();
+    assert!(charged > Energy::ZERO);
+    assert!(
+        session
+            .state
+            .equipment()
+            .get_equipment(crank)
+            .unwrap()
+            .condition()
+            < condition
+    );
+    let before = snapshot(&session);
+    let menu = run(&mut session, "crush");
+    assert!(menu.contains("stone toggle crusher"), "{menu}");
+    assert!(menu.contains("copper ore, 200 g"), "{menu}");
+    assert_eq!(snapshot(&session), before);
+    assert!(session.command("crush 1 999999").is_err());
+    assert_eq!(snapshot(&session), before);
+    let started = run(&mut session, "crush 1 100");
+    assert!(started.contains("Runs unattended"), "{started}");
+    assert!(session.state.player_work().active().is_none());
+    let checkpoint = snapshot(&session);
+    let mut restored = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let done = run(&mut session, "wait finish");
+    assert!(done.contains("Received 100 g crushed copper ore"), "{done}");
+    assert_eq!(done, run(&mut restored, "wait finish"));
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    assert!(session.state.energy().get_store(store).unwrap().stored() < charged);
+    let projection = project_player_inventory(&session.registries, &session.state).unwrap();
+    let crushed = carried_stack(&session, "crushed copper ore");
+    assert_eq!(
+        projection.carried().stacks()[crushed - 1].mass(),
+        Mass::from_milligrams(100_000)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
+        Ok(())
+    );
+}
+
 fn snapshot(session: &Session) -> Vec<u8> {
     serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
 }
