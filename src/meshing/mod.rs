@@ -10,6 +10,8 @@
 mod forage;
 mod ground;
 mod kobold;
+mod machine_parts;
+mod machinery;
 mod model;
 mod model_scene;
 #[cfg(test)]
@@ -31,6 +33,7 @@ use crate::texture::{BakedBlockAppearance, BakedTextureArray};
 use crate::world::{BlockStateId, ChunkCoord, WorldRegistry, WorldState};
 
 pub use kobold::mesh_kobold;
+pub use machinery::mesh_machine;
 pub use model_scene::{ModelGallery, mesh_model_gallery, mesh_world_models};
 pub use tools::mesh_tool;
 pub use vertex::{

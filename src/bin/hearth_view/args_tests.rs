@@ -63,6 +63,19 @@ fn animation_capture_time_is_bounded() {
 }
 
 #[test]
+fn machine_gallery_pages_are_bounded() {
+    for page in 1..=6 {
+        let Parsed::Run(options) =
+            parse(["--gallery".to_owned(), format!("machines-{page}")].into_iter()).unwrap()
+        else {
+            panic!("expected gallery options");
+        };
+        assert_eq!(options.gallery, Some(ModelGallery::Machines(page - 1)));
+    }
+    assert!(parse(["--gallery", "machines-7"].map(str::to_owned).into_iter()).is_err());
+}
+
+#[test]
 fn bounded_camera_angles_remain_finite() {
     let Parsed::Run(options) = parse(
         ["--yaw", "-450", "--pitch", "180"]

@@ -152,6 +152,75 @@ fn all_eighteen_tools_use_registered_texture_slots_and_distinct_geometry() {
 }
 
 #[test]
+fn every_equipment_definition_has_a_distinct_material_bound_model() {
+    let registries = build_registries();
+    let textures = registries.textures().bake_texture_array();
+    let mut machines = Vec::new();
+    let mut tool_count = 0;
+    for definition in registries.equipment().definitions() {
+        let id = definition.id();
+        let tool = mesh_tool(&registries, &textures, id, [0.0; 3], 0.0, 1.0);
+        let machine = mesh_machine(&registries, &textures, id, [0.0; 3], 0.0, 1.0);
+        assert_ne!(
+            tool.is_some(),
+            machine.is_some(),
+            "missing or ambiguous model for {id:?}"
+        );
+        if tool.is_some() {
+            tool_count += 1;
+            continue;
+        }
+        let mesh = machine.unwrap();
+        let (min, max) = bounds(&mesh);
+        assert!(min[1] >= -0.001 && min[1] <= 0.07, "{id:?}: {min:?}");
+        let min_height = if id == EQUIPMENT_TIMBER_CHANNEL_SAMPLING_FRAME {
+            0.12 // Ground-level sampling guide, not a standing workstation.
+        } else {
+            0.15
+        };
+        assert!(max[1] > min_height && max[1] < 2.3, "{id:?}: {max:?}");
+        let object = registries
+            .textures()
+            .get_equipment_appearance(id)
+            .unwrap()
+            .object();
+        let keys: Vec<_> = textures
+            .get_object(object)
+            .unwrap()
+            .textures()
+            .iter()
+            .map(|d| d.gpu_key())
+            .collect();
+        assert!(
+            mesh.opaque()
+                .vertices()
+                .iter()
+                .all(|v| v.texture_key() == u32::MAX || keys.contains(&v.texture_key()))
+        );
+        assert!(
+            mesh.opaque()
+                .vertices()
+                .iter()
+                .any(|v| keys.contains(&v.texture_key()))
+        );
+        assert!(!machines.contains(&mesh), "duplicate model for {id:?}");
+        assert_eq!(
+            mesh,
+            mesh_machine(&registries, &textures, id, [0.0; 3], 0.0, 1.0).unwrap()
+        );
+        machines.push(mesh);
+    }
+    assert_eq!(tool_count, 18);
+    let gallery_count: usize = (0..6)
+        .map(|page| {
+            mesh_model_gallery(&registries, &textures, ModelGallery::Machines(page)).len() - 1
+        })
+        .sum();
+    assert_eq!(gallery_count, machines.len());
+    assert_eq!(machines.len(), 44);
+}
+
+#[test]
 fn world_models_follow_real_residents_and_stationary_equipment() {
     let registries = build_registries();
     let textures = registries.textures().bake_texture_array();
@@ -251,4 +320,50 @@ fn world_models_follow_real_residents_and_stationary_equipment() {
     assert!(max[1] - min[1] < 0.3);
     assert!(((min[0] + max[0]) * 0.5 - (p.x() - spawn.x()) as f32 - 0.5).abs() < 0.001);
     assert!(((min[2] + max[2]) * 0.5 - (p.z() - spawn.z()) as f32 - 0.5).abs() < 0.001);
+
+    let definition = EQUIPMENT_STONE_MORTAR_AND_PESTLE;
+    for input in registries
+        .equipment()
+        .get_equipment(definition)
+        .unwrap()
+        .assembly_profile()
+        .unwrap()
+        .inputs()
+    {
+        deposit_lot_for_test(
+            &registries,
+            &mut state,
+            carried,
+            input.commodity(),
+            input.mass(),
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    let mortar = validate_assemble_equipment(&registries, &state, definition, carried)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let p = state
+        .logistics()
+        .stationary_equipment_position(mortar)
+        .unwrap();
+    let assembled = state.clone();
+    let placed = mesh_world_models(&registries, &textures, &state, &chunks, spawn);
+    assert_eq!(state, assembled);
+    assert_eq!(placed.len(), after.len() + 1);
+    let anchor = [
+        (p.x() - spawn.x()) as f32 + 0.5,
+        (p.y() - spawn.y()) as f32,
+        (p.z() - spawn.z()) as f32 + 0.5,
+    ];
+    let light = if crate::world::has_open_sky(&registries, &state, p) {
+        1.0
+    } else {
+        0.0
+    };
+    assert_eq!(
+        placed.last().unwrap(),
+        &mesh_machine(&registries, &textures, definition, anchor, 0.0, light).unwrap()
+    );
 }

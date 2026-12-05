@@ -2,7 +2,7 @@
 
 use super::model::{Model, P, Paint};
 use super::vertex::SectionMesh;
-use super::{mesh_kobold, mesh_tool};
+use super::{mesh_kobold, mesh_machine, mesh_tool};
 use crate::content::*;
 use crate::core::state::AppState;
 use crate::kobolds::{KoboldRole, current_temple_caste_positions, opening_kobold_positions};
@@ -46,7 +46,7 @@ fn resident(
     mesh_kobold(role, anchor, 0.0, light)
 }
 
-/// Render the actual resident positions and stationary supported handheld tools
+/// Render the actual resident positions and stationary equipment
 /// in already generated columns. Free-camera presentation, not player knowledge.
 #[must_use]
 pub fn mesh_world_models(
@@ -104,6 +104,15 @@ pub fn mesh_world_models(
             mesh.pass_mut(false)
                 .place_flat([x + 0.5, y + 0.025, z + 0.5]);
             models.push(mesh);
+        } else if let Some(mesh) = mesh_machine(
+            registries,
+            textures,
+            record.definition(),
+            [x + 0.5, y, z + 0.5],
+            0.0,
+            light,
+        ) {
+            models.push(mesh);
         }
     }
     models
@@ -115,6 +124,8 @@ pub enum ModelGallery {
     Kobolds,
     Tools,
     Variants,
+    /// Zero-based page of stationary workshop equipment.
+    Machines(u8),
 }
 
 /// Isolated presentation meshes on neutral display plinths. Models use the
@@ -137,6 +148,9 @@ pub fn mesh_model_gallery(
                 stage.box_part([x, 0.08, 0.0], [0.64, 0.08, 0.65], plinth);
                 result.push(mesh_kobold(role, [x, 0.16, 0.0], 0.22, 1.0));
             }
+        }
+        ModelGallery::Machines(page) => {
+            machine_gallery(registries, textures, page, &mut stage, plinth, &mut result);
         }
         ModelGallery::Tools | ModelGallery::Variants => {
             let ids = if gallery == ModelGallery::Tools {
@@ -199,4 +213,35 @@ pub fn mesh_model_gallery(
     mesh.pass_mut(false).append(stage.mesh);
     result.push(mesh);
     result
+}
+
+fn machine_gallery(
+    registries: &Registries,
+    textures: &BakedTextureArray,
+    page: u8,
+    stage: &mut Model,
+    plinth: Paint,
+    result: &mut Vec<SectionMesh>,
+) {
+    let mut models = registries
+        .equipment()
+        .definitions()
+        .filter_map(|definition| {
+            let id = definition.id();
+            mesh_machine(registries, textures, id, [0.0; 3], 0.0, 1.0).map(|_| id)
+        });
+    for (i, id) in models
+        .by_ref()
+        .skip(usize::from(page) * 8)
+        .take(8)
+        .enumerate()
+    {
+        let x = 3.15 - (i % 4) as f32 * 2.1;
+        let z = (i / 4) as f32 * 2.2;
+        let height = if i < 4 { 0.18 } else { 0.75 };
+        stage.box_part([x, height * 0.5, z], [1.01, height * 0.5, 0.99], plinth);
+        if let Some(mesh) = mesh_machine(registries, textures, id, [x, height, z], 0.32, 1.0) {
+            result.push(mesh);
+        }
+    }
 }

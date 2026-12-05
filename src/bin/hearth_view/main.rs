@@ -73,6 +73,8 @@ fn initial_camera(scene: &Scene, options: &Options) -> Camera {
         use deep_hearth::meshing::ModelGallery;
         let (position, pitch) = match gallery {
             ModelGallery::Kobolds => (Vec3::new(0.0, 1.62, -3.4), -5.0_f32),
+            ModelGallery::Machines(5) => (Vec3::new(0.0, 2.6, -3.7), -30.0_f32),
+            ModelGallery::Machines(_) => (Vec3::new(0.0, 3.7, -4.1), -30.0_f32),
             ModelGallery::Tools | ModelGallery::Variants => {
                 (Vec3::new(0.0, 2.35, -3.25), -13.0_f32)
             }

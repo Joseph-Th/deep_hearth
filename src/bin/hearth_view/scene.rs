@@ -102,7 +102,7 @@ impl Scene {
             .filter_map(place_model)
             .collect();
             eprintln!(
-                "meshed {} resident and handheld equipment models",
+                "meshed {} resident and equipment models",
                 scene.models.len()
             );
         }

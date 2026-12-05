@@ -76,7 +76,7 @@ impl Model {
         let (s, c) = self.yaw.sin_cos();
         add(self.origin, [c * x + s * z, y, -s * x + c * z])
     }
-    fn polygon<const N: usize>(&mut self, points: [P; N], paint: Paint) {
+    pub(super) fn polygon<const N: usize>(&mut self, points: [P; N], paint: Paint) {
         let positions = points.map(|p| self.transform(p));
         let n = unit(cross(
             sub(positions[1], positions[0]),
