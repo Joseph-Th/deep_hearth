@@ -132,6 +132,8 @@ pub fn mesh_world_models(
 pub struct ModelLight {
     pub position: [f32; 3],
     pub level: u8,
+    /// Only a real combustion store (or explicit gallery sample) produces smoke.
+    pub combustion: bool,
 }
 
 /// Use the existing finite-energy light projection, ordered by descending
@@ -149,7 +151,11 @@ pub fn model_lights(
         return super::object_gallery::fire_sample(registries, kind)
             .map(|mut position| {
                 position[1] += 0.29;
-                ModelLight { position, level: 7 }
+                ModelLight {
+                    position,
+                    level: 7,
+                    combustion: true,
+                }
             })
             .into_iter()
             .collect();
@@ -165,6 +171,11 @@ pub fn model_lights(
             ModelLight {
                 position: [x + 0.5, y + 0.29, z + 0.5],
                 level: source.level(),
+                combustion: state
+                    .energy()
+                    .get_store(source.store())
+                    .and_then(|record| registries.energy().get_store(record.definition()))
+                    .is_some_and(|definition| definition.combustion_profile().is_some()),
             }
         })
         .collect()

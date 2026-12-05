@@ -1,0 +1,446 @@
+//! Small adapter-owned first-person HUD. It displays canonical actor projections, not inventory copies.
+
+use crate::crafting::Menu;
+use crate::live::{Live, hotbar_labels};
+use crate::scene::Scene;
+
+pub struct Hud {
+    slots: Vec<String>,
+    active: usize,
+    reserves: [u8; 3],
+    load: String,
+    inventory: Option<(Menu, usize, Vec<String>)>,
+    message: String,
+    paused: bool,
+    busy: bool,
+}
+
+impl Hud {
+    pub fn project(scene: &Scene, live: &Live, captured: bool) -> Self {
+        let reserves = deep_hearth::survival::assess_survival(&scene.registries, &scene.state)
+            .map_or([0; 3], |s| {
+                let (food, water) = s.reserve_percentages(&scene.registries);
+                [
+                    (s.vitality().parts_per_million() / 10_000) as u8,
+                    food,
+                    water,
+                ]
+            });
+        let load = deep_hearth::logistics::assess_player_carrying(&scene.state).map_or_else(
+            String::new,
+            |c| {
+                format!(
+                    "LOAD {:.1}/{:.1} KG",
+                    c.stored().milligrams() as f64 / 1_000_000.0,
+                    c.capacity().milligrams() as f64 / 1_000_000.0
+                )
+            },
+        );
+        let inventory = live
+            .menu()
+            .map(|menu| (menu, live.cursor(), live.menu_labels(scene)));
+        Self {
+            slots: hotbar_labels(scene),
+            active: scene.state.logistics().active_quick_access_slot().index(),
+            reserves,
+            load,
+            inventory,
+            message: live.notice.clone(),
+            paused: !captured,
+            busy: scene.state.player_work().active().is_some(),
+        }
+    }
+}
+
+const INK: [f32; 4] = [0.92, 0.90, 0.82, 1.0];
+const MUTED: [f32; 4] = [0.67, 0.68, 0.62, 1.0];
+const GOLD: [f32; 4] = [0.96, 0.76, 0.39, 1.0];
+const PANEL: [f32; 4] = [0.038, 0.047, 0.043, 0.88];
+const LINE: [f32; 4] = [0.32, 0.35, 0.29, 0.94];
+
+fn glyph(c: char) -> [u8; 7] {
+    match c.to_ascii_uppercase() {
+        'A' => [14, 17, 17, 31, 17, 17, 17],
+        'B' => [30, 17, 17, 30, 17, 17, 30],
+        'C' => [14, 17, 16, 16, 16, 17, 14],
+        'D' => [30, 17, 17, 17, 17, 17, 30],
+        'E' => [31, 16, 16, 30, 16, 16, 31],
+        'F' => [31, 16, 16, 30, 16, 16, 16],
+        'G' => [14, 17, 16, 23, 17, 17, 15],
+        'H' => [17, 17, 17, 31, 17, 17, 17],
+        'I' => [14, 4, 4, 4, 4, 4, 14],
+        'J' => [7, 2, 2, 2, 18, 18, 12],
+        'K' => [17, 18, 20, 24, 20, 18, 17],
+        'L' => [16, 16, 16, 16, 16, 16, 31],
+        'M' => [17, 27, 21, 21, 17, 17, 17],
+        'N' => [17, 25, 21, 19, 17, 17, 17],
+        'O' => [14, 17, 17, 17, 17, 17, 14],
+        'P' => [30, 17, 17, 30, 16, 16, 16],
+        'Q' => [14, 17, 17, 17, 21, 18, 13],
+        'R' => [30, 17, 17, 30, 20, 18, 17],
+        'S' => [15, 16, 16, 14, 1, 1, 30],
+        'T' => [31, 4, 4, 4, 4, 4, 4],
+        'U' => [17, 17, 17, 17, 17, 17, 14],
+        'V' => [17, 17, 17, 17, 17, 10, 4],
+        'W' => [17, 17, 17, 21, 21, 27, 17],
+        'X' => [17, 17, 10, 4, 10, 17, 17],
+        'Y' => [17, 17, 10, 4, 4, 4, 4],
+        'Z' => [31, 1, 2, 4, 8, 16, 31],
+        '0' => [14, 17, 19, 21, 25, 17, 14],
+        '1' => [4, 12, 4, 4, 4, 4, 14],
+        '2' => [14, 17, 1, 2, 4, 8, 31],
+        '3' => [30, 1, 1, 14, 1, 1, 30],
+        '4' => [2, 6, 10, 18, 31, 2, 2],
+        '5' => [31, 16, 16, 30, 1, 1, 30],
+        '6' => [14, 16, 16, 30, 17, 17, 14],
+        '7' => [31, 1, 2, 4, 8, 8, 8],
+        '8' => [14, 17, 17, 14, 17, 17, 14],
+        '9' => [14, 17, 17, 15, 1, 1, 14],
+        '-' => [0, 0, 0, 31, 0, 0, 0],
+        '.' => [0, 0, 0, 0, 0, 12, 12],
+        ':' => [0, 12, 12, 0, 12, 12, 0],
+        '/' => [1, 2, 2, 4, 8, 8, 16],
+        '%' => [25, 25, 2, 4, 8, 19, 19],
+        '!' => [4, 4, 4, 4, 4, 0, 4],
+        '+' => [0, 4, 4, 31, 4, 4, 0],
+        '(' => [2, 4, 8, 8, 8, 4, 2],
+        ')' => [8, 4, 2, 2, 2, 4, 8],
+        '_' => [0, 0, 0, 0, 0, 0, 31],
+        ',' => [0, 0, 0, 0, 4, 4, 8],
+        '=' => [0, 0, 31, 0, 31, 0, 0],
+        '[' => [14, 8, 8, 8, 8, 8, 14],
+        ']' => [14, 2, 2, 2, 2, 2, 14],
+        '#' => [10, 31, 10, 10, 31, 10, 0],
+        '|' => [4; 7],
+        ' ' => [0; 7],
+        _ => [14, 17, 1, 2, 4, 0, 4],
+    }
+}
+
+struct Canvas {
+    width: f32,
+    height: f32,
+    bytes: Vec<u8>,
+}
+
+impl Canvas {
+    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) {
+        let p = |x: f32, y: f32| [x / self.width * 2.0 - 1.0, 1.0 - y / self.height * 2.0];
+        let a = p(x, y);
+        let b = p(x + w, y);
+        let c = p(x + w, y + h);
+        let d = p(x, y + h);
+        for point in [a, b, c, a, c, d] {
+            for v in point.into_iter().chain(color) {
+                self.bytes.extend(v.to_le_bytes());
+            }
+        }
+    }
+    fn text(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 4], limit: usize) {
+        for (i, ch) in text.chars().take(limit).enumerate() {
+            for (row, bits) in glyph(ch).into_iter().enumerate() {
+                let mut col = 0;
+                while col < 5 {
+                    if bits & (1 << (4 - col)) == 0 {
+                        col += 1;
+                        continue;
+                    }
+                    let start = col;
+                    while col < 5 && bits & (1 << (4 - col)) != 0 {
+                        col += 1;
+                    }
+                    self.rect(
+                        x + (i as f32 * 6.0 + start as f32) * size,
+                        y + row as f32 * size,
+                        (col - start) as f32 * size,
+                        size,
+                        color,
+                    );
+                }
+            }
+        }
+    }
+    fn panel(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        self.rect(x, y, w, h, LINE);
+        self.rect(x + 1.0, y + 1.0, w - 2.0, h - 2.0, PANEL);
+    }
+    fn reserve(&mut self, x: f32, y: f32, label: &str, value: u8, color: [f32; 4]) {
+        self.text(x, y, 1.7, label, INK, 8);
+        self.rect(x + 74.0, y + 1.0, 96.0, 10.0, [0.15, 0.18, 0.15, 1.0]);
+        self.rect(
+            x + 74.0,
+            y + 1.0,
+            96.0 * f32::from(value) / 100.0,
+            10.0,
+            color,
+        );
+        self.text(x + 178.0, y, 1.7, &format!("{value}%"), INK, 4);
+    }
+    fn status(&mut self, hud: &Hud) {
+        self.panel(16.0, 16.0, 258.0, 114.0);
+        self.text(27.0, 26.0, 2.0, "DEEP HEARTH", GOLD, 22);
+        self.reserve(
+            28.0,
+            48.0,
+            "HEALTH",
+            hud.reserves[0],
+            [0.69, 0.22, 0.18, 1.0],
+        );
+        self.reserve(28.0, 66.0, "FOOD", hud.reserves[1], [0.70, 0.50, 0.22, 1.0]);
+        self.reserve(
+            28.0,
+            84.0,
+            "WATER",
+            hud.reserves[2],
+            [0.22, 0.50, 0.70, 1.0],
+        );
+        self.text(28.0, 105.0, 1.6, &hud.load, MUTED, 24);
+    }
+    fn hotbar(&mut self, hud: &Hud) {
+        let w = 77.0;
+        let left = (self.width - 9.0 * w) * 0.5;
+        let y = self.height - 77.0;
+        for (i, label) in hud.slots.iter().enumerate() {
+            let x = left + i as f32 * w;
+            self.panel(x, y, w - 4.0, 53.0);
+            if i == hud.active {
+                self.rect(x, y, w - 4.0, 3.0, GOLD);
+                self.rect(x, y + 50.0, w - 4.0, 3.0, GOLD);
+            }
+            self.text(
+                x + 7.0,
+                y + 7.0,
+                1.7,
+                &format!("{}", i + 1),
+                if i == hud.active { GOLD } else { MUTED },
+                1,
+            );
+            self.text(x + 5.0, y + 30.0, 1.1, label, INK, 9);
+        }
+        if let Some(label) = hud.slots.get(hud.active) {
+            let len = label.chars().count().min(50) as f32;
+            self.text(
+                (self.width - len * 12.0) * 0.5,
+                y - 23.0,
+                2.0,
+                label,
+                INK,
+                50,
+            );
+        }
+    }
+    fn inventory(
+        &mut self,
+        menu: Menu,
+        selected: usize,
+        rows: &[String],
+        active: usize,
+        message: &str,
+    ) {
+        let width = 880.0;
+        let x = (self.width - width) * 0.5;
+        let y = ((self.height - 420.0) * 0.5).max(136.0);
+        self.panel(x, y, width, 420.0);
+        self.text(x + 24.0, y + 20.0, 3.0, menu.title(), GOLD, 28);
+        let instructions = if menu == Menu::Inventory {
+            format!(
+                "ACTIVE SLOT {}  -  UP/DOWN SELECT  ENTER BIND/TAKE",
+                active + 1
+            )
+        } else {
+            "UP/DOWN SELECT  ENTER START  B SETTLE WORK CLOCK".to_owned()
+        };
+        self.text(x + 24.0, y + 54.0, 1.6, &instructions, MUTED, 53);
+        if rows.is_empty() {
+            self.text(
+                x + 24.0,
+                y + 95.0,
+                2.0,
+                if menu == Menu::Inventory {
+                    "NO CARRIED ITEMS OR LOCAL EQUIPMENT"
+                } else {
+                    if menu == Menu::Gather {
+                        "NO LOCAL GATHERING OPTIONS"
+                    } else {
+                        "NO RECIPES MATCH CARRIED MATERIALS"
+                    }
+                },
+                INK,
+                44,
+            );
+        }
+        let start = selected.saturating_sub(8);
+        for (i, label) in rows.iter().enumerate().skip(start).take(10) {
+            let row_y = y + 86.0 + (i - start) as f32 * 27.0;
+            if i == selected {
+                self.rect(
+                    x + 16.0,
+                    row_y - 5.0,
+                    width - 32.0,
+                    24.0,
+                    [0.24, 0.29, 0.20, 1.0],
+                );
+            }
+            self.text(
+                x + 27.0,
+                row_y,
+                1.8,
+                label,
+                if i == selected { GOLD } else { INK },
+                76,
+            );
+        }
+        if !message.is_empty() {
+            self.text(x + 24.0, y + 363.0, 1.6, message, GOLD, 86);
+        }
+        self.text(
+            x + 24.0,
+            y + 389.0,
+            1.6,
+            "E INVENTORY   F CRAFT   G ASSEMBLE   H GATHER   ESC CLOSE",
+            MUTED,
+            70,
+        );
+    }
+    fn paint(mut self, hud: &Hud) -> Vec<u8> {
+        self.status(hud);
+        self.hotbar(hud);
+        let x = self.width * 0.5;
+        let y = self.height * 0.5;
+        if let Some((menu, selected, rows)) = &hud.inventory {
+            self.inventory(*menu, *selected, rows, hud.active, &hud.message);
+        } else {
+            self.rect(x - 7.0, y - 1.0, 14.0, 2.0, [0.05, 0.06, 0.04, 0.85]);
+            self.rect(x - 1.0, y - 7.0, 2.0, 14.0, [0.05, 0.06, 0.04, 0.85]);
+            self.rect(x - 6.0, y - 0.5, 12.0, 1.0, INK);
+            self.rect(x - 0.5, y - 6.0, 1.0, 12.0, INK);
+            if hud.paused {
+                self.panel(x - 169.0, y - 59.0, 338.0, 36.0);
+                self.text(x - 153.0, y - 49.0, 2.2, "CLICK TO RESUME PLAY", INK, 23);
+            } else if hud.busy {
+                self.text(x - 53.0, y + 24.0, 1.7, "WORKING", GOLD, 8);
+            }
+        }
+        if hud.inventory.is_none() && !hud.message.is_empty() {
+            let count = hud.message.chars().count().min(76);
+            self.panel(
+                16.0,
+                self.height - 149.0,
+                (count as f32 * 9.0 + 20.0).min(self.width - 32.0),
+                29.0,
+            );
+            self.text(26.0, self.height - 140.0, 1.5, &hud.message, INK, count);
+        }
+        self.text(
+            16.0,
+            self.height - 17.0,
+            1.4,
+            "E INVENTORY   F CRAFT   G ASSEMBLE   H GATHER   Q DROP   R RESPAWN   ESC PAUSE",
+            MUTED,
+            90,
+        );
+        self.bytes
+    }
+}
+
+pub struct HudRenderer {
+    pipeline: wgpu::RenderPipeline,
+    vertices: wgpu::Buffer,
+}
+
+const MAX_VERTEX_BYTES: u64 = 4 * 1024 * 1024;
+const SHADER: &str = r#"
+struct Out { @builtin(position) position: vec4<f32>, @location(0) color:vec4<f32> }
+@vertex fn vs(@location(0) position:vec2<f32>,@location(1) color:vec4<f32>)->Out {
+    var output:Out; output.position=vec4<f32>(position,0.0,1.0); output.color=color; return output;
+}
+@fragment fn fs(input:Out)->@location(0) vec4<f32>{return input.color;}
+"#;
+
+impl HudRenderer {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("screen HUD"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let attributes = wgpu::vertex_attr_array![0=>Float32x2,1=>Float32x4];
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("screen HUD"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: 24,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attributes,
+                })],
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let vertices = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("HUD vertices"),
+            size: MAX_VERTEX_BYTES,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self { pipeline, vertices }
+    }
+    pub fn render(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        queue: &wgpu::Queue,
+        display: &wgpu::TextureView,
+        size: (u32, u32),
+        hud: &Hud,
+    ) {
+        let scale = (size.0 as f32 / 1000.0)
+            .min(size.1 as f32 / 660.0)
+            .max(0.01);
+        let canvas = Canvas {
+            width: size.0 as f32 / scale,
+            height: size.1 as f32 / scale,
+            bytes: Vec::new(),
+        };
+        let bytes = canvas.paint(hud);
+        assert!(
+            bytes.len() as u64 <= MAX_VERTEX_BYTES,
+            "bounded HUD geometry exceeded buffer"
+        );
+        queue.write_buffer(&self.vertices, 0, &bytes);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("screen HUD"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: display,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.draw(0..(bytes.len() / 24) as u32, 0..1);
+    }
+}

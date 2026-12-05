@@ -1,5 +1,5 @@
 //! GPU resources and the per-frame pass sequence from the shader contract:
-//! directional shadow -> sky -> opaque/cutout surfaces -> shallow water -> tone-mapped display.
+//! directional shadow -> sky -> opaque/cutout surfaces -> water -> smoke -> tone-mapped display.
 //!
 //! Finite energy-backed point lights use the authored compute tile culler.
 //! HDR bloom and depth-aware contact shading run after the scene passes.
@@ -15,8 +15,10 @@ use deep_hearth::texture::BakedTextureArray;
 
 use crate::camera::{Camera, FAR, Frustum, NEAR};
 use crate::daylight::Daylight;
+use crate::hud::{Hud, HudRenderer};
 use crate::pipelines::{DEPTH_FORMAT, HDR_FORMAT, Layouts, Pipelines};
-use crate::scene::{Placed, Scene};
+use crate::scene::{Placed, Scene, SceneChanges};
+use crate::smoke::{SmokePass, SmokeRenderer};
 
 const SHADOW_SIZE: u32 = 4096;
 /// Half-width of the square shadow volume centered near the camera, in blocks.
@@ -80,6 +82,7 @@ pub struct FrameInput<'a> {
     pub daylight: &'a Daylight,
     pub time_seconds: f32,
     pub frame_index: u32,
+    pub hud: Option<&'a Hud>,
 }
 
 pub struct Renderer {
@@ -95,6 +98,8 @@ pub struct Renderer {
     light_grid: LightGrid,
     point_buffer: wgpu::Buffer,
     lights: Vec<ModelLight>,
+    smoke: Option<SmokeRenderer>,
+    hud: Option<HudRenderer>,
     terrain: Vec<Drawable>,
     trees: Vec<Drawable>,
     models: Vec<Drawable>,
@@ -549,6 +554,10 @@ impl Renderer {
             ),
         };
         let targets = Self::create_targets(&device, &layouts, &linear_sampler, size);
+        let smoke = SmokeRenderer::new(&device, &scene.shaders, &lights, &targets.depth)?;
+        let hud = scene
+            .live
+            .then(|| HudRenderer::new(&device, display_format));
         let terrain = drawables(&device, &scene.terrain);
         let trees = drawables(&device, &scene.trees);
         let models = drawables(&device, &scene.models);
@@ -565,27 +574,49 @@ impl Renderer {
             light_grid,
             point_buffer,
             lights,
+            smoke,
+            hud,
             terrain,
             trees,
             models,
             cloud_height: 96.0 - scene.origin.y() as f32,
-            terrain_origin: [
-                scene.origin.x().rem_euclid(1024) as f32,
-                scene.origin.y().rem_euclid(1024) as f32,
-                scene.origin.z().rem_euclid(1024) as f32,
-                match scene
-                    .registries
-                    .core()
-                    .calendar()
-                    .date_at(scene.tick)
-                    .season()
-                {
-                    Season::Spring | Season::Summer => 0.0,
-                    Season::Autumn => 0.65,
-                    Season::Winter => 1.0,
-                },
-            ],
+            terrain_origin: terrain_origin(scene),
         })
+    }
+
+    /// Replace only changed drawable collections, retaining device and pipelines.
+    pub fn refresh_live(&mut self, scene: &Scene, changes: SceneChanges) -> Result<(), String> {
+        if changes.landscape {
+            self.terrain = drawables(&self.device, &scene.terrain);
+            self.trees = drawables(&self.device, &scene.trees);
+            self.terrain_origin = terrain_origin(scene);
+            self.cloud_height = 96.0 - scene.origin.y() as f32;
+        }
+        if changes.models {
+            self.models = drawables(&self.device, &scene.models);
+        }
+        if changes.lights {
+            self.lights = scene.lights.clone();
+            self.point_buffer = storage_buffer(
+                &self.device,
+                "point lights",
+                self.lights.len().max(1) as u64 * 32,
+            );
+            self.light_grid = light_grid(
+                &self.device,
+                &self.layouts,
+                &self.point_buffer,
+                (self.targets.width, self.targets.height),
+                !self.lights.is_empty(),
+            );
+            self.smoke = SmokeRenderer::new(
+                &self.device,
+                &scene.shaders,
+                &self.lights,
+                &self.targets.depth,
+            )?;
+        }
+        Ok(())
     }
 
     fn create_targets(
@@ -667,6 +698,9 @@ impl Renderer {
         if size != (self.targets.width, self.targets.height) && size.0 > 0 && size.1 > 0 {
             self.targets =
                 Self::create_targets(&self.device, &self.layouts, &self.linear_sampler, size);
+            if let Some(smoke) = &mut self.smoke {
+                smoke.resize(&self.device, &self.targets.depth);
+            }
             self.light_grid = light_grid(
                 &self.device,
                 &self.layouts,
@@ -810,8 +844,30 @@ impl Renderer {
         let frustum = Frustum::new(view_projection);
         self.surface_pass(&mut encoder, &frustum);
         self.water_pass(&mut encoder, &frustum, input.camera.position);
+        if let Some(smoke) = &self.smoke {
+            smoke.render(
+                &mut encoder,
+                &self.queue,
+                SmokePass {
+                    frame: input,
+                    view_projection,
+                    size: (self.targets.width, self.targets.height),
+                    color: &self.targets.hdr,
+                    depth: &self.targets.depth,
+                },
+            );
+        }
         self.bloom_pass(&mut encoder);
         self.post_pass(&mut encoder, display);
+        if let (Some(renderer), Some(hud)) = (&self.hud, input.hud) {
+            renderer.render(
+                &mut encoder,
+                &self.queue,
+                display,
+                (self.targets.width, self.targets.height),
+                hud,
+            );
+        }
         self.queue.submit(Some(encoder.finish()));
     }
 
@@ -1008,6 +1064,25 @@ impl Renderer {
         pass.set_bind_group(1, &self.targets.post_textures, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+fn terrain_origin(scene: &Scene) -> [f32; 4] {
+    [
+        scene.origin.x().rem_euclid(1024) as f32,
+        scene.origin.y().rem_euclid(1024) as f32,
+        scene.origin.z().rem_euclid(1024) as f32,
+        match scene
+            .registries
+            .core()
+            .calendar()
+            .date_at(scene.tick)
+            .season()
+        {
+            Season::Spring | Season::Summer => 0.0,
+            Season::Autumn => 0.65,
+            Season::Winter => 1.0,
+        },
+    ]
 }
 
 fn color_attachment(

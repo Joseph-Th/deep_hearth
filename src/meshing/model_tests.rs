@@ -427,7 +427,8 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
         lights(&state),
         vec![ModelLight {
             position: [0.5, 0.29, 0.5],
-            level: sources[0].level()
+            level: sources[0].level(),
+            combustion: true
         }]
     );
     assert_eq!(state, snapshot);

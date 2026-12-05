@@ -387,6 +387,13 @@ fn player_view_origin_and_reach(
 /// Resident sightings use the same stance and continuous foot position as
 /// block targeting. Neither occupied body cell is an independent viewpoint.
 pub(crate) fn player_eye_voxel(registries: &Registries, state: &AppState) -> Option<VoxelCoord> {
+    player_eye_position(registries, state).map(WorldPoint::containing_voxel)
+}
+
+/// Exact physical eye position for an admitted body's first-person camera.
+/// Does not grant interaction rights; targeting still validates actor admission and vitality.
+#[must_use]
+pub fn player_eye_position(registries: &Registries, state: &AppState) -> Option<WorldPoint> {
     let body = state.logistics().player()?.body();
     player_eye_origin(
         body.foot_position(),
@@ -394,7 +401,6 @@ pub(crate) fn player_eye_voxel(registries: &Registries, state: &AppState) -> Opt
         registries.survival().physiology().locomotion(),
     )
     .ok()
-    .map(WorldPoint::containing_voxel)
 }
 
 fn player_eye_origin(

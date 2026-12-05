@@ -103,6 +103,42 @@ fn saved_world_rejects_conflicting_generation_and_gallery_options() {
 }
 
 #[test]
+fn live_options_require_play_and_preserve_explicit_camera_settings() {
+    let Parsed::Run(options) = parse(
+        ["--play", "--menu", "gather", "--save-to", "new.sav"]
+            .map(str::to_owned)
+            .into_iter(),
+    )
+    .unwrap() else {
+        panic!("expected live options");
+    };
+    assert!(options.play);
+    assert_eq!(options.menu, Some(Menu::Gather));
+    assert_eq!(options.radius, 1);
+    assert_eq!(options.pitch_degrees, 0.0);
+    let Parsed::Run(options) = parse(
+        ["--radius", "3", "--pitch", "12", "--play"]
+            .map(str::to_owned)
+            .into_iter(),
+    )
+    .unwrap() else {
+        panic!("expected live options");
+    };
+    assert_eq!(options.radius, 3);
+    assert_eq!(options.pitch_degrees, 12.0);
+    for args in [
+        vec!["--menu", "inventory"],
+        vec!["--save-to", "new.sav"],
+        vec!["--play", "--gallery", "tools"],
+        vec!["--play", "--hour", "8"],
+        vec!["--play", "--season", "spring"],
+        vec!["--play", "--menu", "unknown"],
+    ] {
+        assert!(parse(args.into_iter().map(str::to_owned)).is_err());
+    }
+}
+
+#[test]
 fn bounded_camera_angles_remain_finite() {
     let Parsed::Run(options) = parse(
         ["--yaw", "-450", "--pitch", "180"]

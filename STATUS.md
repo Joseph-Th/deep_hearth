@@ -28,7 +28,7 @@ Missing ordinary edges:
 | Implemented side | Missing ordinary edge |
 | --- | --- |
 | Settlement batch foundry | Industrial-scale foundry acquisition, support, and high-power infrastructure. |
-| Generated world + body + targeting | Graphical inventory/crafting UI, broad placement, residency and remote discovery. |
+| First-person play + local menus | Broader graphical actions, placement, residency and remote discovery. |
 | Structural physics | Broader panels/joints, cascade demolition, and terrain support. |
 | Player equipment service/recovery | Maintenance-tool requirements and service-site transport beyond exact-local carried stock. |
 | Finite energy stores | Branching, gears, electrical distribution and conversion beyond straight timber shaft runs. |
@@ -54,7 +54,7 @@ Owners may lack ordinary acquisition.
 | Storage recovery | Timed dismantling of material-backed storage with preservation checkpointing and exact body recovery. |
 | Structures | Support/load/failure; timed posts, framing, cover and grounded timber roller; timed primary-break recovery. |
 | Block world | Excavatable soil and bedrock, mineral provinces, biome trees, rooted forage, springs, ruins; finite water. |
-| Spatial and presentation | Checked coordinates, baked assets, terrain/tree meshes, equipment/storage/energy/material/structure/vessel models and local lights; read-only world/save viewer and PNG capture. Text play and saves. |
+| Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, preview/PNG capture, live first-person controls, local gathering/craft/assembly/inventory menus and shared saves. |
 
 ## Capability-only evaluation
 
@@ -71,9 +71,9 @@ Canonical execution after controlled setup, not ordinary acquisition.
 | Area | Boundary |
 | --- | --- |
 | Wilderness opening | Full open-ended journey, precipitation, pathfinding, flowing water, propagated lighting, general enclosures and complete first-day loop. Terrain, weather and springs exist. |
-| Engine/platform | Playable graphical client, audio, ECS, networking, and general engine shell. |
+| Engine/platform | Complete graphical action coverage, audio, networking, ECS and general engine shell. |
 | World representation | Residency, general terrain placement, partial shapes, regional geology/biomes and discovery beyond local clues. |
-| Logistics | General access generation, routing/haulage/transport, remote acquisition, graphical inventory UI, fluid transport, and mounted-production geometry. |
+| Logistics | General access generation, routing/haulage/transport, remote acquisition, graphical container transfers, fluid transport, and mounted-production geometry. |
 | Advanced geology/mining | Mixed-grade world ore, regional topology, laboratory surveys, mechanized mining, drainage, ground control and tailings transport. |
 | Thermal/chemical industry | Environmental heat, vaporization, general combustion/emissions, alloy phases, reduction/smelting, alloying, forging, machining and recycling. Campfire is not an atmospheric model. |
 | Maintenance/structures | Maintenance tools, broader panels/shapes, cascade salvage, bending/shear/torsion/buckling, and terrain support. |
@@ -81,7 +81,7 @@ Canonical execution after controlled setup, not ordinary acquisition.
 | Hydrology | General fluid transport, surface/ground water, channels, pumps, irrigation, wastewater, sanitation, chemical blending/contamination, and pressure-dependent behavior. |
 | Ecology and society | Seed planting, dynamic soil nutrients and moisture, tree reproduction, agriculture, lethal combat, mobile armed pursuit, temple physiology, relics, recruitment, settlements, trade, migration, breached enclosures and extended raids. |
 | Industrial acquisition | Ordinary acquisition for industrial machinery, industrial energy systems, and supporting infrastructure. |
-| General save storage adapters | Beyond text-play JSON save/load: platform save browser, atomic durability, compression and cloud storage. |
+| General save storage adapters | Beyond shared JSON save/load: save browser, atomic durability, compression and cloud storage. |
 
 Implemented means an authoritative owner, canonical path, persistence semantics, invariants, and executable proof.
 Ordinary reachability additionally requires a normal-play acquisition path.

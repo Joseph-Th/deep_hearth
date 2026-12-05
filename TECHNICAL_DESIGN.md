@@ -2383,12 +2383,15 @@ world coordinates; unavailable margin columns at the representable world edge
 are treated as ungenerated air. Tree meshes derive seasonal crowns and visual
 boles from living tree records, omitting cells intersecting opaque terrain.
 These meshes never become physical collision or persisted light authority.
-The optional `hearth-view` adapter generates a finite natural world using the
-canonical world operations, then draws it with the baked shader and texture
-registries. Free-camera movement and its display clock do not advance
-authoritative gameplay. The preview supports shadows, sky, tone mapping and
-offscreen PNG capture; point-light culling and bloom producers are disabled,
-with neutral resources bound to their consumers.
+The optional `hearth-view` adapter draws generated or validated saved worlds with baked
+shaders and textures, shadows, energy-backed point lights, combustion particles, bloom,
+and offscreen PNG capture. Free-camera movement and its display clock do not advance
+authoritative gameplay. Opt-in live play instead admits a player, steps the canonical
+20 Hz controls, expands the owner's generated neighborhood, and follows the exact
+body eye position. Disposable meshes, lights and menus are refreshed from owner state;
+no rendering state enters persistence or collision. Menus start owner-validated work
+and equipment assembly, and the adapter shares the text client's no-replacement save
+publication. See `assets/shaders/README.md` for controls and adapter limitations.
 
 ## Trusted load
 

@@ -31,6 +31,7 @@ pub fn render_to_file(
     size: (u32, u32),
     path: &Path,
     benchmark_frames: u32,
+    protect_existing: bool,
 ) -> Result<(), String> {
     let instance = instance();
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -51,11 +52,21 @@ pub fn render_to_file(
         renderer.benchmark(input, size, benchmark_frames)?;
     }
     let pixels = renderer.capture(input, size)?;
-    write_png(path, size, &pixels)
+    write_png(path, size, &pixels, protect_existing)
 }
 
-pub fn write_png(path: &Path, (width, height): (u32, u32), rgba: &[u8]) -> Result<(), String> {
-    let file = std::fs::File::create(path)
+pub fn write_png(
+    path: &Path,
+    (width, height): (u32, u32),
+    rgba: &[u8],
+    protect_existing: bool,
+) -> Result<(), String> {
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(protect_existing)
+        .create(!protect_existing)
+        .truncate(!protect_existing)
+        .open(path)
         .map_err(|error| format!("cannot create {}: {error}", path.display()))?;
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
     encoder.set_color(png::ColorType::Rgba);

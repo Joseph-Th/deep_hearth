@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use crate::crafting::Menu;
 use deep_hearth::core::time::Season;
 use deep_hearth::meshing::ModelGallery;
 use deep_hearth::world::HabitatKind;
@@ -11,14 +12,17 @@ hearth-view: render a generated or saved Deep Hearth world
 
 Usage: hearth-view [options]
 
+  --play                live first-person control through the simulation (default preview only)
   --load <file>         read a validated JSON save without modifying it
+  --save-to <file>      publish a new save on normal exit in live mode (never overwrite)
+  --menu <name>         open inventory | recipes | assembly | gather at live startup
   --seed <u64>          world seed (default 1)
   --habitat <name>      damp-grove | mixed-woodland | dry-scrub (default any)
-  --radius <chunks>     generated chunk radius around the spawn, 1-16 (default 6)
+  --radius <chunks>     generated chunk radius around the spawn, 1-16 (preview default 6, live default 1)
   --season <name>       spring | summer | autumn | winter (default summer)
   --hour <0-24>         hours since dawn on the simulation day cycle (default 4)
   --yaw <degrees>       initial camera heading, 0 looks toward +Z (default 35)
-  --pitch <degrees>     initial camera pitch (default -18)
+  --pitch <degrees>     initial camera pitch (preview default -18, live default 0)
   --rise <blocks>       initial camera height above the spawn eye (default 14)
   --offset-x <blocks>   initial camera offset east from spawn (default 0)
   --offset-z <blocks>   initial camera offset south from spawn (default 0)
@@ -28,12 +32,19 @@ Usage: hearth-view [options]
   --benchmark-frames <N>  measure N synchronized frames before a screenshot (0-120)
 
 Window controls: click to capture the mouse, Esc to release, WASD to move, Space/C to rise
-and sink, Shift to move faster, [ and ] to change the hour, T to let time run.";
+and sink, Shift to move faster, [ and ] to change the hour, T to let time run.\n\
+Live --play: WASD walk, Space jump, C crouch, Shift sprint, Ctrl climb; mouse break/use,\n\
+1-9 slots, Q drop, E inventory, F recipes, G assembly, H gather, R respawn.\n\
+Menus: arrows select, Enter act, B settle to a work boundary, Escape close.\n\
+Escape releases mouse and pauses outside menus; click to resume.";
 
 #[derive(Clone, Debug)]
 pub struct Options {
     pub seed: u64,
+    pub play: bool,
     pub load: Option<PathBuf>,
+    pub save_to: Option<PathBuf>,
+    pub menu: Option<Menu>,
     pub habitat: Option<HabitatKind>,
     pub radius: i64,
     pub season: Option<Season>,
@@ -55,7 +66,10 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             seed: 1,
+            play: false,
             load: None,
+            save_to: None,
+            menu: None,
             habitat: None,
             radius: 6,
             season: None,
@@ -83,15 +97,39 @@ pub enum Parsed {
 pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Parsed, String> {
     let mut options = Options::default();
     let mut seed_given = false;
+    let mut radius_given = false;
+    let mut pitch_given = false;
     while let Some(flag) = args.next() {
         if flag == "--help" || flag == "-h" {
             return Ok(Parsed::Help);
+        }
+        if flag == "--play" {
+            options.play = true;
+            continue;
         }
         let value = args
             .next()
             .ok_or_else(|| format!("{flag} requires a value"))?;
         seed_given |= flag == "--seed";
+        radius_given |= flag == "--radius";
+        pitch_given |= flag == "--pitch";
         apply(&mut options, &flag, &value)?;
+    }
+    if options.play
+        && (options.gallery.is_some() || options.season.is_some() || options.hour.is_some())
+    {
+        return Err("--play uses the real world clock and cannot be combined with --gallery, --season or --hour".to_owned());
+    }
+    if !options.play && (options.save_to.is_some() || options.menu.is_some()) {
+        return Err("--save-to and --menu require --play".to_owned());
+    }
+    if options.play {
+        if !radius_given {
+            options.radius = 1;
+        }
+        if !pitch_given {
+            options.pitch_degrees = 0.0;
+        }
     }
     if options.benchmark_frames > 0 && options.screenshot.is_none() {
         return Err("--benchmark-frames requires --screenshot".to_owned());
@@ -108,6 +146,16 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
     match flag {
         "--seed" => options.seed = number(flag, value)?,
         "--load" => options.load = Some(PathBuf::from(value)),
+        "--save-to" => options.save_to = Some(PathBuf::from(value)),
+        "--menu" => {
+            options.menu = Some(match value {
+                "inventory" => Menu::Inventory,
+                "recipes" => Menu::Recipes,
+                "assembly" => Menu::Assembly,
+                "gather" => Menu::Gather,
+                _ => return Err(format!("unknown live menu {value:?}")),
+            })
+        }
         "--habitat" => {
             options.habitat = Some(match value {
                 "damp-grove" => HabitatKind::DampGrove,

@@ -1,0 +1,223 @@
+//! Live controls exercise the same production 20 Hz body, streaming and direct-action path.
+
+use super::*;
+use crate::args::Options;
+
+fn step(scene: &mut Scene, x: i32, z: i32) {
+    let movement = PlayerControlInput::new(HorizontalControlInput::new(x, z).unwrap());
+    let _ = advance_control_tick_with_direct_input(
+        &scene.registries,
+        &mut scene.state,
+        PlayerDirectControlInput::new(movement),
+    )
+    .unwrap();
+}
+
+fn walk_cell(scene: &mut Scene, x: i32, z: i32) {
+    let initial = scene.state.logistics().player().unwrap().position();
+    for _ in 0..20 {
+        step(scene, x, z);
+        if scene.state.logistics().player().unwrap().position() != initial {
+            break;
+        }
+    }
+    assert_ne!(
+        scene.state.logistics().player().unwrap().position(),
+        initial
+    );
+    for _ in 0..10 {
+        step(scene, 0, 0);
+    }
+}
+
+fn choose(live: &mut Live, scene: &mut Scene, menu_key: KeyCode, name: &str) {
+    live.key(scene, menu_key);
+    live.key(scene, KeyCode::KeyB);
+    let rows = live.menu_labels(scene);
+    let index = rows
+        .iter()
+        .position(|row| row.contains(name))
+        .unwrap_or_else(|| panic!("missing {name}: {rows:?}"));
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    live.key(scene, KeyCode::Enter);
+    assert!(!live.menu_open(), "{}", live.notice);
+}
+
+fn finish_work(scene: &mut Scene) {
+    assert!(scene.state.player_work().active().is_some());
+    for _ in 0..12_000 {
+        if scene.state.player_work().active().is_none() {
+            return;
+        }
+        step(scene, 0, 0);
+    }
+    panic!("work did not finish");
+}
+
+#[test]
+fn graphical_menus_gather_craft_assemble_and_bind_real_opening_materials() {
+    use deep_hearth::content::BLOCK_STATE_STONE;
+    use deep_hearth::persistence::SaveEnvelope;
+    use deep_hearth::player::validate_admit_player;
+    use deep_hearth::spatial::VoxelCoord;
+    use deep_hearth::world::{ChunkCoord, WorldGenerationSeed, validate_generate_chunk};
+    use deep_hearth::world_generation::validate_generate_initial_wilderness;
+    use deep_hearth::{AppState, build_registries};
+
+    // Same authored opening and seed as the ordinary text-play route.
+    // No inserted lots, fabricated equipment, or direct state edits.
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let seed = WorldGenerationSeed::new(24318);
+    let spawn = VoxelCoord::new(8, 2, 8);
+    validate_generate_chunk(
+        &registries,
+        &state,
+        seed,
+        ChunkCoord::new(0, 0),
+        BLOCK_STATE_STONE,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    validate_generate_initial_wilderness(&registries, &state, seed, spawn)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    validate_admit_player(&registries, &state, spawn)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let path =
+        std::env::temp_dir().join(format!("deep-hearth-live-menu-{}.sav", std::process::id()));
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    let loaded = Scene::generate(&Options {
+        play: true,
+        load: Some(path.clone()),
+        radius: 1,
+        ..Options::default()
+    });
+    std::fs::remove_file(&path).unwrap();
+    let mut scene = loaded.unwrap();
+    let mut live = Live::default();
+
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    choose(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+    finish_work(&mut scene);
+    choose(&mut live, &mut scene, KeyCode::KeyF, "handle");
+    finish_work(&mut scene);
+
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    choose(&mut live, &mut scene, KeyCode::KeyH, "flint nodule");
+    finish_work(&mut scene);
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "knap flint cutting head",
+    );
+    finish_work(&mut scene);
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyG,
+        "hafted flint woodworking knife",
+    );
+
+    live.key(&mut scene, KeyCode::KeyE);
+    let rows = live.menu_labels(&scene);
+    let index = rows
+        .iter()
+        .position(|row| row.contains("Nearby: hafted flint woodworking knife"))
+        .expect("assembled knife is accessible locally");
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyE);
+    let rows = inventory_rows(&scene);
+    let index = rows
+        .iter()
+        .position(|row| !row.local && row.label.contains("hafted flint woodworking knife"))
+        .expect("knife is now carried");
+    let selection = rows[index].selection;
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert_eq!(scene.state.logistics().active_selection(), Some(selection));
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
+fn live_ticks_only_when_captured_and_camera_uses_exact_owner_eye() {
+    let options = Options {
+        play: true,
+        radius: 1,
+        ..Options::default()
+    };
+    let mut scene = Scene::generate(&options).unwrap();
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let mut live = Live::default();
+    let mut keys = HashSet::new();
+    keys.insert(KeyCode::Space);
+    let before = scene.state.control_tick();
+    assert!(
+        live.advance(&mut scene, &mut camera, &keys, 0.2, false)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(scene.state.control_tick(), before);
+    let initial_eye = camera.position;
+    live.advance(&mut scene, &mut camera, &keys, 0.11, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(scene.state.control_tick().value(), before.value() + 2);
+    assert_eq!(camera.position, Vec3::from_array(scene.spawn_eye()));
+    assert!(camera.position.y > initial_eye.y);
+    let slot = PlayerQuickAccessSlot::new(3).unwrap();
+    live.key(&mut scene, KeyCode::Digit4);
+    keys.clear();
+    live.advance(&mut scene, &mut camera, &keys, 0.051, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(scene.state.logistics().active_quick_access_slot(), slot);
+    let paused = scene.state.control_tick();
+    live.key(&mut scene, KeyCode::KeyE);
+    assert!(live.menu_open());
+    assert!(
+        live.advance(&mut scene, &mut camera, &keys, 0.2, true)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(scene.state.control_tick(), paused);
+}
+
+#[test]
+fn camera_inputs_quantize_to_valid_unit_vectors() {
+    let keys = HashSet::from([KeyCode::KeyW, KeyCode::KeyD]);
+    for i in -180..180 {
+        let camera = Camera {
+            position: Vec3::ZERO,
+            yaw: (i as f32).to_radians(),
+            pitch: 0.7,
+        };
+        assert!(direction(&camera).is_ok());
+        let h = movement(&camera, &keys).unwrap().horizontal();
+        let x = i64::from(h.x_ppm());
+        let z = i64::from(h.z_ppm());
+        assert!(x * x + z * z <= 1_000_000_000_000);
+        assert!(x * x + z * z > 990_000_000_000);
+    }
+}

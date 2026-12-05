@@ -15,7 +15,8 @@ use deep_hearth::shader::BakedShaderSet;
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::texture::BakedTextureArray;
 use deep_hearth::world::{
-    ChunkCoord, WorldGenerationSeed, generate_natural_world_start, validate_generate_natural_chunk,
+    ChunkCoord, WorldGenerationSeed, generate_natural_world_start, player_eye_position,
+    validate_generate_natural_chunk, validate_generate_player_neighborhood,
 };
 use deep_hearth::{AppState, Registries, build_registries};
 
@@ -26,6 +27,7 @@ use crate::args::Options;
 mod tests;
 
 /// One drawable mesh with an origin-relative bounding box for frustum culling.
+#[derive(PartialEq)]
 pub struct Placed {
     pub min: [f32; 3],
     pub max: [f32; 3],
@@ -45,6 +47,16 @@ pub struct Scene {
     pub models: Vec<Placed>,
     pub lights: Vec<ModelLight>,
     pub tick: SimulationTick,
+    pub live: bool,
+    radius: i64,
+    meshed_world_revision: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SceneChanges {
+    pub landscape: bool,
+    pub models: bool,
+    pub lights: bool,
 }
 
 impl Scene {
@@ -57,11 +69,21 @@ impl Scene {
         {
             return Err("gallery page is outside the authored catalog".to_owned());
         }
-        let (state, spawn, chunks) = if let Some(path) = &options.load {
+        let (mut state, spawn, mut chunks) = if let Some(path) = &options.load {
             saved_world(&registries, path, options.radius)?
         } else {
             generated_world(&registries, options)?
         };
+        if options.play {
+            if state.logistics().player().is_none() {
+                deep_hearth::player::validate_admit_player(&registries, &state, spawn)
+                    .map_err(|e| e.to_string())?
+                    .commit(&mut state)
+                    .map_err(|e| e.to_string())?;
+            }
+            expand_neighborhood(&registries, &mut state)?;
+            chunks = nearby_chunks(&state, spawn, options.radius);
+        }
         eprintln!(
             "prepared {} chunks around {spawn:?} in {:.2?}",
             chunks.len(),
@@ -69,7 +91,12 @@ impl Scene {
         );
         let textures = registries.textures().bake_texture_array();
         let shaders = registries.shaders().bake_shader_set();
-        let tick = preview_tick(&registries, &state, options);
+        let tick = if options.play {
+            state.tick()
+        } else {
+            preview_tick(&registries, &state, options)
+        };
+        let meshed_world_revision = state.world().revision();
         let lights = model_lights(&registries, &state, &chunks, spawn, options.gallery);
         let mut scene = Self {
             registries,
@@ -83,6 +110,9 @@ impl Scene {
             models: Vec::new(),
             lights,
             tick,
+            live: options.play,
+            radius: options.radius,
+            meshed_world_revision,
         };
         if let Some(gallery) = options.gallery {
             scene.models = mesh_model_gallery(&scene.registries, &scene.textures, gallery)
@@ -92,16 +122,7 @@ impl Scene {
         } else {
             scene.remesh_terrain();
             scene.remesh_trees();
-            scene.models = mesh_world_models(
-                &scene.registries,
-                &scene.textures,
-                &scene.state,
-                &scene.chunks,
-                scene.origin,
-            )
-            .into_iter()
-            .filter_map(place_model)
-            .collect();
+            scene.models = scene.world_models();
             eprintln!(
                 "meshed {} resident and world-object models",
                 scene.models.len()
@@ -112,6 +133,14 @@ impl Scene {
 
     /// Origin-relative eye position of a standing player at the spawn cell.
     pub fn spawn_eye(&self) -> [f32; 3] {
+        if let Some(eye) = player_eye_position(&self.registries, &self.state) {
+            let coords = [eye.x_nanometers(), eye.y_nanometers(), eye.z_nanometers()];
+            let origin = [self.origin.x(), self.origin.y(), self.origin.z()];
+            return std::array::from_fn(|i| {
+                (i128::from(coords[i]) - i128::from(origin[i]) * 1_000_000_000) as f32
+                    / 1_000_000_000.0
+            });
+        }
         let height = self
             .registries
             .survival()
@@ -129,6 +158,68 @@ impl Scene {
     pub fn day_fraction(&self) -> f32 {
         let day = self.ticks_per_day();
         (self.tick.value() % day) as f32 / day as f32
+    }
+
+    fn world_models(&self) -> Vec<Placed> {
+        mesh_world_models(
+            &self.registries,
+            &self.textures,
+            &self.state,
+            &self.chunks,
+            self.origin,
+        )
+        .into_iter()
+        .filter_map(place_model)
+        .collect()
+    }
+
+    /// Refresh the preview of the authoritative live state after a batch of control steps.
+    /// Rebase at chunk boundaries and retain only nearby drawable columns; the world owner
+    /// retains its complete generated state and generation profile.
+    pub fn refresh_live(&mut self, surface_changed: bool) -> Result<SceneChanges, String> {
+        let position = self
+            .state
+            .logistics()
+            .player()
+            .ok_or("live player disappeared")?
+            .position();
+        let moved_chunk = ChunkCoord::containing(position) != ChunkCoord::containing(self.origin);
+        if moved_chunk {
+            expand_neighborhood(&self.registries, &mut self.state)?;
+            self.origin = position;
+            self.chunks = nearby_chunks(&self.state, position, self.radius);
+        }
+        let landscape = moved_chunk
+            || surface_changed
+            || self.state.tick() != self.tick
+            || self.state.world().revision() != self.meshed_world_revision;
+        self.tick = self.state.tick();
+        self.meshed_world_revision = self.state.world().revision();
+        if landscape {
+            self.remesh_terrain();
+            self.remesh_trees();
+        }
+        let models = self.world_models();
+        let models_changed = landscape || models != self.models;
+        if models_changed {
+            self.models = models;
+        }
+        let lights = model_lights(
+            &self.registries,
+            &self.state,
+            &self.chunks,
+            self.origin,
+            None,
+        );
+        let lights_changed = landscape || lights != self.lights;
+        if lights_changed {
+            self.lights = lights;
+        }
+        Ok(SceneChanges {
+            landscape,
+            models: models_changed,
+            lights: lights_changed,
+        })
     }
 
     fn remesh_terrain(&mut self) {
@@ -190,7 +281,7 @@ fn generated_world(
     let (mut state, spawn) = generate_natural_world_start(registries, seed, options.habitat)
         .map_err(|error| error.to_string())?;
     let center = ChunkCoord::containing(spawn);
-    let radius = if options.gallery.is_some() {
+    let radius = if options.gallery.is_some() || options.play {
         0
     } else {
         options.radius
@@ -204,6 +295,28 @@ fn generated_world(
         }
     }
     Ok((state, spawn, chunks))
+}
+
+fn expand_neighborhood(registries: &Registries, state: &mut AppState) -> Result<(), String> {
+    if let Some(plan) =
+        validate_generate_player_neighborhood(registries, state).map_err(|e| e.to_string())?
+    {
+        plan.commit(state).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn nearby_chunks(state: &AppState, origin: VoxelCoord, radius: i64) -> Vec<ChunkCoord> {
+    let center = ChunkCoord::containing(origin);
+    state
+        .world()
+        .chunks()
+        .map(|c| c.coord())
+        .filter(|c| {
+            c.x().abs_diff(center.x()) <= radius as u64
+                && c.z().abs_diff(center.z()) <= radius as u64
+        })
+        .collect()
 }
 
 fn saved_world(
@@ -223,16 +336,7 @@ fn saved_world(
         .player()
         .ok_or("save has no admitted player to anchor the preview")?;
     let origin = player.position();
-    let center = ChunkCoord::containing(origin);
-    let chunks = state
-        .world()
-        .chunks()
-        .map(|chunk| chunk.coord())
-        .filter(|coord| {
-            coord.x().abs_diff(center.x()) <= radius as u64
-                && coord.z().abs_diff(center.z()) <= radius as u64
-        })
-        .collect::<Vec<_>>();
+    let chunks = nearby_chunks(&state, origin, radius);
     if chunks.is_empty() {
         return Err("save contains no generated columns near the player".to_owned());
     }

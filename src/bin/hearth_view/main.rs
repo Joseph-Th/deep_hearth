@@ -2,17 +2,23 @@
 //!
 //! Creates a natural world through production generation operations, meshes it with the
 //! renderer-neutral `meshing` owner, and draws it with the authored WGSL shader set. The viewer
-//! never mutates simulation state; it only chooses a display tick for daylight and seasons.
+//! previews state without advancing it by default; opt-in live play uses canonical simulation control.
 
 #![forbid(unsafe_code)]
 
 mod args;
 mod camera;
 mod capture;
+mod crafting;
 mod daylight;
+mod hud;
+mod live;
 mod pipelines;
 mod renderer;
+#[path = "../save_publication.rs"]
+mod save_publication;
 mod scene;
+mod smoke;
 mod window;
 
 use std::process::ExitCode;
@@ -51,16 +57,32 @@ fn run() -> Result<(), String> {
             return Err("screenshot destination is the loaded save".to_owned());
         }
     }
+    if let Some(destination) = &options.save_to {
+        if destination.exists() {
+            return Err(format!(
+                "save destination already exists: {}",
+                destination.display()
+            ));
+        }
+        if options.screenshot.as_ref() == Some(destination) {
+            return Err("screenshot and save destinations must differ".to_owned());
+        }
+    }
     let scene = Scene::generate(&options)?;
     let camera = initial_camera(&scene, &options);
-    match &options.screenshot {
+    let live = scene.live.then(|| live::Live::with_menu(options.menu));
+    let scene = match &options.screenshot {
         Some(path) => {
             let daylight = Daylight::at(scene.day_fraction());
+            let hud = live
+                .as_ref()
+                .map(|live| hud::Hud::project(&scene, live, false));
             let input = FrameInput {
                 camera: &camera,
                 daylight: &daylight,
                 time_seconds: options.animation_time,
                 frame_index: 0,
+                hud: hud.as_ref(),
             };
             capture::render_to_file(
                 &scene,
@@ -68,12 +90,28 @@ fn run() -> Result<(), String> {
                 (options.width, options.height),
                 path,
                 options.benchmark_frames,
+                options.load.is_some(),
             )?;
             eprintln!("wrote {}", path.display());
-            Ok(())
+            scene
         }
-        None => window::run(scene, camera),
+        None => window::run(scene, camera, live)?,
+    };
+    if let Some(path) = &options.save_to {
+        publish_save(&scene, path)?;
     }
+    Ok(())
+}
+
+fn publish_save(scene: &Scene, path: &std::path::Path) -> Result<(), String> {
+    use deep_hearth::persistence::{SaveEnvelope, validate_persistable_state};
+    validate_persistable_state(&scene.registries, &scene.state)
+        .map_err(|e| format!("cannot save invalid state: {e}"))?;
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state))
+        .map_err(|e| e.to_string())?;
+    save_publication::publish_new_save(path, &bytes)?;
+    eprintln!("saved {}", path.display());
+    Ok(())
 }
 
 fn initial_camera(scene: &Scene, options: &Options) -> Camera {
@@ -100,6 +138,13 @@ fn initial_camera(scene: &Scene, options: &Options) -> Camera {
         };
     }
     let eye = Vec3::from(scene.spawn_eye());
+    if options.play {
+        return Camera {
+            position: eye,
+            yaw: options.yaw_degrees.to_radians(),
+            pitch: options.pitch_degrees.to_radians(),
+        };
+    }
     Camera {
         position: eye + Vec3::new(options.offset_x, options.rise, options.offset_z),
         yaw: options.yaw_degrees.to_radians(),

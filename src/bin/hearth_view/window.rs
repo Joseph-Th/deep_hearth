@@ -14,6 +14,8 @@ use winit::window::{CursorGrabMode, Window, WindowId};
 use crate::camera::Camera;
 use crate::capture::{instance, request_device};
 use crate::daylight::{Daylight, DisplayClock};
+use crate::hud::Hud;
+use crate::live::Live;
 use crate::renderer::{FrameInput, Renderer};
 use crate::scene::Scene;
 
@@ -41,13 +43,15 @@ struct App {
     mouse_captured: bool,
     time_running: bool,
     error: Option<String>,
+    live: Option<Live>,
 }
 
-pub fn run(scene: Scene, camera: Camera) -> Result<(), String> {
+pub fn run(scene: Scene, camera: Camera, live: Option<Live>) -> Result<Scene, String> {
     let event_loop =
         EventLoop::new().map_err(|error| format!("cannot open event loop: {error}"))?;
     let mut app = App {
         clock: DisplayClock::new(scene.day_fraction()),
+        live,
         scene,
         camera,
         gpu: None,
@@ -62,7 +66,7 @@ pub fn run(scene: Scene, camera: Camera) -> Result<(), String> {
     event_loop
         .run_app(&mut app)
         .map_err(|error| format!("event loop failed: {error}"))?;
-    app.error.map_or(Ok(()), Err)
+    app.error.map_or(Ok(app.scene), Err)
 }
 
 fn create_gpu(event_loop: &ActiveEventLoop, scene: &Scene) -> Result<Gpu, String> {
@@ -122,6 +126,12 @@ impl App {
         }
         self.mouse_captured = captured && grabbed;
         gpu.window.set_cursor_visible(!self.mouse_captured);
+        if !self.mouse_captured {
+            self.keys.clear();
+            if let Some(live) = &mut self.live {
+                live.release();
+            }
+        }
     }
 
     fn key(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) {
@@ -135,6 +145,19 @@ impl App {
         self.keys.insert(code);
         if event.repeat {
             return;
+        }
+        if let Some(live) = &mut self.live {
+            if code == KeyCode::Escape && live.menu_open() {
+                live.close_menu();
+                return;
+            }
+            if code != KeyCode::Escape {
+                live.key(&mut self.scene, code);
+                if live.menu_open() {
+                    self.set_mouse_capture(false);
+                }
+                return;
+            }
         }
         match code {
             KeyCode::Escape if self.mouse_captured => self.set_mouse_capture(false),
@@ -164,16 +187,51 @@ impl App {
             .normalize_or_zero()
     }
 
-    fn redraw(&mut self) {
-        let now = Instant::now();
-        let elapsed = (now - self.last_frame).as_secs_f64();
-        self.last_frame = now;
+    fn advance_frame(&mut self, elapsed: f64) -> Result<(), String> {
+        if let Some(live) = &mut self.live {
+            if let Some(changes) = live.advance(
+                &mut self.scene,
+                &mut self.camera,
+                &self.keys,
+                elapsed,
+                self.mouse_captured,
+            )? {
+                if let Some(gpu) = &mut self.gpu {
+                    gpu.renderer.refresh_live(&self.scene, changes)?;
+                }
+            }
+            return Ok(());
+        }
         let fast =
             self.keys.contains(&KeyCode::ShiftLeft) || self.keys.contains(&KeyCode::ShiftRight);
         let speed = WALK_SPEED * if fast { FAST_MULTIPLIER } else { 1.0 };
         self.camera.position += self.movement() * speed * elapsed.min(0.1) as f32;
         if self.time_running {
             self.clock.shift_hours(HOURS_PER_SECOND * elapsed);
+        }
+        Ok(())
+    }
+
+    fn mouse(&mut self, state: ElementState, button: MouseButton) {
+        if self.mouse_captured {
+            if let Some(live) = &mut self.live {
+                live.mouse(button, state == ElementState::Pressed);
+            }
+        } else if state == ElementState::Pressed
+            && button == MouseButton::Left
+            && self.live.as_ref().is_none_or(|live| !live.menu_open())
+        {
+            self.set_mouse_capture(true);
+        }
+    }
+
+    fn redraw(&mut self) {
+        let now = Instant::now();
+        let elapsed = (now - self.last_frame).as_secs_f64();
+        self.last_frame = now;
+        if let Err(error) = self.advance_frame(elapsed) {
+            self.error = Some(error);
+            return;
         }
         let Some(gpu) = &mut self.gpu else { return };
         let texture = match gpu.surface.get_current_texture() {
@@ -187,7 +245,15 @@ impl App {
             | wgpu::CurrentSurfaceTexture::Occluded
             | wgpu::CurrentSurfaceTexture::Validation => return,
         };
-        let daylight = Daylight::at(self.clock.day_fraction());
+        let hud = self
+            .live
+            .as_ref()
+            .map(|live| Hud::project(&self.scene, live, self.mouse_captured));
+        let daylight = Daylight::at(if self.scene.live {
+            self.scene.day_fraction()
+        } else {
+            self.clock.day_fraction()
+        });
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -198,6 +264,7 @@ impl App {
                 daylight: &daylight,
                 time_seconds: (now - self.started).as_secs_f32(),
                 frame_index: self.frame,
+                hud: hud.as_ref(),
             },
         );
         gpu.renderer.queue.present(texture);
@@ -237,16 +304,17 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => self.key(&event, event_loop),
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Left,
-                ..
-            } => self.set_mouse_capture(true),
+            WindowEvent::MouseInput { state, button, .. } => self.mouse(state, button),
             WindowEvent::Focused(false) => {
                 self.keys.clear();
                 self.set_mouse_capture(false);
             }
-            WindowEvent::RedrawRequested => self.redraw(),
+            WindowEvent::RedrawRequested => {
+                self.redraw();
+                if self.error.is_some() {
+                    event_loop.exit();
+                }
+            }
             _ => {}
         }
     }
