@@ -277,8 +277,8 @@ impl ModelGallery {
     }
 }
 
-/// Isolated presentation meshes on neutral display plinths. Models use the
-/// same production geometry as the generated-world projection.
+/// Terrain-studio presentation meshes on stone terraces and timber stands.
+/// Models use the same production geometry as the generated-world projection.
 #[must_use]
 pub fn mesh_model_gallery(
     registries: &Registries,
@@ -287,14 +287,13 @@ pub fn mesh_model_gallery(
 ) -> Vec<SectionMesh> {
     let mut result = Vec::new();
     let mut stage = Model::new([0.0; 3], 0.0, [1.0; 3], 1.0);
-    let base = Paint::color([0.22, 0.24, 0.25]);
-    let plinth = Paint::color([0.32, 0.34, 0.35]);
-    stage.box_part([0.0, -0.15, 0.0], [12.0, 0.15, 10.0], base);
+    let plinth = super::infrastructure::pigment(textures, TEXTURE_STONE);
+    studio_terrace(&mut stage, textures, plinth);
     match gallery {
         ModelGallery::Kobolds => {
             for (i, role) in ROLES.into_iter().enumerate() {
                 let x = 2.25 - i as f32 * 1.5;
-                stage.box_part([x, 0.08, 0.0], [0.64, 0.08, 0.65], plinth);
+                studio_pedestal(&mut stage, [x, 0.16, 0.0], [0.64, 0.65], plinth);
                 result.push(mesh_kobold(role, [x, 0.16, 0.0], 0.22, 1.0));
             }
         }
@@ -345,7 +344,7 @@ pub fn mesh_model_gallery(
                 };
                 let z = row as f32 * 1.05;
                 let height = if row == 0 { 0.18 } else { 1.16 };
-                stage.box_part([x, height * 0.5, z], [0.48, height * 0.5, 0.44], plinth);
+                studio_pedestal(&mut stage, [x, height, z], [0.48, 0.44], plinth);
                 if let Some(mesh) = mesh_tool(
                     registries,
                     textures,
@@ -373,6 +372,78 @@ pub fn mesh_model_gallery(
     result
 }
 
+/// Grounded, open-air masonry court; every display shares this set.
+fn studio_terrace(stage: &mut Model, textures: &BakedTextureArray, stone: Paint) {
+    let timber = super::infrastructure::pigment(textures, TEXTURE_WOOD_SIDE);
+    let earth = super::infrastructure::pigment(textures, TEXTURE_CLAY_EARTH);
+    // The buried foundation reaches uneven ground. Packed earth fills the
+    // court between the flagstone apron and retaining walls.
+    stage.box_part([0.0, -4.12, 0.8], [4.8, 4.0, 3.65], stone.tint(0.58));
+    for row in 0..8 {
+        for col in 0..12 {
+            let x = -4.4 + col as f32 * 0.8;
+            let z = -2.4 + row as f32 * 0.9;
+            let tone = 0.68 + ((col * 17 + row * 7) % 5) as f32 * 0.04;
+            let paved = col == 0 || col == 11 || row == 0 || row == 7;
+            let (paint, half) = if paved {
+                (stone.tint(tone), [0.392, 0.06, 0.442])
+            } else {
+                (earth.tint(tone), [0.4, 0.06, 0.45])
+            };
+            stage.box_part([x, -0.06, z], half, paint);
+        }
+    }
+    // Low retaining walls frame the court while leaving the real landscape open.
+    for side in [-1.0, 1.0] {
+        for i in 0..8 {
+            let z = -2.4 + i as f32 * 0.9;
+            let y = 0.13 + (i % 3) as f32 * 0.025;
+            stage.box_part([side * 4.65, y, z], [0.20, y, 0.435], stone.tint(0.86));
+        }
+        for z in [-2.65, 0.8, 4.25] {
+            stage.box_part([side * 4.65, 0.55, z], [0.10, 0.55, 0.10], timber);
+        }
+        stage.box_part([side * 4.65, 0.73, 0.8], [0.065, 0.065, 3.45], timber);
+    }
+    for i in 0..12 {
+        let x = -4.4 + i as f32 * 0.8;
+        stage.box_part([x, 0.16, 4.28], [0.39, 0.16, 0.21], stone.tint(0.87));
+    }
+    // Timber entrance steps and rail ends establish the scene as a workshop
+    // yard rather than a floating gallery.
+    for i in 0..3 {
+        let y = -0.13 - i as f32 * 0.15;
+        let z = -2.9 - i as f32 * 0.29;
+        stage.box_part([0.0, y - 0.08, z], [1.35, 0.08, 0.18], timber);
+    }
+}
+
+pub(super) fn studio_pedestal(stage: &mut Model, at: P, half: [f32; 2], stone: Paint) {
+    let [x, height, z] = at;
+    let [w, d] = half;
+    if height <= 0.2 {
+        stage.box_part([x, height * 0.5, z], [w, height * 0.5, d], stone);
+        return;
+    }
+    // High rear displays are timber benches with open space beneath their tops.
+    let timber = Paint::color([0.24, 0.14, 0.065]);
+    for sx in [-1.0, 1.0] {
+        for sz in [-1.0, 1.0] {
+            stage.box_part(
+                [x + sx * w * 0.78, (height - 0.1) * 0.5, z + sz * d * 0.78],
+                [0.065, (height - 0.1) * 0.5, 0.065],
+                timber,
+            );
+        }
+    }
+    stage.box_part([x, height - 0.05, z], [w, 0.05, d], timber.tint(1.3));
+    stage.box_part(
+        [x, height * 0.37, z],
+        [w * 0.85, 0.035, d * 0.80],
+        timber.tint(0.8),
+    );
+}
+
 fn machine_gallery(
     registries: &Registries,
     textures: &BakedTextureArray,
@@ -397,7 +468,7 @@ fn machine_gallery(
         let x = 3.15 - (i % 4) as f32 * 2.1;
         let z = (i / 4) as f32 * 2.2;
         let height = if i < 4 { 0.18 } else { 0.75 };
-        stage.box_part([x, height * 0.5, z], [1.01, height * 0.5, 0.99], plinth);
+        studio_pedestal(stage, [x, height, z], [1.01, 0.99], plinth);
         if let Some(mesh) =
             machine_with_motion(registries, textures, id, [x, height, z], 0.32, 1.0, 0.65)
         {

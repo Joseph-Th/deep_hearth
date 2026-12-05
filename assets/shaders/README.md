@@ -119,14 +119,18 @@ containers do not expose contents. Embodied structural members project their dim
 beams, posts, panels or timber rollers; cracks and failure alter the silhouette. These are
 presentation conventions, not new collision bodies or shaft-axis authority.
 
-Use `--gallery` for isolated review with a preset camera and normal free-camera controls:
+Use `--gallery` for outdoor terrain-studio review with a preset camera and normal free-camera controls:
 `kobolds`, `tools`, `variants`, `machines-1` through `machines-6`, `storage-1` through `storage-2`,
 `energy-1` through `energy-3`, `materials-1` through `materials-10`, `structures`, and `utilities`.
 The infrastructure and material page counts follow the registry. Machine, storage and energy
 pages show up to eight models; material pages show up to twelve normalized-volume samples.
-The gallery replaces terrain and actor placement with neutral display plinths; it never spawns
-actors, equipment or other objects in simulation state. Machine and energy galleries explicitly
-sample operating motion; they make no claim about live work or energy custody.
+The gallery renders a five-by-five chunk generated landscape with real seasonal terrain and trees.
+A deterministic site search favors relatively level terrain away from living trunks; a masonry
+foundation, packed earth, flagstones, timber steps, rails, low stone stands and raised timber
+benches form the studio set.
+The studio and its sample models are presentation meshes only; they never spawn actors, equipment
+or other objects in simulation state. Machine and energy galleries explicitly sample operating
+motion; they make no claim about live work or energy custody.
 For reproducible captures:
 
 ```sh
@@ -139,7 +143,7 @@ cargo run --locked --profile test --features graphics --bin hearth-view -- --gal
 cargo run --locked --profile test --features graphics --bin hearth-view -- --gallery materials-1 --hour 6 --screenshot target/materials-1.png
 ```
 
-Outside gallery mode, the seed and optional `--habitat damp-grove|mixed-woodland|dry-scrub` select a real starting
+In preview and gallery mode, the seed and optional `--habitat damp-grove|mixed-woodland|dry-scrub` select a real starting
 district through the world owner's `generate_natural_world_start`. Natural soil and bedrock
 use bounded solid/air crossing centroids with stronger vertical soil-step beveling, restrained
 six-cell-scale deformation, cached shared corners, shallow curved edge patches and continuous

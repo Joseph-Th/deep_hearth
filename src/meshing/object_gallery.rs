@@ -3,7 +3,7 @@
 use super::commodities::commodity;
 use super::infrastructure::{energy, storage, vessel};
 use super::model::{Model, P, Paint};
-use super::model_scene::ModelGallery;
+use super::model_scene::{ModelGallery, studio_pedestal};
 use super::vertex::SectionMesh;
 use super::world_objects::structural_sample;
 use crate::content::ENERGY_STONE_RING_CAMPFIRE;
@@ -45,11 +45,7 @@ fn pedestal(
     depth: f32,
 ) -> P {
     let [x, height, z] = pedestal_anchor(i, columns, spacing, depth);
-    stage.box_part(
-        [x, height * 0.5, z],
-        [spacing * 0.48, height * 0.5, depth * 0.47],
-        paint,
-    );
+    studio_pedestal(stage, [x, height, z], [spacing * 0.48, depth * 0.47], paint);
     [x, height, z]
 }
 

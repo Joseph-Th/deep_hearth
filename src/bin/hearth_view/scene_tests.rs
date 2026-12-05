@@ -102,6 +102,25 @@ fn saved_preview_keeps_the_validated_state_and_saved_clock() {
 }
 
 #[test]
+fn studio_renders_generated_landscape_and_catalog_without_spawning_samples() {
+    let options = Options {
+        gallery: Some(deep_hearth::meshing::ModelGallery::Kobolds),
+        ..Options::default()
+    };
+    let scene = Scene::generate(&options).unwrap();
+    assert_eq!(scene.chunks.len(), 25);
+    assert!(!scene.terrain.is_empty());
+    assert!(!scene.trees.is_empty());
+    assert_eq!(scene.models.len(), 5);
+    assert!(scene.state.logistics().player().is_none());
+    let (low, high) = studio_ground(&scene.state, scene.origin.x(), scene.origin.z()).unwrap();
+    assert_eq!(scene.origin.y(), high + 2);
+    assert!(scene.origin.y() - low <= 8);
+    let stage = scene.models.last().unwrap();
+    assert!(stage.min[1] < -8.0 && stage.max[1] > 0.0);
+}
+
+#[test]
 fn empty_mesh_has_no_render_bounds() {
     assert_eq!(mesh_bounds(&SectionMesh::default()), None);
 }

@@ -125,17 +125,15 @@ fn initial_camera(scene: &Scene, options: &Options) -> Camera {
         use deep_hearth::meshing::ModelGallery;
         let (position, pitch) = match gallery {
             ModelGallery::Kobolds => (Vec3::new(0.0, 1.62, -3.4), -5.0_f32),
-            ModelGallery::Machines(5) => (Vec3::new(0.0, 2.6, -3.7), -30.0_f32),
-            ModelGallery::Machines(_) => (Vec3::new(0.0, 3.7, -4.1), -30.0_f32),
+            ModelGallery::Machines(5) => (Vec3::new(0.0, 2.4, -4.0), -18.0_f32),
+            ModelGallery::Machines(_) => (Vec3::new(0.0, 3.3, -4.6), -20.0_f32),
             ModelGallery::Storage(_) | ModelGallery::Energy(_) => {
-                (Vec3::new(0.0, 3.0, -3.4), -28.0_f32)
+                (Vec3::new(0.0, 2.8, -4.0), -20.0_f32)
             }
-            ModelGallery::Materials(_) => (Vec3::new(0.0, 2.85, -2.85), -30.0_f32),
-            ModelGallery::Structures => (Vec3::new(0.0, 3.0, -3.4), -25.0_f32),
-            ModelGallery::Utilities => (Vec3::new(0.0, 1.8, -2.3), -26.0_f32),
-            ModelGallery::Tools | ModelGallery::Variants => {
-                (Vec3::new(0.0, 2.35, -3.25), -13.0_f32)
-            }
+            ModelGallery::Materials(_) => (Vec3::new(0.0, 2.25, -2.35), -25.0_f32),
+            ModelGallery::Structures => (Vec3::new(0.0, 2.8, -3.9), -19.0_f32),
+            ModelGallery::Utilities => (Vec3::new(0.0, 1.65, -2.5), -18.0_f32),
+            ModelGallery::Tools | ModelGallery::Variants => (Vec3::new(0.0, 2.2, -3.0), -15.0_f32),
         };
         return Camera {
             position: position + Vec3::new(options.offset_x, 0.0, options.offset_z),

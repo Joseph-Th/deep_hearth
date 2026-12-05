@@ -15,8 +15,9 @@ use deep_hearth::shader::BakedShaderSet;
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::texture::BakedTextureArray;
 use deep_hearth::world::{
-    ChunkCoord, WorldGenerationSeed, generate_natural_world_start, player_eye_position,
-    validate_generate_natural_chunk, validate_generate_player_neighborhood,
+    ChunkCoord, WORLD_MAX_Y_EXCLUSIVE, WORLD_MIN_Y, WorldGenerationSeed,
+    generate_natural_world_start, player_eye_position, validate_generate_natural_chunk,
+    validate_generate_player_neighborhood,
 };
 use deep_hearth::{AppState, Registries, build_registries};
 
@@ -98,14 +99,19 @@ impl Scene {
             preview_tick(&registries, &state, options)
         };
         let meshed_world_revision = state.world().revision();
-        let lights = model_lights(&registries, &state, &chunks, spawn, options.gallery);
+        let origin = if options.gallery.is_some() {
+            studio_origin(&state, spawn)?
+        } else {
+            spawn
+        };
+        let lights = model_lights(&registries, &state, &chunks, origin, options.gallery);
         let mut scene = Self {
             registries,
             state,
             textures,
             shaders,
             icons: crate::icons::IconCache::default(),
-            origin: spawn,
+            origin,
             chunks,
             terrain: Vec::new(),
             trees: Vec::new(),
@@ -117,6 +123,8 @@ impl Scene {
             meshed_world_revision,
         };
         if let Some(gallery) = options.gallery {
+            scene.remesh_terrain();
+            scene.remesh_trees();
             scene.models = mesh_model_gallery(&scene.registries, &scene.textures, gallery)
                 .into_iter()
                 .filter_map(place_model)
@@ -283,7 +291,9 @@ fn generated_world(
     let (mut state, spawn) = generate_natural_world_start(registries, seed, options.habitat)
         .map_err(|error| error.to_string())?;
     let center = ChunkCoord::containing(spawn);
-    let radius = if options.gallery.is_some() || options.play {
+    let radius = if options.gallery.is_some() {
+        2
+    } else if options.play {
         0
     } else {
         options.radius
@@ -297,6 +307,55 @@ fn generated_world(
         }
     }
     Ok((state, spawn, chunks))
+}
+
+/// Find a sheltered-looking but unobstructed terrace site using only generated
+/// terrain and living tree positions. The studio is not placed in world state.
+fn studio_origin(state: &AppState, spawn: VoxelCoord) -> Result<VoxelCoord, String> {
+    let mut best = None;
+    for dx in [-16, -8, 0, 8, 16] {
+        for dz in [-16, -8, 0, 8, 16] {
+            let x = spawn.x() + dx;
+            let z = spawn.z() + dz;
+            let Some((low, high)) = studio_ground(state, x, z) else {
+                continue;
+            };
+            let trees = state
+                .world()
+                .trees()
+                .filter(|tree| {
+                    let root = tree.root();
+                    root.x().abs_diff(x) <= 7 && root.z().abs_diff(z) <= 7
+                })
+                .count();
+            let relief = high - low;
+            let score = (relief > 6, trees, relief, dx.abs() + dz.abs());
+            if best.as_ref().is_none_or(|(previous, _)| score < *previous) {
+                best = Some((score, VoxelCoord::new(x, high + 2, z)));
+            }
+        }
+    }
+    best.map(|(_, origin)| origin)
+        .ok_or_else(|| "no generated terrain for asset studio".to_owned())
+}
+
+/// Include the terrace and the preset camera apron in the sampled footprint.
+fn studio_ground(state: &AppState, x: i64, z: i64) -> Option<(i64, i64)> {
+    let mut low = i64::MAX;
+    let mut high = i64::MIN;
+    for ox in -5..=5 {
+        for oz in -5..=5 {
+            let y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE).rev().find(|&y| {
+                state
+                    .world()
+                    .block_at(VoxelCoord::new(x + ox, y, z + oz))
+                    .is_some_and(|block| block.is_natural_ground())
+            })?;
+            low = low.min(y);
+            high = high.max(y);
+        }
+    }
+    Some((low, high))
 }
 
 fn expand_neighborhood(registries: &Registries, state: &mut AppState) -> Result<(), String> {
