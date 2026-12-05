@@ -193,15 +193,27 @@ impl Session {
                 result + &view::status(&self.registries, &self.state)
             }
             "recipes" if args.is_empty() || args == ["all"] => {
-                crafting::catalog(&self.registries, &self.state, args == ["all"])?
+                crafting::catalog(&self.registries, &self.state, args == ["all"], None)?
             }
+            "recipes" if args.first() == Some(&"find") && args.len() > 1 => crafting::catalog(
+                &self.registries,
+                &self.state,
+                true,
+                Some(&args[1..].join(" ")),
+            )?,
             "craft" => {
                 let started = crafting::start(&self.registries, &mut self.state, args)?;
                 started + &view::status(&self.registries, &self.state)
             }
             "gear" if args.is_empty() || args == ["all"] => {
-                equipment::catalog(&self.registries, &self.state, args == ["all"])?
+                equipment::catalog(&self.registries, &self.state, args == ["all"], None)?
             }
+            "gear" if args.first() == Some(&"find") && args.len() > 1 => equipment::catalog(
+                &self.registries,
+                &self.state,
+                true,
+                Some(&args[1..].join(" ")),
+            )?,
             "assemble" | "take" | "equip" | "recover" if args.len() == 1 => {
                 let index = parse_index(args[0], usize::MAX)?;
                 let report = match verb {

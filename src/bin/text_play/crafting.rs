@@ -121,7 +121,9 @@ pub fn catalog(
     registries: &Registries,
     state: &AppState,
     show_all: bool,
+    query: Option<&str>,
 ) -> Result<String, String> {
+    let query = query.map(str::to_ascii_lowercase);
     let options = player_manual_craft_options(registries, state).map_err(|e| e.to_string())?;
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let carried = inventory
@@ -172,6 +174,19 @@ pub fn catalog(
             .production()
             .get_process(option.process())
             .ok_or("recipe has no registered process description")?;
+        if let Some(query) = &query
+            && !process.name().to_ascii_lowercase().contains(query)
+            && !commodity(registries, definition.input())
+                .to_ascii_lowercase()
+                .contains(query)
+            && !definition.outputs().iter().any(|output| {
+                commodity(registries, output.commodity())
+                    .to_ascii_lowercase()
+                    .contains(query)
+            })
+        {
+            continue;
+        }
         let tool = match option.equipment_role() {
             ProcessEquipmentRole::None => "by hand",
             ProcessEquipmentRole::Optional => "tool optional",
@@ -216,7 +231,11 @@ pub fn catalog(
         }
     }
     if out.is_empty() {
-        out.push_str("No recipes have enough carried input. Use 'recipes all' for the authored recipe book.\n");
+        if let Some(query) = query {
+            let _ = writeln!(out, "No manual recipes match '{query}'.");
+        } else {
+            out.push_str("No recipes have enough carried input. Use 'recipes find NAME' or 'recipes all' for the authored recipe book.\n");
+        }
     } else {
         out.push_str(
             "Use 'craft PROCESS_ID [batches] [from STACK] [with TOOL | at STATION]' to attempt a recipe.\n",

@@ -47,13 +47,20 @@ pub fn catalog(
     registries: &Registries,
     state: &AppState,
     show_all: bool,
+    query: Option<&str>,
 ) -> Result<String, String> {
+    let query = query.map(str::to_ascii_lowercase);
     let options = player_equipment_assembly_options(registries, state, carried(state)?)
         .map_err(|error| error.to_string())?;
     let mut output = String::from("Assembly (assemble DEFINITION_ID):\n");
     let mut count = 0;
     for option in &options {
         if !option.has_usable_materials() && !show_all {
+            continue;
+        }
+        if let Some(query) = &query
+            && !option.name().to_ascii_lowercase().contains(query)
+        {
             continue;
         }
         count += 1;
@@ -120,7 +127,11 @@ pub fn catalog(
         }
     }
     if count == 0 {
-        output.push_str("  None available from your carried materials. Use 'gear all' to inspect requirements.\n");
+        if let Some(query) = query {
+            let _ = writeln!(output, "  No assembly definitions match '{query}'.");
+        } else {
+            output.push_str("  None available from your carried materials. Use 'gear find NAME' or 'gear all' to inspect requirements.\n");
+        }
     }
     output.push_str("Local stationary gear (take N, recover N):\n");
     let local = local_stationary(state);

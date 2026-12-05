@@ -2388,6 +2388,25 @@ fn walking_to_berries_and_gathering_reaches_real_carried_inventory() {
 }
 
 #[test]
+fn progression_catalog_search_exposes_missing_inputs_without_mutation() {
+    let mut session = Session::new(24318).unwrap();
+    let before = snapshot(&session);
+    let (gear, _) = session.command("gear find woodworking adze").unwrap();
+    assert!(gear.contains("23. hafted stone woodworking adze"));
+    assert!(gear.contains("Requires 200 g wood handle"));
+    assert!(!gear.contains("knapped stone pick"));
+    let (recipes, _) = session.command("recipes find WOOD HANDLE").unwrap();
+    assert!(recipes.contains("8. shape wood handle"));
+    assert!(recipes.contains("1000 g timber log | 0 batches available"));
+    assert!(!recipes.contains("knap stone tool"));
+    let (missing, _) = session.command("recipes find nonexistent").unwrap();
+    assert!(missing.contains("No manual recipes match"));
+    let (missing, _) = session.command("gear find nonexistent").unwrap();
+    assert!(missing.contains("No assembly definitions match"));
+    assert_eq!(snapshot(&session), before);
+}
+
+#[test]
 fn gathered_flint_can_be_crafted_through_ordinary_carried_recipe() {
     let mut session = Session::new(24318).unwrap();
     let before = snapshot(&session);
