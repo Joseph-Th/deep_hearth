@@ -36,16 +36,16 @@ Its seed and optional `--habitat damp-grove|mixed-woodland|dry-scrub` select a r
 district through the world owner's `generate_natural_world_start`. Natural soil and bedrock
 use bounded solid/air crossing centroids, coherent sub-cell deformation, cached shared corners,
 curved edge patches and continuous volumetric materials. Shared corner illumination, normals and soil fractions keep adjacent terrain faces
-continuous; edges against authored nonterrain blocks stay straight. Eight filtered noise fields
-describe earth clods, moss, mineral masses, fractures and fine surface relief without repeating
-a small terrain texture. Living trees use species-dependent tapered trunks, branches, buttresses
-and irregularly oriented leaf sprays with transparent margins. Evergreen species use distinct
+continuous; edges against authored nonterrain blocks stay straight. Four filtered volumetric fields
+describe broad grass and earth color masses, stone strata and restrained surface marks without
+a repeating terrain texture or relief normals. Living trees use species-dependent faceted tapered
+trunks, branches, buttresses and overlapping broad leaf sprays with transparent margins. Evergreen species use distinct
 needle sprays; deciduous foliage varies by season. The preview meshes seasonal grass tufts,
 small broadleaf rosettes and loose stones on the rendered natural upward triangles, sampling
 moisture, exposure and slope. These opaque vertex-colored details are visual only. Separate
 deterministic wood and foliage streams keep branching stable across seasons at the same growth
 stage. Bedrock retains restrained plane faceting, and loose stones have irregular upper and lower
-rings. Folded leaf sprays use smaller cards and a thin-foliage transmission term. The adapter
+rings. Folded leaf sprays use broad cards and a thin-foliage transmission term. The adapter
 uses a 4096-square shadow map, height haze, density-shaded clouds, half-resolution HDR bloom,
 depth-based contact occlusion and a directional edge filter.
 The free camera supports `--offset-x` and `--offset-z` in addition to rise and angles.
@@ -126,7 +126,7 @@ Surface vertex locations are:
 
 Natural soil and stone use distinct primary/secondary keys and complementary corner blend weights.
 Their shared UV lanes carry soil fraction and moisture; the surface shader evaluates continuous
-three-dimensional material fields and analytic relief gradients at the fragment's position. Noise
+three-dimensional pigment fields at the fragment's position using the mesh normal. Noise
 frequencies fade with the pixel footprint to limit aliasing. Append `terrain_origin: vec4<f32>` to
 `SurfaceFrame` (272 bytes total); its xyz lanes contain the integer render origin modulo 1024 metres.
 The hash domain wraps at that distance to preserve phase across rebases and chunk edges. No
@@ -175,7 +175,7 @@ so no viewport-dependent culling buffers or compute dispatch are required.
 
 | Program | Texture reads | Noise layers | Local lights | Largest loop |
 | --- | ---: | ---: | ---: | ---: |
-| surface | 8 | 8 | 32 | 32 |
+| surface | 8 | 4 | 32 | 32 |
 | light cull | 0 | 0 | 0 | 8 |
 | water | 2 | 1 | 0 | 0 |
 | smoke | 1 | 3 | 0 | 0 |

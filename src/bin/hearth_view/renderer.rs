@@ -589,9 +589,9 @@ impl Renderer {
             .vec4([0.85, 0.25, 0.0, 0.0]);
         self.queue.write_buffer(&self.buffers.bloom, 0, &bloom.0);
         let post = Uniform::default()
-            .vec4([daylight.exposure, 0.18, 1.0 / bw as f32, 1.0 / bh as f32])
-            .vec4([daylight.saturation, 1.02, 1.0, 0.0])
-            .vec4([0.28, 0.55, 1.0, 0.0])
+            .vec4([daylight.exposure, 0.08, 1.0 / bw as f32, 1.0 / bh as f32])
+            .vec4([daylight.saturation, 1.0, 1.0, 0.0])
+            .vec4([0.12, 0.20, 1.0, 0.0])
             .uvec4([
                 self.targets.width,
                 self.targets.height,
@@ -600,7 +600,7 @@ impl Renderer {
             ])
             .matrix(view_projection.inverse())
             .vec4(extend(camera, NEAR))
-            .vec4([FAR, 0.85, 0.27, 0.0]);
+            .vec4([FAR, 0.65, 0.20, 0.0]);
         self.queue.write_buffer(&self.buffers.post, 0, &post.0);
     }
 

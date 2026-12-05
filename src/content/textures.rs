@@ -318,7 +318,7 @@ fn build_palette_ramps() -> Vec<PaletteRampDefinition> {
         ramp(
             RAMP_FOLIAGE,
             "living foliage",
-            [(10, 18, 12), (26, 46, 24), (58, 86, 38), (128, 150, 74)],
+            [(24, 39, 21), (45, 83, 33), (87, 132, 53), (151, 186, 87)],
         ),
         PaletteRampDefinition::new(
             RAMP_TRANSPARENT,

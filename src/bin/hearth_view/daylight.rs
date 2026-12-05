@@ -78,7 +78,7 @@ impl Daylight {
             .lerp(Vec3::new(0.46, 0.65, 0.84), day)
             .lerp(Vec3::new(0.95, 0.46, 0.24), sunset * 0.7);
         // Night keeps a dim cool moonlit ambient so terrain stays legible without a light source.
-        let sky_ambient = Vec3::new(0.085, 0.095, 0.125).lerp(Vec3::new(0.44, 0.49, 0.56), day);
+        let sky_ambient = Vec3::new(0.085, 0.095, 0.125).lerp(Vec3::new(0.53, 0.59, 0.66), day);
         Self {
             to_sun,
             sun_intensity,
@@ -88,7 +88,7 @@ impl Daylight {
             horizon,
             night: 1.0 - day,
             exposure: 0.86 + (1.0 - day) * 2.1,
-            saturation: 0.45 + day * 0.62,
+            saturation: 0.45 + day * 0.70,
         }
     }
 }

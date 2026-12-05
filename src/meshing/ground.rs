@@ -140,7 +140,7 @@ fn patch_at(cell: [i128; 3]) -> f32 {
 fn scatter_face(mesh: &mut SurfaceMesh, face: &[SurfaceVertex], cell: [i128; 3], season: Season) {
     let mut rng = Scatter::new(cell);
     let patch = patch_at(cell);
-    for attempt in 0..3 {
+    for attempt in 0..2 {
         let point = sample(face, &mut rng);
         if point.light < 0.72 || point.slope < 0.50 {
             continue;
@@ -179,7 +179,7 @@ fn grass(
         Season::Winter => growth * 0.10,
     };
     let base_color: Point = std::array::from_fn(|i| {
-        [0.29, 0.205, 0.095][i] * (1.0 - green) + [0.065, 0.19, 0.028][i] * green
+        [0.32, 0.245, 0.105][i] * (1.0 - green) + [0.10, 0.30, 0.045][i] * green
     });
     let count = if season == Season::Winter {
         2
@@ -198,17 +198,17 @@ fn grass(
             ),
         );
         let h = rng.range(0.18, 0.39) * (0.58 + growth * 0.75);
-        let w = rng.range(0.018, 0.040);
+        let w = rng.range(0.035, 0.063);
         let mid = add(root, add(scale(direction, h * 0.18), [0.0, h * 0.58, 0.0]));
         let tip = add(
             root,
             add(scale(direction, h * rng.range(0.40, 0.84)), [0.0, h, 0.0]),
         );
         let n = unit(add(scale(direction, -0.60), [0.0, 0.85, 0.0]));
-        let color = scale(base_color, rng.range(0.78, 1.24));
+        let color = scale(base_color, rng.range(0.90, 1.12));
         let v = |p, c| color_vertex(p, n, c, point.light);
-        let lo = scale(color, 0.63);
-        let hi = scale(color, 1.20);
+        let lo = scale(color, 0.80);
+        let hi = scale(color, 1.12);
         // Four-vertex tapered blade keeps denser tufts affordable.
         let a = v(root, lo);
         let b = v(add(mid, scale(across, w)), color);

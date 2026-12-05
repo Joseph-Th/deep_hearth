@@ -265,7 +265,7 @@ impl TreeMesh<'_> {
                 add(b, scale(m, r1)),
                 add(b, scale(n, r1)),
             ];
-            let normals = [n, m, m, n];
+            let normals = [unit(add(n, m)); 4];
             let uv = [
                 [uv0, 0.0],
                 [uv1, 0.0],
@@ -278,13 +278,13 @@ impl TreeMesh<'_> {
         }
     }
 
-    /// Several small, rotated leaf sprays create an open three-dimensional crown;
-    /// no planar shell or axis-aligned leaf cube encloses the canopy.
+    /// Overlapping broad sprays create readable crown masses without enclosing
+    /// the canopy in a planar shell or axis-aligned leaf cube.
     fn spray(&mut self, center: Point, size: f32, evergreen: bool) {
         let trailing = self.form.species == TreeSpecies::Willow;
-        for _ in 0..12 {
+        for _ in 0..8 {
             let radial = self.leaves.direction();
-            let mut pos = add(center, scale(radial, size * self.leaves.range(0.12, 0.83)));
+            let mut pos = add(center, scale(radial, size * self.leaves.range(0.10, 0.66)));
             if trailing {
                 pos[1] -= size * self.leaves.range(0.05, 0.48);
             }
@@ -293,9 +293,9 @@ impl TreeMesh<'_> {
             let theta = self.leaves.range(0.0, TAU);
             let x = add(scale(u, theta.cos()), scale(v, theta.sin()));
             let y = cross(normal, x);
-            let half_x = size * self.leaves.range(0.25, 0.43);
+            let half_x = size * self.leaves.range(0.39, 0.60);
             let half_y = size
-                * self.leaves.range(0.27, 0.49)
+                * self.leaves.range(0.41, 0.65)
                 * if trailing {
                     1.50
                 } else if evergreen {
@@ -305,7 +305,7 @@ impl TreeMesh<'_> {
                 };
             let dx = scale(x, half_x);
             let dy = scale(y, half_y);
-            let tint = scale(self.form.tint, self.leaves.range(0.78, 1.15));
+            let tint = scale(self.form.tint, self.leaves.range(0.90, 1.12));
             // Fold each spray gently down its midrib. Rounded crown normals
             // prevent each card from reading as a uniformly lit flat rectangle.
             let bend = scale(normal, size * 0.095);
