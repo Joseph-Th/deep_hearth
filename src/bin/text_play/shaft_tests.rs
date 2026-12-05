@@ -1,0 +1,179 @@
+//! Ordinary acquisition and exact-cell mechanical shaft placement.
+
+use super::*;
+use deep_hearth::content::{FORM_HANDLE, MATERIAL_WOOD, STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING};
+use deep_hearth::core::quantity::{Energy, Mass};
+use deep_hearth::material::CommodityKey;
+use deep_hearth::matter::calculate_matter_accounting;
+use deep_hearth::structural::StructuralLifecycle;
+
+fn run(session: &mut Session, command: &str) -> String {
+    session
+        .command(command)
+        .unwrap_or_else(|e| panic!("{command}: {e}"))
+        .0
+}
+
+fn finish(session: &mut Session) -> String {
+    let mut output = String::new();
+    for _ in 0..200 {
+        if session.state.player_work().active().is_none() {
+            return output;
+        }
+        output.push_str(&run(session, "wait finish"));
+    }
+    panic!("work did not finish: {output}")
+}
+
+#[test]
+fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work() {
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "e 20",
+        "wait 10",
+        "e 20",
+        "wait 10",
+        "e 20",
+        "wait 10",
+        "wait boundary",
+        "gather 1 3000",
+        "craft 9 3",
+        "w 20",
+        "wait 10",
+        "s 20",
+        "wait 10",
+        "wait boundary",
+        "gather 1 3000",
+        "craft 14 3",
+        "craft 73 3",
+        "trek w 2 steady",
+        "trek n 1 steady",
+        "wait boundary",
+        "assemble 7",
+        "build-power 5",
+    ] {
+        run(&mut session, command);
+        finish(&mut session);
+    }
+    let source = session
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap()
+        .id();
+    assert_eq!(session.player_position().unwrap(), VoxelCoord::new(8, 2, 8));
+    run(&mut session, "trek s 2 steady");
+    run(&mut session, "wait boundary");
+    run(&mut session, "build-power 5");
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(8, 2, 10)
+    );
+    let destination = session
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap()
+        .id();
+    assert_ne!(source, destination);
+    run(&mut session, "trek n 2 steady");
+    run(&mut session, "wait boundary");
+    let handle = CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE);
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let pack = inventory.carried().stockpile();
+    let index = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .position(|s| s.commodity() == handle)
+        .unwrap()
+        + 1;
+    let initial_handles = session
+        .state
+        .inventory()
+        .get_stockpile(pack)
+        .unwrap()
+        .get_mass(handle);
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    let preview = run(&mut session, &format!("plan-at {index} 8 2 9"));
+    assert!(
+        preview.contains("Ready: grounded mechanical roller"),
+        "{preview}"
+    );
+    for invalid in [
+        format!("build-at {index} 8 2 8"),
+        format!("build-at {index} 8 2 10"),
+        format!("build-at {index} 8 4 9"),
+        format!("build-at {index} 8 2 30"),
+    ] {
+        assert!(session.command(&invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let report = run(&mut session, &format!("build-at {index} 8 2 9"));
+    assert!(
+        report.contains("Mechanical roller construction started"),
+        "{report}"
+    );
+    let saved = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(finish(&mut session), finish(&mut replay));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    let roller = session
+        .state
+        .structures()
+        .elements()
+        .find(|member| {
+            member.profile() == STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING
+                && member.bounds().min() == VoxelCoord::new(8, 2, 9)
+        })
+        .unwrap();
+    assert_eq!(roller.lifecycle(), StructuralLifecycle::Active);
+    assert_eq!(roller.embodied_mass(), Mass::from_milligrams(195_000));
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(handle),
+        initial_handles
+            .checked_sub(Mass::from_milligrams(195_000))
+            .unwrap()
+    );
+    assert_eq!(
+        session
+            .state
+            .energy()
+            .get_store(destination)
+            .unwrap()
+            .stored(),
+        Energy::ZERO
+    );
+    run(&mut session, "generate 1 1 400 at 1");
+    finish(&mut session);
+    run(&mut session, "wait 72");
+    let remote_charge = session
+        .state
+        .energy()
+        .get_store(destination)
+        .unwrap()
+        .stored();
+    assert_eq!(remote_charge, Energy::from_nanojoules(144_000_000_000));
+    assert!(session.state.energy().get_store(source).unwrap().stored() > Energy::ZERO);
+    run(&mut session, "trek s 2 steady");
+    assert!(run(&mut session, "power").contains("144 J / 500 J"));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}

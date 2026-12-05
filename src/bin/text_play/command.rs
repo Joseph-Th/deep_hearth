@@ -2,7 +2,7 @@
 
 use super::{
     Session, crafting, equipment, fire, gathering::GatheringOrder, geology, ore, power,
-    powered_ore, storage, thermal, view, workshop,
+    powered_ore, storage, thermal, view, woodland, workshop,
 };
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};
 use deep_hearth::simulation::PlayerDirectControlInput;
@@ -154,6 +154,10 @@ impl Session {
                 view::inventory(&self.registries, &self.state)?
             }
             "gather" => self.gather(args)?,
+            "grove" if args.is_empty() => woodland::catalog(&self.registries, &self.state)?,
+            "transplant" if args.len() == 2 => {
+                woodland::transplant(&self.registries, &mut self.state, args[0], args[1])?
+            }
             "eat" if !args.is_empty() => self.eat(&args.join(" "))?,
             "drink" if args.is_empty() => view::drink_options(&self.registries, &self.state),
             "drink" if args.len() == 1 => self.drink(args[0])?,

@@ -176,11 +176,14 @@ fn nearby_structure_report(registries: &Registries, state: &AppState) -> String 
     for member in state.available_nearby_structural_members() {
         active_roof_nearby |= member.geometry().covers_horizontal_footprint()
             && member.lifecycle() == StructuralLifecycle::Active;
-        let label = if member.geometry().covers_horizontal_footprint() {
-            "panel"
-        } else {
-            "framing"
-        };
+        let label =
+            if member.profile() == deep_hearth::content::STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING {
+                "roller"
+            } else if member.geometry().covers_horizontal_footprint() {
+                "panel"
+            } else {
+                "framing"
+            };
         let profile = registries
             .structural()
             .get_profile(member.profile())
@@ -382,10 +385,15 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
     for tree in available_visible_generated_trees(registries, state) {
         let _ = writeln!(
             output,
-            "Visible {} {} at {}",
+            "Visible {} {} at {}{}",
             tree.species().name(),
             from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, tree.root())),
             pos(tree.root()),
+            if tree.is_juvenile() {
+                " (juvenile; use grove when beside it)"
+            } else {
+                ""
+            },
         );
     }
     for sighting in available_nearby_kobold_scouts(registries, state) {

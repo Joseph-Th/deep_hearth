@@ -7,7 +7,7 @@ use std::num::NonZeroU64;
 use crate::core::quantity::Mass;
 use crate::core::state::AppState;
 use crate::equipment::EquipmentId;
-use crate::inventory::{MaterialStackProjection, MaterialStackProjectionError};
+use crate::inventory::{MaterialStackProjection, MaterialStackProjectionError, StockpileId};
 use crate::material::CommodityKey;
 use crate::production::ProcessId;
 use crate::registry::Registries;
@@ -181,6 +181,40 @@ pub fn validate_start_player_manual_craft_from_stack(
     stack: &MaterialStackProjection,
     equipment: Option<EquipmentId>,
 ) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
+    start_from_stack(registries, state, process, batches, stack, equipment, None)
+}
+
+/// Prepare a selected food or material cohort, retaining the useful product in the pack
+/// while reserving a separate physical destination for residual material.
+pub fn validate_start_player_manual_craft_from_stack_with_residue_destination(
+    registries: &Registries,
+    state: &AppState,
+    process: ProcessId,
+    batches: NonZeroU64,
+    stack: &MaterialStackProjection,
+    equipment: Option<EquipmentId>,
+    residue_destination: StockpileId,
+) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
+    start_from_stack(
+        registries,
+        state,
+        process,
+        batches,
+        stack,
+        equipment,
+        Some(residue_destination),
+    )
+}
+
+fn start_from_stack(
+    registries: &Registries,
+    state: &AppState,
+    process: ProcessId,
+    batches: NonZeroU64,
+    stack: &MaterialStackProjection,
+    equipment: Option<EquipmentId>,
+    residue_destination: Option<StockpileId>,
+) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
     let carried = carried_stockpile(state)?;
     let definition = registries.crafting().get_manual(process).ok_or({
         PlayerManualCraftError::InputPlan(ManualCraftInputPlanError::UnknownManualProcess {
@@ -211,8 +245,11 @@ pub fn validate_start_player_manual_craft_from_stack(
         ManualCraftRequest::new(process, carried, selections),
         equipment,
     );
-    validate_start_manual_craft(registries, state, ManualCraftStartRequest::in_place(craft))
-        .map_err(PlayerManualCraftError::Start)
+    let mut request = ManualCraftStartRequest::in_place(craft);
+    if let Some(destination) = residue_destination {
+        request = request.with_residue_destination(destination);
+    }
+    validate_start_manual_craft(registries, state, request).map_err(PlayerManualCraftError::Start)
 }
 
 #[cfg(test)]

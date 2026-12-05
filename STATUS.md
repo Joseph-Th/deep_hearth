@@ -16,12 +16,12 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Survival and labor | Spring start; 90-day seasons (30-day months), 360-day year. Metabolism, hydration, diet, spoilage, timed intake/work, exertion, weather, roofs and windbreaks. |
 | Materials and inventory | Conserved lots, reservations, preservation, residues. Cache (75 kg, 4x); fuel rack (150 kg); refractory liquid vessel (80 g, 1450 K). |
 | Prospecting and mining | Weathered 10%-grade copper ore needs a stone pick, survey, mining and hand dressing; reserves stay private. |
-| Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste). Rejects spoiled input. Flint/copper tools, kiln, molds, maintenance and waste storage. |
+| Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste). Fresh food only; routed waste, flint/copper tools, kiln, molds, maintenance. |
 | Power | Crank, treadle, flywheels, buffers and straight timber shafts (50 W; 20% loss/roller). No gears or electric networks. |
 | Processing | Ore dressing, powered fabrication and crusher batches; wood-fueled pure copper remelting (20 g), casting, electric remelting, PbS+Fe smelting, kiln firing and finite cooling. No general reduction or passive cooling. |
 | Opening wilderness acquisition | Scouts forage, drink, steal and warn; thirst limits raids. Firelight/boxes deter theft; loot is recoverable. Tracks, sounds and staggers; injuries scenario-only. |
-| Natural starts | Seeded hills, ore, raw matter, species/site-dependent trees, soil horizons, four wild foods and seasonal fungi; no guaranteed supplies. |
-| Structures | Timed carried-stack posts, framing and a 6.5 kg cover panel; activation on completion. |
+| Natural starts | Seeded hills, ore, raw matter, species/site-dependent trees, soil horizons, four wild foods and seasonal fungi; local juvenile tree transplanting; no guaranteed supplies. |
+| Structures | Timed carried-stack posts, framing, 195 g grounded shaft rollers and a 6.5 kg cover panel; activation on completion. |
 
 ## Current integration frontier
 

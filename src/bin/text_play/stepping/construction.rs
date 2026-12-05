@@ -3,12 +3,45 @@
 use std::fmt::Write as _;
 
 use super::{Session, feedback, view};
-use deep_hearth::content::FORM_BOARD;
+use deep_hearth::content::{FORM_BOARD, FORM_HANDLE};
 use deep_hearth::logistics::project_player_overhead_cover_footprint;
 use deep_hearth::simulation::SecondaryActionOutcome;
 use deep_hearth::spatial::VoxelCoord;
 
 impl Session {
+    fn build_roller_at(
+        &mut self,
+        stack: &deep_hearth::inventory::MaterialStackProjection,
+        position: VoxelCoord,
+        preview: bool,
+    ) -> Result<String, String> {
+        let validated = deep_hearth::simulation::validate_start_player_timber_roller_at(
+            &self.registries,
+            &self.state,
+            stack,
+            position,
+        )
+        .map_err(|outcome| match outcome {
+            SecondaryActionOutcome::NoStructuralPlacementTarget => {
+                "destination is not a clear cell within pointing reach".to_owned()
+            }
+            _ => feedback::secondary(&self.registries, &outcome),
+        })?;
+        let coordinates = format!("({},{},{})", position.x(), position.y(), position.z());
+        if preview {
+            return Ok(format!(
+                "Ready: grounded mechanical roller at {coordinates}. A contiguous straight run transmits stored work between opposed buffers; each roller loses 20% of transmitted energy.\n"
+            ));
+        }
+        validated
+            .commit(&mut self.state)
+            .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Mechanical roller construction started at {coordinates}.\n{}",
+            view::status(&self.registries, &self.state)
+        ))
+    }
+
     pub(in crate::text_play) fn build_at(
         &mut self,
         index: usize,
@@ -23,6 +56,9 @@ impl Session {
             .stacks()
             .get(index - 1)
             .ok_or("no carried stack at that index")?;
+        if stack.commodity().form() == FORM_HANDLE {
+            return self.build_roller_at(stack, position, preview);
+        }
         let validated = deep_hearth::simulation::validate_start_player_supported_timber_at(
             &self.registries,
             &self.state,
@@ -34,7 +70,7 @@ impl Session {
                 "destination is not a clear cell within pointing reach".to_owned()
             }
             SecondaryActionOutcome::MaterialNotContextual => {
-                "build-at requires a timber log or timber board stack".to_owned()
+                "build-at requires a timber log, board or handle stack".to_owned()
             }
             _ => feedback::secondary(&self.registries, &outcome),
         })?;

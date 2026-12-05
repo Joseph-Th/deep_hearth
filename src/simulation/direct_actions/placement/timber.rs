@@ -14,6 +14,7 @@ use crate::registry::Registries;
 use crate::spatial::{CubeFace, ViewDirection, VoxelBounds};
 use crate::structural::{
     GroundedStructuralElementPlan, MultiSupportedStructuralElementPlan, StructuralElementGeometry,
+    ValidatedPlayerGroundedStructuralConstructionStart,
     validate_start_player_grounded_structural_construction_from_stack,
     validate_start_player_multi_supported_structural_construction_from_stack,
 };
@@ -107,6 +108,20 @@ pub(in crate::simulation) fn validate_supported_timber_at(
     crate::structural::ValidatedPlayerSupportedStructuralConstructionStart,
     SecondaryActionOutcome,
 > {
+    let bounds = exact_placement_bounds(registries, state, position)?;
+    if stack.commodity() == CommodityKey::new(MATERIAL_WOOD, FORM_BOARD) {
+        validate_full_footprint_placement_position(state, position)
+            .map_err(structural_placement_error)?;
+    }
+    let supports = super::local_active_face_supports(state, position, bounds);
+    validate_supported_timber(registries, state, stack, bounds, supports)
+}
+
+fn exact_placement_bounds(
+    registries: &Registries,
+    state: &AppState,
+    position: crate::spatial::VoxelCoord,
+) -> Result<VoxelBounds, SecondaryActionOutcome> {
     let direction = crate::world::aim_player_at_voxel(registries, state, position)
         .map_err(SecondaryActionOutcome::StructuralTargetRejected)?;
     let reached =
@@ -119,14 +134,22 @@ pub(in crate::simulation) fn validate_supported_timber_at(
     }
     super::validate_direct_placement_position(registries, state, position)
         .map_err(structural_placement_error)?;
-    if stack.commodity() == CommodityKey::new(MATERIAL_WOOD, FORM_BOARD) {
-        validate_full_footprint_placement_position(state, position)
-            .map_err(structural_placement_error)?;
+    single_voxel_bounds(position)
+        .ok_or(SecondaryActionOutcome::StructuralPlacementCoordinateOverflow)
+}
+
+/// Exact-cell alternative to the normal pointed top-face handle placement.
+pub(in crate::simulation) fn validate_timber_roller_at(
+    registries: &Registries,
+    state: &AppState,
+    stack: &crate::inventory::MaterialStackProjection,
+    position: crate::spatial::VoxelCoord,
+) -> Result<ValidatedPlayerGroundedStructuralConstructionStart, SecondaryActionOutcome> {
+    if stack.commodity() != CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE) {
+        return Err(SecondaryActionOutcome::MaterialNotContextual);
     }
-    let bounds = single_voxel_bounds(position)
-        .ok_or(SecondaryActionOutcome::StructuralPlacementCoordinateOverflow)?;
-    let supports = super::local_active_face_supports(state, position, bounds);
-    validate_supported_timber(registries, state, stack, bounds, supports)
+    let bounds = exact_placement_bounds(registries, state, position)?;
+    validate_grounded_timber(registries, state, stack, bounds, true)
 }
 
 pub(in crate::simulation::direct_actions) fn attempt_selected_timber_cover_placement(
@@ -234,13 +257,13 @@ fn resolve_grounded_timber_bounds(
         .ok_or(SecondaryActionOutcome::StructuralPlacementCoordinateOverflow)
 }
 
-fn commit_grounded_timber(
+fn validate_grounded_timber(
     registries: &Registries,
-    state: &mut AppState,
+    state: &AppState,
     stack: &crate::inventory::MaterialStackProjection,
     bounds: VoxelBounds,
     is_roller: bool,
-) -> SecondaryActionOutcome {
+) -> Result<ValidatedPlayerGroundedStructuralConstructionStart, SecondaryActionOutcome> {
     let geometry = StructuralElementGeometry::new(
         bounds,
         if is_roller {
@@ -264,13 +287,24 @@ fn commit_grounded_timber(
         MATERIAL_WOOD,
         geometry,
     );
-    match validate_start_player_grounded_structural_construction_from_stack(
+    validate_start_player_grounded_structural_construction_from_stack(
         registries,
         state,
         STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
         plan,
         stack,
-    ) {
+    )
+    .map_err(SecondaryActionOutcome::StructuralPlacementRejected)
+}
+
+fn commit_grounded_timber(
+    registries: &Registries,
+    state: &mut AppState,
+    stack: &crate::inventory::MaterialStackProjection,
+    bounds: VoxelBounds,
+    is_roller: bool,
+) -> SecondaryActionOutcome {
+    match validate_grounded_timber(registries, state, stack, bounds, is_roller) {
         Ok(validated) => {
             let work = validated.commit(state).unwrap_or_else(|error| {
                 panic!(
@@ -279,7 +313,7 @@ fn commit_grounded_timber(
             });
             SecondaryActionOutcome::StructuralConstructionStarted(work)
         }
-        Err(error) => SecondaryActionOutcome::StructuralPlacementRejected(error),
+        Err(error) => error,
     }
 }
 

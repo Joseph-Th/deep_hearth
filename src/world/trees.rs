@@ -139,6 +139,7 @@ fn seasonal_growth_ticks(species: TreeSpecies, at: SimulationTick) -> u128 {
 pub struct VisibleTree {
     root: VoxelCoord,
     species: TreeSpecies,
+    juvenile: bool,
 }
 
 impl VisibleTree {
@@ -150,6 +151,12 @@ impl VisibleTree {
     #[must_use]
     pub const fn species(self) -> TreeSpecies {
         self.species
+    }
+
+    /// A visible size class, not a remote biomass measurement.
+    #[must_use]
+    pub const fn is_juvenile(self) -> bool {
+        self.juvenile
     }
 }
 
@@ -173,6 +180,7 @@ pub fn available_visible_generated_trees(
                 nearby.push(VisibleTree {
                     root,
                     species: tree.species(),
+                    juvenile: tree.is_juvenile_at(state.tick()),
                 });
             }
         }
@@ -680,6 +688,12 @@ impl TreeRecord {
             (150_000_000.., false) => TreeSpecies::Juniper,
             _ => TreeSpecies::Pioneer,
         }
+    }
+
+    /// The first biological growth stage is small enough for local transplanting.
+    #[must_use]
+    pub fn is_juvenile_at(self, now: SimulationTick) -> bool {
+        self.wood_at(now).milligrams() < GROWTH_STAGES[0].0
     }
 
     /// Exact whole-milligram wood accumulation across four biological phases.

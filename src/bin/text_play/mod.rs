@@ -18,6 +18,7 @@ mod stepping;
 mod storage;
 mod thermal;
 mod view;
+mod woodland;
 mod workshop;
 
 #[cfg(test)]

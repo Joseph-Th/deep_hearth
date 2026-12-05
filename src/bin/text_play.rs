@@ -31,15 +31,15 @@ fn usage() -> &'static str {
      --habitat chooses a real region to test a specific resource/climate challenge.\n\
      Commands: help, look [direction], status, inventory, gather, gather N [decimal grams],\n\
      gather N [decimal grams] repeat COUNT (up to 32 batches; stops at interruptions),\n\
-     eat STACK, drink, drink SOURCE,\n\
-     recipes [all|find NAME], craft PROCESS_ID [batches] [from STACK] [with TOOL | at STATION],\n\
+     eat STACK, drink, drink SOURCE, grove, transplant FROM TO (n/s/e/w),\n\
+     recipes [all|find NAME], craft PROCESS_ID [batches] [from STACK] [with TOOL | at STATION] [waste CONTAINER],\n\
      begin craft|gather|prospect|mine|dress|build-at|heat ... (align to next work boundary),\n\
      surveys [width], prospect MATERIAL METHOD [width] [with TOOL], knowledge [width],\n\
      mine MATERIAL GRAMS with TOOL [using METHOD] [repeat COUNT], ore, dress PROCESS STACK GRAMS [with TOOL | at STATION] [repeat COUNT],\n\
      gear [all|find NAME], assemble ID, take N, equip N, recover N,\n\
      service carried|local N, upgrade LOCAL_N DEFINITION_ID,\n\
      storage [all], place-store ID, dismantle-store CONTAINER [to CONTAINER], stash CONTAINER STACK [grams], withdraw CONTAINER STACK [grams],\n\
-     plan-at STACK X Y Z, build-at STACK X Y Z (supported framing or panel),\n\
+     plan-at STACK X Y Z, build-at STACK X Y Z (supported framing/panel or grounded handle roller),\n\
      fire, build-fire, feed-fire FIRE STACK,\n\
      power, build-power ID, upgrade-power STORE ID, generate METHOD STORE JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]],\n\
      crush [OPTION [grams]], workshop [find NAME], machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER],\n\

@@ -44,7 +44,9 @@ pub use input_planning::{
 };
 pub use personal::{
     PlayerManualCraftError, player_manual_craft_options, validate_start_player_manual_craft,
-    validate_start_player_manual_craft_from_stack, validate_start_player_manual_craft_option,
+    validate_start_player_manual_craft_from_stack,
+    validate_start_player_manual_craft_from_stack_with_residue_destination,
+    validate_start_player_manual_craft_option,
     validate_start_player_manual_craft_with_residue_destination,
 };
 pub(crate) use physics::resolve_manual_craft_equipment_physics;

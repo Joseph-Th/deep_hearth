@@ -8,7 +8,9 @@ use crate::core::state::AppState;
 use crate::core::time::SimulationTick;
 use crate::player::{PlayerActionGuard, PlayerActionValidationError, validate_player_action};
 use crate::registry::Registries;
-use crate::spatial::{VoxelCoord, WorldPoint};
+use crate::spatial::{CubeFace, VoxelCoord, WorldPoint};
+
+use super::TreeSpecies;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaplingTransplantError {
@@ -179,7 +181,7 @@ pub(super) fn destination_clear(
 /// Transplant an existing juvenile (less than 10 kg dry wood) across the player's
 /// immediate standing position. No seed or sapling mass can appear ex nihilo.
 ///
-/// This is a bounded capability; travel/carry and a normal planting gesture are not yet modeled.
+/// Travel and carried saplings are not modeled: both roots must be beside the standing player.
 pub fn validate_transplant_juvenile(
     registries: &Registries,
     state: &AppState,
@@ -221,7 +223,7 @@ pub fn validate_transplant_juvenile(
         .tree_at(from)
         .ok_or(SaplingTransplantError::SourceUnavailable { root: from })?;
     let wood = tree.wood_at(state.tick());
-    if wood.milligrams() >= 10_000_000 {
+    if !tree.is_juvenile_at(state.tick()) {
         return Err(SaplingTransplantError::TooMature { root: from });
     }
     if super::tree_has_fixed_footing_claim(state, from) {
@@ -249,6 +251,76 @@ pub fn validate_transplant_juvenile(
         expected_foot: player.body().foot_position(),
         player_action,
     })
+}
+
+/// A current exact-local transplant choice, with the canonical admission blocker if any.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerSaplingTransplantOption {
+    from: VoxelCoord,
+    to: VoxelCoord,
+    species: TreeSpecies,
+    wood: Mass,
+    blocker: Option<SaplingTransplantError>,
+}
+
+impl PlayerSaplingTransplantOption {
+    pub const fn from(&self) -> VoxelCoord {
+        self.from
+    }
+    pub const fn to(&self) -> VoxelCoord {
+        self.to
+    }
+    pub const fn species(&self) -> TreeSpecies {
+        self.species
+    }
+    pub const fn wood(&self) -> Mass {
+        self.wood
+    }
+    pub const fn blocker(&self) -> Option<&SaplingTransplantError> {
+        self.blocker.as_ref()
+    }
+}
+
+/// Observes only immediately adjacent juvenile roots and their possible same-level destinations.
+/// No remote tree records or unseen terrain are disclosed. Admission is rechecked at action time.
+pub fn player_sapling_transplant_options(
+    registries: &Registries,
+    state: &AppState,
+) -> Vec<PlayerSaplingTransplantOption> {
+    let Some(position) = state.player_observation_position() else {
+        return Vec::new();
+    };
+    let neighbors = [
+        CubeFace::North,
+        CubeFace::South,
+        CubeFace::East,
+        CubeFace::West,
+    ]
+    .into_iter()
+    .filter_map(|face| face.adjacent_voxel(position))
+    .collect::<Vec<_>>();
+    let mut options = Vec::new();
+    for &from in &neighbors {
+        let Some(tree) = state.world().tree_at(from) else {
+            continue;
+        };
+        if !tree.is_juvenile_at(state.tick()) {
+            continue;
+        }
+        for &to in &neighbors {
+            if from == to {
+                continue;
+            }
+            options.push(PlayerSaplingTransplantOption {
+                from,
+                to,
+                species: tree.species(),
+                wood: tree.wood_at(state.tick()),
+                blocker: validate_transplant_juvenile(registries, state, from, to).err(),
+            });
+        }
+    }
+    options
 }
 
 #[cfg(test)]

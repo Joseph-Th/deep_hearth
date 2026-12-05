@@ -44,6 +44,20 @@ pub fn validate_start_player_supported_timber_at(
     direct_actions::validate_supported_timber_at(registries, state, stack, position)
 }
 
+/// Validate exact destination placement of a grounded mechanical roller using a
+/// real carried handle and the same placement and construction owners as pointed use.
+pub fn validate_start_player_timber_roller_at(
+    registries: &crate::registry::Registries,
+    state: &crate::core::state::AppState,
+    stack: &crate::inventory::MaterialStackProjection,
+    position: crate::spatial::VoxelCoord,
+) -> Result<
+    crate::structural::ValidatedPlayerGroundedStructuralConstructionStart,
+    SecondaryActionOutcome,
+> {
+    direct_actions::validate_timber_roller_at(registries, state, stack, position)
+}
+
 /// Preview the physical destination of a pointed timber cover panel, without
 /// committing work or materials. Uses the placement owner's target resolution.
 pub fn project_pointed_timber_cover_target(

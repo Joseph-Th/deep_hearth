@@ -262,6 +262,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
         }
     }
     out.push_str("Generation spends real player labor and reserves store capacity; exact admission checks wear, headroom, survival and work boundary. Stored mechanical energy may dissipate.\n");
+    out.push_str("Line shafts: build mechanical buffers at opposite ends of a level straight run. Use plan-at STACK X Y Z and build-at STACK X Y Z with a wood handle for each grounded roller cell. A completed shaft equalizes charge automatically at up to 50 W with 20% loss per roller. Inspect each endpoint with power.\n");
     Ok(out)
 }
 

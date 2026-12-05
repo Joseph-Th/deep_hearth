@@ -110,8 +110,9 @@ pub use targeting::{
 pub(crate) use targeting::{player_can_see_distant_cell, player_eye_voxel};
 pub(crate) use targeting::{raycast_player_air_voxel, raycast_player_air_voxel_with_reach};
 pub use transplant::{
-    SaplingTransplantCommitError, SaplingTransplantError, SaplingTransplantOutcome,
-    ValidatedSaplingTransplant, validate_transplant_juvenile,
+    PlayerSaplingTransplantOption, SaplingTransplantCommitError, SaplingTransplantError,
+    SaplingTransplantOutcome, ValidatedSaplingTransplant, player_sapling_transplant_options,
+    validate_transplant_juvenile,
 };
 pub(crate) use trees::generated_tree;
 pub use trees::{

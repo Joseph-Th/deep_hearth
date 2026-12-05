@@ -8,7 +8,9 @@ use deep_hearth::capability::{CapabilityId, CapabilityValue};
 use deep_hearth::crafting::{
     ManualCraftError, ManualCraftInputMode, PlayerManualCraftError, StartManualCraftError,
     player_manual_craft_options, validate_start_player_manual_craft_from_stack,
+    validate_start_player_manual_craft_from_stack_with_residue_destination,
     validate_start_player_manual_craft_option,
+    validate_start_player_manual_craft_with_residue_destination,
 };
 use deep_hearth::equipment::{EquipmentId, resolve_available_equipment_provider};
 use deep_hearth::logistics::project_player_inventory;
@@ -238,17 +240,21 @@ pub fn catalog(
         }
     } else {
         out.push_str(
-            "Use 'craft PROCESS_ID [batches] [from STACK] [with TOOL | at STATION]' to attempt a recipe.\n",
+            "Use 'craft PROCESS_ID [batches] [from STACK] [with TOOL | at STATION] [waste CONTAINER]' to attempt a recipe.\n",
         );
     }
     Ok(out)
 }
 
-pub fn start(
-    registries: &Registries,
-    state: &mut AppState,
-    args: &[&str],
-) -> Result<String, String> {
+struct CraftOrder {
+    process: ProcessId,
+    batches: NonZeroU64,
+    stack_index: Option<usize>,
+    tool_choice: Option<CraftTool>,
+    waste_index: Option<usize>,
+}
+
+fn parse_order(args: &[&str]) -> Result<CraftOrder, String> {
     let Some(first) = args.first() else {
         return Err("craft requires a process ID from recipes".to_owned());
     };
@@ -274,6 +280,7 @@ pub fn start(
     };
     let mut stack_index = None;
     let mut tool_choice = None;
+    let mut waste_index = None;
     while next < args.len() {
         let key = args[next];
         let index = args
@@ -288,10 +295,33 @@ pub fn start(
             "from" if stack_index.replace(index).is_none() => {}
             "with" if tool_choice.replace(CraftTool::Carried(index)).is_none() => {}
             "at" if tool_choice.replace(CraftTool::Local(index)).is_none() => {}
+            "waste" if waste_index.replace(index).is_none() => {}
             _ => return Err(format!("unknown or repeated craft option: {key}")),
         }
         next += 2;
     }
+    Ok(CraftOrder {
+        process,
+        batches,
+        stack_index,
+        tool_choice,
+        waste_index,
+    })
+}
+
+pub fn start(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    let CraftOrder {
+        process,
+        batches,
+        stack_index,
+        tool_choice,
+        waste_index,
+    } = parse_order(args)?;
+    let id = process.value();
     let options = player_manual_craft_options(registries, state).map_err(|e| e.to_string())?;
     let option = options
         .into_iter()
@@ -346,19 +376,51 @@ pub fn start(
         }
         None => None,
     };
+    let waste = waste_index
+        .map(|index| {
+            projection
+                .local_containers()
+                .get(index - 1)
+                .map(|container| container.stockpile())
+                .ok_or_else(|| format!("local container index {index} does not exist"))
+        })
+        .transpose()?;
     let candidate = match (option.input_mode(), stack_index) {
-        (ManualCraftInputMode::Automatic(_), None) => {
-            validate_start_player_manual_craft_option(registries, state, option, batches, equipment)
-        }
+        (ManualCraftInputMode::Automatic(_), None) => match waste {
+            Some(destination) => validate_start_player_manual_craft_with_residue_destination(
+                registries,
+                state,
+                process,
+                batches,
+                equipment,
+                destination,
+            ),
+            None => validate_start_player_manual_craft_option(
+                registries, state, option, batches, equipment,
+            ),
+        },
         (ManualCraftInputMode::ExplicitStackChoice { .. }, Some(index)) => {
             let stack = projection
                 .carried()
                 .stacks()
                 .get(index - 1)
                 .ok_or(format!("carried stack index {index} does not exist"))?;
-            validate_start_player_manual_craft_from_stack(
-                registries, state, process, batches, stack, equipment,
-            )
+            match waste {
+                Some(destination) => {
+                    validate_start_player_manual_craft_from_stack_with_residue_destination(
+                        registries,
+                        state,
+                        process,
+                        batches,
+                        stack,
+                        equipment,
+                        destination,
+                    )
+                }
+                None => validate_start_player_manual_craft_from_stack(
+                    registries, state, process, batches, stack, equipment,
+                ),
+            }
         }
         (ManualCraftInputMode::ExplicitStackChoice { .. }, None) => {
             return Err(
