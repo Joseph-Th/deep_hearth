@@ -13,6 +13,7 @@ use crate::surface::{SurfaceResourceKind, SurfaceResourceLifecycle, SurfaceResou
 use crate::world::ChunkCoord;
 
 use super::vertex::{SectionMesh, SurfaceMesh, SurfaceVertex};
+use super::wind::Wind;
 
 type Point = [f32; 3];
 
@@ -77,6 +78,7 @@ pub(super) fn mesh_forage(
     terrain: &SectionMesh,
     sites: &ForageSites,
     origin: VoxelCoord,
+    wind: Wind,
 ) -> SurfaceMesh {
     let mut mesh = SurfaceMesh::default();
     if sites.0.is_empty() {
@@ -92,7 +94,7 @@ pub(super) fn mesh_forage(
                 .wrapping_add(cell[2].wrapping_mul(151))
                 .rem_euclid(360) as f32)
                 .to_radians();
-            emit_plant(&mut mesh, plant, root, light, angle, face);
+            emit_plant(&mut mesh, plant, root, light, angle, face, wind);
         }
     }
     mesh
@@ -115,6 +117,7 @@ fn leaf(
     width: f32,
     color: Point,
     light: f32,
+    wind: Wind,
 ) {
     let (s, c) = angle.sin_cos();
     let tip = offset(root, c * reach, rise, s * reach);
@@ -127,7 +130,11 @@ fn leaf(
         )
     };
     let n = [-c * 0.3, 0.95, -s * 0.3];
-    let v = |p, k| SurfaceVertex::colored(p, n, shade(color, k), light);
+    let v = |p: Point, k| {
+        let t = ((p[0] - root[0]) * c + (p[2] - root[2]) * s) / reach;
+        SurfaceVertex::colored(p, n, shade(color, k), light)
+            .with_wind(wind, t.clamp(0.0, 1.0) * 0.55)
+    };
     let base = v(root, 0.70);
     let near_l = v(at(0.27, width * 0.65, 0.0), 1.0);
     let far_l = v(at(0.67, width, 0.015), 1.05);
@@ -243,9 +250,10 @@ fn emit_plant(
     light: f32,
     angle: f32,
     face: &[SurfaceVertex],
+    wind: Wind,
 ) {
     match plant {
-        Plant::Shrub { fruit, nut } => shrub(mesh, root, light, angle, fruit, nut),
+        Plant::Shrub { fruit, nut } => shrub(mesh, root, light, angle, fruit, nut, wind),
         Plant::Tuber => {
             stem(
                 mesh,
@@ -268,6 +276,7 @@ fn emit_plant(
                     0.11,
                     [0.15, 0.31, 0.075],
                     light,
+                    wind,
                 );
             }
         }
@@ -289,6 +298,7 @@ fn shrub(
     angle: f32,
     fruit: Option<Point>,
     nut: bool,
+    wind: Wind,
 ) {
     let color = if nut {
         [0.19, 0.29, 0.075]
@@ -321,6 +331,7 @@ fn shrub(
                 if nut { 0.08 } else { 0.075 },
                 color,
                 light,
+                wind,
             );
         }
         if let Some(pigment) = fruit {

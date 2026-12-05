@@ -32,7 +32,7 @@ fn scattered(face: &[SurfaceVertex], season: Season, shade: u8) -> SurfaceMesh {
     let mut mesh = SurfaceMesh::default();
     for x in 0..16 {
         for z in 0..16 {
-            scatter_face(&mut mesh, face, [x, 0, z], season, shade);
+            scatter_face(&mut mesh, face, [x, 0, z], season, shade, Wind::default());
         }
     }
     mesh

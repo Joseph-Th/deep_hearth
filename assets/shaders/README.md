@@ -249,21 +249,27 @@ frequencies fade with the pixel footprint to limit aliasing. Append `terrain_ori
 The w lane is turf dormancy (0 for active spring/summer, 0.65 for autumn, 1 for winter).
 The hash domain wraps at that distance to preserve phase across rebases and chunk edges. No
 small repeating terrain image is sampled. Other surfaces keep authored UV and equal keys (zero
-blend weight, or -1 for thin living foliage); cutout coverage is unchanged. The reserved texture key `0xffffffff` in both
+blend weight, or a negative wind/compliance marker for thin living foliage); cutout coverage is unchanged. The reserved texture key `0xffffffff` in both
 key lanes selects an opaque vertex-colored surface: the shader uses the linear tint directly
 without a palette lookup. It is used for cosmetic ground cover and wild-food geometry in the opaque pass.
 The reserved key `0xfffffffe` in both lanes selects an opaque emissive tinted surface, used for
 charged hearth flames and embers with bounded visual flicker. It is independent of daylight and
 does not create an energy store, grant heat, or establish visibility.
 
-The opaque shadow pass reads only world position and has no fragment stage. The cutout shadow pass
+The opaque shadow pass reads world position and foliage weight and has no fragment stage. The cutout shadow pass
 reuses surface locations 0, 1, 3, 4, and 6, including vertex tint alpha and the foliage marker,
 and samples palette alpha, so it needs no separate shadow-mesh layout. `CutoutShadowFrame`
 contains the shadow view-projection matrix followed by `origin_time: vec4<f32>` (80 bytes total).
 The xyz lanes must match `SurfaceFrame.terrain_origin.xyz`; w must match its animation time.
-Both vertex programs call the shared `dh_leaf_position` function, with spatial phase periodic
-at 1024 metres and displacement bounded to 0.11 m per axis. Opaque geometry and unmarked
-cutouts remain stationary.
+Both shadow programs and the surface vertex program call the shared `dh_leaf_position` function,
+with spatial phase periodic at 1024 metres and displacement bounded to 0.11 m per axis. Negative
+equal-key weights encode the regional front (1 = calm; 2–5 = breeze E/W/N/S; 6–9 = gusting E/W/N/S)
+and a fractional half-unit of flexibility. The weather owner resolves the front at the chunk's
+actual coordinates and mesh tick. Grass, ferns, rosettes and wild-food leaves bend with anchored
+roots and flexible tips; tree sprays use full compliance. Canopy shade reduces ground-cover
+compliance. Stones, litter, fungi, trunks and unmarked geometry remain stationary. Calm air
+has no wind displacement. This is a regional presentation approximation, not individual airflow
+or physical plant dynamics.
 
 ## Tiled lighting
 

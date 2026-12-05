@@ -123,7 +123,7 @@ pub(crate) use weather::assess_player_weather_at;
 pub(crate) use weather::wind_at_generated_position;
 pub use weather::{PlayerWeather, WindCondition, WindDirection, assess_player_weather};
 pub(crate) use weather::{SpringMoistureFlux, WEATHER_FRONT_TICKS, spring_moisture_flux};
-pub(crate) use weather::{generated_air_at, local_airflow_at};
+pub(crate) use weather::{generated_air_at, local_airflow_at, weather_at};
 pub(crate) use woodland_drought::{
     apply_natural_woodland_hydric_cycle, validate_woodland_hydric_observations,
 };

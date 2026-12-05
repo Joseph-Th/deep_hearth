@@ -278,7 +278,7 @@ pub(crate) fn assess_player_weather_at(
     generated_air_at(registries, state, position, at)
 }
 
-pub(super) fn weather_at(
+pub(crate) fn weather_at(
     registries: &Registries,
     seed: u64,
     position: VoxelCoord,

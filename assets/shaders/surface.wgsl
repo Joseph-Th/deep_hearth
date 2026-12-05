@@ -325,7 +325,7 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
         view_direction,
     );
     // Thin living foliage transmits a little sunlight through the leaf. Only
-    // the tree mesher marks these cutouts; screens and other materials stay opaque.
+    // the vegetation meshers mark these surfaces; other materials stay opaque.
     let backlight = max(dot(-shading_normal, dh_safe_normalize(-surface_frame.sun_direction_intensity.xyz)), 0.0);
     let transmission = select(vec3<f32>(0.0),
         surface_frame.sun_color.rgb * surface_frame.sun_direction_intensity.w *

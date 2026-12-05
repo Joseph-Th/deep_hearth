@@ -140,14 +140,15 @@ fn drawables(device: &wgpu::Device, placed: &[Placed]) -> Vec<Drawable> {
     placed
         .iter()
         .map(|placed| {
-            // The shared leaf shader moves at most 0.11 m along any axis.
+            // The shared vegetation shader moves at most 0.11 m along any axis.
             // Include that motion in both camera and shadow frustum tests.
             let padding: f32 = if placed
                 .mesh
                 .cutout()
                 .vertices()
                 .iter()
-                .any(|v| v.secondary_weight() < 0.0)
+                .chain(placed.mesh.opaque().vertices())
+                .any(|v| v.secondary_weight() <= -2.0)
             {
                 0.12
             } else {

@@ -51,19 +51,29 @@ fn dh_interleaved_gradient_noise(pixel: vec2<f32>, frame: u32) -> f32 {
     return fract(52.9829189 * fract(dot(pixel + offset, vec2<f32>(0.06711056, 0.00583715))));
 }
 
-// Presentation-only breeze. The spatial harmonics wrap at 1024 metres, so
-// rebasing the render origin leaves the phase unchanged. Surface and shadow
-// vertices must use the same displacement. Only marked foliage moves.
+// Regional front and flexibility share the existing negative foliage marker.
+// Codes 2..5 = breeze E/W/N/S, 6..9 = gusting E/W/N/S, 1 = calm.
+// The fractional half-unit encodes compliance, so roots remain fixed.
+// All three vertex passes use this same displacement, periodic at 1024 m.
 fn dh_leaf_position(position: vec3<f32>, origin: vec3<f32>, time: f32, weight: f32) -> vec3<f32> {
-    if (weight >= 0.0) {
+    if (weight > -2.0) {
         return position;
     }
+    let code = u32(floor(-weight));
+    let compliance = fract(-weight) * 2.0;
+    let strength = select(0.45, 1.0, code >= 6u);
+    let direction_index = (code - 2u) % 4u;
+    let direction = array<vec2<f32>, 4>(
+        vec2<f32>(1.0, 0.0), vec2<f32>(-1.0, 0.0),
+        vec2<f32>(0.0, -1.0), vec2<f32>(0.0, 1.0)
+    )[direction_index];
     let p = position + origin;
     let phase = dot(p, vec3<f32>(23.0, 11.0, 31.0)) * (2.0 * DH_PI / 1024.0);
     let flutter = dot(p, vec3<f32>(103.0, 61.0, -89.0)) * (2.0 * DH_PI / 1024.0);
-    let sway = sin(phase + time * 1.65) * 0.085;
-    let twitch = sin(flutter - time * 3.1) * 0.025;
-    return position + vec3<f32>(sway + twitch, twitch * 0.55, sway * 0.45 - twitch);
+    let sway = 0.055 + sin(phase + time * 1.65) * 0.04;
+    let twitch = sin(flutter - time * 3.1) * 0.02;
+    let horizontal = direction * sway + vec2<f32>(-direction.y, direction.x) * twitch;
+    return position + vec3<f32>(horizontal.x, twitch * 0.55, horizontal.y) * strength * compliance;
 }
 
 fn dh_aces_fitted(color: vec3<f32>) -> vec3<f32> {

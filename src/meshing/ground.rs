@@ -2,6 +2,7 @@
 //! No new authoritative plants, items, collision or simulated resources are introduced.
 
 use super::vertex::{PATCH_TRIANGLES, SectionMesh, SurfaceMesh, SurfaceVertex};
+use super::wind::Wind;
 use crate::core::state::AppState;
 use crate::core::time::{Season, SimulationTick};
 use crate::registry::Registries;
@@ -66,6 +67,8 @@ struct GroundPoint {
     light: f32,
     slope: f32,
     normal: Point,
+    wind: Wind,
+    compliance: f32,
 }
 
 fn sample(face: &[SurfaceVertex], rng: &mut Scatter) -> GroundPoint {
@@ -105,6 +108,8 @@ fn sample(face: &[SurfaceVertex], rng: &mut Scatter) -> GroundPoint {
         light,
         slope,
         normal,
+        wind: Wind::default(),
+        compliance: 1.0,
     }
 }
 
@@ -152,6 +157,7 @@ pub(super) fn mesh_cover(
     at: SimulationTick,
     springs: &super::water::Springs,
     forage: &super::forage::ForageSites,
+    wind: Wind,
 ) -> SurfaceMesh {
     let mut result = SurfaceMesh::default();
     let season = registries.core().calendar().date_at(at).season();
@@ -171,7 +177,7 @@ pub(super) fn mesh_cover(
         } else {
             0
         };
-        scatter_face(&mut result, face, cell, season, shade);
+        scatter_face(&mut result, face, cell, season, shade, wind);
     }
     result
 }
@@ -196,11 +202,14 @@ fn scatter_face(
     cell: [i128; 3],
     season: Season,
     shade: u8,
+    wind: Wind,
 ) {
     let mut rng = Scatter::new(cell);
     let patch = patch_at(cell);
     for attempt in 0..2 {
-        let point = sample(face, &mut rng);
+        let mut point = sample(face, &mut rng);
+        point.wind = wind;
+        point.compliance = 1.0 - f32::from(shade) / 15.0 * 0.65;
         if point.light < 0.72 || point.slope < 0.50 {
             continue;
         }
@@ -305,10 +314,10 @@ fn grass(
         let lo = scale(color, 0.80);
         let hi = scale(color, 1.12);
         // Four-vertex tapered blade keeps denser tufts affordable.
-        let a = v(root, lo);
-        let b = v(add(mid, scale(across, w)), color);
-        let c = v(tip, hi);
-        let d = v(sub(mid, scale(across, w)), color);
+        let a = v(root, lo).with_wind(point.wind, 0.0);
+        let b = v(add(mid, scale(across, w)), color).with_wind(point.wind, point.compliance * 0.38);
+        let c = v(tip, hi).with_wind(point.wind, point.compliance);
+        let d = v(sub(mid, scale(across, w)), color).with_wind(point.wind, point.compliance * 0.38);
         mesh.push_double_quad([a, b, c, d]);
     }
 }
@@ -332,7 +341,13 @@ fn fern(mesh: &mut SurfaceMesh, point: &GroundPoint, rng: &mut Scatter) {
             )
         };
         let color = scale([0.055, 0.21, 0.085], rng.range(0.80, 1.12));
-        let v = |p, k| color_vertex(p, [0.0, 1.0, 0.0], scale(color, k), point.light);
+        let v = |p, k| {
+            let reach = sub(p, root).iter().map(|v| v * v).sum::<f32>().sqrt();
+            color_vertex(p, [0.0, 1.0, 0.0], scale(color, k), point.light).with_wind(
+                point.wind,
+                ((reach - 0.02) / size).clamp(0.0, 1.0) * point.compliance * 0.70,
+            )
+        };
         // The thin central strip joins the leaflets and holds the arched silhouette.
         let w = scale(across, size * 0.018);
         let start = axis(0.0);
@@ -423,10 +438,10 @@ fn rosette(mesh: &mut SurfaceMesh, point: &GroundPoint, rng: &mut Scatter) {
         let n = unit(add(scale(direction, 0.15), [0.0, 1.0, 0.0]));
         let v = |p, c| color_vertex(p, n, c, point.light);
         mesh.push_double_quad([
-            v(root, scale(color, 0.52)),
-            v(add(mid, scale(across, width)), color),
-            v(tip, scale(color, 1.15)),
-            v(sub(mid, scale(across, width)), color),
+            v(root, scale(color, 0.52)).with_wind(point.wind, 0.0),
+            v(add(mid, scale(across, width)), color).with_wind(point.wind, point.compliance * 0.30),
+            v(tip, scale(color, 1.15)).with_wind(point.wind, point.compliance * 0.60),
+            v(sub(mid, scale(across, width)), color).with_wind(point.wind, point.compliance * 0.30),
         ]);
     }
 }

@@ -9,6 +9,7 @@ use crate::world::{ChunkCoord, TreeRecord, TreeSpecies, WorldState};
 
 use super::SectionMesher;
 use super::vertex::{SectionMesh, SurfaceVertex};
+use super::wind::Wind;
 
 type Point = [f32; 3];
 const HALF_CHUNK: i64 = 8;
@@ -130,6 +131,7 @@ struct TreeMesh<'a> {
     leaves: Variation,
     base: Point,
     leafed: bool,
+    wind: Wind,
 }
 
 impl TreeMesh<'_> {
@@ -345,7 +347,7 @@ impl TreeMesh<'_> {
                     tint,
                     0.68 + 0.26 * (h + 1.0) * 0.5,
                 )
-                .with_leaf_transmission()
+                .with_wind(self.wind, 1.0)
             };
             let a = make(sub(sub(pos, dx), dy), [0.0, 0.0], -1.0);
             let b = make(add(sub(pos, dy), bend), [0.5, 0.0], 0.0);
@@ -396,6 +398,7 @@ pub(super) fn mesh_chunk_trees(
         return mesh;
     };
     let season = mesher.registries.core().calendar().date_at(at).season();
+    let wind = Wind::for_chunk(mesher.registries, world, chunk, at);
     let center = VoxelCoord::new(min_x + HALF_CHUNK, 0, min_z + HALF_CHUNK);
     for tree in world
         .trees_near_horizontal(center, HALF_CHUNK)
@@ -435,6 +438,7 @@ pub(super) fn mesh_chunk_trees(
             leaves,
             base,
             leafed,
+            wind,
         }
         .grow();
     }

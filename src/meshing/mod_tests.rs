@@ -300,8 +300,16 @@ fn landscape_cover_is_deterministic_bounded_and_preserves_the_base_mesh() {
                 mesher.mesh_landscape_section(&state, chunk, y, origin, tick)
             );
             let sites = forage::sites(&state, chunk);
-            let cosmetic =
-                ground::mesh_cover(&bare, origin, &registries, &state, tick, &springs, &sites);
+            let cosmetic = ground::mesh_cover(
+                &bare,
+                origin,
+                &registries,
+                &state,
+                tick,
+                &springs,
+                &sites,
+                wind::Wind::for_chunk(&registries, state.world(), chunk, tick),
+            );
             assert_eq!(&detail[..cosmetic.vertices().len()], cosmetic.vertices());
             assert!(
                 cosmetic
@@ -397,7 +405,12 @@ fn forage_geometry_tracks_seeded_crops_and_senescence() {
             let y = (site.y() - 1).div_euclid(SECTION_SIDE as i64);
             let bare = mesher.mesh_section(state.world(), chunk, y, site);
             let sites = forage::sites(state, chunk);
-            forage::mesh_forage(&bare, &sites, site)
+            forage::mesh_forage(
+                &bare,
+                &sites,
+                site,
+                wind::Wind::for_chunk(&registries, state.world(), chunk, state.tick()),
+            )
         };
         let has_pigment = |mesh: &SurfaceMesh, kind: usize| {
             mesh.vertices().iter().any(|v| {
@@ -436,7 +449,13 @@ fn forage_geometry_tracks_seeded_crops_and_senescence() {
                     &state,
                     tick_in(&registries, Season::Summer),
                     &water::Springs::new(),
-                    &visible_sites
+                    &visible_sites,
+                    wind::Wind::for_chunk(
+                        &registries,
+                        state.world(),
+                        chunk,
+                        tick_in(&registries, Season::Summer)
+                    ),
                 )
                 .is_empty(),
                 "visible food must not be buried in decorative ground cover"

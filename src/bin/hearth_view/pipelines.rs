@@ -470,7 +470,7 @@ impl Pipelines {
                     label: "shadow opaque",
                     program: &shadow,
                     layout: &shadow_layout,
-                    vertex_locations: &[0],
+                    vertex_locations: &[0, 6],
                     cull: None,
                     depth: depth(true, shadow_bias),
                     target: None,

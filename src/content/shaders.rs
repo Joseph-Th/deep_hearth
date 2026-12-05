@@ -147,7 +147,7 @@ pub(crate) fn build_shader_registry() -> ShaderRegistry {
         ShaderDefinition::new_render(
             SHADER_SHADOW,
             "opaque depth shadow",
-            Vec::new(),
+            vec![SHADER_COMMON],
             SHADOW_OPAQUE_SOURCE,
             RenderEntryPoints::new_vertex_only("shadow_opaque_vs"),
             RenderPipelineProfile::new(

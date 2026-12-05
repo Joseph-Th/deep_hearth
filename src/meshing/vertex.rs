@@ -73,9 +73,9 @@ impl SurfaceVertex {
         )
     }
 
-    /// Equal texture keys with a negative weight mark thin living foliage.
-    pub(super) const fn with_leaf_transmission(mut self) -> Self {
-        self.secondary_weight = -1.0;
+    /// Equal keys and a negative weight encode living foliage and regional wind.
+    pub(super) fn with_wind(mut self, wind: super::wind::Wind, compliance: f32) -> Self {
+        self.secondary_weight = wind.marker(compliance);
         self
     }
 

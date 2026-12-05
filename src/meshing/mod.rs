@@ -29,6 +29,7 @@ mod trees;
 mod vertex;
 mod volume;
 mod water;
+mod wind;
 mod world_objects;
 
 use crate::core::state::AppState;
@@ -155,9 +156,19 @@ impl<'a> SectionMesher<'a> {
         let springs = water::springs(state, chunk, section_y);
         water::shape_basins(&mut mesh, origin, &springs);
         let sites = forage::sites(state, chunk);
-        let cover = ground::mesh_cover(&mesh, origin, self.registries, state, at, &springs, &sites);
+        let wind = wind::Wind::for_chunk(self.registries, state.world(), chunk, at);
+        let cover = ground::mesh_cover(
+            &mesh,
+            origin,
+            self.registries,
+            state,
+            at,
+            &springs,
+            &sites,
+            wind,
+        );
         mesh.water = water::mesh_water(&mesh, origin, &springs);
-        let forage = forage::mesh_forage(&mesh, &sites, origin);
+        let forage = forage::mesh_forage(&mesh, &sites, origin, wind);
         mesh.pass_mut(false).append(cover);
         mesh.pass_mut(false).append(forage);
         mesh
