@@ -1930,7 +1930,10 @@ fn angled_pointing_constructs_real_timber_post_with_local_visibility_and_replay(
             .unwrap_or_else(|error| panic!("{command}: {error}"));
     }
     let target = session.command("look e-down").unwrap().0;
-    assert!(target.contains("Pointed at stone terrain at (11,1,9), face Top"));
+    assert!(
+        target.contains("Pointed at weathered soil at (11,1,9), face Top"),
+        "{target}"
+    );
     let total = deep_hearth::matter::calculate_matter_accounting(&session.state)
         .unwrap()
         .total();
@@ -2131,17 +2134,27 @@ fn natural_campaign_trek_reaches_finite_wood_and_stone_without_injury() {
     );
     assert_eq!(snapshot(&north), stopped);
     let (frame, _) = session.command("trek s 6").unwrap();
-    assert!(frame.contains("Trekked 6 of 6 cells"), "{frame}");
-    for command in ["trek w 1", "trek s 1", "gather 1 3000", "wait work"] {
+    assert!(frame.contains("Trekked 4 of 6 cells"), "{frame}");
+    assert!(
+        frame.contains("A new loose resource is visible."),
+        "{frame}"
+    );
+    for command in [
+        "trek s 2 steady",
+        "trek w 1",
+        "trek s 1",
+        "begin gather 1 3000",
+        "wait work",
+    ] {
         session.command(command).unwrap();
     }
     let (pack, _) = session.command("inventory").unwrap();
     assert!(pack.contains("timber log | 3000 g"), "{pack}");
-    for command in ["trek e 1", "trek s 2", "trek s 4", "trek s 3", "trek w 1"] {
+    for command in ["trek n 2 steady", "trek w 4 steady", "wait boundary"] {
         session.command(command).unwrap();
     }
     let (frame, _) = session.command("look").unwrap();
-    assert!(frame.contains("stone here at (-363,8,-197)"), "{frame}");
+    assert!(frame.contains("stone here at (-367,9,-205)"), "{frame}");
     assert!(frame.contains("available 2770.529 g"), "{frame}");
     let replay_bytes = snapshot(&session);
     let mut replay = Session {
@@ -2295,13 +2308,16 @@ fn requested_habitats_select_real_standing_ground_and_survive_save_replay() {
         assert_eq!(assess_player_habitat(&first.state), Some(habitat));
         let body = first.player_position().unwrap();
         assert_eq!(first.state.world().block_at(body), Some(BlockStateId::AIR));
-        assert_eq!(
-            first
-                .state
-                .world()
-                .block_at(VoxelCoord::new(body.x(), body.y() - 1, body.z())),
-            Some(BLOCK_STATE_STONE)
-        );
+        // A valid spawn can stand on generated soil as well as exposed rock.
+        // Test actual fixed support and body grounding rather than a particular terrain material.
+        assert!(deep_hearth::logistics::player_body_has_fixed_floor(
+            &first.registries,
+            &first.state
+        ));
+        assert!(deep_hearth::logistics::player_body_is_grounded(
+            &first.registries,
+            &first.state
+        ));
         let bytes = snapshot(&first);
         let restored = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
             .unwrap()

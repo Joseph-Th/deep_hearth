@@ -123,9 +123,9 @@ fn prepare_gather_row_shift_at_boundary() -> Session {
     let systems = &mut saved["state"]["systems"];
     systems["kobolds"]["colony"] = serde_json::Value::Null;
     let resources = &mut systems["surface"]["resources"];
-    let position = resources["13"]["position"].clone();
+    let position = resources["10"]["position"].clone();
     assert_eq!(position, serde_json::json!({"x": 3, "y": 1, "z": -5}));
-    resources["13"]["perennial"]["ripened_at"] = serde_json::json!(due - 48_000);
+    resources["10"]["perennial"]["ripened_at"] = serde_json::json!(due - 48_000);
     resources["15"]["position"] = position.clone();
     resources["3"]["position"] = position;
     resources["3"]["created_at"] = serde_json::json!(due - 1);
@@ -148,7 +148,7 @@ fn prepare_gather_row_shift_at_boundary() -> Session {
             .iter()
             .map(|option| option.resource().value())
             .collect::<Vec<_>>(),
-        vec![3, 13, 15]
+        vec![3, 10, 15]
     );
     session
 }

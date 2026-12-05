@@ -6,17 +6,24 @@ use deep_hearth::world::HabitatKind;
 #[test]
 fn approaching_already_visible_stone_does_not_interrupt_trek_as_a_discovery() {
     let mut session =
-        Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::MixedWoodland)).unwrap();
+        Session::new_natural_in_habitat(20, Some(HabitatKind::MixedWoodland)).unwrap();
     let initial = TravelDiscoveries::capture(&session);
     let origin = session.player_position().unwrap();
-    assert!(initial.resources.iter().any(|(position, _)| {
-        position.x().abs_diff(origin.x()) == 17
-            && position.x() < origin.x()
-            && position.z() == origin.z()
-    }));
+    let stone = (
+        VoxelCoord::new(origin.x() - 14, origin.y() - 2, origin.z() + 1),
+        CommodityKey::new(
+            deep_hearth::content::MATERIAL_STONE,
+            deep_hearth::content::FORM_LUMP,
+        ),
+    );
+    assert!(initial.resources.contains(&stone));
+    assert!(!initial.close_to(stone.0));
 
     let (report, _) = session.command("trek w 5").unwrap();
     assert!(report.contains("Trekked 5 of 5 cells"), "{report}");
+    let arrived = TravelDiscoveries::capture(&session);
+    assert!(arrived.resources.contains(&stone));
+    assert!(arrived.close_to(stone.0));
     assert!(
         !report.contains("A new loose resource is visible"),
         "{report}"
