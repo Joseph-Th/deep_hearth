@@ -185,6 +185,74 @@ def deserialized_named_structs(
 
 
 class CargoToolingTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "managed cache is a Windows host contract")
+    def test_managed_cache_requires_original_volume_and_both_cargo_paths(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve() / "deep_hearth"
+            root.mkdir()
+            journal = root.parent / "pc_optimize/backup/dev-drive-state.json"
+            journal.parent.mkdir(parents=True)
+            journal.write_text(json.dumps({"Stage": "ready", "DevVolumeId": "volume-proof"}), encoding="utf-8")
+            cache = root.parent / "ManagedDevCache"
+            expected = cache / "entries/deep_hearth/cargo-target"
+            expected.mkdir(parents=True)
+            (cache / "owner.txt").write_text("volume-proof", encoding="utf-8")
+            protected = expected.parent / "PROTECTED.txt"
+            protected.write_text("protected", encoding="utf-8")
+            stamp = expected.parent / "last-use.txt"
+            paths = {field: str(expected) for field in ("target_directory", "build_directory")}
+            environment = {"KEEP": "yes"}
+            with (
+                mock.patch.object(cargo_env, "MANAGED_CHECKOUT", root),
+                mock.patch.object(cargo_env, "MANAGED_TARGET", expected),
+                mock.patch.object(cargo_env, "_volume_id", return_value="volume-proof") as volume,
+                mock.patch.object(cargo_env.subprocess, "run") as run,
+            ):
+                run.return_value = ci.subprocess.CompletedProcess([], 0, json.dumps(paths), "")
+                cargo_env.require_managed_cargo_target(root, environment)
+                self.assertEqual(run.call_args.kwargs["env"], environment)
+                for field in paths:
+                    with self.subTest(field=field):
+                        wrong = dict(paths, **{field: str(root / "target")})
+                        run.return_value = ci.subprocess.CompletedProcess([], 0, json.dumps(wrong), "")
+                        with self.assertRaisesRegex(OSError, f"Wrong Cargo {field}"):
+                            cargo_env.require_managed_cargo_target(root, environment)
+                run.reset_mock()
+                volume.return_value = "wrong-volume"
+                with self.assertRaisesRegex(OSError, "not the original managed Dev Drive"):
+                    cargo_env.require_managed_cargo_target(root, environment)
+                run.assert_not_called()
+                volume.return_value = "volume-proof"
+                stamp.touch()
+                with self.assertRaisesRegex(OSError, "unavailable or unsafe"):
+                    cargo_env.require_managed_cargo_target(root, environment)
+                run.assert_not_called()
+                stamp.unlink()
+                protected.unlink()
+                with self.assertRaisesRegex(OSError, "unavailable or unsafe"):
+                    cargo_env.require_managed_cargo_target(root, environment)
+                run.assert_not_called()
+
+    def test_managed_cache_guard_stops_build_wrappers_before_cargo(self) -> None:
+        with (
+            mock.patch.object(ci, "require_managed_cargo_target", side_effect=OSError("wrong cache")),
+            mock.patch.object(ci.subprocess, "run") as run,
+        ):
+            result, _, error = ci.execute_stage(["cargo", "test-core"])
+            self.assertIsNone(result)
+            self.assertIn("wrong cache", str(error))
+            run.assert_not_called()
+        with (
+            mock.patch.object(cargo_env, "require_managed_cargo_target", side_effect=OSError("wrong cache")),
+            mock.patch.object(run_test.subprocess, "run") as run,
+        ):
+            result, _ = run_test.execute_cargo_command(["cargo", "test"])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("wrong cache", result.stderr)
+            run.assert_not_called()
+
     def test_local_cargo_environment_normalizes_both_incremental_profile_shapes(self) -> None:
         environment = cargo_env.local_cargo_environment(
             {
@@ -216,13 +284,19 @@ class CargoToolingTests(unittest.TestCase):
 
     def test_core_and_focused_gameplay_use_the_same_normalized_ambient_environment(self) -> None:
         success = ci.subprocess.CompletedProcess(["cargo", "test-core"], 0, "", "")
-        with mock.patch.object(ci.subprocess, "run", return_value=success) as run:
+        with (
+            mock.patch.object(ci, "require_managed_cargo_target"),
+            mock.patch.object(ci.subprocess, "run", return_value=success) as run,
+        ):
             ci.execute_stage(["cargo", "test-core"])
         core_environment = run.call_args.kwargs["env"]
 
         focused = ci.gameplay_command("survival")
         success = ci.subprocess.CompletedProcess(focused, 0, "", "")
-        with mock.patch.object(ci.subprocess, "run", return_value=success) as run:
+        with (
+            mock.patch.object(ci, "require_managed_cargo_target"),
+            mock.patch.object(ci.subprocess, "run", return_value=success) as run,
+        ):
             ci.execute_stage(focused)
         focused_environment = run.call_args.kwargs["env"]
         self.assertEqual(core_environment, focused_environment)
@@ -1384,7 +1458,7 @@ class TestTopologyContractTests(unittest.TestCase):
         cargo_config = tomllib.loads(
             (ROOT / ".cargo" / "config.toml").read_text(encoding="utf-8")
         )
-        self.assertEqual(cargo_config["build"].get("target-dir"), "target/local-ci")
+        self.assertEqual(cargo_config["build"].get("target-dir"), cargo_env.MANAGED_TARGET.as_posix())
         self.assertNotIn("jobs", cargo_config["build"])
         self.assertNotIn("-Cprefer-dynamic", cargo_config["build"].get("rustflags", []))
         self.assertEqual(
@@ -2775,6 +2849,7 @@ class GameplayReportContractTests(unittest.TestCase):
                     with (
                         mock.patch.dict(ci.os.environ, environment, clear=True),
                         mock.patch.object(sys, "argv", ["ci.py", "report"]),
+                        mock.patch.object(ci, "require_managed_cargo_target"),
                         mock.patch.object(ci.subprocess, "run", return_value=result) as run,
                         contextlib.redirect_stdout(io.StringIO()) as stdout,
                         contextlib.redirect_stderr(io.StringIO()) as stderr,

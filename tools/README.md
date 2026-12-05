@@ -5,6 +5,12 @@
 Use `rust_diagnostics.py` only for a named uncertainty that source reading or focused tests do not resolve
 cheaply. These commands are diagnostic, not completion gates; [`../TESTING.md`](../TESTING.md) owns proof.
 
+## Managed build cache
+
+On the managed Windows checkout, `.cargo/config.toml` routes Cargo artifacts to `H:/ManagedDevCache/entries/deep_hearth/cargo-target`. Before building, verify both `target_directory` and `build_directory` with `cargo metadata --locked --no-deps --format-version 1`. Do not override either path or fall back to F: or C:. `ci.py`, `run_test.py`, and `rust_diagnostics.py` enforce the original Dev Drive identity, protected cache, and effective paths before Cargo execution. Build-free `quick` and source-only test discovery do not require the drive.
+
+The `target/local-ci` junction retains existing executable paths. Other `target/` outputs, saves, and screenshots remain in the checkout. The cache is intentionally protected and unstamped; never adopt it through `dev-cache.ps1 -Mode Run`, create a `last-use.txt` stamp, or run `cargo clean` against the compatibility junction. Restore the original Dev Drive if it is unavailable.
+
 ## Module ownership and dependency shape
 
 Use module diagnostics when ownership or dependency shape remains unclear:

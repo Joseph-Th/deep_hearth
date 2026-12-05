@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from tools.cargo_env import local_cargo_environment
+from tools.cargo_env import local_cargo_environment, require_managed_cargo_target
 from tools.command_output import (
     FAILURE_HEAD_LINES,
     FAILURE_TAIL_LINES,
@@ -613,6 +613,8 @@ def execute_stage(command: list[str]) -> tuple[subprocess.CompletedProcess[str] 
     started = time.perf_counter()
     environment = local_cargo_environment()
     try:
+        if command[0] == "cargo" and command[1] not in {"fmt", "metadata"}:
+            require_managed_cargo_target(ROOT, environment)
         result = subprocess.run(
             command,
             cwd=ROOT,

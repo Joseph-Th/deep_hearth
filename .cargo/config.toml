@@ -1,6 +1,6 @@
 [build]
-# Keep every local Cargo entrypoint under one persistent target root and one test codegen profile.
-target-dir = "target/local-ci"
+# Keep every local Cargo entrypoint under the dedicated protected Windows Dev Drive cache.
+target-dir = "H:/ManagedDevCache/entries/deep_hearth/cargo-target"
 # Repository entrypoints serialize separate Cargo builds. Cargo itself should use all host
 # parallelism inside that one build, so do not pin `jobs` here or in routine aliases.
 

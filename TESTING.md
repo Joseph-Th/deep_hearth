@@ -4,15 +4,9 @@
 
 Use the smallest lane that proves the changed contract. See [`README.md`](README.md) for routing and [`GAMEPLAY_EVALUATION.md`](GAMEPLAY_EVALUATION.md) for gameplay evidence.
 
-## Rust agent diagnostics
+## Build cache
 
-Use only for a named uncertainty left by source reading and focused tests:
-
-- `cargo modules structure --lib --no-fns --no-traits --no-types --max-depth 4`; narrow with `--focus-on`.
-- `cargo mutants --list --file src/lib.rs`; execute only narrow selected mutants, never `--in-place` on a dirty/shared tree.
-- `cargo expand --lib simulation` for relevant derive/proc-macro expansion.
-
-Diagnostics do not extend CI lanes, and mutation counts are not quality metrics.
+On the managed host, wrappers require the protected H: Cargo cache; never override or fall back. See [build cache and diagnostics](tools/README.md#managed-build-cache). Diagnostics resolve named uncertainties only; they do not extend CI lanes.
 
 ## Fast path
 

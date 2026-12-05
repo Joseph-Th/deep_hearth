@@ -695,6 +695,10 @@ def execute_cargo_command(
 ) -> tuple[subprocess.CompletedProcess[str], float]:
     environment = cargo_execution_environment(environment_overrides)
     started = time.perf_counter()
+    try:
+        cargo_env.require_managed_cargo_target(ROOT, environment)
+    except OSError as error:
+        return subprocess.CompletedProcess(command, 1, "", str(error)), time.perf_counter() - started
     result = subprocess.run(
         command,
         cwd=ROOT,

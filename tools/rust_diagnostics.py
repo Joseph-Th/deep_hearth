@@ -261,17 +261,29 @@ def diagnostic_environment() -> dict[str, str]:
 
 
 def run_streaming(command: list[str]) -> int:
+    environment = diagnostic_environment()
+    try:
+        cargo_env.require_managed_cargo_target(ROOT, environment)
+    except OSError as error:
+        print(error, file=sys.stderr)
+        return 1
     print("+ " + " ".join(command), flush=True)
-    return subprocess.run(command, cwd=ROOT, env=diagnostic_environment(), check=False).returncode
+    return subprocess.run(command, cwd=ROOT, env=environment, check=False).returncode
 
 
 def run_expand(args: argparse.Namespace) -> int:
     command = expand_command(args)
+    environment = diagnostic_environment()
+    try:
+        cargo_env.require_managed_cargo_target(ROOT, environment)
+    except OSError as error:
+        print(error, file=sys.stderr)
+        return 1
     print("+ " + " ".join(command), file=sys.stderr, flush=True)
     result = subprocess.run(
         command,
         cwd=ROOT,
-        env=diagnostic_environment(),
+        env=environment,
         text=True,
         capture_output=True,
         check=False,
