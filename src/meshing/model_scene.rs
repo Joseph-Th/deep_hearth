@@ -1,0 +1,202 @@
+//! World-model projection and explicit, non-simulation model galleries.
+
+use super::model::{Model, P, Paint};
+use super::vertex::SectionMesh;
+use super::{mesh_kobold, mesh_tool};
+use crate::content::*;
+use crate::core::state::AppState;
+use crate::kobolds::{KoboldRole, current_temple_caste_positions, opening_kobold_positions};
+use crate::registry::Registries;
+use crate::spatial::VoxelCoord;
+use crate::texture::BakedTextureArray;
+use crate::world::{ChunkCoord, has_open_sky, temple_residents_at};
+
+const ROLES: [KoboldRole; 4] = [
+    KoboldRole::Scout,
+    KoboldRole::Watchman,
+    KoboldRole::TempleWarden,
+    KoboldRole::TempleArchivist,
+];
+
+fn relative(position: VoxelCoord, origin: VoxelCoord) -> P {
+    let p = [position.x(), position.y(), position.z()];
+    let o = [origin.x(), origin.y(), origin.z()];
+    std::array::from_fn(|i| (i128::from(p[i]) - i128::from(o[i])) as f32)
+}
+
+fn resident(
+    registries: &Registries,
+    state: &AppState,
+    position: VoxelCoord,
+    origin: VoxelCoord,
+    role: KoboldRole,
+) -> SectionMesh {
+    let mut anchor = relative(position, origin);
+    if role == KoboldRole::TempleArchivist {
+        anchor[0] += 1.0;
+    } else {
+        anchor[0] += 0.5;
+        anchor[2] += 0.5;
+    }
+    let light = if has_open_sky(registries, state, position) {
+        1.0
+    } else {
+        0.0
+    };
+    mesh_kobold(role, anchor, 0.0, light)
+}
+
+/// Render the actual resident positions and stationary supported handheld tools
+/// in already generated columns. Free-camera presentation, not player knowledge.
+#[must_use]
+pub fn mesh_world_models(
+    registries: &Registries,
+    textures: &BakedTextureArray,
+    state: &AppState,
+    chunks: &[ChunkCoord],
+    origin: VoxelCoord,
+) -> Vec<SectionMesh> {
+    let mut models = Vec::new();
+    if let Some(positions) = opening_kobold_positions(state) {
+        for (role, p) in ROLES[..2].iter().copied().zip(positions) {
+            if chunks.contains(&ChunkCoord::containing(p)) {
+                models.push(resident(registries, state, p, origin, role));
+            }
+        }
+    }
+    for &chunk in chunks {
+        let (Some(x), Some(z)) = (chunk.world_min_x(), chunk.world_min_z()) else {
+            continue;
+        };
+        let Some(homes) = temple_residents_at(registries, state, VoxelCoord::new(x, 0, z)) else {
+            continue;
+        };
+        let Some(positions) = current_temple_caste_positions(registries, state, homes) else {
+            continue;
+        };
+        for (role, p) in ROLES[2..].iter().copied().zip(positions) {
+            if chunks.contains(&ChunkCoord::containing(p)) {
+                models.push(resident(registries, state, p, origin, role));
+            }
+        }
+    }
+    for (id, p) in state.logistics().equipment_locations() {
+        if !chunks.contains(&ChunkCoord::containing(p)) {
+            continue;
+        }
+        let Some(record) = state.equipment().get_equipment(id) else {
+            continue;
+        };
+        let [x, y, z] = relative(p, origin);
+        let light = if has_open_sky(registries, state, p) {
+            1.0
+        } else {
+            0.0
+        };
+        if let Some(mut mesh) = mesh_tool(
+            registries,
+            textures,
+            record.definition(),
+            [0.0; 3],
+            0.0,
+            light,
+        ) {
+            mesh.pass_mut(false)
+                .place_flat([x + 0.5, y + 0.025, z + 0.5]);
+            models.push(mesh);
+        }
+    }
+    models
+}
+
+/// Explicit asset review, never an inventory grant or actor spawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelGallery {
+    Kobolds,
+    Tools,
+    Variants,
+}
+
+/// Isolated presentation meshes on neutral display plinths. Models use the
+/// same production geometry as the generated-world projection.
+#[must_use]
+pub fn mesh_model_gallery(
+    registries: &Registries,
+    textures: &BakedTextureArray,
+    gallery: ModelGallery,
+) -> Vec<SectionMesh> {
+    let mut result = Vec::new();
+    let mut stage = Model::new([0.0; 3], 0.0, [1.0; 3], 1.0);
+    let base = Paint::color([0.22, 0.24, 0.25]);
+    let plinth = Paint::color([0.32, 0.34, 0.35]);
+    stage.box_part([0.0, -0.15, 0.0], [12.0, 0.15, 10.0], base);
+    match gallery {
+        ModelGallery::Kobolds => {
+            for (i, role) in ROLES.into_iter().enumerate() {
+                let x = 2.25 - i as f32 * 1.5;
+                stage.box_part([x, 0.08, 0.0], [0.64, 0.08, 0.65], plinth);
+                result.push(mesh_kobold(role, [x, 0.16, 0.0], 0.22, 1.0));
+            }
+        }
+        ModelGallery::Tools | ModelGallery::Variants => {
+            let ids = if gallery == ModelGallery::Tools {
+                [
+                    EQUIPMENT_STONE_PICK,
+                    EQUIPMENT_STONE_QUARRY_PICK,
+                    EQUIPMENT_STONE_GEOLOGICAL_HAMMER,
+                    EQUIPMENT_STONE_WOODWORKING_ADZE,
+                    EQUIPMENT_STONE_DIGGING_SHOVEL,
+                    EQUIPMENT_FLINT_WOODWORKING_KNIFE,
+                    EQUIPMENT_COPPER_HAND_SAW,
+                    EQUIPMENT_COPPER_STONE_CHISEL,
+                    EQUIPMENT_WOODEN_CLUB,
+                ]
+            } else {
+                [
+                    EQUIPMENT_COPPER_REINFORCED_PICK,
+                    EQUIPMENT_IRON_PICK,
+                    EQUIPMENT_COPPER_REINFORCED_STONE_QUARRY_PICK,
+                    EQUIPMENT_COPPER_REINFORCED_GEOLOGICAL_HAMMER,
+                    EQUIPMENT_COPPER_REINFORCED_WOODWORKING_ADZE,
+                    EQUIPMENT_STONE_COBBING_HAMMER,
+                    EQUIPMENT_STONE_HAND_CRANK,
+                    EQUIPMENT_COPPER_REINFORCED_HAND_CRANK,
+                    EQUIPMENT_STONE_SPEAR,
+                ]
+            };
+            for (i, id) in ids.into_iter().enumerate() {
+                let row = i / 5;
+                let x = if row == 0 {
+                    2.2 - (i % 5) as f32 * 1.1
+                } else {
+                    1.65 - (i % 5) as f32 * 1.1
+                };
+                let z = row as f32 * 1.05;
+                let height = if row == 0 { 0.18 } else { 1.16 };
+                stage.box_part([x, height * 0.5, z], [0.48, height * 0.5, 0.44], plinth);
+                if let Some(mesh) = mesh_tool(
+                    registries,
+                    textures,
+                    id,
+                    [x, height, z],
+                    if matches!(
+                        id,
+                        EQUIPMENT_STONE_WOODWORKING_ADZE
+                            | EQUIPMENT_COPPER_REINFORCED_WOODWORKING_ADZE
+                    ) {
+                        0.88
+                    } else {
+                        0.20
+                    },
+                    1.0,
+                ) {
+                    result.push(mesh);
+                }
+            }
+        }
+    }
+    let mut mesh = SectionMesh::default();
+    mesh.pass_mut(false).append(stage.mesh);
+    result.push(mesh);
+    result
+}

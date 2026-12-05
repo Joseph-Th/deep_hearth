@@ -24,7 +24,7 @@ mod woodland_nutrients;
 mod woodland_population;
 mod woodland_water;
 
-pub(crate) use sky::living_canopy_shade_at;
+pub(crate) use sky::{has_open_sky, living_canopy_shade_at};
 
 pub(crate) use decomposition::{
     DECOMPOSITION_TICKS, OrganicDecayReceipt, apply_natural_decomposition_cycle,

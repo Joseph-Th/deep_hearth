@@ -69,6 +69,20 @@ fn run() -> Result<(), String> {
 }
 
 fn initial_camera(scene: &Scene, options: &Options) -> Camera {
+    if let Some(gallery) = options.gallery {
+        use deep_hearth::meshing::ModelGallery;
+        let (position, pitch) = match gallery {
+            ModelGallery::Kobolds => (Vec3::new(0.0, 1.62, -3.4), -5.0_f32),
+            ModelGallery::Tools | ModelGallery::Variants => {
+                (Vec3::new(0.0, 2.35, -3.25), -13.0_f32)
+            }
+        };
+        return Camera {
+            position: position + Vec3::new(options.offset_x, 0.0, options.offset_z),
+            yaw: 0.0,
+            pitch: pitch.to_radians(),
+        };
+    }
     let eye = Vec3::from(scene.spawn_eye());
     Camera {
         position: eye + Vec3::new(options.offset_x, options.rise, options.offset_z),

@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use deep_hearth::core::time::Season;
+use deep_hearth::meshing::ModelGallery;
 use deep_hearth::world::HabitatKind;
 
 pub const USAGE: &str = "\
@@ -22,7 +23,7 @@ Usage: hearth-view [options]
   --offset-z <blocks>   initial camera offset south from spawn (default 0)
   --screenshot <file>   render one frame to a PNG file and exit
   --animation-time <s> fixed visual animation time for a screenshot (default 0)
-  --size <W>x<H>        screenshot size (default 1600x900)
+  --gallery <name>    isolated asset review: kobolds | tools | variants\n  --size <W>x<H>        screenshot size (default 1600x900)
   --benchmark-frames <N>  measure N synchronized frames before a screenshot (0-120)
 
 Window controls: click to capture the mouse, Esc to release, WASD to move, Space/C to rise
@@ -43,6 +44,7 @@ pub struct Options {
     pub screenshot: Option<PathBuf>,
     pub benchmark_frames: u32,
     pub animation_time: f32,
+    pub gallery: Option<ModelGallery>,
     pub width: u32,
     pub height: u32,
 }
@@ -63,6 +65,7 @@ impl Default for Options {
             screenshot: None,
             benchmark_frames: 0,
             animation_time: 0.0,
+            gallery: None,
             width: 1600,
             height: 900,
         }
@@ -122,6 +125,14 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
         "--offset-z" => options.offset_z = finite_number(flag, value)?,
         "--screenshot" => options.screenshot = Some(PathBuf::from(value)),
         "--size" => (options.width, options.height) = size(value)?,
+        "--gallery" => {
+            options.gallery = Some(match value {
+                "kobolds" => ModelGallery::Kobolds,
+                "tools" => ModelGallery::Tools,
+                "variants" => ModelGallery::Variants,
+                _ => return Err(format!("unknown gallery {value:?}")),
+            })
+        }
         "--animation-time" => {
             options.animation_time = finite_number(flag, value)?;
             if !(0.0..=3600.0).contains(&options.animation_time) {

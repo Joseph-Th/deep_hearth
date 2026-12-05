@@ -1,0 +1,254 @@
+//! Geometry, material identity and world custody for authored models.
+
+use super::*;
+use crate::content::*;
+use crate::core::quantity::Temperature;
+use crate::equipment::validate_assemble_equipment;
+use crate::inventory::deposit_lot_for_test;
+use crate::kobolds::{KoboldRole, opening_kobold_positions};
+use crate::logistics::{validate_drop_equipment, validate_pickup_equipment};
+use crate::player::validate_admit_player;
+use crate::spatial::VoxelCoord;
+use crate::world::{
+    BlockStateId, ChunkCoord, WORLD_MAX_Y_EXCLUSIVE, WORLD_MIN_Y, WorldGenerationSeed,
+    validate_generate_chunk,
+};
+use crate::world_generation::validate_generate_initial_wilderness;
+
+fn bounds(mesh: &SectionMesh) -> ([f32; 3], [f32; 3]) {
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    assert!(!mesh.opaque().is_empty());
+    for v in mesh.opaque().vertices() {
+        let p = v.position();
+        let n = v.normal();
+        assert!(p.into_iter().all(f32::is_finite));
+        assert!((n.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 0.002);
+        for i in 0..3 {
+            min[i] = min[i].min(p[i]);
+            max[i] = max[i].max(p[i]);
+        }
+    }
+    assert!(
+        mesh.opaque()
+            .indices()
+            .iter()
+            .all(|&i| (i as usize) < mesh.opaque().vertices().len())
+    );
+    assert_eq!(mesh.opaque().indices().len() % 3, 0);
+    assert!(mesh.cutout().is_empty() && mesh.water().is_empty());
+    (min, max)
+}
+
+#[test]
+fn four_roles_have_distinct_bodies_within_their_physical_footprints() {
+    let roles = [
+        KoboldRole::Scout,
+        KoboldRole::Watchman,
+        KoboldRole::TempleWarden,
+        KoboldRole::TempleArchivist,
+    ];
+    let mut meshes = Vec::new();
+    for role in roles {
+        let mesh = mesh_kobold(role, [0.0; 3], 0.0, 1.0);
+        let (min, max) = bounds(&mesh);
+        let (half, height) = if role == KoboldRole::TempleArchivist {
+            (1.0, 3.0)
+        } else {
+            (0.5, 2.0)
+        };
+        assert!(min[1] >= 0.0 && min[1] < 0.07);
+        assert!(max[1] > 1.5 && max[1] <= height);
+        for i in [0, 2] {
+            assert!(
+                min[i] >= -half && max[i] <= half,
+                "{role:?}: {min:?} to {max:?}"
+            );
+        }
+        assert!(!meshes.contains(&mesh));
+        assert_eq!(mesh, mesh_kobold(role, [0.0; 3], 0.0, 1.0));
+        meshes.push(mesh);
+    }
+}
+
+#[test]
+fn all_eighteen_tools_use_registered_texture_slots_and_distinct_geometry() {
+    let registries = build_registries();
+    let textures = registries.textures().bake_texture_array();
+    let ids = [
+        EQUIPMENT_STONE_PICK,
+        EQUIPMENT_STONE_QUARRY_PICK,
+        EQUIPMENT_STONE_GEOLOGICAL_HAMMER,
+        EQUIPMENT_STONE_WOODWORKING_ADZE,
+        EQUIPMENT_STONE_DIGGING_SHOVEL,
+        EQUIPMENT_FLINT_WOODWORKING_KNIFE,
+        EQUIPMENT_COPPER_HAND_SAW,
+        EQUIPMENT_COPPER_STONE_CHISEL,
+        EQUIPMENT_WOODEN_CLUB,
+        EQUIPMENT_COPPER_REINFORCED_PICK,
+        EQUIPMENT_IRON_PICK,
+        EQUIPMENT_COPPER_REINFORCED_STONE_QUARRY_PICK,
+        EQUIPMENT_COPPER_REINFORCED_GEOLOGICAL_HAMMER,
+        EQUIPMENT_COPPER_REINFORCED_WOODWORKING_ADZE,
+        EQUIPMENT_STONE_COBBING_HAMMER,
+        EQUIPMENT_STONE_HAND_CRANK,
+        EQUIPMENT_COPPER_REINFORCED_HAND_CRANK,
+        EQUIPMENT_STONE_SPEAR,
+    ];
+    let mut meshes = Vec::new();
+    for id in ids {
+        let mesh = mesh_tool(&registries, &textures, id, [0.0; 3], 0.0, 1.0).unwrap();
+        bounds(&mesh);
+        let object = registries
+            .textures()
+            .get_equipment_appearance(id)
+            .unwrap()
+            .object();
+        let keys: Vec<_> = textures
+            .get_object(object)
+            .unwrap()
+            .textures()
+            .iter()
+            .map(|d| d.gpu_key())
+            .collect();
+        assert!(
+            mesh.opaque()
+                .vertices()
+                .iter()
+                .all(|v| v.texture_key() == u32::MAX || keys.contains(&v.texture_key()))
+        );
+        assert!(keys.iter().any(|k| {
+            mesh.opaque()
+                .vertices()
+                .iter()
+                .any(|v| v.texture_key() == *k)
+        }));
+        assert!(!meshes.contains(&mesh), "duplicate model for {id:?}");
+        meshes.push(mesh);
+    }
+    assert!(
+        mesh_tool(
+            &registries,
+            &textures,
+            EQUIPMENT_JAW_CRUSHER,
+            [0.0; 3],
+            0.0,
+            1.0
+        )
+        .is_none()
+    );
+    assert_eq!(
+        mesh_model_gallery(&registries, &textures, ModelGallery::Kobolds).len(),
+        5
+    );
+    assert_eq!(
+        mesh_model_gallery(&registries, &textures, ModelGallery::Tools).len(),
+        10
+    );
+    assert_eq!(
+        mesh_model_gallery(&registries, &textures, ModelGallery::Variants).len(),
+        10
+    );
+}
+
+#[test]
+fn world_models_follow_real_residents_and_stationary_equipment() {
+    let registries = build_registries();
+    let textures = registries.textures().bake_texture_array();
+    let seed = WorldGenerationSeed::new(0x5749_4C44_4552_4E53);
+    let mut state = AppState::new();
+    let chunk = ChunkCoord::new(0, 0);
+    validate_generate_chunk(&registries, &state, seed, chunk, BLOCK_STATE_STONE)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let surface_y = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
+        .rev()
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(8, y, 8))
+                .is_some_and(BlockStateId::is_natural_ground)
+        })
+        .unwrap();
+    let spawn = VoxelCoord::new(8, surface_y + 1, 8);
+    validate_generate_initial_wilderness(&registries, &state, seed, spawn)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let residents = opening_kobold_positions(&state).expect("generated opening colony");
+    let mut chunks = vec![ChunkCoord::containing(spawn)];
+    for p in residents {
+        let chunk = ChunkCoord::containing(p);
+        if !chunks.contains(&chunk) {
+            chunks.push(chunk);
+        }
+    }
+    let initial = state.clone();
+    let before = mesh_world_models(&registries, &textures, &state, &chunks, spawn);
+    assert_eq!(state, initial);
+    assert!(before.len() >= 2);
+    for (i, p) in residents.into_iter().enumerate() {
+        let (min, max) = bounds(&before[i]);
+        let offset = [
+            (p.x() - spawn.x()) as f32,
+            (p.y() - spawn.y()) as f32,
+            (p.z() - spawn.z()) as f32,
+        ];
+        assert!(min[1] >= offset[1] && max[1] <= offset[1] + 2.0);
+        assert!(min[0] >= offset[0] && max[0] <= offset[0] + 1.0);
+        assert!(min[2] >= offset[2] && max[2] <= offset[2] + 1.0);
+    }
+    let carried = validate_admit_player(&registries, &state, spawn)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    let assembly = registries
+        .equipment()
+        .get_equipment(EQUIPMENT_STONE_PICK)
+        .unwrap()
+        .assembly_profile()
+        .unwrap();
+    for input in assembly.inputs() {
+        deposit_lot_for_test(
+            &registries,
+            &mut state,
+            carried,
+            input.commodity(),
+            input.mass(),
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    let pick = validate_assemble_equipment(&registries, &state, EQUIPMENT_STONE_PICK, carried)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    validate_pickup_equipment(&registries, &state, pick)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(
+        mesh_world_models(&registries, &textures, &state, &chunks, spawn),
+        before
+    );
+    validate_drop_equipment(&registries, &state, pick)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let p = state
+        .logistics()
+        .stationary_equipment_position(pick)
+        .unwrap();
+    let dropped = state.clone();
+    let after = mesh_world_models(&registries, &textures, &state, &chunks, spawn);
+    assert_eq!(state, dropped);
+    assert_eq!(after.len(), before.len() + 1);
+    assert_eq!(&after[..before.len()], before.as_slice());
+    let (min, max) = bounds(after.last().unwrap());
+    assert!((min[1] - (p.y() - spawn.y()) as f32 - 0.025).abs() < 0.001);
+    assert!(max[1] - min[1] < 0.3);
+    assert!(((min[0] + max[0]) * 0.5 - (p.x() - spawn.x()) as f32 - 0.5).abs() < 0.001);
+    assert!(((min[2] + max[2]) * 0.5 - (p.z() - spawn.z()) as f32 - 0.5).abs() < 0.001);
+}

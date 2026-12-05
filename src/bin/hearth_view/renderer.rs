@@ -88,6 +88,7 @@ pub struct Renderer {
     targets: Targets,
     terrain: Vec<Drawable>,
     trees: Vec<Drawable>,
+    models: Vec<Drawable>,
     terrain_origin: [f32; 4],
     cloud_height: f32,
 }
@@ -496,6 +497,7 @@ impl Renderer {
         let targets = Self::create_targets(&device, &layouts, &linear_sampler, size);
         let terrain = drawables(&device, &scene.terrain);
         let trees = drawables(&device, &scene.trees);
+        let models = drawables(&device, &scene.models);
         Ok(Self {
             device,
             queue,
@@ -508,6 +510,7 @@ impl Renderer {
             targets,
             terrain,
             trees,
+            models,
             cloud_height: 96.0 - scene.origin.y() as f32,
             terrain_origin: [
                 scene.origin.x().rem_euclid(1024) as f32,
@@ -731,6 +734,7 @@ impl Renderer {
         self.terrain
             .iter()
             .chain(&self.trees)
+            .chain(&self.models)
             .filter(|drawable| frustum.intersects(drawable.min, drawable.max))
     }
 

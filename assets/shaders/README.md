@@ -32,7 +32,28 @@ cargo run --locked --profile test --features graphics --bin hearth-view -- --see
 
 Inspect the captured image when changing rendered output. The optional viewer
 uses a free camera over a generated world; it does not advance gameplay.
-Its seed and optional `--habitat damp-grove|mixed-woodland|dry-scrub` select a real starting
+The opaque model pass includes the two opening kobold residents and generated temple castes
+at their current owner-resolved positions, plus stationary supported handheld equipment at
+its logistics position. Authored faceted silhouettes distinguish scout, watchman, armored
+warden and massive robed archivist. Eighteen handheld equipment definitions have 3D meshes
+using their registered object material slots, including stone, copper-reinforced and iron
+picks, hammers, adzes, shovel, knife, saw, chisel, club, spear and hand cranks. Stationary
+tools lie flat at their nominal cell floor; models add no collision, custody, damage or
+visibility authority. Actor poses and tool geometry are static; held items and workshop
+machinery are not yet rendered.
+
+Use `--gallery kobolds|tools|variants` for isolated model review, with a preset camera
+and normal free-camera window controls. The gallery replaces terrain and actor placement
+with neutral display plinths; it never spawns actors or equipment in simulation state.
+For reproducible captures:
+
+```sh
+cargo run --locked --profile test --features graphics --bin hearth-view -- --gallery kobolds --hour 6 --screenshot target/kobold-gallery.png
+cargo run --locked --profile test --features graphics --bin hearth-view -- --gallery tools --hour 6 --screenshot target/tool-gallery.png
+cargo run --locked --profile test --features graphics --bin hearth-view -- --gallery variants --hour 6 --screenshot target/tool-variants.png
+```
+
+Outside gallery mode, the seed and optional `--habitat damp-grove|mixed-woodland|dry-scrub` select a real starting
 district through the world owner's `generate_natural_world_start`. Natural soil and bedrock
 use bounded solid/air crossing centroids, coherent sub-cell deformation, cached shared corners,
 curved edge patches and continuous volumetric materials. Shared corner illumination, normals and soil fractions keep adjacent terrain faces

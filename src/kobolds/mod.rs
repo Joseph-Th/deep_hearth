@@ -581,7 +581,7 @@ pub(crate) fn temple_caste_occupies_voxel(
 
 /// Resolve both physical resident anchors from one generated sanctuary.
 /// Saved cursors name displacements; absent cursors retain the authored homes.
-fn current_temple_caste_positions(
+pub(crate) fn current_temple_caste_positions(
     registries: &Registries,
     state: &AppState,
     [post, home]: [VoxelCoord; 2],

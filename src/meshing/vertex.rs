@@ -203,6 +203,32 @@ impl SurfaceMesh {
         }
     }
 
+    /// Lay an upright local display model flat at its actual stationary site.
+    /// Rotate normals with positions and rest the lowest vertex on the floor.
+    pub(super) fn place_flat(&mut self, anchor: [f32; 3]) {
+        if self.vertices.is_empty() {
+            return;
+        }
+        let rotate = |p: [f32; 3]| [p[0], -p[2], p[1]];
+        let mut min = [f32::INFINITY; 3];
+        let mut max = [f32::NEG_INFINITY; 3];
+        for v in &mut self.vertices {
+            v.position = rotate(v.position);
+            let n = rotate(v.normal());
+            v.normal_ao[..3].copy_from_slice(&n);
+            for axis in 0..3 {
+                min[axis] = min[axis].min(v.position[axis]);
+                max[axis] = max[axis].max(v.position[axis]);
+            }
+        }
+        let center = [(min[0] + max[0]) * 0.5, min[1], (min[2] + max[2]) * 0.5];
+        for v in &mut self.vertices {
+            for i in 0..3 {
+                v.position[i] += anchor[i] - center[i];
+            }
+        }
+    }
+
     pub(super) fn append(&mut self, other: Self) {
         let base = u32::try_from(self.vertices.len()).expect("bounded surface mesh");
         self.vertices.extend(other.vertices);

@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use deep_hearth::content::BLOCK_STATE_STONE;
 use deep_hearth::core::time::{Season, SimulationTick};
-use deep_hearth::meshing::{SectionMesh, SectionMesher};
+use deep_hearth::meshing::{SectionMesh, SectionMesher, mesh_model_gallery, mesh_world_models};
 use deep_hearth::shader::BakedShaderSet;
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::texture::BakedTextureArray;
@@ -38,6 +38,7 @@ pub struct Scene {
     pub chunks: Vec<ChunkCoord>,
     pub terrain: Vec<Placed>,
     pub trees: Vec<Placed>,
+    pub models: Vec<Placed>,
     pub tick: SimulationTick,
 }
 
@@ -50,8 +51,13 @@ impl Scene {
             .map_err(|error| error.to_string())?;
         let center = ChunkCoord::containing(spawn);
         let mut chunks = Vec::new();
-        for dx in -options.radius..=options.radius {
-            for dz in -options.radius..=options.radius {
+        let radius = if options.gallery.is_some() {
+            0
+        } else {
+            options.radius
+        };
+        for dx in -radius..=radius {
+            for dz in -radius..=radius {
                 let chunk = ChunkCoord::new(center.x() + dx, center.z() + dz);
                 generate_chunk(&registries, &mut state, seed, chunk)?;
                 chunks.push(chunk);
@@ -74,10 +80,32 @@ impl Scene {
             chunks,
             terrain: Vec::new(),
             trees: Vec::new(),
+            models: Vec::new(),
             tick,
         };
-        scene.remesh_terrain();
-        scene.remesh_trees();
+        if let Some(gallery) = options.gallery {
+            scene.models = mesh_model_gallery(&scene.registries, &scene.textures, gallery)
+                .into_iter()
+                .filter_map(place_model)
+                .collect();
+        } else {
+            scene.remesh_terrain();
+            scene.remesh_trees();
+            scene.models = mesh_world_models(
+                &scene.registries,
+                &scene.textures,
+                &scene.state,
+                &scene.chunks,
+                scene.origin,
+            )
+            .into_iter()
+            .filter_map(place_model)
+            .collect();
+            eprintln!(
+                "meshed {} resident and handheld equipment models",
+                scene.models.len()
+            );
+        }
         Ok(scene)
     }
 
@@ -151,6 +179,11 @@ impl Scene {
             Some(Placed { min, max, mesh })
         });
     }
+}
+
+fn place_model(mesh: SectionMesh) -> Option<Placed> {
+    let (min, max) = mesh_bounds(&mesh)?;
+    Some(Placed { min, max, mesh })
 }
 
 fn mesh_bounds(mesh: &SectionMesh) -> Option<([f32; 3], [f32; 3])> {
