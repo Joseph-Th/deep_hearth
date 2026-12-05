@@ -31,7 +31,11 @@ cargo run --locked --profile test --features graphics --bin hearth-view -- --see
 ```
 
 Inspect the captured image when changing rendered output. The optional viewer
-uses a free camera over a generated world; it does not advance gameplay.
+uses a free camera over a generated or saved world; it does not advance gameplay. Use
+`--load <save-file>` to inspect a validated current-schema text-play JSON save around its
+admitted player, without generating additional terrain or writing back to the save. The saved
+clock supplies the initial display date and time unless `--season` or `--hour` is specified.
+`--load` is incompatible with `--seed`, `--habitat` and `--gallery`.
 The opaque model pass includes the two opening kobold residents and generated temple castes
 at their current owner-resolved positions, plus stationary equipment at
 its logistics position. Authored faceted silhouettes distinguish scout, watchman, armored
@@ -46,10 +50,24 @@ and selected opaque detail pigments, not process-state assumptions. Models add n
 custody, damage or visibility authority. Actor poses and machine geometry are static;
 held items and working-state animation are not rendered.
 
-Use `--gallery kobolds|tools|variants|machines-1..6` for isolated model review, with a preset camera
-and normal free-camera window controls. Machine pages show up to eight models each in stable
-registry order, excluding handheld tools. The sixth page contains the last four machines. The gallery replaces terrain and actor placement
-with neutral display plinths; it never spawns actors or equipment in simulation state.
+All 12 storage definitions and 17 energy-store definitions have authored models, including
+closed boxes, crocks, open waste bays, fuel racks, drive accumulators, heat sinks, electrical
+buffers and hearths. Finite located fluid stores other than natural springs use an open vessel
+and a water plane derived from the stored fraction. World material models cover every registered
+commodity with form-dependent geometry and authored texture slots or material pigments.
+Size follows bounded mass/density scaling; loose drops and available non-rooted resources use
+their actual locations. Open stockpiles display up to four largest real constituents; closed
+containers do not expose contents. Embodied structural members project their dimensions into
+beams, posts, panels or timber rollers; cracks and failure alter the silhouette. These are
+presentation conventions, not new collision bodies or shaft-axis authority.
+
+Use `--gallery` for isolated review with a preset camera and normal free-camera controls:
+`kobolds`, `tools`, `variants`, `machines-1` through `machines-6`, `storage-1` through `storage-2`,
+`energy-1` through `energy-3`, `materials-1` through `materials-10`, `structures`, and `utilities`.
+The infrastructure and material page counts follow the registry. Machine, storage and energy
+pages show up to eight models; material pages show up to twelve normalized-volume samples.
+The gallery replaces terrain and actor placement with neutral display plinths; it never spawns
+actors, equipment or other objects in simulation state.
 For reproducible captures:
 
 ```sh
@@ -57,6 +75,9 @@ cargo run --locked --profile test --features graphics --bin hearth-view -- --gal
 cargo run --locked --profile test --features graphics --bin hearth-view -- --gallery tools --hour 6 --screenshot target/tool-gallery.png
 cargo run --locked --profile test --features graphics --bin hearth-view -- --gallery variants --hour 6 --screenshot target/tool-variants.png
 cargo run --locked --profile test --features graphics --bin hearth-view -- --gallery machines-1 --hour 6 --screenshot target/machine-gallery-1.png
+cargo run --locked --profile test --features graphics --bin hearth-view -- --gallery storage-1 --hour 6 --screenshot target/storage-1.png
+cargo run --locked --profile test --features graphics --bin hearth-view -- --gallery energy-2 --hour 18 --screenshot target/energy-night.png
+cargo run --locked --profile test --features graphics --bin hearth-view -- --gallery materials-1 --hour 6 --screenshot target/materials-1.png
 ```
 
 Outside gallery mode, the seed and optional `--habitat damp-grove|mixed-woodland|dry-scrub` select a real starting
@@ -91,8 +112,8 @@ suppress cosmetic grass; drained sites keep the basin shape but emit no water me
 The viewer's display season affects decorative ground and crowns, not the simulation's stored
 surface-resource lifecycle. Folded leaf sprays use a thin-foliage transmission term and a subtle
 presentation-only breeze, evaluated identically in the surface and cutout shadow vertex shaders.
-The adapter uses a 4096-square shadow map, valley haze plus ridge aerial perspective, broad
-two-tone clouds, half-resolution HDR bloom,
+The adapter uses a 4096-square shadow map, finite energy-backed warm point lighting, valley haze
+plus ridge aerial perspective, broad two-tone clouds, half-resolution HDR bloom,
 depth-based contact occlusion and a directional edge filter.
 The free camera supports `--offset-x` and `--offset-z` in addition to rise and angles.
 `--animation-time <seconds>` sets a fixed visual animation phase for a screenshot (0–3600,
@@ -184,6 +205,9 @@ small repeating terrain image is sampled. Other surfaces keep authored UV and eq
 blend weight, or -1 for thin living foliage); cutout coverage is unchanged. The reserved texture key `0xffffffff` in both
 key lanes selects an opaque vertex-colored surface: the shader uses the linear tint directly
 without a palette lookup. It is used for cosmetic ground cover and wild-food geometry in the opaque pass.
+The reserved key `0xfffffffe` in both lanes selects an opaque emissive tinted surface, used for
+charged hearth flames and embers with bounded visual flicker. It is independent of daylight and
+does not create an energy store, grant heat, or establish visibility.
 
 The opaque shadow pass reads only world position and has no fragment stage. The cutout shadow pass
 reuses surface locations 0, 1, 3, 4, and 6, including vertex tint alpha and the foliage marker,
@@ -208,6 +232,11 @@ When no point lights are provided, set `SurfaceFrame.light_grid.z` to zero and
 bind nonempty neutral storage buffers (one point-light record and one count/index
 each). The surface program returns before any tile-buffer reads in that case,
 so no viewport-dependent culling buffers or compute dispatch are required.
+The desktop adapter projects current finite-energy light sources, sorts by descending source
+level then stable store ID, and caps at 512. It rebuilds tile buffers on viewport resize and
+uses conservative projected light bounds, including lights intersecting the eye plane.
+Warm light radiance and subtle flicker are visual; point lights do not cast occlusion shadows,
+so they can spill through walls. Simulation-side block-aware illumination remains authoritative.
 
 ## Effect inputs
 

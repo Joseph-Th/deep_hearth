@@ -36,11 +36,11 @@ Missing ordinary edges:
 | Industrial workshop/ore/foundry execution | Raw acquisition, placed workshop parts, located ore bins and multi-stage autonomous processing. |
 | Checked coordinates + compact chunks + geology | Regional geology-to-terrain and broader clue discovery. |
 
-[`DIRECTION.md`](DIRECTION.md) owns which boundary should be closed next.
+[`DIRECTION.md`](DIRECTION.md) owns priorities.
 
 ## Implemented infrastructure
 
-Canonical owners may lack ordinary acquisition.
+Owners may lack ordinary acquisition.
 
 | Area | Implemented capability |
 | --- | --- |
@@ -54,7 +54,7 @@ Canonical owners may lack ordinary acquisition.
 | Storage recovery | Timed dismantling of material-backed storage with preservation checkpointing and exact body recovery. |
 | Structures | Support/load/failure; timed posts, framing, cover and grounded timber roller; timed primary-break recovery. |
 | Block world | Excavatable soil and bedrock, mineral provinces, biome trees, rooted forage, springs, ruins; finite water. |
-| Spatial and presentation | Checked coordinates, baked textures/shaders, terrain and seasonal tree meshes; read-only desktop preview, daylight, shadows and PNG capture. Text play supports gameplay and saves. |
+| Spatial and presentation | Checked coordinates, baked assets, terrain/tree meshes, equipment/storage/energy/material/structure/vessel models and local lights; read-only world/save viewer and PNG capture. Text play and saves. |
 
 ## Capability-only evaluation
 

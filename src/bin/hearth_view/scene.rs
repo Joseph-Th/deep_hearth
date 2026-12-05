@@ -1,12 +1,16 @@
 //! World creation through production generation, then parallel renderer-neutral meshing.
 
+use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use deep_hearth::content::BLOCK_STATE_STONE;
 use deep_hearth::core::time::{Season, SimulationTick};
-use deep_hearth::meshing::{SectionMesh, SectionMesher, mesh_model_gallery, mesh_world_models};
+use deep_hearth::meshing::{
+    ModelLight, SectionMesh, SectionMesher, mesh_model_gallery, mesh_world_models, model_lights,
+};
+use deep_hearth::persistence::LoadedSaveEnvelope;
 use deep_hearth::shader::BakedShaderSet;
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::texture::BakedTextureArray;
@@ -39,6 +43,7 @@ pub struct Scene {
     pub terrain: Vec<Placed>,
     pub trees: Vec<Placed>,
     pub models: Vec<Placed>,
+    pub lights: Vec<ModelLight>,
     pub tick: SimulationTick,
 }
 
@@ -46,31 +51,26 @@ impl Scene {
     pub fn generate(options: &Options) -> Result<Self, String> {
         let started = Instant::now();
         let registries = build_registries();
-        let seed = WorldGenerationSeed::new(options.seed);
-        let (mut state, spawn) = generate_natural_world_start(&registries, seed, options.habitat)
-            .map_err(|error| error.to_string())?;
-        let center = ChunkCoord::containing(spawn);
-        let mut chunks = Vec::new();
-        let radius = if options.gallery.is_some() {
-            0
-        } else {
-            options.radius
-        };
-        for dx in -radius..=radius {
-            for dz in -radius..=radius {
-                let chunk = ChunkCoord::new(center.x() + dx, center.z() + dz);
-                generate_chunk(&registries, &mut state, seed, chunk)?;
-                chunks.push(chunk);
-            }
+        if options
+            .gallery
+            .is_some_and(|gallery| !gallery.valid_page(&registries))
+        {
+            return Err("gallery page is outside the authored catalog".to_owned());
         }
+        let (state, spawn, chunks) = if let Some(path) = &options.load {
+            saved_world(&registries, path, options.radius)?
+        } else {
+            generated_world(&registries, options)?
+        };
         eprintln!(
-            "generated {} chunks around {spawn:?} in {:.2?}",
+            "prepared {} chunks around {spawn:?} in {:.2?}",
             chunks.len(),
             started.elapsed()
         );
         let textures = registries.textures().bake_texture_array();
         let shaders = registries.shaders().bake_shader_set();
-        let tick = display_tick(&registries, options.season, options.hour);
+        let tick = preview_tick(&registries, &state, options);
+        let lights = model_lights(&registries, &state, &chunks, spawn, options.gallery);
         let mut scene = Self {
             registries,
             state,
@@ -81,6 +81,7 @@ impl Scene {
             terrain: Vec::new(),
             trees: Vec::new(),
             models: Vec::new(),
+            lights,
             tick,
         };
         if let Some(gallery) = options.gallery {
@@ -102,7 +103,7 @@ impl Scene {
             .filter_map(place_model)
             .collect();
             eprintln!(
-                "meshed {} resident and equipment models",
+                "meshed {} resident and world-object models",
                 scene.models.len()
             );
         }
@@ -178,6 +179,89 @@ impl Scene {
             let (min, max) = mesh_bounds(&mesh)?;
             Some(Placed { min, max, mesh })
         });
+    }
+}
+
+fn generated_world(
+    registries: &Registries,
+    options: &Options,
+) -> Result<(AppState, VoxelCoord, Vec<ChunkCoord>), String> {
+    let seed = WorldGenerationSeed::new(options.seed);
+    let (mut state, spawn) = generate_natural_world_start(registries, seed, options.habitat)
+        .map_err(|error| error.to_string())?;
+    let center = ChunkCoord::containing(spawn);
+    let radius = if options.gallery.is_some() {
+        0
+    } else {
+        options.radius
+    };
+    let mut chunks = Vec::new();
+    for dx in -radius..=radius {
+        for dz in -radius..=radius {
+            let chunk = ChunkCoord::new(center.x() + dx, center.z() + dz);
+            generate_chunk(registries, &mut state, seed, chunk)?;
+            chunks.push(chunk);
+        }
+    }
+    Ok((state, spawn, chunks))
+}
+
+fn saved_world(
+    registries: &Registries,
+    path: &Path,
+    radius: i64,
+) -> Result<(AppState, VoxelCoord, Vec<ChunkCoord>), String> {
+    let file = std::fs::File::open(path)
+        .map_err(|error| format!("cannot open {}: {error}", path.display()))?;
+    let envelope: LoadedSaveEnvelope = serde_json::from_reader(std::io::BufReader::new(file))
+        .map_err(|error| format!("cannot decode {}: {error}", path.display()))?;
+    let state = envelope
+        .into_state(registries)
+        .map_err(|error| format!("cannot validate {}: {error}", path.display()))?;
+    let player = state
+        .logistics()
+        .player()
+        .ok_or("save has no admitted player to anchor the preview")?;
+    let origin = player.position();
+    let center = ChunkCoord::containing(origin);
+    let chunks = state
+        .world()
+        .chunks()
+        .map(|chunk| chunk.coord())
+        .filter(|coord| {
+            coord.x().abs_diff(center.x()) <= radius as u64
+                && coord.z().abs_diff(center.z()) <= radius as u64
+        })
+        .collect::<Vec<_>>();
+    if chunks.is_empty() {
+        return Err("save contains no generated columns near the player".to_owned());
+    }
+    Ok((state, origin, chunks))
+}
+
+fn preview_tick(registries: &Registries, state: &AppState, options: &Options) -> SimulationTick {
+    if options.load.is_some() {
+        let tick = state.tick();
+        let calendar = registries.core().calendar();
+        if let Some(season) = options.season {
+            let day = calendar.ticks_per_day();
+            let hour = options
+                .hour
+                .unwrap_or((tick.value() % day) as f32 / day as f32 * 24.0);
+            return display_tick(registries, season, hour);
+        }
+        if let Some(hour) = options.hour {
+            let day = calendar.ticks_per_day();
+            let offset = ((hour / 24.0).clamp(0.0, 0.9999) * day as f32) as u64;
+            return SimulationTick::new((tick.value() / day * day).saturating_add(offset));
+        }
+        tick
+    } else {
+        display_tick(
+            registries,
+            options.season.unwrap_or(Season::Summer),
+            options.hour.unwrap_or(4.0),
+        )
     }
 }
 

@@ -221,6 +221,219 @@ fn every_equipment_definition_has_a_distinct_material_bound_model() {
 }
 
 #[test]
+fn infrastructure_and_material_catalogs_have_complete_geometry() {
+    use super::commodities::commodity;
+    use super::infrastructure::{energy, storage, vessel};
+    use crate::core::quantity::Mass;
+    let registries = build_registries();
+    let textures = registries.textures().bake_texture_array();
+    let mut storage_meshes = Vec::new();
+    for definition in registries.storage().definitions() {
+        let mesh = storage(&textures, definition.id(), [0.0; 3], 0.0, 1.0).unwrap();
+        bounds(&mesh);
+        assert!(
+            !storage_meshes.contains(&mesh),
+            "duplicate storage model {:?}",
+            definition.id()
+        );
+        storage_meshes.push(mesh);
+    }
+    assert_eq!(storage_meshes.len(), 12);
+    let mut energy_meshes = Vec::new();
+    for definition in registries.energy().definitions() {
+        let mesh = energy(&textures, definition.id(), [0.0; 3], 0.0, 1.0, false).unwrap();
+        bounds(&mesh);
+        assert!(
+            !energy_meshes.contains(&mesh),
+            "duplicate energy model {:?}",
+            definition.id()
+        );
+        energy_meshes.push(mesh);
+    }
+    assert_eq!(energy_meshes.len(), 17);
+    let cold = energy(
+        &textures,
+        ENERGY_STONE_RING_CAMPFIRE,
+        [0.0; 3],
+        0.0,
+        1.0,
+        false,
+    )
+    .unwrap();
+    let hot = energy(
+        &textures,
+        ENERGY_STONE_RING_CAMPFIRE,
+        [0.0; 3],
+        0.0,
+        1.0,
+        true,
+    )
+    .unwrap();
+    assert!(hot.opaque().vertices().len() > cold.opaque().vertices().len());
+    let mut count = 0;
+    for key in registries.materials().commodities() {
+        let mesh = commodity(
+            &registries,
+            &textures,
+            key,
+            Mass::from_milligrams(1_000_000),
+            [0.0; 3],
+            0.0,
+            1.0,
+        )
+        .unwrap();
+        bounds(&mesh);
+        assert!(commodity(&registries, &textures, key, Mass::ZERO, [0.0; 3], 0.0, 1.0).is_none());
+        count += 1;
+    }
+    let sum: usize = (0..=u8::MAX)
+        .map(ModelGallery::Materials)
+        .take_while(|g| g.valid_page(&registries))
+        .map(|g| mesh_model_gallery(&registries, &textures, g).len() - 1)
+        .sum();
+    assert_eq!(sum, count);
+    let empty = vessel(&textures, [0.0; 3], 1.0, 0.035, 0.0);
+    assert!(empty.water().is_empty());
+    let half = vessel(&textures, [0.0; 3], 1.0, 0.035, 0.5);
+    let full = vessel(&textures, [0.0; 3], 1.0, 0.035, 1.0);
+    assert_eq!(empty.opaque(), half.opaque());
+    assert!(!half.water().is_empty());
+    assert!(full.water().vertices()[0].position()[1] > half.water().vertices()[0].position()[1]);
+}
+
+#[test]
+fn constructed_storage_and_finite_campfire_project_from_owner_state() {
+    use super::infrastructure::{energy, storage};
+    use crate::energy::{validate_assemble_energy_store, validate_combust_fuel};
+    use crate::inventory::validate_place_player_storage;
+    use crate::material::CommodityKey;
+
+    let registries = build_registries();
+    let textures = registries.textures().bake_texture_array();
+    let (mut state, spawn) =
+        crate::world::generate_natural_world_start(&registries, WorldGenerationSeed::new(1), None)
+            .unwrap();
+    let chunks = [ChunkCoord::containing(spawn)];
+    let carried = validate_admit_player(&registries, &state, spawn)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    let light = if crate::world::has_open_sky(&registries, &state, spawn) {
+        1.0
+    } else {
+        0.0
+    };
+    let anchor = [0.5, 0.0, 0.5];
+    let mesh = |s: &AppState| mesh_world_models(&registries, &textures, s, &chunks, spawn);
+    let lights = |s: &AppState| model_lights(&registries, s, &chunks, spawn, None);
+    assert!(lights(&state).is_empty());
+    let initial = mesh(&state);
+
+    let mut boxed = state.clone();
+    let box_mass = registries
+        .storage()
+        .get(STORAGE_ROUGH_TIMBER_FIELD_BOX)
+        .unwrap()
+        .assembly_profile()
+        .input_mass();
+    deposit_lot_for_test(
+        &registries,
+        &mut boxed,
+        carried,
+        CommodityKey::new(MATERIAL_WOOD, FORM_ROUGH_BOX_BODY),
+        box_mass,
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    validate_place_player_storage(&registries, &boxed, STORAGE_ROUGH_TIMBER_FIELD_BOX)
+        .unwrap()
+        .commit(&mut boxed)
+        .unwrap();
+    let snapshot = boxed.clone();
+    let expected = storage(
+        &textures,
+        STORAGE_ROUGH_TIMBER_FIELD_BOX,
+        anchor,
+        0.0,
+        light,
+    )
+    .unwrap();
+    assert!(!initial.contains(&expected));
+    assert!(mesh(&boxed).contains(&expected));
+    assert_eq!(boxed, snapshot);
+
+    let stone_mass = registries
+        .energy()
+        .get_store(ENERGY_STONE_RING_CAMPFIRE)
+        .unwrap()
+        .assembly_profile()
+        .unwrap()
+        .input_mass();
+    for (key, mass) in [
+        (CommodityKey::new(MATERIAL_STONE, FORM_LUMP), stone_mass),
+        (
+            CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
+            CAMPFIRE_FUEL_MASS,
+        ),
+    ] {
+        deposit_lot_for_test(
+            &registries,
+            &mut state,
+            carried,
+            key,
+            mass,
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    let fire =
+        validate_assemble_energy_store(&registries, &state, ENERGY_STONE_RING_CAMPFIRE, carried)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+    let cold = energy(
+        &textures,
+        ENERGY_STONE_RING_CAMPFIRE,
+        anchor,
+        0.0,
+        light,
+        false,
+    )
+    .unwrap();
+    let hot = energy(
+        &textures,
+        ENERGY_STONE_RING_CAMPFIRE,
+        anchor,
+        0.0,
+        light,
+        true,
+    )
+    .unwrap();
+    assert!(mesh(&state).contains(&cold));
+    assert!(!mesh(&state).contains(&hot));
+    assert!(lights(&state).is_empty());
+    validate_combust_fuel(&registries, &state, fire, carried)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let snapshot = state.clone();
+    let burning = mesh(&state);
+    assert!(burning.contains(&hot));
+    assert!(!burning.contains(&cold));
+    let sources = crate::energy::project_local_light_sources(&registries, &state);
+    assert_eq!(sources.len(), 1);
+    assert_eq!(
+        lights(&state),
+        vec![ModelLight {
+            position: [0.5, 0.29, 0.5],
+            level: sources[0].level()
+        }]
+    );
+    assert_eq!(state, snapshot);
+}
+
+#[test]
 fn world_models_follow_real_residents_and_stationary_equipment() {
     let registries = build_registries();
     let textures = registries.textures().bake_texture_array();

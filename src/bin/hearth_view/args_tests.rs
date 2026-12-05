@@ -76,6 +76,33 @@ fn machine_gallery_pages_are_bounded() {
 }
 
 #[test]
+fn saved_world_rejects_conflicting_generation_and_gallery_options() {
+    for extra in [
+        ["--seed", "1"],
+        ["--habitat", "dry-scrub"],
+        ["--gallery", "storage-1"],
+    ] {
+        assert!(
+            parse(
+                ["--load", "world.sav", extra[0], extra[1]]
+                    .map(str::to_owned)
+                    .into_iter()
+            )
+            .is_err()
+        );
+    }
+    let Parsed::Run(options) =
+        parse(["--load", "world.sav"].map(str::to_owned).into_iter()).unwrap()
+    else {
+        panic!("expected load");
+    };
+    assert_eq!(options.load, Some(PathBuf::from("world.sav")));
+    assert_eq!(options.hour, None);
+    assert_eq!(options.season, None);
+    assert!(parse(["--gallery", "materials-0"].map(str::to_owned).into_iter()).is_err());
+}
+
+#[test]
 fn bounded_camera_angles_remain_finite() {
     let Parsed::Run(options) = parse(
         ["--yaw", "-450", "--pitch", "180"]

@@ -61,6 +61,47 @@ fn preview_uses_the_natural_start_and_bounds_every_rendered_tree_vertex() {
 }
 
 #[test]
+fn saved_preview_keeps_the_validated_state_and_saved_clock() {
+    use deep_hearth::persistence::SaveEnvelope;
+    use deep_hearth::player::validate_admit_player;
+    let registries = build_registries();
+    let (mut state, spawn) =
+        generate_natural_world_start(&registries, WorldGenerationSeed::new(1), None).unwrap();
+    validate_admit_player(&registries, &state, spawn)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let path = std::env::temp_dir().join(format!("deep-hearth-preview-{}.sav", std::process::id()));
+    std::fs::write(&path, &bytes).unwrap();
+    let options = Options {
+        load: Some(path.clone()),
+        radius: 1,
+        ..Options::default()
+    };
+    let preview = Scene::generate(&options);
+    let persisted = std::fs::read(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let preview = preview.unwrap();
+    assert_eq!(preview.origin, spawn);
+    assert_eq!(preview.tick, state.tick());
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&registries, &preview.state)).unwrap(),
+        bytes
+    );
+    assert_eq!(bytes, persisted);
+    assert_eq!(preview.chunks.len(), state.world().chunks().count());
+    let override_options = Options {
+        hour: Some(12.0),
+        ..options
+    };
+    assert_ne!(
+        preview_tick(&registries, &state, &override_options),
+        state.tick()
+    );
+}
+
+#[test]
 fn empty_mesh_has_no_render_bounds() {
     assert_eq!(mesh_bounds(&SectionMesh::default()), None);
 }

@@ -21,10 +21,14 @@ fn cross(a: P, b: P) -> P {
     ]
 }
 fn unit(p: P) -> P {
-    mul(
-        p,
-        1.0 / p.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6),
-    )
+    // Normalize even very small faces (e.g. a dropped flint flake).
+    // A fixed epsilon in the denominator made their normals non-unit.
+    let length = p.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if length > 0.0 && length.is_finite() {
+        mul(p, 1.0 / length)
+    } else {
+        [0.0; 3]
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -36,6 +40,12 @@ impl Paint {
     pub(super) const fn color(color: P) -> Self {
         Self {
             key: u32::MAX,
+            color,
+        }
+    }
+    pub(super) const fn emissive(color: P) -> Self {
+        Self {
+            key: u32::MAX - 1,
             color,
         }
     }

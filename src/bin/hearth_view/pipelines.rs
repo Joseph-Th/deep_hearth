@@ -1,8 +1,8 @@
 //! Bind-group layouts and render pipelines built from the baked shader set.
 
 use deep_hearth::content::{
-    SHADER_BLOOM, SHADER_POST_PROCESS, SHADER_SHADOW, SHADER_SHADOW_CUTOUT, SHADER_SKY,
-    SHADER_SURFACE, SHADER_WATER,
+    SHADER_BLOOM, SHADER_LIGHT_CULL, SHADER_POST_PROCESS, SHADER_SHADOW, SHADER_SHADOW_CUTOUT,
+    SHADER_SKY, SHADER_SURFACE, SHADER_WATER,
 };
 use deep_hearth::meshing::{SURFACE_VERTEX_OFFSETS, SURFACE_VERTEX_STRIDE};
 use deep_hearth::shader::{BakedShaderSet, ShaderId, ShaderProgramKind};
@@ -14,6 +14,8 @@ pub struct Layouts {
     pub surface_frame: wgpu::BindGroupLayout,
     pub textures: wgpu::BindGroupLayout,
     pub lights: wgpu::BindGroupLayout,
+    pub light_cull_frame: wgpu::BindGroupLayout,
+    pub light_cull_data: wgpu::BindGroupLayout,
     pub shadow_frame: wgpu::BindGroupLayout,
     pub sky_frame: wgpu::BindGroupLayout,
     pub water_frame: wgpu::BindGroupLayout,
@@ -33,6 +35,7 @@ pub struct Pipelines {
     pub water: wgpu::RenderPipeline,
     pub post: wgpu::RenderPipeline,
     pub bloom: wgpu::ComputePipeline,
+    pub light_cull: wgpu::ComputePipeline,
 }
 
 fn entry(
@@ -126,6 +129,36 @@ impl Layouts {
                     entry(0, Stage::FRAGMENT, storage()),
                     entry(1, Stage::FRAGMENT, storage()),
                     entry(2, Stage::FRAGMENT, storage()),
+                ],
+            ),
+            light_cull_frame: layout(
+                device,
+                "light cull frame",
+                &[entry(0, Stage::COMPUTE, uniform())],
+            ),
+            light_cull_data: layout(
+                device,
+                "light cull data",
+                &[
+                    entry(0, Stage::COMPUTE, storage()),
+                    entry(
+                        1,
+                        Stage::COMPUTE,
+                        wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: false },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                    ),
+                    entry(
+                        2,
+                        Stage::COMPUTE,
+                        wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: false },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                    ),
                 ],
             ),
             shadow_frame: layout(
@@ -346,25 +379,24 @@ fn pipeline_layout(
     })
 }
 
-fn bloom_pipeline(
+fn compute_pipeline(
     device: &wgpu::Device,
     shaders: &BakedShaderSet,
-    layouts: &Layouts,
+    id: ShaderId,
+    groups: &[&wgpu::BindGroupLayout],
 ) -> Result<wgpu::ComputePipeline, String> {
-    let baked = shaders
-        .get_program(SHADER_BLOOM)
-        .ok_or("missing bloom shader")?;
+    let baked = shaders.get_program(id).ok_or("missing compute shader")?;
     let ShaderProgramKind::Compute { entry_point, .. } = baked.kind() else {
-        return Err("bloom must be compute".into());
+        return Err("expected compute shader".into());
     };
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(baked.name()),
         source: wgpu::ShaderSource::Wgsl(baked.source().into()),
     });
-    let layout = pipeline_layout(device, &[&layouts.bloom_frame, &layouts.bloom_textures]);
+    let layout = pipeline_layout(device, groups);
     Ok(
         device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("bloom"),
+            label: Some(baked.name()),
             layout: Some(&layout),
             module: &module,
             entry_point: Some(entry_point.name()),
@@ -415,7 +447,18 @@ impl Pipelines {
             blend: None,
         };
         Ok(Self {
-            bloom: bloom_pipeline(device, shaders, layouts)?,
+            bloom: compute_pipeline(
+                device,
+                shaders,
+                SHADER_BLOOM,
+                &[&layouts.bloom_frame, &layouts.bloom_textures],
+            )?,
+            light_cull: compute_pipeline(
+                device,
+                shaders,
+                SHADER_LIGHT_CULL,
+                &[&layouts.light_cull_frame, &layouts.light_cull_data],
+            )?,
             surface_opaque: pipeline(
                 device,
                 surface_spec("surface opaque", Some(wgpu::Face::Back)),

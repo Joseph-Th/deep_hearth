@@ -19,25 +19,35 @@ struct LightCullFrame {
 var<workgroup> cull_lane_counts: array<u32, 64>;
 
 fn light_overlaps_tile(light: DhPointLight, tile: vec2<u32>) -> bool {
-    let center_clip = light_cull_frame.view_projection *
-        vec4<f32>(light.position_radius.xyz, 1.0);
-    if (center_clip.w <= DH_EPSILON) {
+    let vp = light_cull_frame.view_projection;
+    let center = vp * vec4<f32>(light.position_radius.xyz, 1.0);
+    let radius = light.position_radius.w;
+    // Bound the projected sphere by the intervals of its clip coordinates.
+    // A light intersecting the eye plane conservatively affects every tile;
+    // this avoids losing light when walking past or into a campfire's range.
+    let dw = radius * length(vec3<f32>(vp[0].w, vp[1].w, vp[2].w));
+    let near_w = center.w - dw;
+    let far_w = center.w + dw;
+    if (far_w <= DH_EPSILON) {
         return false;
     }
-    let edge_world = light.position_radius.xyz +
-        light_cull_frame.camera_right.xyz * light.position_radius.w;
-    let edge_clip = light_cull_frame.view_projection * vec4<f32>(edge_world, 1.0);
-    let center_ndc = center_clip.xy / center_clip.w;
-    let edge_ndc = edge_clip.xy / max(edge_clip.w, DH_EPSILON);
+    if (near_w <= DH_EPSILON) {
+        return true;
+    }
+    let d = radius * vec2<f32>(
+        length(vec3<f32>(vp[0].x, vp[1].x, vp[2].x)),
+        length(vec3<f32>(vp[0].y, vp[1].y, vp[2].y)),
+    );
+    let a = center.xy - d;
+    let b = center.xy + d;
+    let ndc_min = min(a / near_w, a / far_w);
+    let ndc_max = max(b / near_w, b / far_w);
     let viewport = vec2<f32>(light_cull_frame.viewport_tiles.xy);
-    let center_pixel = (center_ndc * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5)) * viewport;
-    let edge_pixel = (edge_ndc * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5)) * viewport;
-    let radius_pixels = max(length(edge_pixel - center_pixel), 1.0);
-    let tile_minimum = vec2<f32>(tile * DH_CULL_TILE_SIZE);
-    let tile_maximum = tile_minimum + vec2<f32>(f32(DH_CULL_TILE_SIZE));
-    let closest = clamp(center_pixel, tile_minimum, tile_maximum);
-    let distance = center_pixel - closest;
-    return dot(distance, distance) <= radius_pixels * radius_pixels;
+    let pixel_min = (vec2<f32>(ndc_min.x, -ndc_max.y) * 0.5 + 0.5) * viewport;
+    let pixel_max = (vec2<f32>(ndc_max.x, -ndc_min.y) * 0.5 + 0.5) * viewport;
+    let tile_min = vec2<f32>(tile * DH_CULL_TILE_SIZE);
+    let tile_max = tile_min + f32(DH_CULL_TILE_SIZE);
+    return all(pixel_min <= tile_max) && all(pixel_max >= tile_min);
 }
 
 @compute @workgroup_size(64, 1, 1)

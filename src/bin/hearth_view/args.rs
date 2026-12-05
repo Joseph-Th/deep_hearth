@@ -7,10 +7,11 @@ use deep_hearth::meshing::ModelGallery;
 use deep_hearth::world::HabitatKind;
 
 pub const USAGE: &str = "\
-hearth-view: render a generated Deep Hearth world
+hearth-view: render a generated or saved Deep Hearth world
 
 Usage: hearth-view [options]
 
+  --load <file>         read a validated JSON save without modifying it
   --seed <u64>          world seed (default 1)
   --habitat <name>      damp-grove | mixed-woodland | dry-scrub (default any)
   --radius <chunks>     generated chunk radius around the spawn, 1-16 (default 6)
@@ -23,7 +24,7 @@ Usage: hearth-view [options]
   --offset-z <blocks>   initial camera offset south from spawn (default 0)
   --screenshot <file>   render one frame to a PNG file and exit
   --animation-time <s> fixed visual animation time for a screenshot (default 0)
-  --gallery <name>    isolated asset review: kobolds | tools | variants | machines-1..6\n  --size <W>x<H>        screenshot size (default 1600x900)
+  --gallery <name>    isolated asset review: kobolds | tools | variants | machines-1..6 | storage-N | energy-N | materials-N | structures | utilities\n  --size <W>x<H>        screenshot size (default 1600x900)
   --benchmark-frames <N>  measure N synchronized frames before a screenshot (0-120)
 
 Window controls: click to capture the mouse, Esc to release, WASD to move, Space/C to rise
@@ -32,10 +33,11 @@ and sink, Shift to move faster, [ and ] to change the hour, T to let time run.";
 #[derive(Clone, Debug)]
 pub struct Options {
     pub seed: u64,
+    pub load: Option<PathBuf>,
     pub habitat: Option<HabitatKind>,
     pub radius: i64,
-    pub season: Season,
-    pub hour: f32,
+    pub season: Option<Season>,
+    pub hour: Option<f32>,
     pub yaw_degrees: f32,
     pub pitch_degrees: f32,
     pub rise: f32,
@@ -53,10 +55,11 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             seed: 1,
+            load: None,
             habitat: None,
             radius: 6,
-            season: Season::Summer,
-            hour: 4.0,
+            season: None,
+            hour: None,
             yaw_degrees: 35.0,
             pitch_degrees: -18.0,
             rise: 14.0,
@@ -79,6 +82,7 @@ pub enum Parsed {
 
 pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Parsed, String> {
     let mut options = Options::default();
+    let mut seed_given = false;
     while let Some(flag) = args.next() {
         if flag == "--help" || flag == "-h" {
             return Ok(Parsed::Help);
@@ -86,10 +90,16 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Parsed, String> {
         let value = args
             .next()
             .ok_or_else(|| format!("{flag} requires a value"))?;
+        seed_given |= flag == "--seed";
         apply(&mut options, &flag, &value)?;
     }
     if options.benchmark_frames > 0 && options.screenshot.is_none() {
         return Err("--benchmark-frames requires --screenshot".to_owned());
+    }
+    if options.load.is_some()
+        && (seed_given || options.habitat.is_some() || options.gallery.is_some())
+    {
+        return Err("--load cannot be combined with --seed, --habitat or --gallery".to_owned());
     }
     Ok(Parsed::Run(options))
 }
@@ -97,6 +107,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Parsed, String> {
 fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
     match flag {
         "--seed" => options.seed = number(flag, value)?,
+        "--load" => options.load = Some(PathBuf::from(value)),
         "--habitat" => {
             options.habitat = Some(match value {
                 "damp-grove" => HabitatKind::DampGrove,
@@ -111,12 +122,13 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
                 return Err("--radius must be between 1 and 16 chunks".to_owned());
             }
         }
-        "--season" => options.season = season(value)?,
+        "--season" => options.season = Some(season(value)?),
         "--hour" => {
-            options.hour = finite_number(flag, value)?;
-            if !(0.0..=24.0).contains(&options.hour) {
+            let hour = finite_number(flag, value)?;
+            if !(0.0..=24.0).contains(&hour) {
                 return Err("--hour must be between 0 and 24".to_owned());
             }
+            options.hour = Some(hour);
         }
         "--yaw" => options.yaw_degrees = finite_number(flag, value)?.rem_euclid(360.0),
         "--pitch" => options.pitch_degrees = finite_number(flag, value)?.clamp(-89.0, 89.0),
@@ -136,7 +148,9 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
                 "machines-4" => ModelGallery::Machines(3),
                 "machines-5" => ModelGallery::Machines(4),
                 "machines-6" => ModelGallery::Machines(5),
-                _ => return Err(format!("unknown gallery {value:?}")),
+                "structures" => ModelGallery::Structures,
+                "utilities" => ModelGallery::Utilities,
+                _ => paged_gallery(value)?,
             })
         }
         "--animation-time" => {
@@ -154,6 +168,23 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
         _ => return Err(format!("unknown option {flag}; see --help")),
     }
     Ok(())
+}
+
+fn paged_gallery(value: &str) -> Result<ModelGallery, String> {
+    let (name, page) = value
+        .rsplit_once('-')
+        .ok_or_else(|| format!("unknown gallery {value:?}"))?;
+    let page = page
+        .parse::<u8>()
+        .ok()
+        .and_then(|n| n.checked_sub(1))
+        .ok_or_else(|| format!("invalid gallery page {value:?}"))?;
+    match name {
+        "storage" => Ok(ModelGallery::Storage(page)),
+        "energy" => Ok(ModelGallery::Energy(page)),
+        "materials" => Ok(ModelGallery::Materials(page)),
+        _ => Err(format!("unknown gallery {value:?}")),
+    }
 }
 
 fn number<T: std::str::FromStr>(flag: &str, value: &str) -> Result<T, String> {

@@ -43,6 +43,14 @@ fn run() -> Result<(), String> {
             return Ok(());
         }
     };
+    if let (Some(source), Some(destination)) = (&options.load, &options.screenshot) {
+        if std::fs::canonicalize(source)
+            .ok()
+            .is_some_and(|source| std::fs::canonicalize(destination).ok().as_ref() == Some(&source))
+        {
+            return Err("screenshot destination is the loaded save".to_owned());
+        }
+    }
     let scene = Scene::generate(&options)?;
     let camera = initial_camera(&scene, &options);
     match &options.screenshot {
@@ -75,6 +83,12 @@ fn initial_camera(scene: &Scene, options: &Options) -> Camera {
             ModelGallery::Kobolds => (Vec3::new(0.0, 1.62, -3.4), -5.0_f32),
             ModelGallery::Machines(5) => (Vec3::new(0.0, 2.6, -3.7), -30.0_f32),
             ModelGallery::Machines(_) => (Vec3::new(0.0, 3.7, -4.1), -30.0_f32),
+            ModelGallery::Storage(_) | ModelGallery::Energy(_) => {
+                (Vec3::new(0.0, 3.0, -3.4), -28.0_f32)
+            }
+            ModelGallery::Materials(_) => (Vec3::new(0.0, 2.85, -2.85), -30.0_f32),
+            ModelGallery::Structures => (Vec3::new(0.0, 3.0, -3.4), -25.0_f32),
+            ModelGallery::Utilities => (Vec3::new(0.0, 1.8, -2.3), -26.0_f32),
             ModelGallery::Tools | ModelGallery::Variants => {
                 (Vec3::new(0.0, 2.35, -3.25), -13.0_f32)
             }

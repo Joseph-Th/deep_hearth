@@ -2,6 +2,7 @@
 
 use super::model::{Model, P, Paint};
 use super::vertex::SectionMesh;
+use super::world_objects::Projection;
 use super::{mesh_kobold, mesh_machine, mesh_tool};
 use crate::content::*;
 use crate::core::state::AppState;
@@ -18,7 +19,7 @@ const ROLES: [KoboldRole; 4] = [
     KoboldRole::TempleArchivist,
 ];
 
-fn relative(position: VoxelCoord, origin: VoxelCoord) -> P {
+pub(super) fn relative(position: VoxelCoord, origin: VoxelCoord) -> P {
     let p = [position.x(), position.y(), position.z()];
     let o = [origin.x(), origin.y(), origin.z()];
     std::array::from_fn(|i| (i128::from(p[i]) - i128::from(o[i])) as f32)
@@ -80,6 +81,14 @@ pub fn mesh_world_models(
             }
         }
     }
+    Projection {
+        registries,
+        textures,
+        state,
+        chunks,
+        origin,
+    }
+    .append(&mut models);
     for (id, p) in state.logistics().equipment_locations() {
         if !chunks.contains(&ChunkCoord::containing(p)) {
             continue;
@@ -118,6 +127,49 @@ pub fn mesh_world_models(
     models
 }
 
+/// Renderer-neutral point-light presentation, not authoritative visibility.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelLight {
+    pub position: [f32; 3],
+    pub level: u8,
+}
+
+/// Use the existing finite-energy light projection, ordered by descending
+/// current strength and then stable store identity. Galleries have one explicit
+/// sample light at the authored campfire display position.
+#[must_use]
+pub fn model_lights(
+    registries: &Registries,
+    state: &AppState,
+    chunks: &[ChunkCoord],
+    origin: VoxelCoord,
+    gallery: Option<ModelGallery>,
+) -> Vec<ModelLight> {
+    if let Some(kind) = gallery {
+        return super::object_gallery::fire_sample(registries, kind)
+            .map(|mut position| {
+                position[1] += 0.29;
+                ModelLight { position, level: 7 }
+            })
+            .into_iter()
+            .collect();
+    }
+    let mut sources = crate::energy::project_local_light_sources(registries, state);
+    sources.retain(|source| chunks.contains(&ChunkCoord::containing(source.position())));
+    sources.sort_by_key(|source| (std::cmp::Reverse(source.level()), source.store()));
+    sources
+        .into_iter()
+        .take(512)
+        .map(|source| {
+            let [x, y, z] = relative(source.position(), origin);
+            ModelLight {
+                position: [x + 0.5, y + 0.29, z + 0.5],
+                level: source.level(),
+            }
+        })
+        .collect()
+}
+
 /// Explicit asset review, never an inventory grant or actor spawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelGallery {
@@ -126,6 +178,33 @@ pub enum ModelGallery {
     Variants,
     /// Zero-based page of stationary workshop equipment.
     Machines(u8),
+    Storage(u8),
+    Energy(u8),
+    Materials(u8),
+    Structures,
+    Utilities,
+}
+
+impl ModelGallery {
+    /// Reject a gallery page outside the authored catalog.
+    #[must_use]
+    pub fn valid_page(self, registries: &Registries) -> bool {
+        use super::object_gallery::{MATERIAL_PAGE_SIZE, PAGE_SIZE};
+        match self {
+            Self::Storage(page) => {
+                usize::from(page) * PAGE_SIZE < registries.storage().definitions().count()
+            }
+            Self::Energy(page) => {
+                usize::from(page) * PAGE_SIZE < registries.energy().definitions().count()
+            }
+            Self::Materials(page) => {
+                usize::from(page) * MATERIAL_PAGE_SIZE
+                    < registries.materials().commodities().count()
+            }
+            Self::Machines(page) => page < 6,
+            _ => true,
+        }
+    }
 }
 
 /// Isolated presentation meshes on neutral display plinths. Models use the
@@ -151,6 +230,15 @@ pub fn mesh_model_gallery(
         }
         ModelGallery::Machines(page) => {
             machine_gallery(registries, textures, page, &mut stage, plinth, &mut result);
+        }
+        ModelGallery::Storage(_)
+        | ModelGallery::Energy(_)
+        | ModelGallery::Materials(_)
+        | ModelGallery::Structures
+        | ModelGallery::Utilities => {
+            result.extend(super::object_gallery::gallery(
+                registries, textures, gallery, &mut stage, plinth,
+            ));
         }
         ModelGallery::Tools | ModelGallery::Variants => {
             let ids = if gallery == ModelGallery::Tools {

@@ -1,7 +1,7 @@
 //! GPU resources and the per-frame pass sequence from the shader contract:
 //! directional shadow -> sky -> opaque/cutout surfaces -> shallow water -> tone-mapped display.
 //!
-//! Tiled point lights are bound to neutral resources while their producer is disabled.
+//! Finite energy-backed point lights use the authored compute tile culler.
 //! HDR bloom and depth-aware contact shading run after the scene passes.
 
 use glam::camera::rh::proj::directx::orthographic;
@@ -10,7 +10,7 @@ use glam::{Mat4, Vec3};
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 
 use deep_hearth::core::time::Season;
-use deep_hearth::meshing::SurfaceMesh;
+use deep_hearth::meshing::{ModelLight, SurfaceMesh};
 use deep_hearth::texture::BakedTextureArray;
 
 use crate::camera::{Camera, FAR, Frustum, NEAR};
@@ -56,17 +56,23 @@ struct FrameBuffers {
     water: wgpu::Buffer,
     post: wgpu::Buffer,
     bloom: wgpu::Buffer,
+    light_cull: wgpu::Buffer,
 }
 
 struct Groups {
     surface_frame: wgpu::BindGroup,
     textures: wgpu::BindGroup,
-    lights: wgpu::BindGroup,
+    light_cull_frame: wgpu::BindGroup,
     shadow_frame: wgpu::BindGroup,
     sky_frame: wgpu::BindGroup,
     water_frame: wgpu::BindGroup,
     post_frame: wgpu::BindGroup,
     bloom_frame: wgpu::BindGroup,
+}
+
+struct LightGrid {
+    surface: wgpu::BindGroup,
+    compute: wgpu::BindGroup,
 }
 
 pub struct FrameInput<'a> {
@@ -86,6 +92,9 @@ pub struct Renderer {
     shadow_view: wgpu::TextureView,
     linear_sampler: wgpu::Sampler,
     targets: Targets,
+    light_grid: LightGrid,
+    point_buffer: wgpu::Buffer,
+    lights: Vec<ModelLight>,
     terrain: Vec<Drawable>,
     trees: Vec<Drawable>,
     models: Vec<Drawable>,
@@ -311,12 +320,61 @@ fn uniform_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer
     })
 }
 
-fn zeroed_storage(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
-    device.create_buffer_init(&BufferInitDescriptor {
+fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
-        contents: &vec![0; usize::try_from(size).unwrap_or(0)],
-        usage: wgpu::BufferUsages::STORAGE,
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
     })
+}
+
+fn light_grid(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    points: &wgpu::Buffer,
+    size: (u32, u32),
+    enabled: bool,
+) -> LightGrid {
+    let tiles = if enabled {
+        u64::from(size.0.max(1).div_ceil(16)) * u64::from(size.1.max(1).div_ceil(16))
+    } else {
+        1
+    };
+    let counts = storage_buffer(device, "tile counts", tiles * 4);
+    let indices = storage_buffer(device, "tile indices", tiles * 32 * 4);
+    let resources = [
+        points.as_entire_binding(),
+        counts.as_entire_binding(),
+        indices.as_entire_binding(),
+    ];
+    LightGrid {
+        surface: group(device, &layouts.lights, &resources),
+        compute: group(device, &layouts.light_cull_data, &resources),
+    }
+}
+
+fn point_bytes(lights: &[ModelLight], time: f32) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(lights.len() * 32);
+    for light in lights {
+        let level = f32::from(light.level);
+        let phase = light.position[0] * 0.83 + light.position[2] * 1.7;
+        let flicker =
+            0.95 + 0.035 * (time * 13.0 + phase).sin() + 0.015 * (time * 29.0 - phase).sin();
+        let intensity = level * 0.95 * flicker;
+        bytes.extend(
+            Uniform::default()
+                .vec4([
+                    light.position[0],
+                    light.position[1],
+                    light.position[2],
+                    level.max(1.0),
+                ])
+                .vec4([1.0, 0.40, 0.095, intensity])
+                .0,
+        );
+    }
+    bytes
 }
 
 fn group(
@@ -415,6 +473,7 @@ impl Renderer {
             water: uniform_buffer(&device, "water frame", 288),
             post: uniform_buffer(&device, "post frame", 160),
             bloom: uniform_buffer(&device, "bloom frame", 48),
+            light_cull: uniform_buffer(&device, "light cull frame", 112),
         };
         let shadow_view = texture_2d(
             &device,
@@ -444,10 +503,9 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..wgpu::SamplerDescriptor::default()
         });
-        let point_lights = zeroed_storage(&device, "point lights", 32);
-        // The surface shader returns before indexing tiles when light_grid.z is zero.
-        let tile_counts = zeroed_storage(&device, "disabled tile light counts", 4);
-        let tile_indices = zeroed_storage(&device, "disabled tile light indices", 4);
+        let lights = scene.lights.clone();
+        let point_buffer = storage_buffer(&device, "point lights", lights.len().max(1) as u64 * 32);
+        let light_grid = light_grid(&device, &layouts, &point_buffer, size, !lights.is_empty());
         let groups = Groups {
             surface_frame: group(
                 &device,
@@ -459,14 +517,10 @@ impl Renderer {
                 ],
             ),
             textures: indexed_texture_group(&device, &queue, &layouts.textures, &scene.textures),
-            lights: group(
+            light_cull_frame: group(
                 &device,
-                &layouts.lights,
-                &[
-                    point_lights.as_entire_binding(),
-                    tile_counts.as_entire_binding(),
-                    tile_indices.as_entire_binding(),
-                ],
+                &layouts.light_cull_frame,
+                &[buffers.light_cull.as_entire_binding()],
             ),
             shadow_frame: group(
                 &device,
@@ -508,6 +562,9 @@ impl Renderer {
             shadow_view,
             linear_sampler,
             targets,
+            light_grid,
+            point_buffer,
+            lights,
             terrain,
             trees,
             models,
@@ -610,6 +667,13 @@ impl Renderer {
         if size != (self.targets.width, self.targets.height) && size.0 > 0 && size.1 > 0 {
             self.targets =
                 Self::create_targets(&self.device, &self.layouts, &self.linear_sampler, size);
+            self.light_grid = light_grid(
+                &self.device,
+                &self.layouts,
+                &self.point_buffer,
+                size,
+                !self.lights.is_empty(),
+            );
         }
     }
 
@@ -630,10 +694,30 @@ impl Renderer {
             .vec4(extend(daylight.horizon, 0.0055))
             .vec4([-12.0, 0.035, FAR, 0.0])
             .vec4([width, height, 1.0 / width, 1.0 / height])
-            .uvec4([tiles_x, self.targets.height.div_ceil(16), 0, 0])
+            .uvec4([tiles_x, self.targets.height.div_ceil(16), self.lights.len() as u32, 0])
             .vec4(self.terrain_origin);
         self.queue
             .write_buffer(&self.buffers.surface, 0, &surface.0);
+        if !self.lights.is_empty() {
+            self.queue.write_buffer(
+                &self.point_buffer,
+                0,
+                &point_bytes(&self.lights, input.time_seconds),
+            );
+            let (_, right) = input.camera.ground_axes();
+            let cull = Uniform::default()
+                .matrix(view_projection)
+                .vec4(extend(right, 0.0))
+                .uvec4([
+                    self.targets.width,
+                    self.targets.height,
+                    tiles_x,
+                    self.targets.height.div_ceil(16),
+                ])
+                .uvec4([self.lights.len() as u32, 0, 0, 0]);
+            self.queue
+                .write_buffer(&self.buffers.light_cull, 0, &cull.0);
+        }
         self.queue.write_buffer(
             &self.buffers.shadow,
             0,
@@ -722,12 +806,31 @@ impl Renderer {
             self.clear_shadow(&mut encoder);
         }
         self.sky_pass(&mut encoder);
+        self.cull_lights(&mut encoder);
         let frustum = Frustum::new(view_projection);
         self.surface_pass(&mut encoder, &frustum);
         self.water_pass(&mut encoder, &frustum, input.camera.position);
         self.bloom_pass(&mut encoder);
         self.post_pass(&mut encoder, display);
         self.queue.submit(Some(encoder.finish()));
+    }
+
+    fn cull_lights(&self, encoder: &mut wgpu::CommandEncoder) {
+        if self.lights.is_empty() {
+            return;
+        }
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("light cull"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&self.pipelines.light_cull);
+        pass.set_bind_group(0, &self.groups.light_cull_frame, &[]);
+        pass.set_bind_group(1, &self.light_grid.compute, &[]);
+        pass.dispatch_workgroups(
+            self.targets.width.div_ceil(16),
+            self.targets.height.div_ceil(16),
+            1,
+        );
     }
 
     fn visible<'a>(&'a self, frustum: &'a Frustum) -> impl Iterator<Item = &'a Drawable> {
@@ -817,7 +920,7 @@ impl Renderer {
         });
         pass.set_bind_group(0, &self.groups.surface_frame, &[]);
         pass.set_bind_group(1, &self.groups.textures, &[]);
-        pass.set_bind_group(2, &self.groups.lights, &[]);
+        pass.set_bind_group(2, &self.light_grid.surface, &[]);
         pass.set_pipeline(&self.pipelines.surface_opaque);
         for drawable in self.visible(frustum) {
             draw(&mut pass, drawable.opaque.as_ref());

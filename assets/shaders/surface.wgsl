@@ -284,7 +284,8 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
     let footprint = max(length(dpdx(input.world_position)), length(dpdy(input.world_position)));
     var pigment: vec4<f32>;
     let shading_normal = normal;
-    if (input.texture_key == 0xffffffffu) {
+    let emissive = input.texture_key == 0xfffffffeu;
+    if (input.texture_key == 0xffffffffu || emissive) {
         pigment = vec4<f32>(1.0);
     } else if (input.secondary_texture_key != input.texture_key) {
         let terrain = terrain_pigment(input.world_position + surface_frame.terrain_origin.xyz,
@@ -331,6 +332,12 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
         (0.055 + backlight * 0.14) * mix(0.18, 1.0, shadow) * vec3<f32>(0.78, 1.0, 0.48),
         leaf);
     var color = base.rgb * (sky_ambient + sun_radiance + block_radiance + local_radiance + transmission);
+    // The reserved opaque emission material glows independently of daylight.
+    if (emissive) {
+        let phase = dot(input.world_position + surface_frame.terrain_origin.xyz, vec3<f32>(2.3, 5.1, 1.7));
+        let flicker = 0.92 + 0.08 * sin(surface_frame.camera_position_time.w * 11.0 + phase);
+        color += base.rgb * 2.6 * flicker;
+    }
     let fog = dh_height_fog_amount(
         input.world_position,
         surface_frame.camera_position_time.xyz,

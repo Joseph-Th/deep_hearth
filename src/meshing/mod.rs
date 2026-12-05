@@ -7,8 +7,10 @@
 //! greedily. Trees use tapered branches and rotated leaf sprays. Every surface carries ambient
 //! occlusion plus a bounded presentation skylight sample.
 
+mod commodities;
 mod forage;
 mod ground;
+mod infrastructure;
 mod kobold;
 mod machine_parts;
 mod machinery;
@@ -16,6 +18,7 @@ mod model;
 mod model_scene;
 #[cfg(test)]
 mod model_tests;
+mod object_gallery;
 mod quad;
 mod section;
 mod terrain;
@@ -24,6 +27,7 @@ mod trees;
 mod vertex;
 mod volume;
 mod water;
+mod world_objects;
 
 use crate::core::state::AppState;
 use crate::core::time::SimulationTick;
@@ -34,7 +38,9 @@ use crate::world::{BlockStateId, ChunkCoord, WorldRegistry, WorldState};
 
 pub use kobold::mesh_kobold;
 pub use machinery::mesh_machine;
-pub use model_scene::{ModelGallery, mesh_model_gallery, mesh_world_models};
+pub use model_scene::{
+    ModelGallery, ModelLight, mesh_model_gallery, mesh_world_models, model_lights,
+};
 pub use tools::mesh_tool;
 pub use vertex::{
     SURFACE_VERTEX_OFFSETS, SURFACE_VERTEX_STRIDE, SectionMesh, SurfaceMesh, SurfaceVertex,
