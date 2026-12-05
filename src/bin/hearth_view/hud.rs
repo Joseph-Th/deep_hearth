@@ -1,6 +1,8 @@
 //! Small adapter-owned first-person HUD. It displays canonical actor projections, not inventory copies.
 
+use crate::camera::Camera;
 use crate::crafting::{self, Menu};
+use crate::feedback::{self, Target, Work};
 use crate::icons::{Icon, SIDE, Thumbnail};
 use crate::live::{Live, inventory_rows, selection_available, selection_name};
 use crate::scene::Scene;
@@ -47,11 +49,18 @@ pub struct Hud {
     inventory: Option<(Menu, usize, Vec<Entry>)>,
     message: String,
     paused: bool,
-    busy: bool,
+    target: Option<Target>,
+    highlight: Option<deep_hearth::meshing::SurfaceMesh>,
+    work: Option<Work>,
+    completion: Option<String>,
 }
 
 impl Hud {
-    pub fn project(scene: &Scene, live: &Live, captured: bool) -> Self {
+    pub fn highlight(&self) -> Option<&deep_hearth::meshing::SurfaceMesh> {
+        self.highlight.as_ref()
+    }
+
+    pub fn project(scene: &Scene, camera: &Camera, live: &Live, captured: bool) -> Self {
         let reserves = deep_hearth::survival::assess_survival(&scene.registries, &scene.state)
             .map_or([0; 3], |s| {
                 let (food, water) = s.reserve_percentages(&scene.registries);
@@ -104,6 +113,12 @@ impl Hud {
                 )
             })
             .collect();
+        let target = if live.menu_open() {
+            None
+        } else {
+            feedback::target(scene, camera)
+        };
+        let highlight = target.as_ref().and_then(|t| feedback::highlight(scene, t));
         Self {
             slots,
             active: scene.state.logistics().active_quick_access_slot().index(),
@@ -112,7 +127,10 @@ impl Hud {
             inventory,
             message: live.notice.clone(),
             paused: !captured,
-            busy: scene.state.player_work().active().is_some(),
+            target,
+            highlight,
+            work: feedback::work(scene),
+            completion: live.completion(scene).map(str::to_owned),
         }
     }
 }
@@ -449,6 +467,89 @@ impl Canvas {
             70,
         );
     }
+    fn interaction(&mut self, hud: &Hud) {
+        let x = self.width * 0.5;
+        let y = self.height * 0.5;
+        let tint = if hud.target.as_ref().is_some_and(|t| t.ambiguous) {
+            [0.94, 0.48, 0.22, 1.0]
+        } else if hud.target.is_some() || hud.work.is_some() {
+            GOLD
+        } else {
+            INK
+        };
+        // Hollow brackets preserve the aim point and signal an actual resolved target.
+        for side in [-1.0, 1.0] {
+            let px = x + side * 9.0;
+            let py = y + side * 9.0;
+            self.rect(px - 3.5, y - 1.5, 7.0, 3.0, [0.02, 0.025, 0.02, 0.9]);
+            self.rect(x - 1.5, py - 3.5, 3.0, 7.0, [0.02, 0.025, 0.02, 0.9]);
+            self.rect(px - 2.5, y - 0.5, 5.0, 1.0, tint);
+            self.rect(x - 0.5, py - 2.5, 1.0, 5.0, tint);
+        }
+        if let Some(target) = &hud.target {
+            let count = target.label.chars().count().min(40);
+            let w = count as f32 * 9.6 + 20.0;
+            self.panel(x - w * 0.5, y + 20.0, w, 24.0);
+            self.text(
+                x - w * 0.5 + 10.0,
+                y + 26.0,
+                1.6,
+                &target.label,
+                tint,
+                count,
+            );
+        }
+        if let Some(work) = &hud.work {
+            let w = 236.0;
+            let top = y + 51.0;
+            self.panel(x - w * 0.5, top, w, 42.0);
+            let text = format!(
+                "{} {}%",
+                if work.suspended {
+                    "Paused work"
+                } else {
+                    work.label
+                },
+                (work.fraction * 100.0).floor() as u32
+            );
+            self.text(
+                x - w * 0.5 + 10.0,
+                top + 7.0,
+                1.5,
+                &text,
+                if work.suspended { MUTED } else { GOLD },
+                25,
+            );
+            self.rect(
+                x - w * 0.5 + 10.0,
+                top + 25.0,
+                w - 20.0,
+                7.0,
+                [0.15, 0.18, 0.15, 1.0],
+            );
+            self.rect(
+                x - w * 0.5 + 10.0,
+                top + 25.0,
+                (w - 20.0) * work.fraction,
+                7.0,
+                if work.suspended { MUTED } else { GOLD },
+            );
+        }
+        if let Some(label) = &hud.completion {
+            let n = label.chars().count().min(48);
+            let w = n as f32 * 9.0 + 26.0;
+            self.panel(x - w * 0.5, y - 94.0, w, 26.0);
+            self.rect(x - w * 0.5, y - 94.0, 3.0, 26.0, [0.42, 0.72, 0.36, 1.0]);
+            self.text(
+                x - w * 0.5 + 12.0,
+                y - 87.0,
+                1.5,
+                label,
+                [0.72, 0.90, 0.58, 1.0],
+                n,
+            );
+        }
+    }
     fn paint(mut self, hud: &Hud) -> Vec<u8> {
         self.status(hud);
         self.hotbar(hud);
@@ -457,15 +558,10 @@ impl Canvas {
         if let Some((menu, selected, rows)) = &hud.inventory {
             self.inventory(*menu, *selected, rows, hud.active, &hud.message);
         } else {
-            self.rect(x - 7.0, y - 1.0, 14.0, 2.0, [0.05, 0.06, 0.04, 0.85]);
-            self.rect(x - 1.0, y - 7.0, 2.0, 14.0, [0.05, 0.06, 0.04, 0.85]);
-            self.rect(x - 6.0, y - 0.5, 12.0, 1.0, INK);
-            self.rect(x - 0.5, y - 6.0, 1.0, 12.0, INK);
+            self.interaction(hud);
             if hud.paused {
                 self.panel(x - 169.0, y - 59.0, 338.0, 36.0);
                 self.text(x - 153.0, y - 49.0, 2.2, "CLICK TO RESUME PLAY", INK, 23);
-            } else if hud.busy {
-                self.text(x - 53.0, y + 24.0, 1.7, "WORKING", GOLD, 8);
             }
         }
         if hud.inventory.is_none() && !hud.message.is_empty() {

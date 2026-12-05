@@ -64,6 +64,15 @@ for headless captures. Health, food, hydration, carrying load and slots show liv
 Inventory, gathering, assembly and quick-access entries use cached, depth-tested thumbnails of
 existing world models and indexed material pigments. The selected entry has a larger preview;
 manual recipes show their authored input and output material models without implying work completion.
+The center reticle identifies pointed tree, structural and terrain break targets using the
+canonical selection queries, with an amber ambiguity indicator. Selected terrain faces show
+eight depth-tested corner strips following the existing terrain triangles, including curved
+natural patches and individual cells within merged faces. The highlight uses bounded reusable
+GPU buffers and never creates a shadow caster or simulated object. Target identification does
+not authorize work. Active player labor displays a labeled progress bar from its owner
+schedule, including retained active time for suspended production. Committed local work
+and pickup receipts display brief completion notices; merely starting or releasing work
+does not imply completion.
 
 The graphical adapter does not yet expose all text-play operations, including precise
 container transfers, full recipe discovery, all combat actions and industrial controls.

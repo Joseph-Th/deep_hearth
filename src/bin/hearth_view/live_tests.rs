@@ -119,7 +119,27 @@ fn graphical_menus_gather_craft_assemble_and_bind_real_opening_materials() {
     walk_cell(&mut scene, 1_000_000, 0);
     walk_cell(&mut scene, 0, 1_000_000);
     choose(&mut live, &mut scene, KeyCode::KeyH, "timber log");
-    finish_work(&mut scene);
+    let start = crate::feedback::work(&scene).unwrap();
+    assert_eq!(start.label, "Gathering");
+    assert_eq!(start.fraction, 0.0);
+    step(&mut scene, 0, 0);
+    let next = crate::feedback::work(&scene).unwrap();
+    assert!(next.fraction > start.fraction && next.fraction < 1.0);
+    let mut receipt = None;
+    for _ in 0..12_000 {
+        let outcome = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut scene.state,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+        if scene.state.player_work().active().is_none() {
+            receipt = crate::feedback::completion(&outcome);
+            break;
+        }
+    }
+    assert!(receipt.unwrap().starts_with("Gathered "));
+    assert!(crate::feedback::work(&scene).is_none());
     choose(&mut live, &mut scene, KeyCode::KeyF, "handle");
     finish_work(&mut scene);
 

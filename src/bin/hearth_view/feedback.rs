@@ -1,0 +1,212 @@
+//! Read-only action feedback from canonical target and work owners.
+use crate::{camera::Camera, scene::Scene};
+use deep_hearth::core::time::{ControlTick, SimulationTick};
+use deep_hearth::labor::PlayerWork;
+use deep_hearth::simulation::{
+    project_pointed_structural_break_target, project_pointed_tree_break_target,
+};
+
+pub struct Target {
+    pub label: String,
+    pub ambiguous: bool,
+    pub block: Option<deep_hearth::world::PlayerBlockTarget>,
+}
+
+pub fn target(scene: &Scene, camera: &Camera) -> Option<Target> {
+    let aim = crate::live::direction(camera).ok()?;
+    let (reg, state) = (&scene.registries, &scene.state);
+    if let Some(root) = project_pointed_tree_break_target(reg, state, aim) {
+        let tree = state.world().tree_at(root)?;
+        return Some(Target {
+            label: format!("{:?} tree", tree.species()),
+            ambiguous: false,
+            block: None,
+        });
+    }
+    match project_pointed_structural_break_target(reg, state, aim) {
+        Ok(Some(_)) => {
+            return Some(Target {
+                label: "Structural member".to_owned(),
+                ambiguous: false,
+                block: None,
+            });
+        }
+        Err(count) => {
+            return Some(Target {
+                label: format!("{count} overlapping members"),
+                ambiguous: true,
+                block: None,
+            });
+        }
+        Ok(None) => {}
+    }
+    let hit = deep_hearth::world::raycast_player_block(reg, state, aim).ok()??;
+    let block = reg.world().block_for_state(hit.state())?;
+    Some(Target {
+        label: block.name().to_owned(),
+        ambiguous: false,
+        block: Some(hit),
+    })
+}
+
+pub fn highlight(scene: &Scene, target: &Target) -> Option<deep_hearth::meshing::SurfaceMesh> {
+    let hit = target.block?;
+    let p = hit.voxel();
+    let cell = [
+        (i128::from(p.x()) - i128::from(scene.origin.x())) as f32,
+        (i128::from(p.y()) - i128::from(scene.origin.y())) as f32,
+        (i128::from(p.z()) - i128::from(scene.origin.z())) as f32,
+    ];
+    scene
+        .terrain
+        .iter()
+        .filter(|section| {
+            (0..3).all(|axis| {
+                section.min[axis] <= cell[axis] + 1.5 && section.max[axis] >= cell[axis] - 0.5
+            })
+        })
+        .find_map(|section| {
+            let mesh = deep_hearth::meshing::mesh_target_highlight(
+                section.mesh.opaque(),
+                hit,
+                scene.origin,
+            );
+            (!mesh.is_empty()).then_some(mesh)
+        })
+}
+
+pub struct Work {
+    pub label: &'static str,
+    pub fraction: f32,
+    pub suspended: bool,
+}
+
+fn fraction(now: u64, start: u64, end: u64) -> f32 {
+    let duration = end.saturating_sub(start);
+    if duration == 0 {
+        return 0.0;
+    }
+    (now.saturating_sub(start).min(duration) as f64 / duration as f64) as f32
+}
+
+fn slow(
+    now: ControlTick,
+    label: &'static str,
+    start: SimulationTick,
+    end: SimulationTick,
+) -> Option<Work> {
+    Some(Work {
+        label,
+        fraction: fraction(
+            now.value(),
+            ControlTick::from_simulation_tick(start)?.value(),
+            ControlTick::from_simulation_tick(end)?.value(),
+        ),
+        suspended: false,
+    })
+}
+
+pub fn work(scene: &Scene) -> Option<Work> {
+    let state = &scene.state;
+    let now = state.control_tick();
+    macro_rules! timed {
+        ($label:literal, $w:expr) => {
+            slow(now, $label, $w.started_at(), $w.completes_at())
+        };
+    }
+    match state.player_work().active()? {
+        PlayerWork::BlockExcavation { work } => Some(Work {
+            label: "Excavating",
+            fraction: fraction(
+                now.value(),
+                work.started_at().value(),
+                work.completes_at().value(),
+            ),
+            suspended: false,
+        }),
+        PlayerWork::TreeFelling { work } => timed!("Felling tree", work),
+        PlayerWork::SurfaceGathering { work } => timed!("Gathering", work),
+        PlayerWork::ManualPower { work } => timed!("Generating power", work),
+        PlayerWork::Prospecting { work } => timed!("Prospecting", work),
+        PlayerWork::Eating { work } => timed!("Eating", work),
+        PlayerWork::Drinking { work } => timed!("Drinking", work),
+        PlayerWork::EquipmentMaintenance { work } => timed!("Maintaining equipment", work),
+        PlayerWork::StorageEnclosureDismantling { work } => timed!("Dismantling storage", work),
+        PlayerWork::StructuralConstruction { work } => timed!("Building", work),
+        PlayerWork::StructuralDismantling { work } => timed!("Dismantling structure", work),
+        PlayerWork::Mining { job } => {
+            let job = state.mining().get_job(job)?;
+            timed!("Mining", job)
+        }
+        PlayerWork::ManualProduction { job } => {
+            let job = state.production().get_job(job)?;
+            let total = ControlTick::from_simulation_tick(SimulationTick::new(
+                job.active_duration().value(),
+            ))?
+            .value();
+            let remaining = if let Some(s) = job.suspension() {
+                ControlTick::from_simulation_tick(SimulationTick::new(
+                    s.remaining_active_time().value(),
+                ))?
+                .value()
+            } else {
+                ControlTick::from_simulation_tick(job.completes_at())?
+                    .value()
+                    .saturating_sub(now.value())
+            };
+            Some(Work {
+                label: "Crafting",
+                fraction: fraction(total.saturating_sub(remaining), 0, total),
+                suspended: job.is_suspended(),
+            })
+        }
+    }
+}
+
+/// Only committed local receipts produce success feedback. Releasing work
+/// alone may mean cancellation; remote production is not player completion.
+pub fn completion(outcome: &deep_hearth::simulation::ControlTickOutcome) -> Option<String> {
+    use deep_hearth::core::quantity::Mass;
+    let mass = |label: &str, mass: Mass| {
+        format!("{label} {:.2} KG", mass.milligrams() as f64 / 1_000_000.0)
+    };
+    if let Some(cut) = outcome.block_excavation() {
+        return Some(mass("Excavated", cut.excavated_mass()));
+    }
+    if let Some(slow) = outcome.simulation() {
+        if let Some(cut) = slow.block_excavation() {
+            return Some(mass("Excavated", cut.excavated_mass()));
+        }
+        if let Some(tree) = slow.tree_felling() {
+            return Some(mass("Felled tree", tree.wood()));
+        }
+        if let Some(gather) = slow.surface_gathering() {
+            return Some(mass("Gathered", gather.gathered_mass()));
+        }
+        if slow.mining_output().is_some() {
+            return Some("Mining complete".to_owned());
+        }
+        if slow.manual_power().is_some() {
+            return Some("Power generated".to_owned());
+        }
+        if slow.equipment_maintenance().is_some() {
+            return Some("Maintenance complete".to_owned());
+        }
+        if slow.structural_dismantling().is_some() || slow.storage_enclosure_dismantling().is_some()
+        {
+            return Some("Materials recovered".to_owned());
+        }
+        if let Some(PlayerWork::ManualProduction { job }) = slow.released_player_work()
+            && slow.production_completions().iter().any(|r| r.job() == job)
+        {
+            return Some("Crafting complete".to_owned());
+        }
+    }
+    outcome
+        .surface_drop_pickup()
+        .map(|pickup| mass("Picked up", pickup.picked_mass()))
+}
+
+#[cfg(test)]
+#[path = "feedback_tests.rs"]
+mod tests;

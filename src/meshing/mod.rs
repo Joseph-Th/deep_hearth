@@ -23,6 +23,7 @@ mod motion;
 mod object_gallery;
 mod quad;
 mod section;
+mod target_highlight;
 mod terrain;
 mod tools;
 mod trees;
@@ -46,6 +47,7 @@ pub use machinery::mesh_machine;
 pub use model_scene::{
     ModelGallery, ModelLight, mesh_model_gallery, mesh_world_models, model_lights,
 };
+pub use target_highlight::mesh_target_highlight;
 pub use tools::mesh_tool;
 pub use vertex::{
     SURFACE_VERTEX_OFFSETS, SURFACE_VERTEX_STRIDE, SectionMesh, SurfaceMesh, SurfaceVertex,

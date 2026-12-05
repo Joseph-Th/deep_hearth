@@ -10,7 +10,7 @@ use glam::{Mat4, Vec3};
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 
 use deep_hearth::core::time::Season;
-use deep_hearth::meshing::{ModelLight, SurfaceMesh};
+use deep_hearth::meshing::{ModelLight, SURFACE_VERTEX_STRIDE, SurfaceMesh};
 use deep_hearth::texture::BakedTextureArray;
 
 use crate::camera::{Camera, FAR, Frustum, NEAR};
@@ -31,6 +31,47 @@ struct GpuMesh {
     index: wgpu::Buffer,
     count: u32,
     motion: Option<SurfaceMesh>,
+}
+
+struct HighlightBuffers {
+    vertex: wgpu::Buffer,
+    index: wgpu::Buffer,
+}
+
+impl HighlightBuffers {
+    fn new(device: &wgpu::Device) -> Self {
+        let buffer = |label, size, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        Self {
+            vertex: buffer(
+                "target highlight vertices",
+                32 * SURFACE_VERTEX_STRIDE as u64,
+                wgpu::BufferUsages::VERTEX,
+            ),
+            index: buffer(
+                "target highlight indices",
+                48 * 4,
+                wgpu::BufferUsages::INDEX,
+            ),
+        }
+    }
+
+    fn draw(&self, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, mesh: &SurfaceMesh) {
+        if mesh.is_empty() || mesh.vertices().len() > 32 || mesh.indices().len() > 48 {
+            return;
+        }
+        queue.write_buffer(&self.vertex, 0, &mesh.vertex_bytes());
+        queue.write_buffer(&self.index, 0, &mesh.index_bytes());
+        pass.set_vertex_buffer(0, self.vertex.slice(..));
+        pass.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..mesh.indices().len() as u32, 0, 0..1);
+    }
 }
 
 struct Drawable {
@@ -104,6 +145,7 @@ pub struct Renderer {
     smoke: Option<SmokeRenderer>,
     hud: Option<HudRenderer>,
     viewmodel: Option<ViewModelRenderer>,
+    highlight: Option<HighlightBuffers>,
     terrain: Vec<Drawable>,
     trees: Vec<Drawable>,
     models: Vec<Drawable>,
@@ -571,6 +613,7 @@ impl Renderer {
             .live
             .then(|| HudRenderer::new(&device, display_format));
         let viewmodel = scene.live.then(|| ViewModelRenderer::new(&device, size));
+        let highlight = scene.live.then(|| HighlightBuffers::new(&device));
         let terrain = drawables(&device, &scene.terrain);
         let trees = drawables(&device, &scene.trees);
         let models = drawables(&device, &scene.models);
@@ -590,6 +633,7 @@ impl Renderer {
             smoke,
             hud,
             viewmodel,
+            highlight,
             terrain,
             trees,
             models,
@@ -860,7 +904,7 @@ impl Renderer {
         self.sky_pass(&mut encoder);
         self.cull_lights(&mut encoder);
         let frustum = Frustum::new(view_projection);
-        self.surface_pass(&mut encoder, &frustum);
+        self.surface_pass(&mut encoder, &frustum, input.hud.and_then(Hud::highlight));
         self.water_pass(&mut encoder, &frustum, input.camera.position);
         if let Some(smoke) = &self.smoke {
             smoke.render(
@@ -1004,7 +1048,12 @@ impl Renderer {
         pass.draw(0..3, 0..1);
     }
 
-    fn surface_pass(&self, encoder: &mut wgpu::CommandEncoder, frustum: &Frustum) {
+    fn surface_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frustum: &Frustum,
+        highlight: Option<&SurfaceMesh>,
+    ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("surfaces"),
             color_attachments: &[Some(color_attachment(
@@ -1033,6 +1082,9 @@ impl Renderer {
         pass.set_pipeline(&self.pipelines.surface_cutout);
         for drawable in self.visible(frustum) {
             draw(&mut pass, drawable.cutout.as_ref());
+        }
+        if let (Some(buffers), Some(mesh)) = (&self.highlight, highlight) {
+            buffers.draw(&self.queue, &mut pass, mesh);
         }
     }
 

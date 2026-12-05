@@ -249,7 +249,7 @@ impl App {
         let hud = self
             .live
             .as_ref()
-            .map(|live| Hud::project(&self.scene, live, self.mouse_captured));
+            .map(|live| Hud::project(&self.scene, &self.camera, live, self.mouse_captured));
         let daylight = Daylight::at(if self.scene.live {
             self.scene.day_fraction()
         } else {

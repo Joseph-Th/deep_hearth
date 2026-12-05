@@ -11,6 +11,7 @@ mod camera;
 mod capture;
 mod crafting;
 mod daylight;
+mod feedback;
 mod hud;
 mod icons;
 mod live;
@@ -78,7 +79,7 @@ fn run() -> Result<(), String> {
             let daylight = Daylight::at(scene.day_fraction());
             let hud = live
                 .as_ref()
-                .map(|live| hud::Hud::project(&scene, live, false));
+                .map(|live| hud::Hud::project(&scene, &camera, live, false));
             let input = FrameInput {
                 camera: &camera,
                 daylight: &daylight,

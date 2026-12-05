@@ -33,6 +33,7 @@ pub struct Live {
     cursor: usize,
     refresh: bool,
     pub notice: String,
+    completed: Option<(u64, String)>,
 }
 
 #[derive(Clone)]
@@ -133,7 +134,7 @@ fn slot_for_key(key: KeyCode) -> Option<PlayerQuickAccessSlot> {
     PlayerQuickAccessSlot::new(index)
 }
 
-fn direction(camera: &Camera) -> Result<ViewDirection, String> {
+pub(crate) fn direction(camera: &Camera) -> Result<ViewDirection, String> {
     let [x, y, z] = camera
         .forward()
         .normalize()
@@ -176,6 +177,10 @@ impl Live {
     }
     pub fn menu(&self) -> Option<Menu> {
         self.menu
+    }
+    pub fn completion(&self, scene: &Scene) -> Option<&str> {
+        let (at, label) = self.completed.as_ref()?;
+        (scene.state.control_tick().value().saturating_sub(*at) < 40).then_some(label.as_str())
     }
     pub fn animation_fraction(&self) -> f32 {
         (self.accumulator / CONTROL_SECONDS).clamp(0.0, 1.0) as f32
@@ -382,6 +387,9 @@ impl Live {
             surface_changed |= outcome.block_excavation().is_some()
                 || outcome.surface_drop_pickup().is_some()
                 || outcome.active_selection_drop().is_some();
+            if let Some(label) = crate::feedback::completion(&outcome) {
+                self.completed = Some((outcome.control_tick().value(), label));
+            }
             if let Some(action) = outcome.primary_action() {
                 self.notice = format!("{action:?}");
             }
