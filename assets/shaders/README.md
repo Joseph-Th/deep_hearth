@@ -89,7 +89,9 @@ Menus hide the hand and pause stepping. Resident locomotion animation and precip
 The opaque model pass includes the two opening kobold residents and generated temple castes
 at their current owner-resolved positions, plus stationary equipment at
 its logistics position. Authored faceted silhouettes distinguish scout, watchman, armored
-warden and massive robed archivist. Eighteen handheld equipment definitions have 3D meshes
+warden and massive robed archivist. Inner ear membranes, cheek scales, bone fangs, stitched
+belts and role-specific pouch, collar, rivet and robe trim details reinforce their appearance.
+Eighteen handheld equipment definitions have 3D meshes
 using their registered object material slots, including stone, copper-reinforced and iron
 picks, hammers, adzes, shovel, knife, saw, chisel, club, spear and hand cranks. Stationary
 tools lie flat at their nominal cell floor. The remaining 44 built-in equipment definitions
