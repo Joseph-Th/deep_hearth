@@ -7,7 +7,10 @@ use deep_hearth::surface::{
     PlayerSurfaceGatheringOption, SurfaceGatheringError,
     assess_player_surface_gathering_option_admission, available_player_world_drops,
 };
-use deep_hearth::survival::{LocalDrinkSource, available_local_drink_sources};
+use deep_hearth::survival::{
+    LocalDrinkSource, available_local_drink_sources, preview_drink_store_portion,
+    preview_eat_stack_portion,
+};
 use deep_hearth::world::assess_player_local_natural_spring;
 use deep_hearth::{AppState, Registries};
 
@@ -42,9 +45,14 @@ pub fn food_options(registries: &Registries, state: &AppState) -> Result<String,
             deep_hearth::survival::assess_food_stack_freshness(registries, state, stack)
                 .map(freshness_label)
                 .unwrap_or_else(|_| "freshness unavailable".to_owned());
+        let portion = match preview_eat_stack_portion(registries, state, stack) {
+            Ok(Some(mass)) => format!("eat {} g", grams(mass)),
+            Ok(None) => "food and this dietary reserve satisfied".to_owned(),
+            Err(error) => format!("unavailable: {}", errors::work_start_error(error)),
+        };
         let _ = writeln!(
             output,
-            "  {}. {} | {} g | {:?} | {} C | {freshness}",
+            "  {}. {} | {} g | {:?} | {} C | {freshness} | preview: {portion}",
             index,
             name(registries, stack.commodity()),
             grams(stack.mass()),
@@ -62,13 +70,14 @@ pub fn food_options(registries: &Registries, state: &AppState) -> Result<String,
 /// Choosing one still revalidates the actual finite source on the input tick.
 pub fn drink_options(registries: &Registries, state: &AppState) -> String {
     let sources = available_local_drink_sources(registries, state).collect::<Vec<_>>();
-    let mut output = drink_sources_report(state, &sources)
+    let mut output = drink_sources_report(registries, state, &sources)
         .unwrap_or_else(|| "No drinkable source at your current location.\n".to_owned());
     output.push_str(&natural_spring_report(registries, state));
     output
 }
 
 pub(super) fn drink_sources_report(
+    registries: &Registries,
     state: &AppState,
     sources: &[LocalDrinkSource],
 ) -> Option<String> {
@@ -78,9 +87,14 @@ pub(super) fn drink_sources_report(
     let mut output = String::from("Drink here (drink N):\n");
     for (index, source) in sources.iter().enumerate() {
         let celsius = celsius(source.temperature());
+        let portion = match preview_drink_store_portion(registries, state, source.store()) {
+            Ok(Some(volume)) => format!("drink {} mL", milliliters(volume)),
+            Ok(None) => "hydration satisfied".to_owned(),
+            Err(error) => format!("unavailable: {}", errors::work_start_error(error)),
+        };
         let _ = writeln!(
             output,
-            "  {}. {} mL available | {} C{}",
+            "  {}. {} mL available | {} C{} | preview: {portion}",
             index + 1,
             milliliters(source.available_volume()),
             celsius,

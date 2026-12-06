@@ -14,10 +14,10 @@ use deep_hearth::structural::{
 };
 use deep_hearth::surface::SurfaceGatheringError;
 use deep_hearth::survival::{DrinkError, DrinkStoreToTargetError, EatError, EatStackToTargetError};
-use deep_hearth::world::{BlockExcavationError, TreeFellingError, TreeFellingStartError};
+use deep_hearth::world::BlockExcavationError;
 use deep_hearth::{AppState, Registries};
 
-use super::super::errors::work_blocker;
+use super::super::errors::{tree_felling_blocker, work_blocker};
 use super::super::{fire, storage, view};
 
 /// Construction completion is not evidence of a usable support: the canonical
@@ -111,37 +111,6 @@ pub(super) fn primary(outcome: &PrimaryActionOutcome) -> String {
         }
         PrimaryActionOutcome::BufferRejected(error) => error.to_string(),
     }
-}
-
-fn tree_felling_blocker(error: &TreeFellingStartError) -> String {
-    use TreeFellingError as Tree;
-    use TreeFellingStartError as Start;
-    match error {
-        Start::NoActiveChoppingTool => "Select a carried chopping tool before felling a tree.",
-        Start::UnsupportedChoppingTool => "The selected tool cannot fell a tree.",
-        Start::ChoppingToolUnavailable => "The chopping tool is unavailable.",
-        Start::ChoppingToolTooWorn => "The chopping tool needs repair or replacement.",
-        Start::EquipmentRevisionExhausted => "The tool cannot reserve further wear.",
-        Start::CompletionTickOverflow => "The felling work cannot be scheduled.",
-        Start::Work(error) => return work_blocker(error),
-        Start::Tree(Tree::PlayerNotAdmitted) => "No active player.",
-        Start::Tree(Tree::PlayerDead) => "Cannot fell trees while dead.",
-        Start::Tree(Tree::PlayerBusy) => "Finish the current hand work first.",
-        Start::Tree(Tree::TreeUnavailable { .. }) => "No standing tree at that target.",
-        Start::Tree(Tree::TreeSupportsFixedFooting { .. }) => {
-            "The tree supports material or a resident. Clear its upper trunk before felling."
-        }
-        Start::Tree(Tree::TooFar { .. }) => {
-            "Move to a cardinally adjacent position within one metre of the tree's base."
-        }
-        Start::Tree(Tree::WorldRevisionExhausted) => "World state cannot admit the felling.",
-        Start::Tree(Tree::AtmosphericInputOverflow) => "Tree energy accounting exceeds capacity.",
-        Start::Tree(Tree::SurfaceIdExhausted | Tree::SurfaceRevisionExhausted) => {
-            "The ground cannot admit another wood parcel."
-        }
-        Start::Tree(Tree::SurfacePlacement(_)) => "The felled wood has no valid ground landing.",
-    }
-    .to_owned()
 }
 
 fn contact_label(action: &str, outcome: &PrimitiveAttackOutcome) -> String {

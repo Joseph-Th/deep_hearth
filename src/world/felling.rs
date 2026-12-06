@@ -292,6 +292,12 @@ pub struct ValidatedTreeFellingStart {
 }
 
 impl ValidatedTreeFellingStart {
+    /// The validated schedule, available for read-only player previews.
+    #[must_use]
+    pub const fn work(&self) -> TreeFellingWork {
+        self.work
+    }
+
     pub fn commit(self, state: &mut AppState) -> Result<TreeFellingWork, TreeFellingCommitError> {
         if state.world().revision() != self.expected_world_revision {
             return Err(TreeFellingCommitError::StaleWorldRevision {

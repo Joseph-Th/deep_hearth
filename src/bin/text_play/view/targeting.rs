@@ -12,10 +12,11 @@ use deep_hearth::simulation::{
     validate_pointed_terrain_excavation,
 };
 use deep_hearth::spatial::{ViewDirection, VoxelCoord};
-use deep_hearth::world::raycast_player_block;
+use deep_hearth::world::{raycast_player_block, validate_start_player_tree_felling};
 use deep_hearth::{AppState, Registries};
 
 use super::{grams, pos, runway_label};
+use crate::text_play::errors::tree_felling_blocker;
 
 pub(super) fn pointed_report(
     registries: &Registries,
@@ -24,11 +25,8 @@ pub(super) fn pointed_report(
     output: &mut String,
 ) {
     if let Some(root) = project_pointed_tree_break_target(registries, state, aim) {
-        let _ = writeln!(
-            output,
-            "Break target: standing tree at {}. Felling requires a selected carried chopping tool and a cardinally adjacent position on level ground or within one metre of the tree's base.",
-            pos(root),
-        );
+        let _ = writeln!(output, "Break target: standing tree at {}.", pos(root));
+        output.push_str(&tree_felling_preview(registries, state, root));
     } else {
         terrain_and_structure_preview(registries, state, aim, output);
     }
@@ -39,6 +37,23 @@ pub(super) fn pointed_report(
         )))
     {
         output.push_str(&timber_cover_preview(registries, state, aim));
+    }
+}
+
+fn tree_felling_preview(registries: &Registries, state: &AppState, root: VoxelCoord) -> String {
+    match validate_start_player_tree_felling(registries, state, root) {
+        Ok(plan) => {
+            let work = plan.work();
+            let duration = work
+                .completes_at()
+                .checked_duration_since(work.started_at())
+                .map(|span| span.value());
+            format!(
+                "Felling preview: ready | {} | wood settles on the ground. Use 'break' with this aim, then 'wait finish'.\n",
+                runway_label(duration)
+            )
+        }
+        Err(error) => format!("Felling unavailable: {}\n", tree_felling_blocker(&error)),
     }
 }
 

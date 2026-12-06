@@ -1,7 +1,11 @@
 //! Canonical conserved food and drink consumption transactions.
 
+use crate::core::quantity::{Mass, Volume};
 use crate::core::state::AppState;
 use crate::core::time::TickSpan;
+use crate::fluid::FluidStoreId;
+use crate::inventory::MaterialStackProjection;
+use crate::registry::Registries;
 
 mod absorption;
 mod direct_use;
@@ -41,6 +45,28 @@ pub(crate) use direct_use::{
     assess_drink_store_to_full_admission, validate_drink_store_to_full_control_rate,
     validate_eat_stack_to_full_control_rate,
 };
+
+/// Preview the default input-frame meal without exposing a committable transaction.
+/// The action must revalidate after any intervening control or simulation changes.
+pub fn preview_eat_stack_portion(
+    registries: &Registries,
+    state: &AppState,
+    stack: &MaterialStackProjection,
+) -> Result<Option<Mass>, EatStackToTargetError> {
+    validate_eat_stack_to_full_control_rate(registries, state, stack)
+        .map(|plan| plan.map(|plan| plan.outcome().total_mass()))
+}
+
+/// Preview the default input-frame drink without withdrawing water.
+/// The action must revalidate after any intervening control or simulation changes.
+pub fn preview_drink_store_portion(
+    registries: &Registries,
+    state: &AppState,
+    store: FluidStoreId,
+) -> Result<Option<Volume>, DrinkStoreToTargetError> {
+    validate_drink_store_to_full_control_rate(registries, state, store)
+        .map(|plan| plan.map(|plan| plan.outcome().volume()))
+}
 
 /// Reserves the survival-owner revision span required by one direct-consumption action.
 ///

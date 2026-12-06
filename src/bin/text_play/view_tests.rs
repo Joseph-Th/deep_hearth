@@ -176,6 +176,8 @@ fn pointed_inspection_identifies_tree_selected_by_primary_break() {
         !readout.contains("No targetable block within reach"),
         "{readout}"
     );
+    assert!(readout.contains("Felling unavailable:"), "{readout}");
+    assert!(readout.contains("gear find adze"), "{readout}");
     let outcome = advance_control_tick_with_direct_input(
         &registries,
         &mut state,

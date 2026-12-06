@@ -54,8 +54,17 @@ fn natural_camp_after_felling() -> Session {
             .command(command)
             .unwrap_or_else(|err| panic!("{command}: {err:?}"));
     }
+    let before_preview = snapshot(&session);
     let report = session.command("look at -308 0 -109").unwrap().0;
     assert!(report.contains("Break target: standing tree"), "{report}");
+    assert!(report.contains("Felling preview: ready"), "{report}");
+    assert_eq!(snapshot(&session), before_preview);
+    let duration = report
+        .lines()
+        .find_map(|line| line.strip_prefix("Felling preview: ready | "))
+        .and_then(|line| line.split_once(" | "))
+        .expect("validated felling duration")
+        .0;
     let report = session.command("break at -308 0 -109").unwrap().0;
     assert!(
         matches!(
@@ -63,6 +72,16 @@ fn natural_camp_after_felling() -> Session {
             Some(PlayerWork::TreeFelling { .. })
         ),
         "{report}"
+    );
+    let Some(PlayerWork::TreeFelling { work }) = session.state.player_work().active() else {
+        panic!("expected active tree felling");
+    };
+    let scheduled = work
+        .completes_at()
+        .checked_duration_since(work.started_at());
+    assert_eq!(
+        duration,
+        view::runway_label(scheduled.map(|span| span.value()))
     );
     let saved = snapshot(&session);
     session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)

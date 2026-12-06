@@ -17,6 +17,44 @@ fn play(session: &mut Session, command: &str) -> String {
 }
 
 #[test]
+fn intake_catalog_previews_the_actual_finite_portion_without_consuming_it() {
+    let mut session = Session::new(42).unwrap();
+    for command in ["trek e 1", "gather 1 max", "wait finish"] {
+        play(&mut session, command);
+    }
+    let before = snapshot(&session);
+    let food = play(&mut session, "eat");
+    let portion = food
+        .lines()
+        .find_map(|line| line.split_once(" | preview: eat "))
+        .unwrap()
+        .1;
+    assert_eq!(snapshot(&session), before);
+    let report = play(&mut session, "eat 1");
+    assert!(
+        report.contains(&format!("Eating started: {portion}")),
+        "{report}"
+    );
+    play(&mut session, "wait finish");
+    play(&mut session, "trek s 1");
+    let before = snapshot(&session);
+    let water = play(&mut session, "drink");
+    let portion = water
+        .lines()
+        .find_map(|line| line.split_once(" | preview: drink "))
+        .unwrap()
+        .1;
+    assert_eq!(snapshot(&session), before);
+    let report = play(&mut session, "drink 1");
+    assert!(
+        report.contains(&format!("Drinking started: {portion}")),
+        "{report}"
+    );
+    play(&mut session, "wait finish");
+    validate_persistable_state(&session.registries, &session.state).unwrap();
+}
+
+#[test]
 fn food_recipe_catalog_guides_exact_carried_and_stored_stack_selection() {
     let mut session = Session::new(24318).unwrap();
     for command in [
