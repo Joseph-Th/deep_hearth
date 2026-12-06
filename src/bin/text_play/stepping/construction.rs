@@ -3,12 +3,50 @@
 use std::fmt::Write as _;
 
 use super::{Session, feedback, view};
-use deep_hearth::content::{FORM_BOARD, FORM_HANDLE};
+use deep_hearth::content::{FORM_BOARD, FORM_HANDLE, FORM_LOG, MATERIAL_WOOD};
 use deep_hearth::logistics::project_player_overhead_cover_footprint;
 use deep_hearth::simulation::{SecondaryActionOutcome, ValidatedTimberPlacement};
 use deep_hearth::spatial::VoxelCoord;
 
 impl Session {
+    pub(in crate::text_play) fn construction_catalog(&self) -> Result<String, String> {
+        let inventory =
+            deep_hearth::logistics::project_player_inventory(&self.registries, &self.state)
+                .map_err(|error| error.to_string())?;
+        let mut report = String::from(
+            "Construction planning (plan-at STACK X Y Z; build-at STACK X Y Z):\n\
+             Shelter: use timber logs directly for a grounded post, then extend the post upward with logs.\n\
+             Shape timber boards ('recipes find timber board') and place a supported panel over clear standing space beside the raised post.\n\
+             Wood handles can form grounded mechanical rollers.\n\
+             Carried construction materials:\n",
+        );
+        let mut found = false;
+        for (index, stack) in inventory.carried().stacks().iter().enumerate() {
+            let commodity = stack.commodity();
+            if commodity.material() != MATERIAL_WOOD {
+                continue;
+            }
+            let purpose = match commodity.form() {
+                FORM_LOG => "timber log | posts and framing",
+                FORM_BOARD => "timber board | supported panels",
+                FORM_HANDLE => "wood handle | grounded rollers",
+                _ => continue,
+            };
+            found = true;
+            let _ = writeln!(
+                report,
+                "  {}. {purpose} | {} g",
+                index + 1,
+                view::grams(stack.mass())
+            );
+        }
+        if !found {
+            report.push_str("  (none; gather timber logs or craft boards/handles)\n");
+        }
+        report.push_str("Use 'look' for your coordinates and nearby footing. Preview the exact clear, reachable destination with 'plan-at STACK X Y Z' before building; the preview checks material mass, support and work admission.\n");
+        Ok(report)
+    }
+
     pub(in crate::text_play) fn build_at(
         &mut self,
         index: usize,

@@ -5,6 +5,7 @@ use std::num::NonZeroU64;
 
 use super::view;
 use deep_hearth::capability::{CapabilityId, CapabilityValue};
+use deep_hearth::core::quantity::Mass;
 use deep_hearth::crafting::{
     ManualCraftError, ManualCraftInputMode, ManualCraftInputPlanError, PlayerManualCraftError,
     StartManualCraftError, player_manual_craft_options, project_manual_craft_equipment,
@@ -14,9 +15,12 @@ use deep_hearth::crafting::{
     validate_start_player_manual_craft_with_residue_destination,
 };
 use deep_hearth::equipment::{EquipmentId, resolve_available_equipment_provider};
-use deep_hearth::logistics::project_player_inventory;
+use deep_hearth::inventory::MaterialStackProjection;
+use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
+use deep_hearth::material::CommodityKey;
 use deep_hearth::production::ProcessId;
 use deep_hearth::registry::ProcessEquipmentRole;
+use deep_hearth::survival::{FoodFreshness, assess_food_stack_freshness};
 use deep_hearth::{AppState, Registries};
 
 fn commodity(registries: &Registries, key: deep_hearth::material::CommodityKey) -> &str {
@@ -176,6 +180,70 @@ fn append_recipe_work_times(
     }
 }
 
+/// A whole-batch freshness candidate is not yet a work authorization.
+fn fresh_food_rows(
+    registries: &Registries,
+    state: &AppState,
+    stacks: &[MaterialStackProjection],
+    input: CommodityKey,
+    batch_mass: Mass,
+) -> Vec<usize> {
+    stacks
+        .iter()
+        .enumerate()
+        .filter(|(_, stack)| {
+            stack.commodity() == input
+                && stack.mass() >= batch_mass
+                && matches!(
+                    assess_food_stack_freshness(registries, state, stack),
+                    Ok(FoodFreshness::Fresh { .. })
+                )
+        })
+        .map(|(index, _)| index + 1)
+        .collect()
+}
+
+fn explicit_food_input_label(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    input: CommodityKey,
+    batch_mass: Mass,
+) -> (bool, String) {
+    let carried = fresh_food_rows(
+        registries,
+        state,
+        inventory.carried().stacks(),
+        input,
+        batch_mass,
+    );
+    let ready = !carried.is_empty();
+    let mut label = if ready {
+        format!(
+            "fresh carried candidates: {}",
+            carried
+                .iter()
+                .map(|index| format!("from {index}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    } else {
+        "no fresh carried stack with a full batch".to_owned()
+    };
+    for (index, container) in inventory.local_containers().iter().enumerate() {
+        for stack in fresh_food_rows(registries, state, container.stacks(), input, batch_mass) {
+            let _ = write!(
+                label,
+                "; stored candidate: withdraw {} {} {} (then refresh recipes)",
+                index + 1,
+                stack,
+                view::grams(batch_mass)
+            );
+        }
+    }
+    (ready, label)
+}
+
 /// Present carried-input eligibility, accessible equipment and projected schedules;
 /// exact work admission still owns authorization.
 pub fn catalog(
@@ -212,20 +280,7 @@ pub fn catalog(
                 ),
             ),
             ManualCraftInputMode::ExplicitStackChoice { input, batch_mass } => {
-                let stacks = inventory
-                    .carried()
-                    .stacks()
-                    .iter()
-                    .filter(|stack| stack.commodity() == input && stack.mass() >= batch_mass)
-                    .count();
-                (
-                    stacks > 0,
-                    format!(
-                        "{} candidate {}, choose 'from STACK'",
-                        stacks,
-                        if stacks == 1 { "stack" } else { "stacks" }
-                    ),
-                )
+                explicit_food_input_label(registries, state, &inventory, input, batch_mass)
             }
         };
         if !eligible && !show_all {
@@ -348,9 +403,13 @@ fn parse_order(args: &[&str]) -> Result<CraftOrder, String> {
     let mut waste_index = None;
     while next < args.len() {
         let key = args[next];
-        let index = args
+        let value = args
             .get(next + 1)
-            .ok_or_else(|| format!("{key} requires an inventory index"))?
+            .ok_or_else(|| format!("{key} requires an inventory index"))?;
+        if key == "from" && value.contains(':') {
+            return Err("manual crafting uses carried input; use 'withdraw CONTAINER STACK [grams]', then refresh 'recipes' and choose 'from STACK'".to_owned());
+        }
+        let index = value
             .parse::<usize>()
             .map_err(|_| format!("{key} requires a positive inventory index"))?;
         if index == 0 {

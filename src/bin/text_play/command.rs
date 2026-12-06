@@ -251,6 +251,7 @@ impl Session {
                 let report = equipment::upgrade(&self.registries, &mut self.state, index, target)?;
                 report + &view::status(&self.registries, &self.state)
             }
+            "plan-at" if args.is_empty() => self.construction_catalog()?,
             "plan-at" | "build-at" if args.len() == 4 => {
                 let stack = parse_index(args[0], usize::MAX)?;
                 let target = parse_voxel(args[1], args[2], args[3])?;

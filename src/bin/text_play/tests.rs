@@ -130,6 +130,17 @@ fn natural_camp_builds_grounded_shelter_from_felled_timber() {
             .unwrap_or_else(|err| panic!("{command}: {err:?}"));
     }
     let before = snapshot(&session);
+    let catalog = session.command("plan-at").unwrap().0;
+    assert!(
+        catalog.contains("2. timber log | posts and framing"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("5. timber board | supported panels"),
+        "{catalog}"
+    );
+    assert!(catalog.contains("recipes find timber board"), "{catalog}");
+    assert_eq!(snapshot(&session), before);
     assert!(session.command("plan-at 2 -309 2 -109").is_err());
     assert_eq!(snapshot(&session), before);
     let preview = session.command("plan-at 2 -309 0 -109").unwrap().0;

@@ -17,6 +17,74 @@ fn play(session: &mut Session, command: &str) -> String {
 }
 
 #[test]
+fn food_recipe_catalog_guides_exact_carried_and_stored_stack_selection() {
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "e 20",
+        "wait 10",
+        "gather 1 500",
+        "wait finish",
+        "e 20",
+        "wait 10",
+        "gather 1 500",
+        "wait finish",
+        "ground",
+    ] {
+        play(&mut session, command);
+    }
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    let catalog = play(&mut session, "recipes find wild nuts");
+    assert!(
+        catalog.contains("fresh carried candidates: from 2"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before);
+
+    play(&mut session, "stash 1 2");
+    let before = snapshot(&session);
+    let catalog = play(&mut session, "recipes find wild nuts");
+    assert!(
+        catalog.contains("no fresh carried stack with a full batch"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("withdraw 1 1 500 (then refresh recipes)"),
+        "{catalog}"
+    );
+    let rejected = session.command("craft 109 from 1:1").unwrap_err();
+    assert!(rejected.contains("withdraw CONTAINER STACK"), "{rejected}");
+    assert_eq!(snapshot(&session), before);
+
+    play(&mut session, "withdraw 1 1 500");
+    let catalog = play(&mut session, "recipes find wild nuts");
+    assert!(
+        catalog.contains("fresh carried candidates: from 2"),
+        "{catalog}"
+    );
+    play(&mut session, "craft 109 from 2");
+    let clock = session.state.control_tick().value();
+    let partial = play(&mut session, "wait work");
+    assert!(
+        partial.contains("six-minute limit before the scheduled deadline"),
+        "{partial}"
+    );
+    assert!(partial.contains("Use 'wait finish' to continue"));
+    assert_eq!(session.state.control_tick().value() - clock, 7200);
+    assert!(session.state.player_work().active().is_some());
+    let completion = play(&mut session, "wait finish");
+    assert!(
+        completion.contains("450 g sorted shell-on wild nuts"),
+        "{completion}"
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    validate_persistable_state(&session.registries, &session.state).unwrap();
+}
+
+#[test]
 fn named_storage_transfers_survive_inventory_row_changes() {
     let mut session = Session::new(24318).unwrap();
     for command in [

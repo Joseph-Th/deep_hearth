@@ -201,18 +201,33 @@ impl Session {
                 TimedWaitMode::Ordinary,
             )
         };
-        let count = remaining
-            .ok_or(
-                "no active or local production work with a scheduled completion; use wait [ticks]",
-            )?
-            .min(if finish {
-                activity::COMPLETION_WAIT_LIMIT
+        let remaining = remaining.ok_or(
+            "no active or local production work with a scheduled completion; use wait [ticks]",
+        )?;
+        self.wait_work_deadline(remaining, mode, finish)
+    }
+
+    fn wait_work_deadline(
+        &mut self,
+        remaining: u64,
+        mode: TimedWaitMode,
+        finish: bool,
+    ) -> Result<String, String> {
+        let count = remaining.min(if finish {
+            activity::COMPLETION_WAIT_LIMIT
+        } else {
+            activity::SHORT_WAIT_LIMIT
+        });
+        let mut report =
+            self.advance_many_with_report(PlayerDirectControlInput::NEUTRAL, count, false, mode)?;
+        if count < remaining && report.stop == TimedStop::HorizonReached {
+            report.output.push_str(if finish {
+                "Completion wait reached its one-hour limit before the scheduled deadline. Repeat 'wait finish' to continue.\n"
             } else {
-                activity::SHORT_WAIT_LIMIT
+                "Short work wait reached its six-minute limit before the scheduled deadline. Use 'wait finish' to continue.\n"
             });
-        Ok(self
-            .advance_many_with_report(PlayerDirectControlInput::NEUTRAL, count, false, mode)?
-            .output)
+        }
+        Ok(report.output)
     }
 
     /// Resolve buffered physical input at its real admission boundary. A work
@@ -229,20 +244,14 @@ impl Session {
             TimedWaitMode::QueuedAdmission,
         )?;
         let mut output = admission.output;
-        if finish
-            && admission.stop == TimedStop::WorkAdmitted
+        if admission.stop == TimedStop::WorkAdmitted
             && let Some(work_ticks) = activity::remaining_work_control_ticks(&self.state)
         {
-            output.push_str(
-                &self
-                    .advance_many_with_report(
-                        PlayerDirectControlInput::NEUTRAL,
-                        work_ticks.min(activity::COMPLETION_WAIT_LIMIT),
-                        false,
-                        TimedWaitMode::Work,
-                    )?
-                    .output,
-            );
+            if finish {
+                output.push_str(&self.wait_work_deadline(work_ticks, TimedWaitMode::Work, true)?);
+            } else {
+                output.push_str("Work admitted; use 'wait finish' to continue to completion.\n");
+            }
         }
         Ok(output)
     }
