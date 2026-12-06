@@ -100,6 +100,34 @@ fn natural_camp_after_felling() -> Session {
 }
 
 #[test]
+fn natural_tree_sighting_offers_exact_aim_when_footing_is_higher() {
+    let mut session = Session::new_natural(9_763_642_500_226_466_864).unwrap();
+    for command in [
+        "trek e 10 rugged steady",
+        "trek s 3 rugged steady",
+        "trek w 16 rugged steady",
+        "trek s 12 rugged steady",
+        "trek w 7 rugged steady",
+        "trek e 2 rugged steady",
+        "trek s 1 rugged steady",
+    ] {
+        session.command(command).unwrap();
+    }
+    let before = snapshot(&session);
+    let report = session.command("look").unwrap().0;
+    assert!(
+        report.contains(
+            "Visible pinyon pine 1 south, 1 down at (51,0,-55) (aim at trunk: 'look at 51 0 -55'"
+        ),
+        "{report}"
+    );
+    let aimed = session.command("look at 51 0 -55").unwrap().0;
+    assert!(aimed.contains("Break target: standing tree"), "{aimed}");
+    assert!(aimed.contains("gear find adze"), "{aimed}");
+    assert_eq!(snapshot(&session), before);
+}
+
+#[test]
 fn natural_stone_adze_fells_reachable_tree_on_raised_ground() {
     let _ = natural_camp_after_felling();
 }
@@ -2790,7 +2818,7 @@ fn progression_catalog_search_exposes_missing_inputs_without_mutation() {
     assert!(!gear.contains("knapped stone pick"));
     let error = session.command("assemble 23").unwrap_err();
     assert!(
-        error.contains("need 200 g wood handle (0 g carried)"),
+        error.contains("need 200 g wood handle (0 g available in selected source)"),
         "{error}"
     );
     let (recipes, _) = session.command("recipes find WOOD HANDLE").unwrap();
@@ -2806,7 +2834,7 @@ fn progression_catalog_search_exposes_missing_inputs_without_mutation() {
     assert!(!boards.contains("blocked: no suitable"));
     let error = session.command("craft 8").unwrap_err();
     assert!(
-        error.contains("need 1000 g timber log (0 g carried)"),
+        error.contains("need 1000 g timber log (0 g available in selected source)"),
         "{error}"
     );
     let (missing, _) = session.command("recipes find nonexistent").unwrap();
@@ -2851,7 +2879,7 @@ fn gathered_flint_can_be_crafted_through_ordinary_carried_recipe() {
     let before_rejection = snapshot(&session);
     let error = session.command("craft 99 2").unwrap_err();
     assert!(
-        error.contains("need 600 g flint nodule (300 g carried)"),
+        error.contains("need 600 g flint nodule (300 g available in selected source)"),
         "{error}"
     );
     assert!(session.command("craft 99 from 1").is_err());

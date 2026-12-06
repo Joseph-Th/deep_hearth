@@ -2,6 +2,8 @@
 
 **Role:** Headless player interface and agent-operated gameplay review.
 
+Before a campfire exists locally, `fire` lists its authored fuel types and nominal charge sizes alongside construction requirements. Construction shortfalls refer to the selected material source, not necessarily the pack. Nearby mature trees advertise coordinate-based aiming for a felling preview, and trek discovery recovery guidance retains the optional rugged terrain mode.
+
 Deep Hearth has a terminal play client over the **production** world, player control, simulation, observation, and persistence paths. It is for playing, discovering friction, and tracing consequences. It does not replace mechanical contracts or invent alternate gameplay rules.
 
 `look` identifies visible placed campfires, lit or extinguished, as navigation landmarks through the same bounded physical sight ray as other world landmarks. Visibility does not grant warmth or fuel access; return to the fire's cell to inspect and fuel it. It also lists co-located and visible placed equipment, storage enclosures, occupied open ground stockpiles and embodied energy stores with `gear`, `storage`, `power`, `thermal` or `fire` guidance. Empty open ground designations are recognizable only at their cell. Sightings reveal no remote contents, equipment condition, store charge or interaction rights.

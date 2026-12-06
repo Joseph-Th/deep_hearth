@@ -318,7 +318,7 @@ fn report_travel_attention(output: &mut String, arrived: bool, attention: Travel
                 "Check nearby residents before choosing your next move. 'steady' cannot suppress resident interruptions.\n",
             ),
             TravelAttention::Discovery(_) => output.push_str(
-                "To continue toward a known destination, use 'trek DIRECTION CELLS steady' (still stops for physical hazards and residents).\n",
+                "To continue toward a known destination, use 'trek DIRECTION CELLS [rugged] steady' (retain rugged if needed; still stops for physical hazards and residents).\n",
             ),
         }
     }

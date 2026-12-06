@@ -416,7 +416,7 @@ fn storage_catalog_names_missing_construction_material_instead_of_private_identi
     let session = super::super::Session::new(24318).unwrap();
     let text = super::super::storage::catalog(&session.registries, &session.state, true).unwrap();
     assert!(
-        text.contains("rough timber field box | 10000 g capacity | blocked: need 1600 g rough timber field box body (0 g carried)"),
+        text.contains("rough timber field box | 10000 g capacity | blocked: need 1600 g rough timber field box body (0 g available in selected source)"),
         "{text}"
     );
     assert!(!text.contains("commodity 65558"), "{text}");
@@ -448,10 +448,13 @@ fn campfire_without_stone_reports_a_real_material_shortfall() {
     let session = super::super::Session::new(24318).unwrap();
     let text = super::super::fire::catalog(&session.registries, &session.state).unwrap();
     assert!(
-        text.contains("blocked: need 1000 g stone (0 g carried)"),
+        text.contains("blocked: need 1000 g stone (0 g available in selected source)"),
         "{text}"
     );
     assert!(!text.contains("commodity 589826"), "{text}");
+    assert!(text.contains("Once built, the campfire accepts"), "{text}");
+    assert!(text.contains("g timber log per charge"), "{text}");
+    assert!(text.contains("g wood chips per charge"), "{text}");
 }
 
 #[test]

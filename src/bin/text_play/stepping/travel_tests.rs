@@ -17,7 +17,7 @@ fn resident_interruption_does_not_recommend_steady_trek() {
         "{report}"
     );
     assert!(
-        !report.contains("use 'trek DIRECTION CELLS steady'"),
+        !report.contains("To continue toward a known destination"),
         "{report}"
     );
 }
@@ -142,7 +142,7 @@ fn water_search_trek_stops_at_first_new_visible_water_without_retargeting() {
         "{report}"
     );
     assert!(
-        report.contains("use 'trek DIRECTION CELLS steady'"),
+        report.contains("use 'trek DIRECTION CELLS [rugged] steady'"),
         "{report}"
     );
     assert!(
@@ -242,6 +242,10 @@ fn resource_search_ignores_other_sightings_and_stops_at_new_matching_site() {
         "{report}"
     );
     assert!(report.contains("Trekked 3 of 8 cells"), "{report}");
+    assert!(
+        report.contains("trek DIRECTION CELLS [rugged] steady"),
+        "{report}"
+    );
     assert!(
         report.contains("Distant visible resource: edible woodland fungi"),
         "{report}"

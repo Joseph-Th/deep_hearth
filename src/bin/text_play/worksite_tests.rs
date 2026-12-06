@@ -73,6 +73,12 @@ fn hauled_materials_fabricate_and_build_without_pack_round_trips() {
     let pack = view.carried().stockpile();
     let ground = view.local_containers()[0].stockpile();
     let before = snapshot(&session);
+    let rejected = session.command("assemble 23 from 1").unwrap_err();
+    assert!(
+        rejected.contains("need 200 g wood handle (0 g available in selected source)"),
+        "{rejected}"
+    );
+    assert_eq!(snapshot(&session), before);
     let catalog = run(&mut session, "recipes find flywheel");
     assert!(catalog.contains("batches in place"), "{catalog}");
     assert_eq!(snapshot(&session), before);

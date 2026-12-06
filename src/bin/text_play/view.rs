@@ -45,7 +45,10 @@ use deep_hearth::{AppState, Registries};
 pub use provisions::{drink_options, food_options, gather_options};
 use provisions::{drink_sources_report, natural_spring_report};
 
-fn name<'a>(registries: &'a Registries, commodity: deep_hearth::material::CommodityKey) -> &'a str {
+pub(super) fn name<'a>(
+    registries: &'a Registries,
+    commodity: deep_hearth::material::CommodityKey,
+) -> &'a str {
     registries
         .materials()
         .commodity_name(commodity)
@@ -61,7 +64,7 @@ pub fn missing_construction_material(
     required: Mass,
 ) -> String {
     format!(
-        "need {} g {} ({} g carried)",
+        "need {} g {} ({} g available in selected source)",
         grams(required),
         name(registries, commodity),
         grams(available),
@@ -541,17 +544,32 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
         from,
         |tree| tree.root(),
     ) {
+        let root = tree.root();
+        let hint = if tree.is_juvenile() {
+            " (juvenile; use grove when beside it)".to_owned()
+        } else if from.is_some_and(|at| {
+            at.x()
+                .abs_diff(root.x())
+                .saturating_add(at.z().abs_diff(root.z()))
+                == 1
+                && at.y().abs_diff(root.y()) <= 1
+        }) {
+            format!(
+                " (aim at trunk: 'look at {} {} {}' to preview felling)",
+                root.x(),
+                root.y(),
+                root.z()
+            )
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             output,
             "Visible {} {} at {}{}",
             tree.species().name(),
-            from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, tree.root())),
-            pos(tree.root()),
-            if tree.is_juvenile() {
-                " (juvenile; use grove when beside it)"
-            } else {
-                ""
-            },
+            from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, root)),
+            pos(root),
+            hint,
         );
     }
     for sighting in available_nearby_kobold_scouts(registries, state) {

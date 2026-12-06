@@ -1416,7 +1416,7 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
             );
         }
     }
-    assert!(catalog.contains("need 20 g copper reinforcement (0 g carried)"));
+    assert!(catalog.contains("need 20 g copper reinforcement (0 g available in selected source)"));
     assert!(
         session
             .command("upgrade-power 1 6")
