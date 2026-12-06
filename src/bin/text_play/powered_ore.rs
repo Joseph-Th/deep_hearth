@@ -1,15 +1,16 @@
-//! Powered comminution routes over the owner's exact actor-visible choices.
+//! Powered ore preparation routes over the owner's exact actor-visible choices.
 
 use std::fmt::Write as _;
 
 use deep_hearth::inventory::StockpileId;
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::ore_processing::{
-    player_local_powered_comminution_options, validate_start_player_comminution_option,
+    PlayerPoweredOreOperation, player_local_powered_ore_options,
+    validate_start_player_powered_ore_option,
 };
 use deep_hearth::{AppState, Registries};
 
-use super::{activity, command::parse_index, equipment, fire, power, quantity, view};
+use super::{activity, command::parse_index, equipment, power, quantity, view};
 
 fn custody(inventory: &PlayerInventoryProjection, id: StockpileId) -> String {
     if inventory.carried().stockpile() == id {
@@ -25,13 +26,34 @@ fn custody(inventory: &PlayerInventoryProjection, id: StockpileId) -> String {
         )
 }
 
-pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
-    let options =
-        player_local_powered_comminution_options(registries, state).map_err(|e| e.to_string())?;
+fn verb(operation: PlayerPoweredOreOperation) -> &'static str {
+    match operation {
+        PlayerPoweredOreOperation::Comminution => "crush",
+        PlayerPoweredOreOperation::Separation => "separate",
+    }
+}
+
+pub(super) fn catalog(
+    registries: &Registries,
+    state: &AppState,
+    operation: PlayerPoweredOreOperation,
+) -> Result<String, String> {
+    let options = player_local_powered_ore_options(registries, state, operation)
+        .map_err(|e| e.to_string())?;
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let stations = equipment::local_stationary(state);
     let stores = power::stores(registries, state);
-    let mut out = String::from("Powered comminution (crush OPTION [grams]):\n");
+    let mut out = format!(
+        "Powered {} ({} OPTION [grams]):\n",
+        match operation {
+            PlayerPoweredOreOperation::Comminution => "comminution",
+            PlayerPoweredOreOperation::Separation => "constituent separation",
+        },
+        verb(operation)
+    );
+    if operation == PlayerPoweredOreOperation::Separation {
+        out.push_str("Recovered material and physical residue go to the selected destination as distinct streams.\n");
+    }
     for (index, option) in options.iter().enumerate() {
         let source = std::iter::once(inventory.carried())
             .chain(inventory.local_containers())
@@ -87,9 +109,9 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
             store + 1,
             view::grams(option.maximum_mass()),
             activity::gathering_duration(option.duration_for_maximum().value()),
-            fire::energy_label(option.required_energy_for_maximum()),
+            power::joule_label(option.required_energy_for_maximum()),
             if option.deferred_until_boundary() {
-                " | wait boundary, then refresh crush"
+                " | wait boundary, then refresh choices"
             } else {
                 " | ready"
             }
@@ -105,22 +127,24 @@ pub(super) fn start(
     registries: &Registries,
     state: &mut AppState,
     args: &[&str],
+    operation: PlayerPoweredOreOperation,
 ) -> Result<String, String> {
     // Do not advance time and silently choose a different menu row.
     if !state.control_tick().is_simulation_boundary() {
-        return Err(
-            "Use 'wait boundary', then refresh 'crush' before selecting a batch.".to_owned(),
-        );
+        return Err(format!(
+            "Use 'wait boundary', then refresh '{}' before selecting a batch.",
+            verb(operation)
+        ));
     }
-    let options =
-        player_local_powered_comminution_options(registries, state).map_err(|e| e.to_string())?;
+    let options = player_local_powered_ore_options(registries, state, operation)
+        .map_err(|e| e.to_string())?;
     let option = &options[parse_index(args[0], options.len())? - 1];
     let mass = args
         .get(1)
         .map(|amount| quantity::parse_decimal_grams(amount, "powered batch mass"))
         .transpose()?
         .unwrap_or(option.maximum_mass());
-    let job = validate_start_player_comminution_option(registries, state, option, mass)
+    let job = validate_start_player_powered_ore_option(registries, state, option, mass)
         .map_err(|e| e.to_string())?
         .commit(state)
         .map_err(|e| e.to_string())?;

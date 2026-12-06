@@ -15,8 +15,8 @@ use crate::logistics::{
     validate_drop_stack_to_ground,
 };
 use crate::ore_processing::{
-    PlayerComminutionOptionError, player_local_powered_comminution_options,
-    validate_start_player_comminution_option,
+    PlayerPoweredOreOperation, PlayerPoweredOreOptionError, player_local_powered_ore_options,
+    validate_start_player_powered_ore_option,
 };
 use crate::world::{
     BlockExcavationOutputReceipt, BlockExcavationRequest, validate_start_player_block_excavation,
@@ -167,9 +167,13 @@ fn player_runs_unattended_crusher_at_the_far_end_of_a_material_built_power_link(
         Energy::ZERO
     );
     assert!(
-        player_local_powered_comminution_options(&registries, &state)
-            .unwrap()
-            .is_empty()
+        player_local_powered_ore_options(
+            &registries,
+            &state,
+            PlayerPoweredOreOperation::Comminution
+        )
+        .unwrap()
+        .is_empty()
     );
 
     let player_y = middle.y();
@@ -400,7 +404,12 @@ fn player_runs_unattended_crusher_at_the_far_end_of_a_material_built_power_link(
 
     // The ready menu uses the actual ore, material grade, charged flywheel,
     // assembled crusher and chosen output bin. It requires no lot-ID guesses.
-    let options = player_local_powered_comminution_options(&registries, &state).unwrap();
+    let options = player_local_powered_ore_options(
+        &registries,
+        &state,
+        PlayerPoweredOreOperation::Comminution,
+    )
+    .unwrap();
     let choice = options
         .iter()
         .find(|option| {
@@ -425,7 +434,7 @@ fn player_runs_unattended_crusher_at_the_far_end_of_a_material_built_power_link(
         duration.value() >= 10,
         "ore must retain its authored real crushing duration"
     );
-    let job = validate_start_player_comminution_option(
+    let job = validate_start_player_powered_ore_option(
         &registries,
         &state,
         choice,
@@ -438,13 +447,13 @@ fn player_runs_unattended_crusher_at_the_far_end_of_a_material_built_power_link(
     assert!(state.tick() > start_tick);
     assert!(
         matches!(
-            validate_start_player_comminution_option(
+            validate_start_player_powered_ore_option(
                 &registries,
                 &state,
                 choice,
                 choice.maximum_mass(),
             ),
-            Err(PlayerComminutionOptionError::Stack(
+            Err(PlayerPoweredOreOptionError::Stack(
                 crate::inventory::MaterialStackProjectionError::StaleInventoryRevision { .. }
             ))
         ),
@@ -507,7 +516,12 @@ fn player_runs_unattended_crusher_at_the_far_end_of_a_material_built_power_link(
     // At 20 Hz the worksite remains visible as a deferred preview, rather
     // than flashing an empty menu for 71 out of every 72 control frames.
     assert!(!state.control_tick().is_simulation_boundary());
-    let preview = player_local_powered_comminution_options(&registries, &state).unwrap();
+    let preview = player_local_powered_ore_options(
+        &registries,
+        &state,
+        PlayerPoweredOreOperation::Comminution,
+    )
+    .unwrap();
     let pending = preview
         .iter()
         .find(|option| {
@@ -519,13 +533,13 @@ fn player_runs_unattended_crusher_at_the_far_end_of_a_material_built_power_link(
     assert!(pending.deferred_until_boundary());
     let unchanged = state.clone();
     assert!(matches!(
-        validate_start_player_comminution_option(
+        validate_start_player_powered_ore_option(
             &registries,
             &state,
             pending,
             pending.maximum_mass(),
         ),
-        Err(PlayerComminutionOptionError::Start(
+        Err(PlayerPoweredOreOptionError::Start(
             crate::production::StartPlayerProcessError::Process(
                 crate::production::StartProcessError::SimulationBoundary(_)
             )
@@ -539,7 +553,12 @@ fn player_runs_unattended_crusher_at_the_far_end_of_a_material_built_power_link(
     while !state.control_tick().is_simulation_boundary() {
         let _ = advance_control_tick(&registries, &mut state).unwrap();
     }
-    let ready = player_local_powered_comminution_options(&registries, &state).unwrap();
+    let ready = player_local_powered_ore_options(
+        &registries,
+        &state,
+        PlayerPoweredOreOperation::Comminution,
+    )
+    .unwrap();
     let next = ready
         .iter()
         .find(|option| {
@@ -553,7 +572,7 @@ fn player_runs_unattended_crusher_at_the_far_end_of_a_material_built_power_link(
     assert_eq!(next.maximum_mass(), Mass::from_milligrams(35_000));
     let duration2 = next.duration_for_maximum();
     let _ =
-        validate_start_player_comminution_option(&registries, &state, next, next.maximum_mass())
+        validate_start_player_powered_ore_option(&registries, &state, next, next.maximum_mass())
             .unwrap()
             .commit(&mut state)
             .unwrap();

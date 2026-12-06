@@ -5,6 +5,7 @@ use super::{
     powered_ore, storage, thermal, view, water, woodland, workshop,
 };
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};
+use deep_hearth::ore_processing::PlayerPoweredOreOperation;
 use deep_hearth::simulation::PlayerDirectControlInput;
 use deep_hearth::spatial::{ViewDirection, VoxelCoord};
 use deep_hearth::world::aim_player_at_voxel;
@@ -315,9 +316,17 @@ impl Session {
                 let report = power::start(&self.registries, &mut self.state, args)?;
                 report + &view::status(&self.registries, &self.state)
             }
-            "crush" if args.is_empty() => powered_ore::catalog(&self.registries, &self.state)?,
-            "crush" if args.len() <= 2 => {
-                powered_ore::start(&self.registries, &mut self.state, args)?
+            "crush" | "separate" if args.len() <= 2 => {
+                let operation = if verb == "crush" {
+                    PlayerPoweredOreOperation::Comminution
+                } else {
+                    PlayerPoweredOreOperation::Separation
+                };
+                if args.is_empty() {
+                    powered_ore::catalog(&self.registries, &self.state, operation)?
+                } else {
+                    powered_ore::start(&self.registries, &mut self.state, args, operation)?
+                }
             }
             "thermal" if args.is_empty() => thermal::catalog(&self.registries, &self.state)?,
             "cooling" if args.is_empty() => cooling::catalog(&self.registries, &self.state)?,

@@ -12,19 +12,23 @@ use crate::core::state::AppState;
 use crate::core::time::TickSpan;
 use crate::energy::EnergyStoreId;
 use crate::equipment::EquipmentId;
-use crate::inventory::{MaterialStackProjection, MaterialStackProjectionError, StockpileId};
+use crate::inventory::{
+    MaterialLotSelection, MaterialStackProjection, MaterialStackProjectionError, StockpileId,
+};
 use crate::logistics::{PlayerInventoryProjectionError, project_player_inventory};
 use crate::material::{CommodityKey, FormId};
 use crate::player::{PlayerActionValidationError, validate_player_action};
 use crate::production::{
-    ProcessId, StartPlayerProcessError, StartProcessError, ValidatedStartProcess,
-    validate_start_player_process,
+    ProcessId, ProcessOutputRoute, ProcessResolution, StartPlayerProcessError, StartProcessError,
+    ValidatedStartProcess, validate_start_player_process_routed,
 };
 use crate::registry::Registries;
 
 use super::{
-    ComminutionRequest, ComminutionResolutionError, assess_powered_ore_mass_envelope,
-    resolve_comminution_process,
+    ComminutionRequest, ComminutionResolutionError, ConstituentSeparationRequest,
+    ConstituentSeparationResolutionError, ResolvedComminution, ResolvedConstituentSeparation,
+    assess_powered_ore_mass_envelope, resolve_comminution_process,
+    resolve_constituent_separation_process,
 };
 
 /// A currently possible local feed, equipment, power store, and output route.
@@ -32,7 +36,7 @@ use super::{
 /// choice never substitutes ore of the same visible name.
 #[must_use]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PlayerComminutionOption {
+pub struct PlayerPoweredOreOption {
     stack: MaterialStackProjection,
     process: ProcessId,
     equipment: EquipmentId,
@@ -44,7 +48,7 @@ pub struct PlayerComminutionOption {
     deferred_until_boundary: bool,
 }
 
-impl PlayerComminutionOption {
+impl PlayerPoweredOreOption {
     pub const fn source(&self) -> StockpileId {
         self.stack.stockpile()
     }
@@ -84,21 +88,98 @@ impl PlayerComminutionOption {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum PlayerComminutionOptionError {
+pub enum PlayerPoweredOreOptionError {
     ZeroMass,
     AboveCurrentMaximum { requested: Mass, maximum: Mass },
     Stack(MaterialStackProjectionError),
     Comminution(ComminutionResolutionError),
+    Separation(ConstituentSeparationResolutionError),
     Start(StartPlayerProcessError),
 }
 
-impl Display for PlayerComminutionOptionError {
+impl Display for PlayerPoweredOreOptionError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "player powered ore option unavailable: {self:?}")
     }
 }
 
-impl Error for PlayerComminutionOptionError {}
+impl Error for PlayerPoweredOreOptionError {}
+
+/// Select a mechanical preparation operation without combining unrelated menu rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerPoweredOreOperation {
+    Comminution,
+    Separation,
+}
+
+enum ResolvedPoweredOreBatch {
+    Comminution(ResolvedComminution),
+    Separation(ResolvedConstituentSeparation),
+}
+
+impl ResolvedPoweredOreBatch {
+    fn resolution(&self) -> &ProcessResolution {
+        match self {
+            Self::Comminution(batch) => batch.process_resolution(),
+            Self::Separation(batch) => batch.process_resolution(),
+        }
+    }
+
+    fn energy(&self) -> Energy {
+        match self {
+            Self::Comminution(batch) => batch.required_energy(),
+            Self::Separation(batch) => batch.required_energy(),
+        }
+    }
+
+    fn validate_start(
+        &self,
+        registries: &Registries,
+        state: &AppState,
+        source: StockpileId,
+        destination: StockpileId,
+    ) -> Result<ValidatedStartProcess, StartPlayerProcessError> {
+        let resolution = self.resolution();
+        let routes = resolution
+            .output_streams()
+            .iter()
+            .map(|stream| ProcessOutputRoute::new(stream.id(), destination))
+            .collect::<Vec<_>>();
+        validate_start_player_process_routed(registries, state, resolution, source, &routes)
+    }
+}
+
+fn resolve_batch(
+    registries: &Registries,
+    state: &AppState,
+    process: ProcessId,
+    source: StockpileId,
+    selections: &[MaterialLotSelection],
+    machine: EquipmentId,
+    store: EnergyStoreId,
+) -> Result<ResolvedPoweredOreBatch, PlayerPoweredOreOptionError> {
+    if registries
+        .ore_processing()
+        .get_constituent_separation(process)
+        .is_some()
+    {
+        resolve_constituent_separation_process(
+            registries,
+            state,
+            ConstituentSeparationRequest::new(process, source, selections, machine, store),
+        )
+        .map(ResolvedPoweredOreBatch::Separation)
+        .map_err(PlayerPoweredOreOptionError::Separation)
+    } else {
+        resolve_comminution_process(
+            registries,
+            state,
+            ComminutionRequest::new(process, source, selections, machine, store),
+        )
+        .map(ResolvedPoweredOreBatch::Comminution)
+        .map_err(PlayerPoweredOreOptionError::Comminution)
+    }
+}
 
 /// Exact-local powered ore choices at any 20 Hz control time.
 /// At a slow boundary the canonical start validates the full route. Between
@@ -106,10 +187,11 @@ impl Error for PlayerComminutionOptionError {}
 /// equipment, finite charge and visible output headroom, but other start-time
 /// prerequisites remain conditional until the next slow boundary. A preview
 /// never grants permission to start early or reserve capacity.
-pub fn player_local_powered_comminution_options(
+pub fn player_local_powered_ore_options(
     registries: &Registries,
     state: &AppState,
-) -> Result<Vec<PlayerComminutionOption>, PlayerInventoryProjectionError> {
+    operation: PlayerPoweredOreOperation,
+) -> Result<Vec<PlayerPoweredOreOption>, PlayerInventoryProjectionError> {
     let inventory = project_player_inventory(registries, state)?;
     let stores = state
         .available_local_energy_stores()
@@ -140,7 +222,7 @@ pub fn player_local_powered_comminution_options(
     // output destinations. A worksite may hold many separate grade/temperature
     // stacks of one ore form: assess its physical providers once per input form
     // during this read-only menu request, not once for every stack.
-    let mut capacities_by_form = BTreeMap::<FormId, Vec<AvailableComminutionCapacity>>::new();
+    let mut capacities_by_form = BTreeMap::<FormId, Vec<AvailablePoweredOreCapacity>>::new();
     for source in sources {
         for stack in source.stacks() {
             let capacities = capacities_by_form
@@ -149,6 +231,7 @@ pub fn player_local_powered_comminution_options(
                     available_capacities_for_form(
                         registries,
                         state,
+                        operation,
                         stack.commodity().form(),
                         &equipment,
                         &stores,
@@ -171,7 +254,7 @@ pub fn player_local_powered_comminution_options(
 /// Shared process, machine, and power limit for every stack of an input form.
 /// Destination capacity and exact feed selection are still checked separately.
 #[derive(Clone, Copy)]
-struct AvailableComminutionCapacity {
+struct AvailablePoweredOreCapacity {
     process: ProcessId,
     machine: EquipmentId,
     store: EnergyStoreId,
@@ -184,10 +267,10 @@ fn ready_option_for_route(
     registries: &Registries,
     state: &AppState,
     stack: &MaterialStackProjection,
-    capacity: AvailableComminutionCapacity,
+    capacity: AvailablePoweredOreCapacity,
     destination: StockpileId,
-) -> Option<PlayerComminutionOption> {
-    let AvailableComminutionCapacity {
+) -> Option<PlayerPoweredOreOption> {
+    let AvailablePoweredOreCapacity {
         process,
         machine,
         store,
@@ -206,32 +289,31 @@ fn ready_option_for_route(
     let selections = stack
         .selections_for_mass(state, stack.stockpile(), mass)
         .ok()?;
-    let resolved = resolve_comminution_process(
+    let resolved = resolve_batch(
         registries,
         state,
-        ComminutionRequest::new(process, stack.stockpile(), &selections, machine, store),
+        process,
+        stack.stockpile(),
+        &selections,
+        machine,
+        store,
     )
     .ok()?;
-    let deferred_until_boundary = match validate_start_player_process(
-        registries,
-        state,
-        resolved.process_resolution(),
-        stack.stockpile(),
-        destination,
-    ) {
-        Ok(_) => false,
-        Err(StartPlayerProcessError::Process(StartProcessError::SimulationBoundary(_))) => true,
-        Err(_) => return None,
-    };
-    Some(PlayerComminutionOption {
+    let deferred_until_boundary =
+        match resolved.validate_start(registries, state, stack.stockpile(), destination) {
+            Ok(_) => false,
+            Err(StartPlayerProcessError::Process(StartProcessError::SimulationBoundary(_))) => true,
+            Err(_) => return None,
+        };
+    Some(PlayerPoweredOreOption {
         stack: stack.clone(),
         process,
         equipment: machine,
         store,
         destination,
         maximum_mass: mass,
-        duration: resolved.process_resolution().duration(),
-        required_energy: resolved.required_energy(),
+        duration: resolved.resolution().duration(),
+        required_energy: resolved.energy(),
         deferred_until_boundary,
     })
 }
@@ -239,29 +321,36 @@ fn ready_option_for_route(
 fn available_capacities_for_form(
     registries: &Registries,
     state: &AppState,
+    operation: PlayerPoweredOreOperation,
     form: FormId,
     equipment: &[EquipmentId],
     stores: &[EnergyStoreId],
-) -> Vec<AvailableComminutionCapacity> {
+) -> Vec<AvailablePoweredOreCapacity> {
+    let ore = registries.ore_processing();
+    let processes = match operation {
+        PlayerPoweredOreOperation::Comminution => ore
+            .comminution_definitions()
+            .filter(|definition| definition.input_form() == form)
+            .map(|definition| definition.process())
+            .collect::<Vec<_>>(),
+        PlayerPoweredOreOperation::Separation => ore
+            .constituent_separation_definitions()
+            .filter(|definition| definition.input_form() == form)
+            .map(|definition| definition.process())
+            .collect::<Vec<_>>(),
+    };
     let mut capacities = Vec::new();
-    for definition in registries.ore_processing().comminution_definitions() {
-        if form != definition.input_form() {
-            continue;
-        }
+    for process in processes {
         for &machine in equipment {
             for &store in stores {
-                let Some(envelope) = assess_powered_ore_mass_envelope(
-                    registries,
-                    state,
-                    definition.process(),
-                    machine,
-                    store,
-                )
-                .ok() else {
+                let Some(envelope) =
+                    assess_powered_ore_mass_envelope(registries, state, process, machine, store)
+                        .ok()
+                else {
                     continue;
                 };
-                let capacity = AvailableComminutionCapacity {
-                    process: definition.process(),
+                let capacity = AvailablePoweredOreCapacity {
+                    process,
                     machine,
                     store,
                     maximum_mass: envelope.maximum_mass(),
@@ -277,16 +366,16 @@ fn available_capacities_for_form(
 
 /// Resolves the chosen ore quantity anew and returns the ordinary, revision-
 /// bound production start. The caller never manipulates inventory lot IDs.
-pub fn validate_start_player_comminution_option(
+pub fn validate_start_player_powered_ore_option(
     registries: &Registries,
     state: &AppState,
-    option: &PlayerComminutionOption,
+    option: &PlayerPoweredOreOption,
     mass: Mass,
-) -> Result<ValidatedStartProcess, PlayerComminutionOptionError> {
+) -> Result<ValidatedStartProcess, PlayerPoweredOreOptionError> {
     // An observed menu row is not an authorization. Recheck the living actor
     // before exposing its quantity limit or the private inventory revision.
     validate_player_action(state).map_err(|error| {
-        PlayerComminutionOptionError::Start(match error {
+        PlayerPoweredOreOptionError::Start(match error {
             PlayerActionValidationError::PlayerNotAdmitted => {
                 StartPlayerProcessError::PlayerNotAdmitted
             }
@@ -294,10 +383,10 @@ pub fn validate_start_player_comminution_option(
         })
     })?;
     if mass.is_zero() {
-        return Err(PlayerComminutionOptionError::ZeroMass);
+        return Err(PlayerPoweredOreOptionError::ZeroMass);
     }
     if mass > option.maximum_mass {
-        return Err(PlayerComminutionOptionError::AboveCurrentMaximum {
+        return Err(PlayerPoweredOreOptionError::AboveCurrentMaximum {
             requested: mass,
             maximum: option.maximum_mass,
         });
@@ -305,29 +394,21 @@ pub fn validate_start_player_comminution_option(
     let selections = option
         .stack
         .selections_for_mass(state, option.source(), mass)
-        .map_err(PlayerComminutionOptionError::Stack)?;
-    let resolved = resolve_comminution_process(
+        .map_err(PlayerPoweredOreOptionError::Stack)?;
+    let resolved = resolve_batch(
         registries,
         state,
-        ComminutionRequest::new(
-            option.process,
-            option.source(),
-            &selections,
-            option.equipment,
-            option.store,
-        ),
-    )
-    .map_err(PlayerComminutionOptionError::Comminution)?;
-    validate_start_player_process(
-        registries,
-        state,
-        resolved.process_resolution(),
+        option.process,
         option.source(),
-        option.destination,
-    )
-    .map_err(PlayerComminutionOptionError::Start)
+        &selections,
+        option.equipment,
+        option.store,
+    )?;
+    resolved
+        .validate_start(registries, state, option.source(), option.destination)
+        .map_err(PlayerPoweredOreOptionError::Start)
 }
 
 #[cfg(test)]
-#[path = "player_comminution_tests.rs"]
+#[path = "player_powered_ore_tests.rs"]
 mod tests;

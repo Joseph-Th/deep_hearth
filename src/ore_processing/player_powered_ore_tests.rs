@@ -48,7 +48,7 @@ fn dead_actor_cannot_inspect_a_retained_powered_ore_choice_before_authorization(
         .unwrap();
     // The original stack and observed quantity are real custody. Unused machine
     // identities are not inspected when the player is no longer alive.
-    let option = PlayerComminutionOption {
+    let option = PlayerPoweredOreOption {
         stack,
         process: PROCESS_CRUSH_ORE,
         equipment: EquipmentId::new(98_101),
@@ -86,8 +86,8 @@ fn dead_actor_cannot_inspect_a_retained_powered_ore_choice_before_authorization(
     let before = state.clone();
     for requested in [Mass::ZERO, mass, Mass::from_milligrams(100_001)] {
         assert!(matches!(
-            validate_start_player_comminution_option(&registries, &state, &option, requested),
-            Err(PlayerComminutionOptionError::Start(
+            validate_start_player_powered_ore_option(&registries, &state, &option, requested),
+            Err(PlayerPoweredOreOptionError::Start(
                 StartPlayerProcessError::PlayerDead
             ))
         ));
@@ -164,10 +164,20 @@ fn separate_ore_stacks_share_provider_limits_without_merging_choices_or_custody(
     assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
 
     let before = state.clone();
-    let choices = player_local_powered_comminution_options(&registries, &state).unwrap();
+    let choices = player_local_powered_ore_options(
+        &registries,
+        &state,
+        PlayerPoweredOreOperation::Comminution,
+    )
+    .unwrap();
     assert_eq!(
         choices,
-        player_local_powered_comminution_options(&registries, &state).unwrap(),
+        player_local_powered_ore_options(
+            &registries,
+            &state,
+            PlayerPoweredOreOperation::Comminution
+        )
+        .unwrap(),
         "the read-only catalog is deterministic"
     );
     assert_eq!(
@@ -209,19 +219,19 @@ fn separate_ore_stacks_share_provider_limits_without_merging_choices_or_custody(
     let first = relevant[0];
     let second = relevant[1];
     let job =
-        validate_start_player_comminution_option(&registries, &state, first, first.maximum_mass())
+        validate_start_player_powered_ore_option(&registries, &state, first, first.maximum_mass())
             .unwrap()
             .commit(&mut state)
             .unwrap();
     assert!(state.production().get_job(job).is_some());
     assert!(matches!(
-        validate_start_player_comminution_option(
+        validate_start_player_powered_ore_option(
             &registries,
             &state,
             second,
             second.maximum_mass(),
         ),
-        Err(PlayerComminutionOptionError::Stack(
+        Err(PlayerPoweredOreOptionError::Stack(
             MaterialStackProjectionError::StaleInventoryRevision { .. }
         ))
     ));

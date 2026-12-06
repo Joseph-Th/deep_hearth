@@ -789,7 +789,7 @@ fn dressing_equipment_accelerates_real_work_and_repetition_preserves_custody() {
 }
 
 #[test]
-fn player_built_crank_and_flywheel_power_a_real_crusher_batch() {
+fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
     use deep_hearth::core::quantity::{Energy, Mass};
     let mut session = Session::new(24318).unwrap();
     move_along(
@@ -798,8 +798,8 @@ fn player_built_crank_and_flywheel_power_a_real_crusher_batch() {
     );
     for command in [
         "gather 1 3000",
-        "gather 1 3000",
-        "craft 7 2",
+        "gather 1 4000",
+        "craft 7 3",
         "craft 9 2",
         "craft 64",
         "craft 65",
@@ -808,7 +808,7 @@ fn player_built_crank_and_flywheel_power_a_real_crusher_batch() {
         finish_work(&mut session);
     }
     move_along(&mut session, &["w 20", "wait 10", "s 20", "wait 10"]);
-    for command in ["gather 1 3000", "gather 1 3000", "craft 8 6"] {
+    for command in ["gather 1 4000", "gather 1 4000", "craft 8 8"] {
         run(&mut session, command);
         finish_work(&mut session);
     }
@@ -823,6 +823,7 @@ fn player_built_crank_and_flywheel_power_a_real_crusher_batch() {
     finish_work(&mut session);
     run(&mut session, "assemble 7");
     run(&mut session, "assemble 10");
+    run(&mut session, "assemble 11");
     let conserved = calculate_matter_accounting(&session.state).unwrap().total();
     run(&mut session, "build-power 5");
     let before = snapshot(&session);
@@ -833,12 +834,14 @@ fn player_built_crank_and_flywheel_power_a_real_crusher_batch() {
         "{catalog}"
     );
     assert!(run(&mut session, "crush").contains("No currently feasible"));
+    assert!(run(&mut session, "separate").contains("No currently feasible"));
     for command in [
         "build-power 1",
         "generate 1 1 0 at 1",
         "generate 1 1 99999999 at 1",
         "generate 1 1 300 at 2",
         "crush 1",
+        "separate 1",
     ] {
         assert!(session.command(command).is_err(), "{command}");
         assert_eq!(snapshot(&session), before);
@@ -910,6 +913,46 @@ fn player_built_crank_and_flywheel_power_a_real_crusher_batch() {
         projection.carried().stacks()[crushed - 1].mass(),
         Mass::from_milligrams(100_000)
     );
+    let before = snapshot(&session);
+    let menu = run(&mut session, "separate");
+    assert!(menu.contains("stone rocking separator"), "{menu}");
+    assert!(
+        menu.contains("separate native copper from crushed ore"),
+        "{menu}"
+    );
+    assert!(menu.contains("max 100 g"), "{menu}");
+    assert_eq!(snapshot(&session), before);
+    for invalid in ["separate 1 100.001", "separate 1 0", "separate 0"] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let stored = session.state.energy().get_store(store).unwrap().stored();
+    let started = run(&mut session, "separate 1");
+    assert!(started.contains("Runs unattended"), "{started}");
+    assert!(session.state.player_work().active().is_none());
+    let mut restored = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&session))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let mut done = String::new();
+    for _ in 0..10 {
+        if session.state.production().jobs().next().is_none() {
+            break;
+        }
+        let report = run(&mut session, "wait finish");
+        assert_eq!(report, run(&mut restored, "wait finish"));
+        done.push_str(&report);
+    }
+    assert!(session.state.production().jobs().next().is_none(), "{done}");
+    assert!(done.contains("Received 9 g native copper"), "{done}");
+    assert!(done.contains("Received 1 g crushed stone"), "{done}");
+    assert!(done.contains("Received 90 g crushed stone"), "{done}");
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    assert!(session.state.energy().get_store(store).unwrap().stored() < stored);
     assert_eq!(
         calculate_matter_accounting(&session.state).unwrap().total(),
         conserved
