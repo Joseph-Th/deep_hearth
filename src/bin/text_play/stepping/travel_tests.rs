@@ -4,6 +4,72 @@ use super::*;
 use deep_hearth::world::HabitatKind;
 
 #[test]
+fn prospecting_trek_finds_natural_copper_without_stopping_for_other_resources() {
+    let mut prospect = Session::new_natural(2_937_288_351_431_155_260).unwrap();
+    let mut manual = Session::new_natural(2_937_288_351_431_155_260).unwrap();
+    for command in [
+        "trek e 5 rugged steady",
+        "trek s 4 rugged steady",
+        "trek w 4 rugged steady",
+        "trek s 3 rugged steady",
+        "trek e 9 rugged steady",
+        "descend s",
+        "trek s 5 rugged steady",
+        "trek e 5 rugged steady",
+        "trek s 7 rugged steady",
+    ] {
+        assert_eq!(
+            prospect.command(command).unwrap(),
+            manual.command(command).unwrap()
+        );
+    }
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&prospect);
+    for invalid in ["trek s 32 prospect steady", "trek s 32 prospect prospect"] {
+        assert!(prospect.command(invalid).is_err());
+        assert_eq!(snapshot(&prospect), before);
+    }
+    let (report, _) = prospect.command("trek s 32 rugged prospect").unwrap();
+    assert!(report.contains("Trekked 32 of 32 cells"), "{report}");
+    manual.command("trek s 32 rugged steady").unwrap();
+    assert_eq!(snapshot(&prospect), snapshot(&manual));
+    let site = VoxelCoord::new(-311, -6, -63);
+    assert!(!visible_weathered_copper_sites(&prospect.registries, &prospect.state).contains(&site));
+    let (report, _) = prospect.command("trek s 32 prospect rugged").unwrap();
+    assert!(
+        report.contains("Newly visible copper-stained rock."),
+        "{report}"
+    );
+    assert!(report.contains("Trekked 6 of 32 cells"), "{report}");
+    assert!(
+        report.contains("Copper-stained weathered rock 10 west, 1 south, 1 down at (-311,-6,-63)"),
+        "{report}"
+    );
+    for step in 1..=6 {
+        manual.command("trek s 1 rugged steady").unwrap();
+        assert_eq!(
+            visible_weathered_copper_sites(&manual.registries, &manual.state).contains(&site),
+            step == 6
+        );
+    }
+    assert_eq!(snapshot(&prospect), snapshot(&manual));
+    for command in ["trek w 10 rugged prospect", "trek s 1 rugged steady"] {
+        prospect.command(command).unwrap();
+    }
+    assert_eq!(prospect.player_position().unwrap(), site);
+    let (report, _) = prospect.command("mine").unwrap();
+    assert!(report.contains("No acquired evidence here"), "{report}");
+    deep_hearth::persistence::validate_persistable_state(&prospect.registries, &prospect.state)
+        .unwrap();
+}
+
+#[test]
 fn approaching_already_visible_stone_does_not_interrupt_trek_as_a_discovery() {
     let mut session =
         Session::new_natural_in_habitat(20, Some(HabitatKind::MixedWoodland)).unwrap();

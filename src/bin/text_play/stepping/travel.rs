@@ -35,6 +35,13 @@ pub(in crate::text_play) enum TrekTerrain {
     Descent,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::text_play) enum TrekAttention {
+    Discoveries,
+    Steady,
+    Prospecting,
+}
+
 enum LegResult {
     Arrived,
     Interrupted,
@@ -131,16 +138,49 @@ impl TravelDiscoveries {
     }
 }
 
+enum DiscoveryWatch {
+    All(TravelDiscoveries),
+    Copper(BTreeSet<VoxelCoord>),
+    None,
+}
+
+impl DiscoveryWatch {
+    fn capture(session: &Session, attention: TrekAttention) -> Self {
+        match attention {
+            TrekAttention::Discoveries => Self::All(TravelDiscoveries::capture(session)),
+            TrekAttention::Steady => Self::None,
+            TrekAttention::Prospecting => Self::Copper(
+                visible_weathered_copper_sites(&session.registries, &session.state)
+                    .into_iter()
+                    .collect(),
+            ),
+        }
+    }
+
+    fn observe(&mut self, session: &Session) -> Option<&'static str> {
+        match self {
+            Self::All(history) => history.observe(TravelDiscoveries::capture(session)),
+            Self::Copper(known) => {
+                let visible = visible_weathered_copper_sites(&session.registries, &session.state);
+                let newly_visible = visible.iter().any(|site| !known.contains(site));
+                known.extend(visible);
+                newly_visible.then_some("Newly visible copper-stained rock.")
+            }
+            Self::None => None,
+        }
+    }
+}
+
 struct TravelObservations {
     residents: view::ResidentWatch,
-    discoveries: Option<TravelDiscoveries>,
+    discoveries: DiscoveryWatch,
 }
 
 impl TravelObservations {
-    fn capture(session: &Session, position: VoxelCoord, steady: bool) -> Self {
+    fn capture(session: &Session, position: VoxelCoord, attention: TrekAttention) -> Self {
         Self {
             residents: view::ResidentWatch::capture(&session.registries, &session.state, position),
-            discoveries: (!steady).then(|| TravelDiscoveries::capture(session)),
+            discoveries: DiscoveryWatch::capture(session, attention),
         }
     }
 
@@ -152,9 +192,7 @@ impl TravelObservations {
         )) {
             return Some(description);
         }
-        let previous = self.discoveries.as_mut()?;
-        let next = TravelDiscoveries::capture(session);
-        previous.observe(next)
+        self.discoveries.observe(session)
     }
 }
 
@@ -260,7 +298,7 @@ impl Session {
         &mut self,
         movement: PlayerControlInput,
         cells: u64,
-        steady: bool,
+        attention: TrekAttention,
         terrain: TrekTerrain,
     ) -> Result<String, String> {
         let body = self
@@ -288,7 +326,8 @@ impl Session {
         let mut output = String::new();
         let start = self.state.control_tick().value();
         let urgency = view::urgency(&self.registries, &self.state);
-        let mut observations = TravelObservations::capture(self, self.player_position()?, steady);
+        let mut observations =
+            TravelObservations::capture(self, self.player_position()?, attention);
         let mut steps = 0;
         for _ in 0..cells {
             let origin = self.player_position()?;

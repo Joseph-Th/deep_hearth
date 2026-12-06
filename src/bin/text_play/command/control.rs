@@ -3,7 +3,7 @@
 
 use super::super::{
     activity,
-    stepping::{TimedStop, TimedWaitMode, TrekTerrain},
+    stepping::{TimedStop, TimedWaitMode, TrekAttention, TrekTerrain},
 };
 use super::{Direction, Session, parse_index};
 use deep_hearth::core::time::DayPhase;
@@ -34,11 +34,16 @@ impl Session {
             }
             "trek" => {
                 let mut args = args;
-                let mut steady = false;
+                let mut attention = TrekAttention::Discoveries;
                 let mut terrain = TrekTerrain::Ordinary;
                 while let Some((&last, rest)) = args.split_last() {
                     match last {
-                        "steady" if !steady => steady = true,
+                        "steady" if attention == TrekAttention::Discoveries => {
+                            attention = TrekAttention::Steady;
+                        }
+                        "prospect" if attention == TrekAttention::Discoveries => {
+                            attention = TrekAttention::Prospecting;
+                        }
                         "rugged" if terrain == TrekTerrain::Ordinary => {
                             terrain = TrekTerrain::Rugged;
                         }
@@ -47,22 +52,24 @@ impl Session {
                     args = rest;
                 }
                 if !(1..=2).contains(&args.len()) {
-                    return Err("usage: trek DIRECTION [cells] [rugged] [steady]".to_owned());
+                    return Err(
+                        "usage: trek DIRECTION [cells] [rugged] [steady|prospect]".to_owned()
+                    );
                 }
                 let direction = Direction::parse(args[0])?;
                 let cells = parse_count(args.get(1).copied(), 8, 32)?;
-                self.trek(direction.movement()?, cells, steady, terrain)?
+                self.trek(direction.movement()?, cells, attention, terrain)?
             }
             "descend" if args.len() == 1 => self.trek(
                 Direction::parse(args[0])?.movement()?,
                 1,
-                true,
+                TrekAttention::Steady,
                 TrekTerrain::Descent,
             )?,
             "climb" if args.len() == 1 => self.trek(
                 Direction::parse(args[0])?.movement()?.with_climb(true),
                 1,
-                true,
+                TrekAttention::Steady,
                 TrekTerrain::Ordinary,
             )?,
             "sprint" | "sneak" if (1..=2).contains(&args.len()) => {
