@@ -26,6 +26,59 @@ fn snapshot(session: &Session) -> Vec<u8> {
 }
 
 #[test]
+fn natural_stone_adze_fells_reachable_tree_on_raised_ground() {
+    let mut session = Session::new_natural(2937288351431155260).unwrap();
+    for command in [
+        "trek e 5 steady",
+        "trek s 4 steady",
+        "trek w 4 steady",
+        "trek s 3 steady",
+        "begin gather 1 3000",
+        "wait finish",
+        "trek e 9 steady",
+        "descend s",
+        "trek s 5 steady",
+        "begin gather 1 3000",
+        "wait finish",
+        "begin craft 7",
+        "wait finish",
+        "begin craft 8",
+        "wait finish",
+        "assemble 23",
+        "take 1",
+        "equip 1",
+        "build-fire",
+        "feed-fire 1 4",
+        "trek w 1 steady",
+    ] {
+        session
+            .command(command)
+            .unwrap_or_else(|err| panic!("{command}: {err:?}"));
+    }
+    let report = session.command("look at -308 0 -109").unwrap().0;
+    assert!(report.contains("Break target: standing tree"), "{report}");
+    let report = session.command("break at -308 0 -109").unwrap().0;
+    assert!(
+        matches!(
+            session.state.player_work().active(),
+            Some(PlayerWork::TreeFelling { .. })
+        ),
+        "{report}"
+    );
+    let saved = snapshot(&session);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert_eq!(snapshot(&session), saved);
+    let report = session.command("wait finish").unwrap().0;
+    assert!(report.contains("Tree felled"), "{report}");
+    assert!(session.state.player_work().active().is_none());
+    let report = session.command("look at -308 0 -109").unwrap().0;
+    assert!(!report.contains("Break target: standing tree"), "{report}");
+}
+
+#[test]
 fn gathering_catalog_matches_the_reserve_limited_default_command() {
     use deep_hearth::core::quantity::Mass;
     use deep_hearth::labor::PlayerWorkStartError;
@@ -2103,6 +2156,22 @@ fn trek_distinguishes_new_sightings_from_changes_in_observation_range() {
     );
     let (travel, _) = session.command("trek s 2").unwrap();
     assert!(travel.contains("Trekked 2 of 2 cells"), "{travel}");
+}
+
+#[test]
+fn natural_visible_one_metre_descent_accepts_explicit_descent() {
+    let mut session = Session::new_natural(2_937_288_351_431_155_260).unwrap();
+    let look = session.opening();
+    assert!(look.contains("E down 1m"), "{look}");
+    let before = snapshot(&session);
+    let level = session.command("descend s").unwrap().0;
+    assert!(level.contains("Trekked 0 of 1 cells"), "{level}");
+    assert_eq!(snapshot(&session), before);
+
+    let descent = session.command("descend e").unwrap().0;
+    assert!(descent.contains("Trekked 1 of 1 cells"), "{descent}");
+    assert!(descent.contains("At (-315,5,-122)"), "{descent}");
+    assert!(descent.contains("vitality 100%"), "{descent}");
 }
 
 #[test]

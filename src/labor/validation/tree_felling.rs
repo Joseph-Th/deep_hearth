@@ -29,14 +29,7 @@ pub(super) fn validate_tree_felling_work(
         .logistics()
         .player()
         .ok_or(PlayerWorkValidationError::TreeFellingTargetRemote)?;
-    let at = player.position();
-    if at.y() != work.root().y()
-        || at
-            .x()
-            .abs_diff(work.root().x())
-            .checked_add(at.z().abs_diff(work.root().z()))
-            != Some(1)
-    {
+    if !crate::world::tree_felling_position_in_reach(player.position(), work.root()) {
         return Err(PlayerWorkValidationError::TreeFellingTargetRemote);
     }
     if crate::world::tree_has_fixed_footing_claim(state, work.root()) {

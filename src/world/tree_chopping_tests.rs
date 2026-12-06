@@ -23,6 +23,27 @@ use crate::simulation::{
 };
 use crate::spatial::{VIEW_DIRECTION_PARTS_PER_MILLION, ViewDirection, VoxelCoord};
 
+#[test]
+fn felling_reach_covers_cardinal_one_meter_steps_only() {
+    let root = VoxelCoord::new(10, 5, 20);
+    for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+        for dy in -2..=2 {
+            assert_eq!(
+                tree_felling_position_in_reach(VoxelCoord::new(10 + dx, 5 + dy, 20 + dz), root),
+                (-1..=1).contains(&dy)
+            );
+        }
+    }
+    for player in [
+        root,
+        VoxelCoord::new(10, 6, 20),
+        VoxelCoord::new(11, 5, 21),
+        VoxelCoord::new(12, 5, 20),
+    ] {
+        assert!(!tree_felling_position_in_reach(player, root));
+    }
+}
+
 fn equipped_young_tree() -> (crate::registry::Registries, AppState, VoxelCoord) {
     let registries = build_registries();
     let (seed, root) = (1..500)

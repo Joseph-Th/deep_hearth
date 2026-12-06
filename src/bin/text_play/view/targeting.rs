@@ -26,7 +26,7 @@ pub(super) fn pointed_report(
     if let Some(root) = project_pointed_tree_break_target(registries, state, aim) {
         let _ = writeln!(
             output,
-            "Break target: standing tree at {}. Felling requires a selected carried chopping tool and a same-level adjacent position.",
+            "Break target: standing tree at {}. Felling requires a selected carried chopping tool and a cardinally adjacent position on level ground or within one metre of the tree's base.",
             pos(root),
         );
     } else {

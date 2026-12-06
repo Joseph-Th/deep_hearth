@@ -343,9 +343,9 @@ impl Session {
             output.push_str(if movement.climb() {
                 "Climb stopped: no reachable fixed ledge with clear lift and landing space (up to two metres).\n"
             } else if descend {
-                "Descent stopped: no clear two- or three-metre landing.\n"
+                "Descent stopped: no clear one-, two- or three-metre landing; use trek for level ground or climb for ledges.\n"
             } else {
-                "Trek stopped: no clear level or one-metre foothold; choose another route.\n"
+                "Trek stopped: no clear level or one-metre foothold; inspect look for a possible climb or descent, or choose another route.\n"
             });
             return None;
         };
@@ -390,9 +390,13 @@ impl Session {
         let z = origin
             .z()
             .checked_add(i64::from(movement.horizontal().z_ppm().signum()))?;
-        let offsets: &[i64] = if descend { &[-2, -3] } else { &[0, -1, 1] };
-        // A conscious drop must not bypass a shallower standing surface.
-        if descend && self.trek_foothold(origin, movement, false).is_some() {
+        let offsets: &[i64] = if descend { &[-1, -2, -3] } else { &[0, -1, 1] };
+        // A conscious drop must not bypass a level or uphill standing surface.
+        if descend
+            && self
+                .trek_foothold(origin, movement, false)
+                .is_some_and(|point| point.y() >= origin.y())
+        {
             return None;
         }
         offsets

@@ -445,6 +445,14 @@ pub(crate) fn validate_due_player_tree_felling(
     )?))
 }
 
+/// A two-cell standing trunk is reachable from the cardinal neighboring
+/// column on level ground or a one-metre step. The direct action still
+/// requires the first reachable ray hit to be that trunk.
+pub(crate) fn tree_felling_position_in_reach(player: VoxelCoord, root: VoxelCoord) -> bool {
+    player.y().abs_diff(root.y()) <= 1
+        && VoxelCoord::new(player.x(), root.y(), player.z()).is_face_adjacent_to(root)
+}
+
 fn validate_fell_tree_at(
     registries: &Registries,
     state: &AppState,
@@ -469,7 +477,7 @@ fn validate_fell_tree_at(
         return Err(TreeFellingError::PlayerBusy);
     }
     let position = player.position();
-    if !position.is_face_adjacent_to(root) || position.y() != root.y() {
+    if !tree_felling_position_in_reach(position, root) {
         return Err(TreeFellingError::TooFar {
             root,
             player: position,

@@ -128,7 +128,9 @@ fn tree_felling_blocker(error: &TreeFellingStartError) -> String {
         Start::Tree(Tree::TreeSupportsFixedFooting { .. }) => {
             "The tree supports material or a resident. Clear its upper trunk before felling."
         }
-        Start::Tree(Tree::TooFar { .. }) => "Move next to the tree before felling it.",
+        Start::Tree(Tree::TooFar { .. }) => {
+            "Move to a cardinally adjacent position within one metre of the tree's base."
+        }
         Start::Tree(Tree::WorldRevisionExhausted) => "World state cannot admit the felling.",
         Start::Tree(Tree::AtmosphericInputOverflow) => "Tree energy accounting exceeds capacity.",
         Start::Tree(Tree::SurfaceIdExhausted | Tree::SurfaceRevisionExhausted) => {
