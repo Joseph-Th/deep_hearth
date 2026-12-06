@@ -19,16 +19,17 @@ use crate::logistics::{PlayerInventoryProjectionError, project_player_inventory}
 use crate::material::{CommodityKey, FormId};
 use crate::player::{PlayerActionValidationError, validate_player_action};
 use crate::production::{
-    ProcessId, ProcessOutputRoute, ProcessResolution, StartPlayerProcessError, StartProcessError,
-    ValidatedStartProcess, validate_start_player_process_routed,
+    ProcessId, ProcessOutputRoute, ProcessOutputStreamId, ProcessResolution,
+    StartPlayerProcessError, StartProcessError, ValidatedStartProcess,
+    validate_start_player_process_routed,
 };
 use crate::registry::Registries;
 
 use super::{
-    ComminutionRequest, ComminutionResolutionError, ConstituentSeparationRequest,
-    ConstituentSeparationResolutionError, ResolvedComminution, ResolvedConstituentSeparation,
-    ResolvedScreening, ScreeningRequest, ScreeningResolutionError,
-    assess_powered_ore_mass_envelope, resolve_comminution_process,
+    ComminutionRequest, ComminutionResolutionError, ConstituentSeparationProcessDefinition,
+    ConstituentSeparationRequest, ConstituentSeparationResolutionError, ResolvedComminution,
+    ResolvedConstituentSeparation, ResolvedScreening, ScreeningProcessDefinition, ScreeningRequest,
+    ScreeningResolutionError, assess_powered_ore_mass_envelope, resolve_comminution_process,
     resolve_constituent_separation_process, resolve_representable_screening_mass,
     resolve_screening_process,
 };
@@ -92,6 +93,7 @@ impl PlayerPoweredOreOption {
 #[derive(Debug, PartialEq, Eq)]
 pub enum PlayerPoweredOreOptionError {
     ZeroMass,
+    SecondaryOutputNotAvailable,
     AboveCurrentMaximum { requested: Mass, maximum: Mass },
     Stack(MaterialStackProjectionError),
     Comminution(ComminutionResolutionError),
@@ -139,18 +141,34 @@ impl ResolvedPoweredOreBatch {
         }
     }
 
+    fn secondary_stream(&self) -> Option<ProcessOutputStreamId> {
+        match self {
+            Self::Comminution(_) => None,
+            Self::Separation(_) => Some(ConstituentSeparationProcessDefinition::RESIDUE_STREAM),
+            Self::Screening(_) => Some(ScreeningProcessDefinition::OVERSIZE_STREAM),
+        }
+    }
+
     fn validate_start(
         &self,
         registries: &Registries,
         state: &AppState,
         source: StockpileId,
         destination: StockpileId,
+        secondary: Option<StockpileId>,
     ) -> Result<ValidatedStartProcess, StartPlayerProcessError> {
         let resolution = self.resolution();
         let routes = resolution
             .output_streams()
             .iter()
-            .map(|stream| ProcessOutputRoute::new(stream.id(), destination))
+            .map(|stream| {
+                let target = if Some(stream.id()) == self.secondary_stream() {
+                    secondary.unwrap_or(destination)
+                } else {
+                    destination
+                };
+                ProcessOutputRoute::new(stream.id(), target)
+            })
             .collect::<Vec<_>>();
         validate_start_player_process_routed(registries, state, resolution, source, &routes)
     }
@@ -324,7 +342,7 @@ fn ready_option_for_route(
     )
     .ok()?;
     let deferred_until_boundary =
-        match resolved.validate_start(registries, state, stack.stockpile(), destination) {
+        match resolved.validate_start(registries, state, stack.stockpile(), destination, None) {
             Ok(_) => false,
             Err(StartPlayerProcessError::Process(StartProcessError::SimulationBoundary(_))) => true,
             Err(_) => return None,
@@ -401,6 +419,20 @@ pub fn validate_start_player_powered_ore_option(
     option: &PlayerPoweredOreOption,
     mass: Mass,
 ) -> Result<ValidatedStartProcess, PlayerPoweredOreOptionError> {
+    validate_start_player_powered_ore_option_routed(registries, state, option, mass, None)
+}
+
+/// Route the secondary physical stream (separation residue or screen oversize)
+/// independently while retaining the selected feed, machine, power and primary
+/// destination. The original row's combined-destination maximum is a conservative
+/// limit; all actual stream destinations must pass canonical admission again.
+pub fn validate_start_player_powered_ore_option_routed(
+    registries: &Registries,
+    state: &AppState,
+    option: &PlayerPoweredOreOption,
+    mass: Mass,
+    secondary: Option<StockpileId>,
+) -> Result<ValidatedStartProcess, PlayerPoweredOreOptionError> {
     // An observed menu row is not an authorization. Recheck the living actor
     // before exposing its quantity limit or the private inventory revision.
     validate_player_action(state).map_err(|error| {
@@ -433,8 +465,17 @@ pub fn validate_start_player_powered_ore_option(
         option.equipment,
         option.store,
     )?;
+    if secondary.is_some() && resolved.secondary_stream().is_none() {
+        return Err(PlayerPoweredOreOptionError::SecondaryOutputNotAvailable);
+    }
     resolved
-        .validate_start(registries, state, option.source(), option.destination)
+        .validate_start(
+            registries,
+            state,
+            option.source(),
+            option.destination,
+            secondary,
+        )
         .map_err(PlayerPoweredOreOptionError::Start)
 }
 

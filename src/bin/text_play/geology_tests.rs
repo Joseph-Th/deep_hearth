@@ -929,6 +929,7 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
         projection.carried().stacks()[crushed - 1].mass(),
         Mass::from_milligrams(100_000)
     );
+    run(&mut session, "ground");
     let before = snapshot(&session);
     let menu = run(&mut session, "separate");
     assert!(menu.contains("stone rocking separator"), "{menu}");
@@ -937,14 +938,41 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
         "{menu}"
     );
     assert!(menu.contains("max 100 g"), "{menu}");
+    let filtered = run(&mut session, "separate find COPPER");
+    assert!(
+        filtered.contains("  1. separate native copper"),
+        "{filtered}"
+    );
+    assert!(run(&mut session, "separate find hematite").contains("No matching feasible"));
     assert_eq!(snapshot(&session), before);
-    for invalid in ["separate 1 100.001", "separate 1 0", "separate 0"] {
+    for invalid in [
+        "separate 1 100.001",
+        "separate 1 0",
+        "separate 0",
+        "separate 1 waste pack",
+        "separate 1 coarse 1",
+        "separate 1 waste 999",
+        "crush 1 waste 1",
+    ] {
         assert!(session.command(invalid).is_err(), "{invalid}");
         assert_eq!(snapshot(&session), before);
     }
     let stored = session.state.energy().get_store(store).unwrap().stored();
-    let started = run(&mut session, "separate 1");
+    let started = run(&mut session, "separate 1 waste 1");
     assert!(started.contains("Runs unattended"), "{started}");
+    assert!(
+        started.contains("Primary output: carried; secondary output: container 1."),
+        "{started}"
+    );
+    let pending = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(
+        pending.carried().reserved_inbound(),
+        Mass::from_milligrams(9_000)
+    );
+    assert_eq!(
+        pending.local_containers()[0].reserved_inbound(),
+        Mass::from_milligrams(91_000)
+    );
     assert!(session.state.player_work().active().is_none());
     let mut restored = Session {
         registries: build_registries(),
@@ -964,9 +992,18 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
         done.push_str(&report);
     }
     assert!(session.state.production().jobs().next().is_none(), "{done}");
-    assert!(done.contains("Received 9 g native copper"), "{done}");
+    assert!(
+        done.contains("Received 9 g native copper (carried)"),
+        "{done}"
+    );
     assert!(done.contains("Received 1 g crushed stone"), "{done}");
     assert!(done.contains("Received 90 g crushed stone"), "{done}");
+    let settled = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(
+        settled.local_containers()[0].stored(),
+        Mass::from_milligrams(91_000)
+    );
+    assert_eq!(settled.local_containers()[0].reserved_inbound(), Mass::ZERO);
     assert_eq!(snapshot(&session), snapshot(&restored));
     assert!(session.state.energy().get_store(store).unwrap().stored() < stored);
     assert_eq!(

@@ -7,11 +7,11 @@ use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory
 use deep_hearth::ore_processing::{
     PlayerPoweredOreOperation, PlayerPoweredOreOptionError, ScreeningBatchError,
     ScreeningResolutionError, player_local_powered_ore_options,
-    validate_start_player_powered_ore_option,
+    validate_start_player_powered_ore_option_routed,
 };
 use deep_hearth::{AppState, Registries};
 
-use super::{activity, command::parse_index, equipment, power, quantity, view};
+use super::{activity, command::parse_index, equipment, power, quantity, storage, view};
 
 fn custody(inventory: &PlayerInventoryProjection, id: StockpileId) -> String {
     if inventory.carried().stockpile() == id {
@@ -35,10 +35,25 @@ fn verb(operation: PlayerPoweredOreOperation) -> &'static str {
     }
 }
 
-pub(super) fn catalog(
+pub(super) fn command(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+    operation: PlayerPoweredOreOperation,
+) -> Result<String, String> {
+    match args {
+        [] => catalog(registries, state, operation, None),
+        ["find"] => Err("find requires a process or material name".to_owned()),
+        ["find", terms @ ..] => catalog(registries, state, operation, Some(&terms.join(" "))),
+        _ => start(registries, state, args, operation),
+    }
+}
+
+fn catalog(
     registries: &Registries,
     state: &AppState,
     operation: PlayerPoweredOreOperation,
+    query: Option<&str>,
 ) -> Result<String, String> {
     let options = player_local_powered_ore_options(registries, state, operation)
         .map_err(|e| e.to_string())?;
@@ -46,19 +61,27 @@ pub(super) fn catalog(
     let stations = equipment::local_stationary(state);
     let stores = power::stores(registries, state);
     let mut out = format!(
-        "Powered {} ({} OPTION [grams]):\n",
+        "Powered {} ({} OPTION [grams]{}):\n",
         match operation {
             PlayerPoweredOreOperation::Comminution => "comminution",
             PlayerPoweredOreOperation::Separation => "constituent separation",
             PlayerPoweredOreOperation::Screening => "particle-size screening",
         },
-        verb(operation)
+        verb(operation),
+        match operation {
+            PlayerPoweredOreOperation::Comminution => "",
+            PlayerPoweredOreOperation::Separation => " [waste DEST]",
+            PlayerPoweredOreOperation::Screening => " [coarse DEST]",
+        }
     );
     match operation {
-        PlayerPoweredOreOperation::Separation => out.push_str("Recovered material and physical residue go to the selected destination as distinct streams.\n"),
-        PlayerPoweredOreOperation::Screening => out.push_str("Screening needs a ground feed with size classes on both sides of the screen aperture. Fine and coarse outputs retain separate size profiles in the selected destination. The maximum is rounded down only to an exactly representable partition; explicit amounts are validated without rounding.\n"),
+        PlayerPoweredOreOperation::Separation => out.push_str("Recovered material and physical residue share the selected destination by default. Use waste DEST (container number or pack) for the residue.\n"),
+        PlayerPoweredOreOperation::Screening => out.push_str("Screening needs a ground feed with size classes on both sides of the screen aperture. Fine and coarse outputs retain separate size profiles; use coarse DEST (container number or pack) to route the coarse stream elsewhere. The maximum is rounded down only to an exactly representable partition; explicit amounts are validated without rounding.\n"),
         PlayerPoweredOreOperation::Comminution => {}
     }
+    out.push_str("Use find NAME to filter process or feed names without changing option numbers. Split routes use the listed maximum as a conservative limit and revalidate both destinations.\n");
+    let query = query.map(str::to_lowercase);
+    let mut matches = 0;
     for (index, option) in options.iter().enumerate() {
         let source = std::iter::once(inventory.carried())
             .chain(inventory.local_containers())
@@ -98,6 +121,12 @@ pub(super) fn catalog(
             .materials()
             .commodity_name(option.feed())
             .unwrap_or("material");
+        if query.as_ref().is_some_and(|q| {
+            !process.to_lowercase().contains(q) && !feed.to_lowercase().contains(q)
+        }) {
+            continue;
+        }
+        matches += 1;
         let _ = writeln!(
             out,
             "  {}. {process} | {} stack {}: {feed}, {} g at {} C{} -> {}",
@@ -125,6 +154,8 @@ pub(super) fn catalog(
     }
     if options.is_empty() {
         out.push_str("  No currently feasible local powered batch. Check ore feed, compatible assembled gear, charged power stores, and destination headroom. Use 'gear', 'power' and 'inventory'.\n");
+    } else if matches == 0 {
+        out.push_str("  No matching feasible local powered batch. Clear or change the filter.\n");
     }
     Ok(out)
 }
@@ -147,6 +178,9 @@ fn batch_blocker(error: PlayerPoweredOreOptionError) -> String {
             view::grams(maximum)
         ),
         PlayerPoweredOreOptionError::ZeroMass => "powered batch mass must be positive".to_owned(),
+        PlayerPoweredOreOptionError::SecondaryOutputNotAvailable => {
+            "this process has no secondary output stream".to_owned()
+        }
         PlayerPoweredOreOptionError::Screening(error) => error.to_string(),
         PlayerPoweredOreOptionError::Comminution(error) => error.to_string(),
         PlayerPoweredOreOptionError::Separation(error) => error.to_string(),
@@ -155,7 +189,7 @@ fn batch_blocker(error: PlayerPoweredOreOptionError) -> String {
     }
 }
 
-pub(super) fn start(
+fn start(
     registries: &Registries,
     state: &mut AppState,
     args: &[&str],
@@ -171,15 +205,41 @@ pub(super) fn start(
     let options = player_local_powered_ore_options(registries, state, operation)
         .map_err(|e| e.to_string())?;
     let option = &options[parse_index(args[0], options.len())? - 1];
-    let mass = args
-        .get(1)
-        .map(|amount| quantity::parse_decimal_grams(amount, "powered batch mass"))
-        .transpose()?
-        .unwrap_or(option.maximum_mass());
-    let job = validate_start_player_powered_ore_option(registries, state, option, mass)
-        .map_err(batch_blocker)?
-        .commit(state)
-        .map_err(|e| e.to_string())?;
+    let (mass, rest) = match args[1..].split_first() {
+        Some((amount, rest)) if !matches!(*amount, "waste" | "coarse") => (
+            quantity::parse_decimal_grams(amount, "powered batch mass")?,
+            rest,
+        ),
+        _ => (option.maximum_mass(), &args[1..]),
+    };
+    let secondary = match (operation, rest) {
+        (_, []) => None,
+        (PlayerPoweredOreOperation::Separation, ["waste", destination])
+        | (PlayerPoweredOreOperation::Screening, ["coarse", destination]) => {
+            let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+            let destination = storage::destination(&inventory, destination)?;
+            if destination == option.destination() {
+                return Err("secondary destination must differ; omit routing to combine outputs".to_owned());
+            }
+            Some(destination)
+        }
+        _ => return Err("use separate OPTION [grams] [waste DEST] or screen OPTION [grams] [coarse DEST]; crush has one output".to_owned()),
+    };
+    let routing = if let Some(secondary) = secondary {
+        let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+        format!(
+            " Primary output: {}; secondary output: {}.",
+            custody(&inventory, option.destination()),
+            custody(&inventory, secondary)
+        )
+    } else {
+        String::new()
+    };
+    let job =
+        validate_start_player_powered_ore_option_routed(registries, state, option, mass, secondary)
+            .map_err(batch_blocker)?
+            .commit(state)
+            .map_err(|e| e.to_string())?;
     let record = state.production().get_job(job).expect("started batch");
     let process = registries
         .production()
@@ -187,7 +247,7 @@ pub(super) fn start(
         .expect("authored process")
         .name();
     Ok(format!(
-        "Started {process} (job {}) on {} g; scheduled completion in {}. Runs unattended. Use 'wait finish'.\n",
+        "Started {process} (job {}) on {} g; scheduled completion in {}. Runs unattended.{routing} Use 'wait finish'.\n",
         job.value(),
         view::grams(mass),
         activity::gathering_duration(record.completes_at().value() - state.tick().value())

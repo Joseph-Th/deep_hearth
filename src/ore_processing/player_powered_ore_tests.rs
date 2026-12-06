@@ -292,6 +292,9 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
     let source = add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(100_001)).unwrap();
     let destination =
         add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(60_001)).unwrap();
+    let coarse = add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(30_000)).unwrap();
+    let too_small =
+        add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(29_999)).unwrap();
     let class = |min, max| {
         ParticleSizeClass::new(
             ParticleSizeRange::new(Length::from_micrometers(min), Length::from_micrometers(max))
@@ -312,7 +315,7 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
     )
     .unwrap();
     deposit_lot_spec_for_test(&registries, &mut state, source, lot).unwrap();
-    for bin in [source, destination] {
+    for bin in [source, destination, coarse, too_small] {
         validate_place_ground_stockpile(&state, bin, at)
             .unwrap()
             .commit(&mut state)
@@ -352,15 +355,48 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
         Err(PlayerPoweredOreOptionError::Screening(_))
     ));
     assert_eq!(state, before);
-    let job = validate_start_player_powered_ore_option(
+    assert!(
+        validate_start_player_powered_ore_option(
+            &registries,
+            &state,
+            option,
+            option.maximum_mass()
+        )
+        .is_ok()
+    );
+    for invalid in [too_small, assembly] {
+        assert!(matches!(
+            validate_start_player_powered_ore_option_routed(
+                &registries,
+                &state,
+                option,
+                option.maximum_mass(),
+                Some(invalid)
+            ),
+            Err(PlayerPoweredOreOptionError::Start(_))
+        ));
+        assert_eq!(state, before);
+    }
+    let job = validate_start_player_powered_ore_option_routed(
         &registries,
         &state,
         option,
         option.maximum_mass(),
+        Some(coarse),
     )
     .unwrap()
     .commit(&mut state)
     .unwrap();
+    for bin in [destination, coarse] {
+        assert_eq!(
+            state
+                .inventory()
+                .get_stockpile(bin)
+                .unwrap()
+                .reserved_inbound(),
+            Mass::from_milligrams(30_000)
+        );
+    }
     assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
     let checkpoint = crate::persistence::SaveEnvelope::new(&registries, &state);
     let bytes = serde_json::to_vec(&checkpoint).unwrap();
@@ -377,17 +413,26 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
     }
     assert!(state.production().get_job(job).is_none());
     assert_eq!(state, restored);
-    let stacks = project_material_stacks(&registries, &state, destination).unwrap();
-    assert_eq!(stacks.len(), 2);
-    for stack in &stacks {
-        assert_eq!(stack.mass(), Mass::from_milligrams(30_000));
+    for (bin, range) in [
+        (destination, class(500, 2000).range()),
+        (coarse, class(2001, 4000).range()),
+    ] {
+        let stacks = project_material_stacks(&registries, &state, bin).unwrap();
+        assert_eq!(stacks.len(), 1);
+        assert_eq!(stacks[0].mass(), Mass::from_milligrams(30_000));
+        assert_eq!(
+            stacks[0].particle_size_distribution().unwrap().envelope(),
+            range
+        );
+        assert_eq!(
+            state
+                .inventory()
+                .get_stockpile(bin)
+                .unwrap()
+                .reserved_inbound(),
+            Mass::ZERO
+        );
     }
-    let envelopes = stacks
-        .iter()
-        .map(|stack| stack.particle_size_distribution().unwrap().envelope())
-        .collect::<Vec<_>>();
-    assert!(envelopes.contains(&class(500, 2000).range()));
-    assert!(envelopes.contains(&class(2001, 4000).range()));
     assert_eq!(
         calculate_matter_accounting(&state).unwrap().total(),
         conserved

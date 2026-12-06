@@ -316,17 +316,13 @@ impl Session {
                 let report = power::start(&self.registries, &mut self.state, args)?;
                 report + &view::status(&self.registries, &self.state)
             }
-            "crush" | "separate" | "screen" if args.len() <= 2 => {
+            "crush" | "separate" | "screen" => {
                 let operation = match verb {
                     "crush" => PlayerPoweredOreOperation::Comminution,
                     "separate" => PlayerPoweredOreOperation::Separation,
                     _ => PlayerPoweredOreOperation::Screening,
                 };
-                if args.is_empty() {
-                    powered_ore::catalog(&self.registries, &self.state, operation)?
-                } else {
-                    powered_ore::start(&self.registries, &mut self.state, args, operation)?
-                }
+                powered_ore::command(&self.registries, &mut self.state, args, operation)?
             }
             "thermal" if args.is_empty() => thermal::catalog(&self.registries, &self.state)?,
             "cooling" if args.is_empty() => cooling::catalog(&self.registries, &self.state)?,

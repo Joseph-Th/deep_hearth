@@ -25,6 +25,7 @@ pub use planning::{
 pub use player_powered_ore::{
     PlayerPoweredOreOperation, PlayerPoweredOreOption, PlayerPoweredOreOptionError,
     player_local_powered_ore_options, validate_start_player_powered_ore_option,
+    validate_start_player_powered_ore_option_routed,
 };
 pub use powered_physics::{PoweredOreBottleneck, PoweredOreJobValidationError};
 pub(crate) use precipitation_execution::validate_loaded_precipitation_job;

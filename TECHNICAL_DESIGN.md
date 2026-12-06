@@ -2101,8 +2101,8 @@ choices, keeping each visible physical feed cohort and destination distinct. Eac
 inputs and validates all output streams together against the chosen combined destination. Choices between slow
 boundaries are explicitly deferred and execution revalidates the selected cohort and canonical start. The text
 adapter exposes these through `crush`, `separate` and `screen`. The screening owner projects the largest exact
-partition at or below the candidate mass; explicit requests still require exact representability. Independent
-output routing is not part of this catalog.
+partition at or below the candidate mass; explicit requests still require exact representability. A selected combined route can redirect the secondary stream through canonical routed admission, retaining the
+combined-route maximum as a conservative cap rather than projecting a new split-route maximum.
 
 `project_powered_ore_order` projects bounded multi-batch work over immutable definitions, sequential wear,
 whole-tick timing, finite per-batch energy, and an optional declared maintenance policy. It does not claim future
