@@ -602,22 +602,22 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
     if let Some(runway) = assess_player_resting_provision_runway(registries, state) {
         let _ = writeln!(
             output,
-            "At rest, hunger warning in {}, thirst warning in {}",
-            runway_label(runway.hungry_in().map(|time| time.value())),
-            runway_label(runway.thirsty_in().map(|time| time.value()))
+            "At rest, hunger warning {}, thirst warning {}",
+            runway_forecast(runway.hungry_in()),
+            runway_forecast(runway.thirsty_in())
         );
         let _ = writeln!(
             output,
-            "At rest without intake, reserve exhaustion: food in {}, water in {} (work and travel spend reserves faster; provision before exhaustion).",
-            runway_label(runway.starving_in().map(|time| time.value())),
-            runway_label(runway.dehydrated_in().map(|time| time.value())),
+            "At rest without intake, reserve exhaustion: food {}, water {} (work and travel spend reserves faster; provision before exhaustion).",
+            runway_forecast(runway.starving_in()),
+            runway_forecast(runway.dehydrated_in()),
         );
     }
     if let Some(runway) = assess_player_unheated_comfort_runway(registries, state) {
         let _ = writeln!(
             output,
-            "At rest without local heat, cold warning in {}; cover: {:?}{}",
-            runway_label(runway.current().map(|span| span.value())),
+            "At rest without local heat, cold warning {}; cover: {:?}{}",
+            runway_forecast(runway.current()),
             runway.overhead_cover(),
             weather_forecast_notice(runway.current(), runway.weather_changes_in()),
         );
@@ -652,6 +652,15 @@ fn group_track_descriptions(tracks: impl IntoIterator<Item = String>) -> Vec<(St
         }
     }
     grouped
+}
+
+/// A missing finite estimate is not a promise that a warning will never occur.
+fn runway_forecast(remaining: Option<TickSpan>) -> String {
+    match remaining {
+        Some(span) if span.value() > 0 => format!("in {}", runway_label(Some(span.value()))),
+        Some(_) => "now".to_owned(),
+        None => "not projected".to_owned(),
+    }
 }
 
 pub(super) fn runway_label(slow_ticks: Option<u64>) -> String {

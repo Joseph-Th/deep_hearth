@@ -6,9 +6,13 @@ use deep_hearth::core::time::SimulationBoundaryError;
 use deep_hearth::energy::{EnergySinkError, EnergySupplyError};
 use deep_hearth::inventory::StockpileStorageError;
 use deep_hearth::labor::PlayerWorkStartError;
+use deep_hearth::survival::{DrinkError, EatError};
 use deep_hearth::world::{TreeFellingError, TreeFellingStartError};
 
 use super::{fire, view};
+
+const BUSY_WORK_GUIDANCE: &str =
+    "Finish the current task with 'wait finish' before starting another.";
 
 pub(super) fn work_blocker(error: &PlayerWorkStartError) -> String {
     use PlayerWorkStartError as Work;
@@ -21,7 +25,7 @@ pub(super) fn work_blocker(error: &PlayerWorkStartError) -> String {
         Work::PlayerAirborne => "Stand on fixed ground before starting work.",
         Work::PlayerMoving => "Stop moving before starting work; use 'wait 10' to settle.",
         Work::PreparedStrikeActive => "Cancel the prepared strike before starting work.",
-        Work::Busy { .. } => "Finish the current task with 'wait finish' before starting another.",
+        Work::Busy { .. } => BUSY_WORK_GUIDANCE,
         Work::MetabolicCostOverflow { .. } | Work::HydrationCostOverflow { .. } => {
             "The requested work exceeds the supported exertion range."
         }
@@ -82,6 +86,16 @@ pub(super) fn tree_felling_blocker(error: &TreeFellingStartError) -> String {
     .to_owned()
 }
 
+fn consumption_busy(error: &(dyn Error + 'static)) -> bool {
+    matches!(
+        error.downcast_ref::<EatError>(),
+        Some(EatError::PlayerBusy { .. })
+    ) || matches!(
+        error.downcast_ref::<DrinkError>(),
+        Some(DrinkError::PlayerBusy { .. })
+    )
+}
+
 /// Canonical owners expose nested typed causes. Only an actual scheduling
 /// boundary failure warrants the text client's boundary command suggestion;
 /// unrelated errors retain their detailed owner diagnostic unchanged.
@@ -90,6 +104,9 @@ pub(super) fn work_start_error(error: impl Error + 'static) -> String {
     while let Some(current) = cause {
         if let Some(work) = current.downcast_ref::<PlayerWorkStartError>() {
             return work_blocker(work);
+        }
+        if consumption_busy(current) {
+            return BUSY_WORK_GUIDANCE.to_owned();
         }
         if let Some(EnergySupplyError::InsufficientEnergy {
             available,

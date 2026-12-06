@@ -15,6 +15,16 @@ fn fired_crock_transports_finite_water_and_can_be_recovered() {
     let mut session = workshop();
     let fired = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
     let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
+    let missing = snapshot(&session);
+    let catalog = primitive_command(&mut session, "water");
+    let error = session.command("jar create").unwrap_err();
+    for report in [&catalog, &error] {
+        assert!(report.contains("1600 g cool fired ceramic provisions crock body"));
+        assert!(report.contains("0 g available"));
+        assert!(report.contains("recipes find clay crock"));
+        assert!(report.contains("thermal"));
+    }
+    assert_eq!(snapshot(&session), missing);
     let fuel = format!(
         "feed-heat 1 {}",
         stack_index(&session, CommodityKey::new(MATERIAL_WOOD, FORM_LOG))
@@ -24,12 +34,13 @@ fn fired_crock_transports_finite_water_and_can_be_recovered() {
     primitive_command(&mut session, &fire);
     finish_primitive_work(&mut session);
     let hot = snapshot(&session);
-    assert!(
-        session
-            .command("jar create")
-            .unwrap_err()
-            .contains("too hot")
-    );
+    let catalog = primitive_command(&mut session, "water");
+    let error = session.command("jar create").unwrap_err();
+    for report in [&catalog, &error] {
+        assert!(report.contains("826.85 C is too hot"), "{report}");
+        assert!(report.contains("80 C or lower"), "{report}");
+        assert!(report.contains("cooling"), "{report}");
+    }
     assert_eq!(snapshot(&session), hot);
     primitive_command(&mut session, "wait boundary");
     let cooling = format!("heat 104 {} 1 2", stack_index(&session, fired));

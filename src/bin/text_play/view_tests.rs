@@ -75,7 +75,10 @@ fn cold_forecast_in_play_uses_the_survival_owners_weather_horizon() {
         assess_player_unheated_comfort_runway(&session.registries, &session.state).unwrap();
     let rendered = super::look(&session.registries, &session.state, None);
     assert!(
-        rendered.contains("At rest without local heat, cold warning in"),
+        rendered.contains(&format!(
+            "At rest without local heat, cold warning {}",
+            super::runway_forecast(forecast.current())
+        )),
         "{rendered}"
     );
     let notice = super::weather_forecast_notice(forecast.current(), forecast.weather_changes_in());
@@ -635,4 +638,13 @@ fn survival_runways_use_elapsed_time_instead_of_internal_tick_counts() {
     assert_eq!(super::runway_label(Some(162)), "9m 44s");
     assert_eq!(super::runway_label(Some(1_000)), "1h 0m");
     assert_eq!(super::runway_label(None), "not projected");
+}
+
+#[test]
+fn runway_forecasts_distinguish_future_current_and_unprojected_warnings() {
+    use deep_hearth::core::time::TickSpan;
+
+    assert_eq!(super::runway_forecast(Some(TickSpan::new(20))), "in 1m 12s");
+    assert_eq!(super::runway_forecast(Some(TickSpan::new(0))), "now");
+    assert_eq!(super::runway_forecast(None), "not projected");
 }

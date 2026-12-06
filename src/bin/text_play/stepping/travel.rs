@@ -296,6 +296,15 @@ fn centering_input(dx: i64, dz: i64, cap: i64) -> Result<HorizontalControlInput,
     HorizontalControlInput::new(component(dx), component(dz)).map_err(|error| error.to_string())
 }
 
+fn report_travel_attention(output: &mut String, arrived: bool, description: &str) {
+    if arrived {
+        let _ = writeln!(output, "Trek complete; arrival observation: {description}");
+    } else {
+        let _ = writeln!(output, "Trek stopped: {description}");
+        output.push_str("To continue toward a known destination, use 'trek DIRECTION CELLS steady' (still stops for physical hazards and residents).\n");
+    }
+}
+
 impl Session {
     /// Move toward the centre of the current grounded cell with sampled
     /// low-amplitude input. Never snap, teleport, or bypass the motion owner.
@@ -401,7 +410,7 @@ impl Session {
                 && (body.vertical_velocity() != VerticalVelocity::ZERO
                     || !player_body_is_grounded(&self.registries, &self.state)))
         {
-            return Err("finish work and settle movement before trekking".to_owned());
+            return Err("finish active work with 'wait finish' and settle movement with 'wait 10' before trekking".to_owned());
         }
         if self
             .state
@@ -451,7 +460,7 @@ impl Session {
                 }
             }
             if let Some(description) = observations.attention(self, target) {
-                let _ = writeln!(output, "Trek stopped: {description}");
+                report_travel_attention(&mut output, steps == cells, description);
                 break;
             }
         }

@@ -148,6 +148,17 @@ fn natural_camp_builds_grounded_shelter_from_felled_timber() {
             .command(command)
             .unwrap_or_else(|err| panic!("{command}: {err:?}"));
     }
+    session.command("wait 1").unwrap();
+    let off_boundary = snapshot(&session);
+    for command in ["plan-at 2 -309 0 -109", "build-at 2 -309 0 -109"] {
+        let error = session.command(command).unwrap_err();
+        assert!(
+            error.contains("Run 'wait boundary', then retry."),
+            "{error}"
+        );
+        assert_eq!(snapshot(&session), off_boundary);
+    }
+    session.command("wait boundary").unwrap();
     let before = snapshot(&session);
     let catalog = session.command("plan-at").unwrap().0;
     assert!(

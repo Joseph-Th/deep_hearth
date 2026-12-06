@@ -13,11 +13,10 @@ use deep_hearth::structural::{
     PlayerGroundedStructuralConstructionError, StructuralElementId, StructuralLifecycle,
 };
 use deep_hearth::surface::SurfaceGatheringError;
-use deep_hearth::survival::{DrinkError, DrinkStoreToTargetError, EatError, EatStackToTargetError};
 use deep_hearth::world::BlockExcavationError;
 use deep_hearth::{AppState, Registries};
 
-use super::super::errors::{tree_felling_blocker, work_blocker};
+use super::super::errors::{tree_felling_blocker, work_blocker, work_start_error};
 use super::super::{fire, storage, view};
 
 /// Construction completion is not evidence of a usable support: the canonical
@@ -228,7 +227,7 @@ pub(super) fn secondary(registries: &Registries, outcome: &SecondaryActionOutcom
             view::grams(*requested),
             view::grams(*available)
         ),
-        Action::StructuralPlacementRejected(error) => error.to_string(),
+        Action::StructuralPlacementRejected(error) => work_start_error(error.clone()),
         Action::AlreadySatisfied => "The food or hydration target is already satisfied; no intake was needed.".to_owned(),
         Action::QueuedUntilSimulationBoundary => {
             "Action queued for the next simulation boundary.".to_owned()
@@ -277,15 +276,11 @@ pub(super) fn secondary(registries: &Registries, outcome: &SecondaryActionOutcom
             "{drink_sources} drink sources and {surface_resources} gathering sources are available. Use 'drink' or 'gather'."
         ),
         Action::MaterialNotContextual => "The held material has no contextual use here.".to_owned(),
-        Action::EatingRejected(EatStackToTargetError::Eat(EatError::PlayerBusy { .. }))
-        | Action::DrinkingRejected(DrinkStoreToTargetError::Drink(DrinkError::PlayerBusy {
-            ..
-        })) => "Finish the current task with 'wait work' before starting another.".to_owned(),
         Action::SurfaceGatheringRejected(SurfaceGatheringError::PlayerWork(error)) => {
             work_blocker(error)
         }
-        Action::EatingRejected(error) => error.to_string(),
-        Action::DrinkingRejected(error) => error.to_string(),
+        Action::EatingRejected(error) => work_start_error(error.clone()),
+        Action::DrinkingRejected(error) => work_start_error(error.clone()),
         Action::SurfaceGatheringRejected(error) => error.to_string(),
     }
 }

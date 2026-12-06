@@ -232,6 +232,29 @@ fn resource_search_ignores_other_sightings_and_stops_at_new_matching_site() {
 }
 
 #[test]
+fn final_cell_discovery_reports_arrival_instead_of_a_shortened_trek() {
+    let seed = 16_920_304_271_126_549_897;
+    let mut watched = Session::new_natural(seed).unwrap();
+    let mut manual = Session::new_natural(seed).unwrap();
+    let (report, _) = watched.command("trek n 11 rugged").unwrap();
+    assert!(report.contains("Trekked 11 of 11 cells"), "{report}");
+    assert!(
+        report.contains("Trek complete; arrival observation: A new forage scent is noticeable."),
+        "{report}"
+    );
+    assert!(!report.contains("Trek stopped:"), "{report}");
+    manual.command("trek n 11 rugged steady").unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    assert_eq!(snapshot(&watched), snapshot(&manual));
+}
+
+#[test]
 fn forage_watch_remembers_food_across_occlusion_and_notices_new_scent_categories() {
     let food = (
         VoxelCoord::new(1, 0, 0),

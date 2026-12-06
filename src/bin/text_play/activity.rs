@@ -105,7 +105,10 @@ pub fn remaining_duration(registries: &Registries, state: &AppState, work: Playe
     match due_at_control_ticks(state, work) {
         Some(due) => {
             let remaining = due.saturating_sub(u128::from(state.control_tick().value()));
-            format!("{label}; scheduled completion in {}", time_label(remaining))
+            format!(
+                "{label}; scheduled completion in {}. Use 'wait finish' to advance until completion or interruption.",
+                time_label(remaining)
+            )
         }
         None => label,
     }

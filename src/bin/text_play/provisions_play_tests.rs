@@ -35,6 +35,14 @@ fn intake_catalog_previews_the_actual_finite_portion_without_consuming_it() {
         report.contains(&format!("Eating started: {portion}")),
         "{report}"
     );
+    assert!(report.contains("Use 'wait finish'"), "{report}");
+    let busy = snapshot(&session);
+    let catalog = play(&mut session, "eat");
+    assert!(
+        catalog.contains("Finish the current task with 'wait finish'"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), busy);
     play(&mut session, "wait finish");
     play(&mut session, "trek s 1");
     let before = snapshot(&session);
@@ -50,6 +58,17 @@ fn intake_catalog_previews_the_actual_finite_portion_without_consuming_it() {
         report.contains(&format!("Drinking started: {portion}")),
         "{report}"
     );
+    assert!(report.contains("Use 'wait finish'"), "{report}");
+    let busy = snapshot(&session);
+    let catalog = play(&mut session, "drink");
+    assert!(
+        catalog.contains("Finish the current task with 'wait finish'"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), busy);
+    let rejection = session.command("trek n 1").unwrap_err();
+    assert!(rejection.contains("'wait finish'"), "{rejection}");
+    assert_eq!(snapshot(&session), busy);
     play(&mut session, "wait finish");
     validate_persistable_state(&session.registries, &session.state).unwrap();
 }

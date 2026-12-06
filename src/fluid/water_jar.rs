@@ -49,8 +49,13 @@ pub enum WaterJarError {
     NoCarriedJar,
     NotLocalJar,
     JarNotEmpty,
-    MissingBody { available: Mass },
-    HotBody { temperature: Temperature },
+    MissingBody {
+        available: Mass,
+    },
+    HotBody {
+        temperature: Temperature,
+        maximum: Temperature,
+    },
     InventoryCapacity,
     RevisionExhausted,
     IdentityExhausted,
@@ -82,10 +87,14 @@ impl Display for WaterJarError {
                 "requires 1600 g cool fired ceramic crock body; {} mg available",
                 available.milligrams()
             ),
-            Self::HotBody { temperature } => write!(
+            Self::HotBody {
+                temperature,
+                maximum,
+            } => write!(
                 f,
-                "fired ceramic body at {} mK is too hot; cool it to the 353150 mK handling limit or lower",
-                temperature.millikelvin()
+                "fired ceramic body at {} mK is too hot; cool it to the {} mK handling limit or lower",
+                temperature.millikelvin(),
+                maximum.millikelvin(),
             ),
             Self::InventoryCapacity => {
                 f.write_str("not enough unreserved pack space for the jar or recovered body")
@@ -250,9 +259,14 @@ fn create_plan(
         MAX_HAND_SAFE_MATERIAL_TEMPERATURE,
     )
     .map_err(|error| match error {
-        TemperatureLimitedSelectionError::TooHot { temperature, .. } => {
-            WaterJarError::HotBody { temperature }
-        }
+        TemperatureLimitedSelectionError::TooHot {
+            temperature,
+            maximum,
+            ..
+        } => WaterJarError::HotBody {
+            temperature,
+            maximum,
+        },
         TemperatureLimitedSelectionError::Selection(
             ConsumptionSelectionError::InsufficientMass { available, .. },
         ) => WaterJarError::MissingBody { available },
