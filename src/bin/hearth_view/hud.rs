@@ -546,7 +546,7 @@ impl Canvas {
                     match menu {
                         Menu::Gather => "NO LOCAL GATHERING OPTIONS",
                         Menu::Storage => "NO LOCAL STORAGE OR MATCHING BODY MATERIAL",
-                        Menu::Garden => "NO LIVING SHRUBS HERE OR BESIDE YOU",
+                        Menu::Garden => "NO LOCAL SHRUBS OR JUVENILE TREES",
                         Menu::Thermal => "NO LOCAL THERMAL WORKSHOP OPTIONS",
                         Menu::Provisions => "NO LOCAL PROVISIONS",
                         Menu::Geology => "NO VISIBLE CLUES, LOCAL SAMPLES OR CARRIED ORE",
@@ -588,6 +588,7 @@ impl Canvas {
                 Menu::Recipes
                     | Menu::Assembly
                     | Menu::Storage
+                    | Menu::Garden
                     | Menu::Thermal
                     | Menu::Geology
                     | Menu::Power

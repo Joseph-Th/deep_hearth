@@ -96,6 +96,7 @@ enum Action {
     Gather(PlayerSurfaceGatheringOption, Mass),
     Storage(StorageAction),
     Shrub(PlayerShrubOption),
+    Sapling(deep_hearth::world::PlayerSaplingTransplantOption),
     Thermal(ThermalAction),
     Provision(ProvisionAction),
     Geology(GeologyAction),
@@ -571,7 +572,7 @@ impl CraftRow {
         matches!(
             &self.action,
             Some(Action::Storage(action)) if action.keeps_menu_open()
-        ) || matches!(&self.action, Some(Action::Shrub(_)))
+        ) || matches!(&self.action, Some(Action::Shrub(_) | Action::Sapling(_)))
             || matches!(&self.action, Some(Action::Thermal(action)) if action.keeps_menu_open())
             || matches!(&self.action, Some(Action::Power(action)) if !action.needs_boundary())
     }
@@ -612,6 +613,18 @@ impl CraftRow {
                     .commit(reg, state)
                     .map_err(|e| e.to_string())?;
                 return Ok("Transplanted living shrub; recovery restarts".to_owned());
+            }
+            Action::Sapling(option) => {
+                let _ = deep_hearth::world::validate_transplant_juvenile(
+                    reg,
+                    state,
+                    option.from(),
+                    option.to(),
+                )
+                .map_err(|error| garden_menu::tree_handling_status(&error).to_owned())?
+                .commit(reg, state)
+                .map_err(|error| format!("Tree transplant interrupted: {error:?}"))?;
+                return Ok("Transplanted living juvenile tree".to_owned());
             }
             Action::Assemble(definition, source) => {
                 let _ = validate_assemble_equipment(reg, state, *definition, *source)

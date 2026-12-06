@@ -1,11 +1,15 @@
-//! Actor-local garden menu over the canonical living shrub observation and transplant operation.
+//! Actor-local stewardship of living shrubs and juvenile trees.
 
 use super::{Action, CraftRow};
 use crate::icons::Icon;
 use crate::scene::Scene;
+use deep_hearth::content::{FORM_LOG, MATERIAL_WOOD};
+use deep_hearth::material::CommodityKey;
 use deep_hearth::spatial::{CubeFace, VoxelCoord};
 use deep_hearth::surface::{ShrubTransplantError, player_shrub_options, player_shrub_plots};
-use deep_hearth::world::ForageGrowthBlocker;
+use deep_hearth::world::{
+    ForageGrowthBlocker, SaplingTransplantError, player_sapling_transplant_options,
+};
 
 fn direction(player: VoxelCoord, site: VoxelCoord) -> String {
     if player == site {
@@ -60,6 +64,44 @@ fn handling_status(error: ShrubTransplantError) -> &'static str {
     }
 }
 
+pub(super) fn tree_handling_status(error: &SaplingTransplantError) -> &'static str {
+    use SaplingTransplantError::*;
+    match error {
+        PlayerNotAdmitted | PlayerDead => "no living player",
+        PlayerBusy => "finish work",
+        PlayerMoving => "stop moving",
+        PlayerAirborne => "stand on ground",
+        PreparedStrikeActive => "cancel strike",
+        SourceUnavailable { .. } => "no tree at source",
+        SourceSupportsFixedFooting { .. } => "tree supports an occupant",
+        TooMature { .. } => "too mature",
+        SourceRemote { .. } | DestinationRemote { .. } => "roots must be beside you",
+        DestinationBlocked { .. } => "blocked or unsuitable soil",
+        WorldRevisionExhausted => "world cannot reserve another change",
+    }
+}
+
+fn tree_rows(scene: &Scene, player: VoxelCoord) -> impl Iterator<Item = CraftRow> + '_ {
+    player_sapling_transplant_options(&scene.registries, &scene.state)
+        .into_iter()
+        .map(move |option| {
+            let status = option.blocker().map_or("ready", tree_handling_status);
+            CraftRow {
+                label: format!(
+                    "Move {} > {} | {} juvenile | {status}",
+                    direction(player, option.from()),
+                    direction(player, option.to()),
+                    option.species().name()
+                ),
+                icon: Icon::Material(CommodityKey::new(MATERIAL_WOOD, FORM_LOG)),
+                action: option
+                    .blocker()
+                    .is_none()
+                    .then_some(Action::Sapling(option)),
+            }
+        })
+}
+
 pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let Some(player) = scene.state.logistics().player().map(|p| p.position()) else {
         return Vec::new();
@@ -107,5 +149,6 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             action: option.blocker.is_none().then_some(Action::Shrub(option)),
         });
     }
+    result.extend(tree_rows(scene, player));
     result
 }

@@ -413,6 +413,120 @@ fn graphical_garden_harvest_and_transplant_use_live_owner_actions() {
 }
 
 #[test]
+fn graphical_garden_relocates_a_natural_juvenile_without_matter_change() {
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::persistence::SaveEnvelope;
+    use deep_hearth::spatial::{VoxelCoord, WorldPoint};
+
+    let mut scene = Scene::generate(&Options {
+        play: true,
+        seed: 45,
+        radius: 1,
+        ..Options::default()
+    })
+    .unwrap();
+    let mut live = Live::default();
+    // Replayed from the actual seed-45 text-play route: the third west
+    // step is a one-metre ledge, followed by a one-metre descent.
+    for (target, jump, cap) in [
+        (VoxelCoord::new(157, -9, 76), false, 300_000),
+        (VoxelCoord::new(156, -9, 76), false, 300_000),
+        (VoxelCoord::new(155, -8, 76), true, 300_000),
+        (VoxelCoord::new(155, -9, 75), false, 150_000),
+        (VoxelCoord::new(155, -9, 74), false, 300_000),
+    ] {
+        let center = WorldPoint::centered_on_voxel_floor(target).unwrap();
+        for tick in 0..240 {
+            let body = scene.state.logistics().player().unwrap().body();
+            let foot = body.foot_position();
+            let dx = center.x_nanometers() - foot.x_nanometers();
+            let dz = center.z_nanometers() - foot.z_nanometers();
+            if dx.abs() <= 30_000_000
+                && dz.abs() <= 30_000_000
+                && body.horizontal_velocity() == HorizontalVelocity::ZERO
+                && body.vertical_velocity().nanometers_per_second() == 0
+                && player_body_is_grounded(&scene.registries, &scene.state)
+            {
+                break;
+            }
+            let cap = if jump && tick < 12 { 650_000 } else { cap };
+            let component = |delta: i64| {
+                if delta.abs() <= 30_000_000 {
+                    0
+                } else {
+                    (delta / 1_000).clamp(-cap, cap) as i32
+                }
+            };
+            let horizontal = HorizontalControlInput::new(component(dx), component(dz)).unwrap();
+            let input = PlayerControlInput::new(horizontal).with_jump(jump && tick == 0);
+            let _ = advance_control_tick_with_direct_input(
+                &scene.registries,
+                &mut scene.state,
+                PlayerDirectControlInput::new(input),
+            )
+            .unwrap();
+        }
+        assert_eq!(scene.state.logistics().player().unwrap().position(), target);
+    }
+    assert_eq!(
+        scene.state.logistics().player().unwrap().position(),
+        VoxelCoord::new(155, -9, 74)
+    );
+    let from = VoxelCoord::new(155, -9, 73);
+    let to = VoxelCoord::new(154, -9, 74);
+    let tree = *scene.state.world().tree_at(from).unwrap();
+    let matter = calculate_matter_accounting(&scene.state).unwrap().total();
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyJ);
+    let labels = menu_labels(&live, &scene);
+    let blocked = labels
+        .iter()
+        .position(|row| {
+            row.starts_with("Move N > E |") && row.contains("juvenile") && row.contains("blocked")
+        })
+        .unwrap_or_else(|| panic!("missing blocked tree move: {labels:?}"));
+    for _ in 0..blocked {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert_eq!(snapshot(&scene), before);
+    let ready = labels
+        .iter()
+        .position(|row| {
+            row.starts_with("Move N > W |") && row.contains("juvenile") && row.ends_with("ready")
+        })
+        .unwrap_or_else(|| panic!("missing ready tree move: {labels:?}"));
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyJ);
+    for _ in 0..ready {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert_eq!(live.menu(), Some(Menu::Garden));
+    assert!(
+        live.notice.contains("Transplanted living juvenile tree"),
+        "{}",
+        live.notice
+    );
+    assert!(scene.state.world().tree_at(from).is_none());
+    let relocated = scene.state.world().tree_at(to).unwrap();
+    assert_eq!(relocated.origin_root(), tree.origin_root());
+    assert_eq!(relocated.sprouted_at(), tree.sprouted_at());
+    assert_eq!(
+        relocated.wood_at(scene.state.tick()),
+        tree.wood_at(scene.state.tick())
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn graphical_ground_designation_reuses_local_custody() {
     use deep_hearth::logistics::{
         PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, player_open_ground_stockpile,

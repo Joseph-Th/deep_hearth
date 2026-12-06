@@ -62,7 +62,9 @@ E opens inventory (Enter binds carried matter/equipment or takes nearby equipmen
 F opens manual crafting, G opens equipment assembly, service, upgrades and recovery, H opens exact-local
 resource gathering, J opens the local garden, K opens the thermal workshop, L opens provisions, M opens geology/hand ore work, P opens power, O opens powered ore processing, U opens powered fabrication, and T opens local storage. The garden shows
 adjacent or underfoot living shrubs and their current growth blockers; select an allowed
-move after harvesting the shrub. Storage shows container capacities and reservations,
+move after harvesting the shrub. It also lists adjacent juvenile trees and their legal
+transplant destinations, including one-metre terraces, without creating carried saplings.
+Storage shows container capacities and reservations,
 placement, open ground designation (10 kg), ceramic temperature and conditional cooldown estimates,
 maximum-fit or exact gram transfers between the pack and containers, and separate timed dismantling
 actions. Water-jar rows create, lift, place, recover, fill/decant and drink from a selected local jar; pours use the maximum fitting volume or an explicitly entered volume, with canonical temperature checks. Placement and transfers leave the menu open. Use arrows to select and Enter to act. On a transfer or pour row, X opens exact numeric entry in grams or mL (up to three decimal places), Enter confirms, Backspace edits and X cancels. On a power generation row, X enters a minimum post-work charge in joules (up to nine decimal places), using the same target planner as text play. B explicitly advances neutral
