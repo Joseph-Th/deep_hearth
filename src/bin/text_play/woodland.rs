@@ -98,6 +98,35 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     Ok(out)
 }
 
+fn shrub_direction(player: VoxelCoord, site: VoxelCoord) -> String {
+    if player == site {
+        return "here".to_owned();
+    }
+    let level = VoxelCoord::new(site.x(), player.y(), site.z());
+    let label = direction(player, level);
+    match site.y().cmp(&player.y()) {
+        std::cmp::Ordering::Greater => format!("{label}+1"),
+        std::cmp::Ordering::Less => format!("{label}-1"),
+        std::cmp::Ordering::Equal => label.to_owned(),
+    }
+}
+
+fn shrub_position(player: VoxelCoord, choice: &str) -> Result<VoxelCoord, String> {
+    let (direction, dy) = if let Some(direction) = choice.strip_suffix("+1") {
+        (direction, 1)
+    } else if let Some(direction) = choice.strip_suffix("-1") {
+        (direction, -1)
+    } else {
+        (choice, 0)
+    };
+    let level = position(player, direction)?;
+    let y = level
+        .y()
+        .checked_add(dy)
+        .ok_or("root coordinate overflow")?;
+    Ok(VoxelCoord::new(level.x(), y, level.z()))
+}
+
 fn growth_label(blocker: Option<ForageGrowthBlocker>) -> String {
     use ForageGrowthBlocker::*;
     match blocker {
@@ -121,8 +150,9 @@ fn growth_label(blocker: Option<ForageGrowthBlocker>) -> String {
 
 pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String, String> {
     let player = standing_position(state)?;
-    let mut out =
-        String::from("Local garden (shrub FROM TO; source here/n/s/e/w, destination n/s/e/w):\n");
+    let mut out = String::from(
+        "Local garden (shrub FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height):\n",
+    );
     let plots = player_shrub_plots(registries, state);
     if plots.is_empty() {
         out.push_str("  No living berry or nut shrub here or beside you. Find visible wild shrubs, gather the ripe crop, then stand on or beside the stripped plant.\n");
@@ -132,11 +162,7 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
             .materials()
             .commodity_name(plot.commodity)
             .unwrap_or("shrub");
-        let site = if plot.position == player {
-            "here"
-        } else {
-            direction(player, plot.position)
-        };
+        let site = shrub_direction(player, plot.position);
         let status = if plot.ripe {
             "ripe crop; stand on the patch and gather".to_owned()
         } else {
@@ -163,12 +189,8 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
         let _ = writeln!(
             out,
             "  shrub {} {} | {name} | {status}",
-            if player == option.from {
-                "here"
-            } else {
-                direction(player, option.from)
-            },
-            direction(player, option.to)
+            shrub_direction(player, option.from),
+            shrub_direction(player, option.to)
         );
     }
     out.push_str("Moving a stripped shrub retains its finite roots and restarts local recovery. No new biomass is created.\n");
@@ -185,9 +207,9 @@ pub(super) fn transplant_shrub(
     let from = if source == "here" {
         player
     } else {
-        position(player, source)?
+        shrub_position(player, source)?
     };
-    let to = position(player, destination)?;
+    let to = shrub_position(player, destination)?;
     validate_transplant_shrub(registries, state, from, to)
         .map_err(|error| error.to_string())?
         .commit(registries, state)

@@ -53,6 +53,80 @@ fn assert_invalid_histories(session: &Session) {
 }
 
 #[test]
+fn natural_shrub_crosses_uneven_terrain_through_local_terrace_moves() {
+    let mut session = Session::new_natural(2_937_288_351_431_155_260).unwrap();
+    for command in [
+        "trek e 5 rugged steady",
+        "trek s 4 rugged steady",
+        "trek w 4 rugged steady",
+        "trek s 3 rugged steady",
+        "trek e 9 rugged steady",
+        "descend s",
+        "trek s 5 rugged steady",
+        "trek e 21 rugged steady",
+        "trek s 3 rugged steady",
+        "gather 1 max repeat 2",
+    ] {
+        run(&mut session, command);
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(-285, 0, -106)
+    );
+    relocate(&mut session, "shrub here w");
+    for command in [
+        "trek w 2 rugged steady",
+        "trek n 1 rugged steady",
+        "trek e 1 rugged steady",
+    ] {
+        run(&mut session, command);
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(-286, 1, -107)
+    );
+    let menu = run(&mut session, "garden");
+    assert!(menu.contains("shrub s-1 n-1 | wild nuts | ready"), "{menu}");
+    let before = snapshot(&session);
+    assert!(session.command("shrub s-1 n-2").is_err());
+    assert!(matches!(
+        validate_transplant_shrub(
+            &session.registries,
+            &session.state,
+            VoxelCoord::new(-286, 0, -106),
+            VoxelCoord::new(-286, -1, -108)
+        ),
+        Err(ShrubTransplantError::OutOfReach)
+    ));
+    assert_eq!(before, snapshot(&session));
+    relocate(&mut session, "shrub s-1 n-1");
+    run(&mut session, "trek n 1 rugged steady");
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(-286, 0, -108)
+    );
+    let menu = run(&mut session, "garden");
+    assert!(
+        menu.contains("shrub here n-1 | wild nuts | ready"),
+        "{menu}"
+    );
+    let mut restored = replay(&session);
+    for branch in [&mut session, &mut restored] {
+        relocate(branch, "shrub here n-1");
+        run(branch, "trek n 1 rugged steady");
+        assert_eq!(
+            branch.player_position().unwrap(),
+            VoxelCoord::new(-286, -1, -109)
+        );
+        assert!(run(branch, "garden").contains("here: wild nuts (transplanted)"));
+        relocate(branch, "shrub here s+1");
+        assert!(run(branch, "garden").contains("s+1: wild nuts (transplanted)"));
+    }
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    assert_eq!(snapshot(&session), snapshot(&replay(&session)));
+}
+
+#[test]
 fn gathered_shrub_moves_across_chunks_regrows_and_provides_winter_food() {
     let mut session = Session::new(24318).unwrap();
     run(&mut session, "trek e 10 steady");

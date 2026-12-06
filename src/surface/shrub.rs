@@ -44,7 +44,7 @@ impl Display for ShrubTransplantError {
             Self::PreparedStrike => "cancel the prepared strike first",
             Self::PlayerMoving => "stop moving before transplanting",
             Self::NeedGround => "stand on fixed ground",
-            Self::OutOfReach => "source must be here or beside you; destination must be beside you at the same level",
+            Self::OutOfReach => "source must be here or beside you; destination must be beside you within one metre of your footing",
             Self::NoLivingShrub => "no living berry or nut shrub at the local source",
             Self::HarvestFirst => "gather the remaining ripe crop before transplanting",
             Self::DestinationBlocked => "destination needs clear, unoccupied rootable soil",
@@ -70,20 +70,37 @@ fn at(state: &AppState, position: VoxelCoord) -> Option<&SurfaceResourceRecord> 
         .find(|record| shrub(record))
 }
 
-fn beside(player: VoxelCoord, target: VoxelCoord) -> bool {
-    player.y() == target.y() && player.is_face_adjacent_to(target)
+fn horizontal_distance(from: VoxelCoord, to: VoxelCoord) -> Option<u64> {
+    from.x()
+        .abs_diff(to.x())
+        .checked_add(from.z().abs_diff(to.z()))
 }
 
-/// A source at the player's feet can move one cell; two distinct adjacent
-/// roots can move two cells across or around the player.
+fn beside(player: VoxelCoord, target: VoxelCoord) -> bool {
+    horizontal_distance(player, target) == Some(1) && player.y().abs_diff(target.y()) <= 1
+}
+
+/// Historical root displacement must fit a single local reach from some
+/// standing cell. One cardinal step can change height by one metre; two
+/// cardinal steps across the actor can change height by at most two.
 pub(super) fn is_local_shrub_step(from: VoxelCoord, to: VoxelCoord) -> bool {
-    from.y() == to.y()
-        && matches!(
-            from.x()
-                .abs_diff(to.x())
-                .checked_add(from.z().abs_diff(to.z())),
-            Some(1 | 2)
-        )
+    match horizontal_distance(from, to) {
+        Some(distance @ (1 | 2)) => from.y().abs_diff(to.y()) <= distance,
+        _ => false,
+    }
+}
+
+fn adjacent_sites(player: VoxelCoord) -> impl Iterator<Item = VoxelCoord> {
+    FACES
+        .into_iter()
+        .filter_map(move |face| face.adjacent_voxel(player))
+        .flat_map(|site| {
+            [0, -1, 1].into_iter().filter_map(move |dy| {
+                site.y()
+                    .checked_add(dy)
+                    .map(|y| VoxelCoord::new(site.x(), y, site.z()))
+            })
+        })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -173,7 +190,7 @@ pub fn validate_transplant_shrub(
     {
         return Err(ShrubTransplantError::PlayerMoving);
     }
-    if from == to
+    if !is_local_shrub_step(from, to)
         || (player.position() != from && !beside(player.position(), from))
         || !beside(player.position(), to)
     {
@@ -212,17 +229,27 @@ pub fn player_shrub_options(registries: &Registries, state: &AppState) -> Vec<Pl
     let Some(player) = state.player_observation_position() else {
         return Vec::new();
     };
-    let neighbors: Vec<_> = FACES
-        .into_iter()
-        .filter_map(|face| face.adjacent_voxel(player))
-        .collect();
+    let neighbors: Vec<_> = adjacent_sites(player).collect();
+    // Keep ordinary same-level choices and their blockers. Only add raised
+    // or lowered destinations when there is actually standing space over soil.
+    let destinations = neighbors
+        .iter()
+        .copied()
+        .filter(|site| {
+            site.y() == player.y()
+                || (state.world().has_rootable_soil_floor(*site)
+                    && state
+                        .world()
+                        .has_standing_clearance(registries.world(), *site))
+        })
+        .collect::<Vec<_>>();
     let mut result = Vec::new();
     for from in std::iter::once(player).chain(neighbors.iter().copied()) {
         let Some(plant) = at(state, from) else {
             continue;
         };
-        for &to in &neighbors {
-            if from == to {
+        for &to in &destinations {
+            if !is_local_shrub_step(from, to) {
                 continue;
             }
             result.push(PlayerShrubOption {
@@ -266,11 +293,7 @@ pub fn player_shrub_plots(registries: &Registries, state: &AppState) -> Vec<Play
         return Vec::new();
     };
     std::iter::once(player)
-        .chain(
-            FACES
-                .into_iter()
-                .filter_map(|face| face.adjacent_voxel(player)),
-        )
+        .chain(adjacent_sites(player))
         .filter_map(|position| {
             let plant = at(state, position)?;
             let ripe = plant.lifecycle() == SurfaceResourceLifecycle::Available;

@@ -7,19 +7,25 @@ use deep_hearth::spatial::{CubeFace, VoxelCoord};
 use deep_hearth::surface::{ShrubTransplantError, player_shrub_options, player_shrub_plots};
 use deep_hearth::world::ForageGrowthBlocker;
 
-fn direction(player: VoxelCoord, site: VoxelCoord) -> &'static str {
+fn direction(player: VoxelCoord, site: VoxelCoord) -> String {
     if player == site {
-        return "Here";
+        return "Here".to_owned();
     }
-    [
+    let level = VoxelCoord::new(site.x(), player.y(), site.z());
+    let label = [
         (CubeFace::North, "N"),
         (CubeFace::South, "S"),
         (CubeFace::East, "E"),
         (CubeFace::West, "W"),
     ]
     .into_iter()
-    .find_map(|(face, label)| (face.adjacent_voxel(player) == Some(site)).then_some(label))
-    .unwrap_or("?")
+    .find_map(|(face, label)| (face.adjacent_voxel(player) == Some(level)).then_some(label))
+    .unwrap_or("?");
+    match site.y().cmp(&player.y()) {
+        std::cmp::Ordering::Greater => format!("{label}+1"),
+        std::cmp::Ordering::Less => format!("{label}-1"),
+        std::cmp::Ordering::Equal => label.to_owned(),
+    }
 }
 
 fn growth_status(blocker: Option<ForageGrowthBlocker>) -> String {

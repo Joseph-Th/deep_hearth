@@ -540,8 +540,10 @@ obstructions, including harvested-but-living perennial roots, actor position, ti
 combat and owner revisions. The surface root-position index makes that check
 local even when the surface retains many depleted historical parcels.
 The surface owner also admits `validate_transplant_shrub` for stripped living berry
-and nut shrubs on the player's cell or adjacent level soil, moving to another
-adjacent level cell. Admission and commit share grounded, idle, stationary actor
+and nut shrubs on the player's cell or in cardinally adjacent columns within one
+metre vertically of the player's footing, moving to another reachable adjacent column.
+Local displacement is limited to one or two horizontal cells, with vertical displacement
+no greater than the horizontal distance. Admission and commit share grounded, idle, stationary actor
 and rootable, unoccupied destination checks. The original resource identity,
 biomass and harvest ledger are preserved; recovery restarts from the move tick.
 The origin-chunk index is independent of the current position index, so chunk
