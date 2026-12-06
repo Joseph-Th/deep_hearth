@@ -185,6 +185,157 @@ fn empty_workshop_discloses_exact_feed_shortfall_and_search_results() {
 }
 
 #[test]
+fn natural_wilderness_builds_first_electrical_buffer_after_tool_wear() {
+    let mut session = Session::new_natural_in_habitat(
+        13_997_539_925_028_657_662,
+        Some(deep_hearth::world::HabitatKind::MixedWoodland),
+    )
+    .unwrap();
+    // Natural stone, timber, and weathered copper; the cobbing hammer
+    // wears under real work, and the last ore is processed without it.
+    for command in [
+        "trek w 2 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek e 4 rugged steady",
+        "trek n 5 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "craft 7 3",
+        "wait finish",
+        "craft 8 3",
+        "wait finish",
+        "assemble 21",
+        "take 1",
+        "assemble 6",
+        "take 1",
+        "assemble 33",
+        "take 1",
+        "trek e 14 rugged steady",
+        "trek n 6 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek e 6 rugged steady",
+        "trek n 4 rugged steady",
+        "drink 1",
+        "wait finish",
+        "trek n 7 rugged steady",
+        "begin prospect copper 2 with 1",
+        "wait finish",
+        "mine copper 200 with 2 repeat 10",
+        "trek w 8 rugged steady",
+        "begin gather 1 3000",
+        "wait finish",
+        "build-fire",
+        "feed-fire 1 5",
+    ] {
+        run(&mut session, command);
+    }
+    let initial = snapshot(&session);
+    let catalog = run(&mut session, "ore");
+    assert!(
+        catalog.contains("dress 15 7 100 with 3 | 2m 17s | ready"),
+        "{catalog}"
+    );
+    assert!(!catalog.contains("slower than by hand"), "{catalog}");
+    assert_eq!(snapshot(&session), initial);
+    let first = run(&mut session, "dress 15 7 100 with 3 repeat 17");
+    assert!(
+        first.contains("Dressing repeat: 17 batches completed"),
+        "{first}"
+    );
+    let before = snapshot(&session);
+    let catalog = run(&mut session, "ore");
+    assert!(
+        catalog.contains("dress 15 7 100 | 6m 44s | ready"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("slower than by hand; omit tool or inspect 'gear' for service"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before);
+    let worn = run(&mut session, "dress 15 7 100 with 3 repeat 3");
+    assert!(
+        worn.contains("Dressing repeat: 2 batches completed"),
+        "{worn}"
+    );
+    assert!(
+        worn.contains("Equipment has 1.9000% condition remaining"),
+        "{worn}"
+    );
+    assert!(
+        worn.contains("Omit the tool option to work by hand"),
+        "{worn}"
+    );
+    let before = snapshot(&session);
+    let error = session.command("dress 15 7 100 with 3").unwrap_err();
+    assert!(
+        error.contains("Inspect 'gear' for service requirements"),
+        "{error}"
+    );
+    let catalog = run(&mut session, "ore");
+    assert!(catalog.contains(&error), "{catalog}");
+    assert_eq!(snapshot(&session), before);
+    for command in [
+        "dress 15 7 100 repeat 1",
+        "feed-fire 1 5",
+        "dress 13 7 200 repeat 10",
+        "craft 10 6",
+        "wait finish",
+        "trek e 8 rugged steady",
+        "trek s 7 rugged steady",
+        "drink 1",
+        "wait finish",
+        "trek s 25 rugged steady",
+        "trek s 10 rugged steady",
+        "trek w 6 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "craft 35",
+        "wait finish",
+        "craft 8",
+        "wait finish",
+        "craft 14 4",
+        "wait finish",
+        "trek e 6 rugged steady",
+        "trek n 10 rugged steady",
+        "assemble 41",
+        "build-power 10",
+        "wait boundary",
+    ] {
+        run(&mut session, command);
+    }
+    let before = snapshot(&session);
+    let power = run(&mut session, "power");
+    assert!(
+        power.contains("generate 4 1 fill at 1 | generates 15000 J"),
+        "{power}"
+    );
+    assert_eq!(snapshot(&session), before);
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    run(&mut session, "generate 4 1 fill at 1");
+    let mut restored = replay(&session);
+    let completed = finish(&mut session);
+    assert!(
+        completed.contains("Manual power produced: 15000 J"),
+        "{completed}"
+    );
+    assert_eq!(completed, finish(&mut restored));
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    assert!(
+        run(&mut session, "power").contains("copper-plate electrical buffer | 15000 J / 15000 J")
+    );
+    assert!(run(&mut session, "status").contains("vitality 100%"));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn provisioned_opening_builds_and_charges_first_electrical_buffer() {
     let mut session = Session::new(24318).unwrap();
     // Replayed player-visible tutorial route, not an unprovisioned natural-world start.

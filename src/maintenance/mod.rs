@@ -278,6 +278,23 @@ pub struct ActiveConditionDurationError {
     maximum: TickSpan,
 }
 
+impl ActiveConditionDurationError {
+    /// Condition remaining before the rejected operation.
+    pub const fn before(&self) -> Condition {
+        self.before
+    }
+
+    /// Active time the operation would require at its current throughput.
+    pub const fn requested(&self) -> TickSpan {
+        self.requested
+    }
+
+    /// Remaining productive active time before equipment failure.
+    pub const fn maximum(&self) -> TickSpan {
+        self.maximum
+    }
+}
+
 impl Display for ActiveConditionDurationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         write!(

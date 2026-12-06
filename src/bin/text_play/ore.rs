@@ -9,6 +9,7 @@ use deep_hearth::core::quantity::Mass;
 use deep_hearth::equipment::EquipmentId;
 use deep_hearth::inventory::MaterialStackProjection;
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
+use deep_hearth::maintenance::ActiveConditionDurationError;
 use deep_hearth::material::{FormId, MaterialId};
 use deep_hearth::ore_processing::{
     ConstituentSeparationBatchError, ManualOrePhysicsError, ManualOreProcessProfile,
@@ -65,13 +66,29 @@ fn append_candidate_stacks(
                 .iter()
                 .map(|(choice, id, _)| (format!(" {}", choice.label()), Some(*id))),
         );
+        let mut hand_duration = None;
         for (suffix, equipment) in routes {
             let preview = match prepare_batch(registries, state, process, stack, mass, equipment) {
                 Ok(batch) => {
+                    let ready = batch.admission.is_ok();
+                    if equipment.is_none() && ready {
+                        hand_duration = Some(batch.duration);
+                    }
                     let status = batch
                         .admission
                         .map_or_else(|error| format!("blocked: {error}"), |_| "ready".to_owned());
-                    format!("{} | {status}", view::runway_label(Some(batch.duration)))
+                    let comparison = if equipment.is_some()
+                        && ready
+                        && hand_duration.is_some_and(|hand| batch.duration > hand)
+                    {
+                        " | slower than by hand; omit tool or inspect 'gear' for service"
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "{} | {status}{comparison}",
+                        view::runway_label(Some(batch.duration))
+                    )
                 }
                 Err(error) => format!("blocked: {error}"),
             };
@@ -91,6 +108,12 @@ fn append_candidate_stacks(
 fn resolution_blocker(registries: &Registries, error: impl Error + 'static) -> String {
     let mut cause: Option<&(dyn Error + 'static)> = Some(&error);
     while let Some(current) = cause {
+        if let Some(wear) = current.downcast_ref::<ActiveConditionDurationError>() {
+            return format!(
+                "{} Omit the tool option to work by hand if supported.",
+                super::errors::condition_duration_blocker(wear)
+            );
+        }
         if let Some(ManualOrePhysicsError::InputTooHot {
             commodity,
             temperature,

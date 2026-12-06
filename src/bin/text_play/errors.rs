@@ -6,10 +6,11 @@ use deep_hearth::core::time::SimulationBoundaryError;
 use deep_hearth::energy::{EnergySinkError, EnergySupplyError};
 use deep_hearth::inventory::StockpileStorageError;
 use deep_hearth::labor::PlayerWorkStartError;
+use deep_hearth::maintenance::ActiveConditionDurationError;
 use deep_hearth::survival::{DrinkError, EatError};
 use deep_hearth::world::{TreeFellingError, TreeFellingStartError};
 
-use super::{fire, view};
+use super::{activity, fire, view};
 
 const BUSY_WORK_GUIDANCE: &str =
     "Finish the current task with 'wait finish' before starting another.";
@@ -96,6 +97,17 @@ fn consumption_busy(error: &(dyn Error + 'static)) -> bool {
     )
 }
 
+pub(super) fn condition_duration_blocker(error: &ActiveConditionDurationError) -> String {
+    let ppm = error.before().parts_per_million();
+    format!(
+        "Equipment has {}.{:04}% condition remaining and can provide only {} of productive work; this batch needs {}. Inspect 'gear' for service requirements or choose a smaller batch.",
+        ppm / 10_000,
+        ppm % 10_000,
+        activity::gathering_duration(error.maximum().value()),
+        activity::gathering_duration(error.requested().value()),
+    )
+}
+
 /// Canonical owners expose nested typed causes. Only an actual scheduling
 /// boundary failure warrants the text client's boundary command suggestion;
 /// unrelated errors retain their detailed owner diagnostic unchanged.
@@ -107,6 +119,9 @@ pub(super) fn work_start_error(error: impl Error + 'static) -> String {
         }
         if consumption_busy(current) {
             return BUSY_WORK_GUIDANCE.to_owned();
+        }
+        if let Some(wear) = current.downcast_ref::<ActiveConditionDurationError>() {
+            return condition_duration_blocker(wear);
         }
         if let Some(EnergySupplyError::InsufficientEnergy {
             available,
