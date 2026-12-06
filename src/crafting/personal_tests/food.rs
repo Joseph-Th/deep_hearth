@@ -2,7 +2,8 @@
 
 use crate::content::{
     FORM_FOOD, FORM_WINTER_PROVISIONS, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
-    PROCESS_CURE_WILD_TUBERS, PROCESS_SORT_WILD_NUTS_FOR_WINTER, build_registries,
+    PROCESS_CURE_SMALL_TUBER_PORTION, PROCESS_CURE_WILD_TUBERS, PROCESS_SORT_SMALL_NUT_PORTION,
+    PROCESS_SORT_WILD_NUTS_FOR_WINTER, build_registries,
 };
 use crate::core::quantity::{Mass, Temperature};
 use crate::core::state::{AppState, StateValidationError, apply_clock_advance};
@@ -73,13 +74,31 @@ fn winter_preparation_rejects_spoiled_forage_without_mutating_inventory() {
 #[test]
 fn loaded_preservation_requires_fresh_input_at_admission_not_current_time() {
     let registries = build_registries();
-    for (material, process, expected_provisions_mg) in [
+    for (material, process, input_mg, expected_provisions_mg) in [
         (
             MATERIAL_WILD_NUTS,
             PROCESS_SORT_WILD_NUTS_FOR_WINTER,
+            500_000,
             450_000,
         ),
-        (MATERIAL_WILD_TUBERS, PROCESS_CURE_WILD_TUBERS, 400_000),
+        (
+            MATERIAL_WILD_TUBERS,
+            PROCESS_CURE_WILD_TUBERS,
+            500_000,
+            400_000,
+        ),
+        (
+            MATERIAL_WILD_NUTS,
+            PROCESS_SORT_SMALL_NUT_PORTION,
+            100_000,
+            90_000,
+        ),
+        (
+            MATERIAL_WILD_TUBERS,
+            PROCESS_CURE_SMALL_TUBER_PORTION,
+            100_000,
+            80_000,
+        ),
     ] {
         let mut state = AppState::new();
         let carried = validate_admit_player(&registries, &state, VoxelCoord::new(0, 0, 0))
@@ -94,7 +113,7 @@ fn loaded_preservation_requires_fresh_input_at_admission_not_current_time() {
             .unwrap()
             .shelf_life()
             .value();
-        let mass = Mass::from_milligrams(500_000);
+        let mass = Mass::from_milligrams(input_mg);
         deposit_lot_for_test(
             &registries,
             &mut state,

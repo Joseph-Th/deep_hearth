@@ -42,6 +42,8 @@ use geology_menu::{GeologyAction, OreAction};
 #[path = "power_menu.rs"]
 mod power_menu;
 use power_menu::PowerAction;
+#[path = "gear_menu.rs"]
+mod gear_menu;
 #[path = "powered_ore_menu.rs"]
 mod powered_ore_menu;
 
@@ -65,7 +67,7 @@ impl Menu {
         match self {
             Self::Inventory => "CARRIED INVENTORY",
             Self::Recipes => "MANUAL CRAFTING",
-            Self::Assembly => "EQUIPMENT ASSEMBLY",
+            Self::Assembly => "EQUIPMENT AND SERVICE",
             Self::Gather => "LOCAL GATHERING",
             Self::Storage => "LOCAL STORAGE",
             Self::Garden => "LOCAL GARDEN",
@@ -86,6 +88,7 @@ enum Action {
         batches: NonZeroU64,
     },
     Assemble(EquipmentDefinitionId),
+    Gear(gear_menu::GearAction),
     Gather(PlayerSurfaceGatheringOption, Mass),
     Storage(StorageAction),
     Shrub(PlayerShrubOption),
@@ -420,7 +423,11 @@ fn larger_gather_mass(
 pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
     match menu {
         Menu::Recipes => recipe_rows(scene),
-        Menu::Assembly => assembly_rows(scene),
+        Menu::Assembly => {
+            let mut rows = assembly_rows(scene);
+            gear_menu::append_rows(scene, &mut rows);
+            rows
+        }
         Menu::Gather => gathering_rows(scene),
         Menu::Storage => storage_menu::rows(scene),
         Menu::Garden => garden_menu::rows(scene),
@@ -439,6 +446,7 @@ impl CraftRow {
             Some(Action::Storage(action)) => action.needs_boundary(),
             Some(Action::Thermal(action)) => action.needs_boundary(),
             Some(Action::Power(action)) => action.needs_boundary(),
+            Some(Action::Gear(action)) => action.needs_boundary(),
             Some(Action::PoweredOre(_)) => true,
             Some(
                 Action::Manual { .. }
@@ -487,6 +495,7 @@ impl CraftRow {
             Action::Geology(action) => return action.execute(scene),
             Action::Ore(action) => return action.execute(scene),
             Action::Power(action) => return action.execute(scene),
+            Action::Gear(action) => return action.execute(scene),
             Action::PoweredOre(option) => return powered_ore_menu::execute(scene, option),
             Action::Shrub(option) => {
                 validate_player_shrub_option(reg, state, *option)

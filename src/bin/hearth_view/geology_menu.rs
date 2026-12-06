@@ -1,6 +1,6 @@
 //! Acquired evidence and exact-local extraction, without displaying hidden deposits.
 
-use super::{Action, CraftRow};
+use super::{Action, CraftRow, duration_label};
 use crate::{icons::Icon, scene::Scene};
 use deep_hearth::content::{FORM_ORE, MATERIAL_COPPER};
 use deep_hearth::core::quantity::Mass;
@@ -123,12 +123,22 @@ fn survey_rows(scene: &Scene, region: VoxelBounds, material: MaterialId, rows: &
     };
     let name = material_name(scene, material);
     for option in methods {
-        let label = format!(
-            "Survey {name} {} {:?} +/-{}%",
+        let mut label = format!(
+            "Survey {name} {} {:?} +/-{}% {}",
             option.method().value(),
             option.evidence(),
-            f64::from(option.abundance_uncertainty_ppm()) / 10_000.0
+            f64::from(option.abundance_uncertainty_ppm()) / 10_000.0,
+            duration_label(Some(option.duration()))
         );
+        if let Some(mass) = option.resource_mass_resolution() {
+            label.push_str(&format!(" | mass step {}g", grams(mass)));
+        }
+        if let Some(hardness) = option.excavation_hardness_resolution() {
+            label.push_str(&format!(
+                " | hardness step {}MPa",
+                hardness.pascals() as f64 / 1_000_000.0
+            ));
+        }
         if !option.requires_equipment() {
             rows.push(survey_row(
                 scene,
@@ -212,9 +222,10 @@ fn mining_rows(scene: &Scene, region: VoxelBounds, material: MaterialId, rows: &
             .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
         rows.push(CraftRow {
             label: format!(
-                "Mine {name} {}g E{} {tool_name} | {status}",
+                "Mine {name} {}g E{} {tool_name} | {} | {status}",
                 grams(choice.mass),
-                choice.tool.value()
+                choice.tool.value(),
+                duration_label(choice.duration)
             ),
             icon: Icon::Equipment(gear.definition()),
             action: choice.admission.ok().map(|_| {
@@ -286,9 +297,12 @@ fn field_rows(
                 h.upper().pascals() / 1_000_000
             )
         });
+        let mass = assessment.resource_mass().map_or(String::new(), |m| {
+            format!(" | surveyed {}-{}g", grams(m.lower()), grams(m.upper()))
+        });
         rows.push(CraftRow {
             label: format!(
-                "Sampled {} | {evidence}{hardness}",
+                "Sampled {} | {evidence}{hardness}{mass}",
                 material_name(scene, material)
             ),
             icon: icon(material),

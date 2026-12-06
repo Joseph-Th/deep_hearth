@@ -6,10 +6,11 @@ use crate::crafting::ManualCraftOutput;
 #[test]
 fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_lives() {
     let registries = build_registries();
-    for (process, material, preserved_mass, waste_mass, shelf_days) in [
+    for (process, material, input_mass, preserved_mass, waste_mass, shelf_days) in [
         (
             PROCESS_SORT_WILD_NUTS_FOR_WINTER,
             MATERIAL_WILD_NUTS,
+            500_000,
             450_000,
             50_000,
             180,
@@ -17,8 +18,25 @@ fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_liv
         (
             PROCESS_CURE_WILD_TUBERS,
             MATERIAL_WILD_TUBERS,
+            500_000,
             400_000,
             100_000,
+            90,
+        ),
+        (
+            PROCESS_SORT_SMALL_NUT_PORTION,
+            MATERIAL_WILD_NUTS,
+            100_000,
+            90_000,
+            10_000,
+            180,
+        ),
+        (
+            PROCESS_CURE_SMALL_TUBER_PORTION,
+            MATERIAL_WILD_TUBERS,
+            100_000,
+            80_000,
+            20_000,
             90,
         ),
     ] {
@@ -27,7 +45,7 @@ fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_liv
         let preserved = CommodityKey::new(material, FORM_WINTER_PROVISIONS);
         let waste = CommodityKey::new(material, FORM_CHIP);
         assert_eq!(recipe.input(), raw);
-        assert_eq!(recipe.input_mass(), Mass::from_milligrams(500_000));
+        assert_eq!(recipe.input_mass(), Mass::from_milligrams(input_mass));
         assert_eq!(recipe.outputs().len(), 2);
         assert!(recipe.outputs().contains(&ManualCraftOutput::new(
             preserved,
@@ -37,7 +55,7 @@ fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_liv
             waste,
             Mass::from_milligrams(waste_mass)
         )));
-        assert_eq!(preserved_mass + waste_mass, 500_000);
+        assert_eq!(preserved_mass + waste_mass, input_mass);
         assert!(registries.materials().is_residual_commodity(waste));
         assert!(registries.production().get_process(process).is_some());
         assert!(

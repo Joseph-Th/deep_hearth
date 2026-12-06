@@ -105,7 +105,7 @@ pub fn catalog(registries: &Registries, state: &AppState, width: usize) -> Resul
     let methods =
         player_prospecting_options(registries, state, region).map_err(|error| error.to_string())?;
     let mut output = format!(
-        "Field surveys for current {} x {} voxel region (prospect MATERIAL METHOD [width] [with TOOL]):\n",
+        "Field surveys for current {} x {} voxel region (prospect MATERIAL METHOD [width] [with TOOL | at STATION]):\n",
         width, width,
     );
     // Equipment is read from one inventory projection for the entire catalogue.
@@ -226,6 +226,11 @@ fn append_survey_instrument(
         .iter()
         .position(|id| *id == instrument.equipment())
     {
+        let _ = write!(
+            output,
+            " | at {} (condition {condition}% -> {after}%)",
+            index + 1
+        );
         match validate_pickup_equipment(registries, state, instrument.equipment()) {
             Ok(_) => {
                 let _ = write!(
@@ -250,12 +255,27 @@ pub fn start(
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
+    resolve_survey_order(registries, state, args)?.start(registries, state)
+}
+
+pub(super) struct SurveyOrder {
+    request: FieldProspectingRequest,
+    width: usize,
+}
+
+const SURVEY_USAGE: &str = "usage: prospect MATERIAL METHOD [width] [with TOOL | at STATION]";
+
+pub(super) fn resolve_survey_order(
+    registries: &Registries,
+    state: &AppState,
+    args: &[&str],
+) -> Result<SurveyOrder, String> {
     if args.len() < 2 {
-        return Err("usage: prospect MATERIAL METHOD [width] [with TOOL]".to_owned());
+        return Err(SURVEY_USAGE.to_owned());
     }
     let (material, remaining) = parse_material(registries, args)?;
     let Some((&method, remaining)) = remaining.split_first() else {
-        return Err("usage: prospect MATERIAL METHOD [width] [with TOOL]".to_owned());
+        return Err(SURVEY_USAGE.to_owned());
     };
     let method = method
         .parse::<u32>()
@@ -267,7 +287,7 @@ pub fn start(
     let mut instrument = None;
     let mut remaining = remaining;
     if let Some(first) = remaining.first()
-        && *first != "with"
+        && !matches!(*first, "with" | "at")
     {
         width = first
             .parse()
@@ -275,13 +295,19 @@ pub fn start(
         remaining = &remaining[1..];
     }
     if !remaining.is_empty() {
-        let ["with", text] = remaining else {
-            return Err("usage: prospect MATERIAL METHOD [width] [with TOOL]".to_owned());
+        let [selector, text] = remaining else {
+            return Err(SURVEY_USAGE.to_owned());
         };
         let index = text
             .parse::<usize>()
-            .map_err(|_| "tool must be a numbered carried equipment item")?;
-        instrument = Some(carried_equipment(registries, state, index)?);
+            .map_err(|_| "instrument must be a numbered carried tool or local station")?;
+        instrument = Some(match *selector {
+            "with" => carried_equipment(registries, state, index)?,
+            "at" => *equipment::local_stationary(state)
+                .get(index.checked_sub(1).ok_or("equipment indices begin at 1")?)
+                .ok_or("no stationary equipment at that local index")?,
+            _ => return Err(SURVEY_USAGE.to_owned()),
+        });
     }
     let region = region(state, width)?;
     let method = ProspectingMethodId::new(method);
@@ -289,22 +315,35 @@ pub fn start(
         || FieldProspectingRequest::new(method, region, material),
         |id| FieldProspectingRequest::new_with_equipment(method, region, material, id),
     );
-    let validated = validate_start_field_prospecting(registries, state, request)
-        .map_err(super::errors::work_start_error)?;
-    let duration = validated.work().completes_at().value() - state.tick().value();
-    let evidence = registries
-        .labor()
-        .get_prospecting(method)
-        .ok_or("unknown prospecting method")?
-        .evidence();
-    validated.commit(state).map_err(|error| error.to_string())?;
-    Ok(format!(
-        "Started {evidence:?} of {} across {} x {} voxels; scheduled for {}. Use 'wait work', then 'knowledge'.\n",
-        material_name(registries, material),
-        width,
-        width,
-        view::runway_label(Some(duration)),
-    ))
+    Ok(SurveyOrder { request, width })
+}
+
+impl SurveyOrder {
+    pub(super) fn start(
+        self,
+        registries: &Registries,
+        state: &mut AppState,
+    ) -> Result<String, String> {
+        let Self { request, width } = self;
+        let method = request.method();
+        let material = request.material();
+        let validated = validate_start_field_prospecting(registries, state, request)
+            .map_err(super::errors::work_start_error)?;
+        let duration = validated.work().completes_at().value() - state.tick().value();
+        let evidence = registries
+            .labor()
+            .get_prospecting(method)
+            .ok_or("unknown prospecting method")?
+            .evidence();
+        validated.commit(state).map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Started {evidence:?} of {} across {} x {} voxels; scheduled for {}. Use 'wait work', then 'knowledge'.\n",
+            material_name(registries, material),
+            width,
+            width,
+            view::runway_label(Some(duration)),
+        ))
+    }
 }
 
 pub fn knowledge(

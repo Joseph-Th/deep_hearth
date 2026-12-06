@@ -130,7 +130,10 @@ fn built_in_source_suite_stays_under_the_lightweight_shipping_budget() {
     .sum::<usize>()
         + build_common_source().len();
 
-    assert!(unique_source_bytes <= 48 * 1_024);
+    assert!(
+        unique_source_bytes <= 48 * 1_024,
+        "packaged shader sources occupy {unique_source_bytes} bytes; limit is 49152"
+    );
 }
 
 #[test]

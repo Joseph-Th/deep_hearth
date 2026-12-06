@@ -22,19 +22,20 @@ pub const SHADER_BLOOM: ShaderId = ShaderId::new(106);
 pub const SHADER_SHADOW: ShaderId = ShaderId::new(107);
 pub const SHADER_SHADOW_CUTOUT: ShaderId = ShaderId::new(108);
 
-const COMMON_SOURCE: &str = include_str!("../../assets/shaders/common.wgsl");
-const NOISE_SOURCE: &str = include_str!("../../assets/shaders/noise.wgsl");
-const LIGHTING_SOURCE: &str = include_str!("../../assets/shaders/lighting.wgsl");
-const INDEXED_TEXTURE_SOURCE: &str = include_str!("../../assets/shaders/indexed_texture.wgsl");
-const SURFACE_SOURCE: &str = include_str!("../../assets/shaders/surface.wgsl");
-const LIGHT_CULL_SOURCE: &str = include_str!("../../assets/shaders/light_cull.wgsl");
-const WATER_SOURCE: &str = include_str!("../../assets/shaders/water.wgsl");
-const SMOKE_SOURCE: &str = include_str!("../../assets/shaders/smoke.wgsl");
-const SKY_SOURCE: &str = include_str!("../../assets/shaders/sky.wgsl");
-const POST_PROCESS_SOURCE: &str = include_str!("../../assets/shaders/post_process.wgsl");
-const BLOOM_SOURCE: &str = include_str!("../../assets/shaders/bloom.wgsl");
-const SHADOW_CUTOUT_SOURCE: &str = include_str!("../../assets/shaders/shadow_cutout.wgsl");
-const SHADOW_OPAQUE_SOURCE: &str = include_str!("../../assets/shaders/shadow_opaque.wgsl");
+const COMMON_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/common.wgsl"));
+const NOISE_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/noise.wgsl"));
+const LIGHTING_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/lighting.wgsl"));
+const INDEXED_TEXTURE_SOURCE: &str =
+    include_str!(concat!(env!("OUT_DIR"), "/indexed_texture.wgsl"));
+const SURFACE_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/surface.wgsl"));
+const LIGHT_CULL_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/light_cull.wgsl"));
+const WATER_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/water.wgsl"));
+const SMOKE_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/smoke.wgsl"));
+const SKY_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/sky.wgsl"));
+const POST_PROCESS_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/post_process.wgsl"));
+const BLOOM_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/bloom.wgsl"));
+const SHADOW_CUTOUT_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/shadow_cutout.wgsl"));
+const SHADOW_OPAQUE_SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/shadow_opaque.wgsl"));
 
 fn build_common_source() -> String {
     // Texture geometry is injected into the shared shader prelude. Changing TEXTURE_SIDE or the

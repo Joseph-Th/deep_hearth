@@ -581,7 +581,10 @@ impl Canvas {
                 );
                 self.thumbnail(x + 22.0, row_y - 5.0, 24.0, icon);
             }
-            let detailed = matches!(menu, Menu::Recipes | Menu::Power | Menu::PoweredOre);
+            let detailed = matches!(
+                menu,
+                Menu::Recipes | Menu::Assembly | Menu::Geology | Menu::Power | Menu::PoweredOre
+            );
             // Batch and workshop rows include exact quantities and work costs.
             // Fit longer rows within the panel rather than cutting off their costs.
             let scale = if detailed {

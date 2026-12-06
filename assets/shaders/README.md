@@ -22,6 +22,11 @@ At adapter startup, call `registries.shaders().bake_shader_set()` once, compile 
 programs, and retain the backend pipelines. Assembly expands each shared library once in stable shader-ID
 order.
 
+Cargo packages the authoring assets through `build.rs`: indentation and standalone line comments
+are removed from the embedded WGSL while line breaks are retained for diagnostics. Files containing
+block comments retain their comment lines. The 48 KiB unique-source shipping budget applies to the
+actual embedded modules (including the generated texture prelude), not the readable authoring files.
+
 ## Desktop preview
 
 ```sh
@@ -54,7 +59,7 @@ Click to capture the mouse and resume. WASD walks; Space jumps, C crouches, Shif
 and Ctrl climbs. Left mouse breaks; right mouse uses the active selection in context.
 Number keys 1–9 select slots, Q drops the active selection, and R requests respawn. Hold V alone while captured and stationary to advance a running personal or observable local production job at up to 20× ordinary time. Every authoritative control tick still runs, including labor, weather, survival and resident activity. Releasing V or requesting other movement/interaction returns to ordinary speed. Acceleration ends on a completion, a changed or no-longer-running job, decreased vitality, survival warnings, or a close/defensive visible resident; release V before requesting acceleration again. Menus and uncaptured play remain paused.
 E opens inventory (Enter binds carried matter/equipment or takes nearby equipment),
-F opens manual crafting, G opens equipment assembly, H opens exact-local
+F opens manual crafting, G opens equipment assembly, service, upgrades and recovery, H opens exact-local
 resource gathering, J opens the local garden, K opens the thermal workshop, L opens provisions, M opens geology/hand ore work, P opens power, O opens powered ore processing, and T opens local storage. The garden shows
 adjacent or underfoot living shrubs and their current growth blockers; select an allowed
 move after harvesting the shrub. Storage shows container capacities and reservations,

@@ -125,6 +125,8 @@ pub const PROCESS_SORT_WILD_NUTS_FOR_WINTER: ProcessId = ProcessId::new(109);
 pub const PROCESS_CURE_WILD_TUBERS: ProcessId = ProcessId::new(110);
 /// Pure-metal remelting before electrical generation; not ore reduction.
 pub const PROCESS_MELT_FUELED_COPPER: ProcessId = ProcessId::new(111);
+pub const PROCESS_SORT_SMALL_NUT_PORTION: ProcessId = ProcessId::new(112);
+pub const PROCESS_CURE_SMALL_TUBER_PORTION: ProcessId = ProcessId::new(113);
 
 mod chemical;
 mod fabrication;

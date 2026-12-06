@@ -386,6 +386,8 @@ impl Session {
         // finishes, so independent interruptions still take precedence.
         let gathering = (verb == "gather" && remainder != 0)
             .then(|| GatheringOrder::resolve(&self.registries, &self.state, operands));
+        let survey = (verb == "prospect" && remainder != 0)
+            .then(|| geology::resolve_survey_order(&self.registries, &self.state, operands));
         let mut report = String::new();
         let mut alignment_summary_start = 0;
         if remainder != 0 {
@@ -424,7 +426,12 @@ impl Session {
                 Err(error) => Err(error),
             },
             Some(Err(error)) => Err(error),
-            None => self.command(&args.join(" ")),
+            None => match survey {
+                Some(order) => order
+                    .and_then(|order| order.start(&self.registries, &mut self.state))
+                    .map(|output| (output + &view::status(&self.registries, &self.state), true)),
+                None => self.command(&args.join(" ")),
+            },
         };
         match started {
             Ok((started, _)) => {

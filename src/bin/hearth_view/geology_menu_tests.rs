@@ -111,6 +111,12 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
             .iter()
             .any(|row| row.starts_with("Mine ") && row.ends_with("ready"))
     );
+    assert!(labels.iter().any(|row| row.starts_with("Survey copper 2 ")
+        && row.contains("mass step 5000g")
+        && row.contains("1m27s")));
+    assert!(labels.iter().any(|row| row.starts_with("Survey copper 8 ")
+        && row.contains("mass step 1000g")
+        && row.contains("3m36s")));
     let before = snapshot(&scene);
     assert_eq!(menu_labels(&live, &scene), labels);
     assert_eq!(snapshot(&scene), before);
@@ -124,6 +130,12 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
         .collect::<Vec<_>>();
     assert!(
         labels.iter().any(|row| row.contains("grade 7.50-12.50%")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.contains("surveyed 25000-30000g")),
         "{labels:?}"
     );
     let ore = CommodityKey::new(MATERIAL_COPPER, FORM_ORE);
@@ -187,6 +199,103 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
         .map(|s| s.mass().milligrams())
         .sum::<u64>();
     assert_eq!(native, 26_000, "{:?}", inventory.carried().stacks());
+    // The graphical client must let the player reinvest recovered copper,
+    // rather than requiring a switch to the terminal client for the upgrade.
+    work(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "cold-work native copper reinforcement",
+    );
+    assert!(crafting::rows(&scene, Menu::Assembly).iter().any(|row| {
+        row.label.contains("copper-reinforced stone pick") && row.label.contains("Q drop")
+    }));
+    live.key(&mut scene, KeyCode::KeyE);
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| row.starts_with("knapped stone pick #"))
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyQ);
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    live.advance(&mut scene, &mut camera, &HashSet::new(), 0.051, true)
+        .unwrap();
+    live.key(&mut scene, KeyCode::KeyG);
+    live.key(&mut scene, KeyCode::KeyB);
+    let before_upgrade = snapshot(&scene);
+    let labels = menu_labels(&live, &scene);
+    let index = labels
+        .iter()
+        .position(|row| {
+            row.starts_with("Upgrade E")
+                && row.contains("to copper-reinforced stone pick")
+                && row.ends_with("ready")
+        })
+        .unwrap_or_else(|| panic!("missing upgrade: {labels:?}"));
+    assert_eq!(snapshot(&scene), before_upgrade);
+    let stale = crafting::rows(&scene, Menu::Assembly)
+        .into_iter()
+        .nth(index)
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(
+        live.notice
+            .starts_with("Upgraded to copper-reinforced stone pick"),
+        "{}",
+        live.notice
+    );
+    assert!(!live.menu_open());
+    let after_upgrade = snapshot(&scene);
+    assert!(stale.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), after_upgrade);
+    take(&mut live, &mut scene, "copper-reinforced stone pick");
+    select(&mut live, &mut scene, |row| {
+        row.starts_with("Mine copper 200g") && row.contains("copper-reinforced stone pick")
+    });
+    finish_work(&mut scene);
+    work(&mut live, &mut scene, KeyCode::KeyF, "knap stone tool");
+    let pick = scene
+        .state
+        .logistics()
+        .carried_equipment()
+        .find(|id| {
+            let record = scene.state.equipment().get_equipment(*id).unwrap();
+            scene
+                .registries
+                .equipment()
+                .get_equipment(record.definition())
+                .unwrap()
+                .name()
+                == "copper-reinforced stone pick"
+        })
+        .unwrap();
+    work(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyG,
+        &format!("Service E{} copper-reinforced stone pick", pick.value()),
+    );
+    assert_eq!(
+        scene
+            .state
+            .equipment()
+            .get_equipment(pick)
+            .unwrap()
+            .condition()
+            .parts_per_million(),
+        1_000_000
+    );
     assert_eq!(
         calculate_matter_accounting(&scene.state).unwrap().total(),
         conserved

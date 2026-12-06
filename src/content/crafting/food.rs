@@ -3,15 +3,24 @@
 use crate::content::materials::{
     FORM_CHIP, FORM_FOOD, FORM_WINTER_PROVISIONS, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
 };
-use crate::content::processes::{PROCESS_CURE_WILD_TUBERS, PROCESS_SORT_WILD_NUTS_FOR_WINTER};
+use crate::content::processes::{
+    PROCESS_CURE_SMALL_TUBER_PORTION, PROCESS_CURE_WILD_TUBERS, PROCESS_SORT_SMALL_NUT_PORTION,
+    PROCESS_SORT_WILD_NUTS_FOR_WINTER,
+};
 use crate::core::quantity::{Energy, Mass, Volume};
 use crate::core::time::TickSpan;
 use crate::crafting::{ManualCraftDefinition, ManualCraftOutput};
 use crate::material::CommodityKey;
+use crate::production::ProcessId;
 use crate::survival::SurvivalExertion;
 
-pub(super) fn definitions() -> [ManualCraftDefinition; 2] {
-    [sort_nuts(), cure_tubers()]
+pub(super) fn definitions() -> [ManualCraftDefinition; 4] {
+    [
+        sort_nuts(PROCESS_SORT_WILD_NUTS_FOR_WINTER, 5),
+        cure_tubers(PROCESS_CURE_WILD_TUBERS, 5),
+        sort_nuts(PROCESS_SORT_SMALL_NUT_PORTION, 1),
+        cure_tubers(PROCESS_CURE_SMALL_TUBER_PORTION, 1),
+    ]
 }
 
 fn preparation_exertion() -> SurvivalExertion {
@@ -23,21 +32,21 @@ fn preparation_exertion() -> SurvivalExertion {
 
 /// Remove cracked and damaged nuts before setting aside shell-on winter stock.
 /// Rejected material remains in the world as inedible residuals.
-fn sort_nuts() -> ManualCraftDefinition {
+fn sort_nuts(process: ProcessId, portions: u64) -> ManualCraftDefinition {
     ManualCraftDefinition::new(
-        PROCESS_SORT_WILD_NUTS_FOR_WINTER,
+        process,
         CommodityKey::new(MATERIAL_WILD_NUTS, FORM_FOOD),
-        Mass::from_milligrams(500_000),
-        TickSpan::new(240),
+        Mass::from_milligrams(100_000 * portions),
+        TickSpan::new(48 * portions),
         preparation_exertion(),
         vec![
             ManualCraftOutput::new(
                 CommodityKey::new(MATERIAL_WILD_NUTS, FORM_WINTER_PROVISIONS),
-                Mass::from_milligrams(450_000),
+                Mass::from_milligrams(90_000 * portions),
             ),
             ManualCraftOutput::new(
                 CommodityKey::new(MATERIAL_WILD_NUTS, FORM_CHIP),
-                Mass::from_milligrams(50_000),
+                Mass::from_milligrams(10_000 * portions),
             ),
         ],
     )
@@ -45,21 +54,21 @@ fn sort_nuts() -> ManualCraftDefinition {
 
 /// Select and cure intact roots while cutting away damaged sections.
 /// Preparation costs time and discards real inedible matter.
-fn cure_tubers() -> ManualCraftDefinition {
+fn cure_tubers(process: ProcessId, portions: u64) -> ManualCraftDefinition {
     ManualCraftDefinition::new(
-        PROCESS_CURE_WILD_TUBERS,
+        process,
         CommodityKey::new(MATERIAL_WILD_TUBERS, FORM_FOOD),
-        Mass::from_milligrams(500_000),
-        TickSpan::new(900),
+        Mass::from_milligrams(100_000 * portions),
+        TickSpan::new(180 * portions),
         preparation_exertion(),
         vec![
             ManualCraftOutput::new(
                 CommodityKey::new(MATERIAL_WILD_TUBERS, FORM_WINTER_PROVISIONS),
-                Mass::from_milligrams(400_000),
+                Mass::from_milligrams(80_000 * portions),
             ),
             ManualCraftOutput::new(
                 CommodityKey::new(MATERIAL_WILD_TUBERS, FORM_CHIP),
-                Mass::from_milligrams(100_000),
+                Mass::from_milligrams(20_000 * portions),
             ),
         ],
     )

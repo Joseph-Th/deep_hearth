@@ -1675,11 +1675,33 @@ fn survey_catalog_identifies_local_stationary_instrument_before_pickup() {
         .find(|line| line.contains("2. ExcavationSample"))
         .unwrap();
     assert!(sampling.contains("take 1"), "{sampling}");
+    assert!(sampling.contains("at 1"), "{sampling}");
     assert!(
         !sampling.contains("with 1"),
         "the carried pick is not a hammer: {sampling}"
     );
     assert_eq!(snapshot(&session), before);
+    let mut stationary = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut stationary, "wait 1");
+    run(&mut stationary, "begin prospect copper 2 at 1");
+    assert!(finish_work(&mut stationary).contains("Prospecting finished"));
+    assert!(run(&mut stationary, "knowledge").contains("hardness"));
+    assert!(run(&mut stationary, "gear").contains("1. stone geological sampling hammer"));
+    assert!(
+        !run(&mut stationary, "inventory")
+            .contains("Carried equipment 1: stone geological sampling hammer")
+    );
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&stationary.registries, &stationary.state),
+        Ok(())
+    );
     run(&mut session, "take 1");
     let catalog = run(&mut session, "surveys");
     assert!(
