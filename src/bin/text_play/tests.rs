@@ -2685,6 +2685,11 @@ fn progression_catalog_search_exposes_missing_inputs_without_mutation() {
     assert!(recipes.contains("8. shape wood handle"));
     assert!(recipes.contains("1000 g timber log | 0 batches available"));
     assert!(!recipes.contains("knap stone tool"));
+    let error = session.command("craft 8").unwrap_err();
+    assert!(
+        error.contains("need 1000 g timber log (0 g carried)"),
+        "{error}"
+    );
     let (missing, _) = session.command("recipes find nonexistent").unwrap();
     assert!(missing.contains("No manual recipes match"));
     let (missing, _) = session.command("gear find nonexistent").unwrap();
@@ -2724,7 +2729,11 @@ fn gathered_flint_can_be_crafted_through_ordinary_carried_recipe() {
     assert!(recipes.contains("99. knap flint cutting head"));
     assert!(recipes.contains("1 batch available | by hand"));
     let before_rejection = snapshot(&session);
-    assert!(session.command("craft 99 2").is_err());
+    let error = session.command("craft 99 2").unwrap_err();
+    assert!(
+        error.contains("need 600 g flint nodule (300 g carried)"),
+        "{error}"
+    );
     assert!(session.command("craft 99 from 1").is_err());
     assert_eq!(snapshot(&session), before_rejection);
     let (started, _) = session.command("craft 99").unwrap();

@@ -6,8 +6,9 @@ use std::num::NonZeroU64;
 use super::view;
 use deep_hearth::capability::{CapabilityId, CapabilityValue};
 use deep_hearth::crafting::{
-    ManualCraftError, ManualCraftInputMode, PlayerManualCraftError, StartManualCraftError,
-    player_manual_craft_options, validate_start_player_manual_craft_from_stack,
+    ManualCraftError, ManualCraftInputMode, ManualCraftInputPlanError, PlayerManualCraftError,
+    StartManualCraftError, player_manual_craft_options,
+    validate_start_player_manual_craft_from_stack,
     validate_start_player_manual_craft_from_stack_with_residue_destination,
     validate_start_player_manual_craft_option,
     validate_start_player_manual_craft_with_residue_destination,
@@ -89,6 +90,22 @@ pub(super) fn tool_choices_label(choices: &[(CraftTool, EquipmentId, String)]) -
 
 fn craft_error(registries: &Registries, state: &AppState, error: PlayerManualCraftError) -> String {
     match &error {
+        PlayerManualCraftError::InputPlan(ManualCraftInputPlanError::InsufficientInput {
+            input,
+            available,
+            required,
+        }) => view::missing_construction_material(registries, *input, *available, *required),
+        PlayerManualCraftError::InputPlan(
+            ManualCraftInputPlanError::AgeSensitiveInputRequiresExplicitSelection { input },
+        ) => format!(
+            "{} requires an explicit fresh input stack. Inspect inventory and use 'from STACK'.",
+            commodity(registries, *input)
+        ),
+        PlayerManualCraftError::StackCommodityMismatch { expected, actual } => format!(
+            "Recipe requires {}, but the selected stack contains {}.",
+            commodity(registries, *expected),
+            commodity(registries, *actual)
+        ),
         PlayerManualCraftError::Start(StartManualCraftError::Resolution(
             ManualCraftError::MissingEquipmentCapability {
                 equipment,
