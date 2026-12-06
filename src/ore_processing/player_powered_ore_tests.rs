@@ -237,3 +237,160 @@ fn separate_ore_stacks_share_provider_limits_without_merging_choices_or_custody(
     ));
     assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
 }
+
+#[test]
+fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() {
+    use crate::content::{
+        EQUIPMENT_TIMBER_RIDDLE_SIZING_SCREEN, FORM_CRUSHED, MATERIAL_COPPER,
+        PROCESS_SCREEN_CRUSHED_ORE,
+    };
+    use crate::core::quantity::Length;
+    use crate::inventory::deposit_lot_spec_for_test;
+    use crate::material::{
+        MaterialComposition, MaterialLotSpec, ParticleSizeClass, ParticleSizeDistribution,
+        ParticleSizeRange,
+    };
+    use crate::matter::calculate_matter_accounting;
+    use crate::simulation::advance_control_tick;
+
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let at = VoxelCoord::new(0, 0, 0);
+    let temperature = Temperature::from_millikelvin(293_150);
+    let definition = EQUIPMENT_TIMBER_RIDDLE_SIZING_SCREEN;
+    let profile = registries
+        .equipment()
+        .get_equipment(definition)
+        .unwrap()
+        .assembly_profile()
+        .unwrap();
+    let assembly = add_solid_stockpile_for_test(&mut state, profile.input_mass()).unwrap();
+    for part in profile.inputs() {
+        deposit_lot_for_test(
+            &registries,
+            &mut state,
+            assembly,
+            part.commodity(),
+            part.mass(),
+            temperature,
+        )
+        .unwrap();
+    }
+    let machine = validate_assemble_equipment(&registries, &state, definition, assembly)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    place_equipment_for_fixture(&mut state, machine, at);
+    let power = add_energy_store_with_initial_for_fixture(
+        &registries,
+        &mut state,
+        ENERGY_MECHANICAL_SMALL_DRIVE,
+        Energy::from_nanojoules(500_000_000_000),
+    )
+    .unwrap();
+    place_energy_store_for_fixture(&mut state, power, at);
+    let source = add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(100_001)).unwrap();
+    let destination =
+        add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(60_001)).unwrap();
+    let class = |min, max| {
+        ParticleSizeClass::new(
+            ParticleSizeRange::new(Length::from_micrometers(min), Length::from_micrometers(max))
+                .unwrap(),
+            1,
+        )
+        .unwrap()
+    };
+    let distribution =
+        ParticleSizeDistribution::new(vec![class(500, 2000), class(2001, 4000)]).unwrap();
+    let feed = CommodityKey::new(MATERIAL_COPPER, FORM_CRUSHED);
+    let lot = MaterialLotSpec::with_composition_and_particle_size(
+        feed,
+        Mass::from_milligrams(100_001),
+        temperature,
+        MaterialComposition::pure(MATERIAL_COPPER),
+        distribution,
+    )
+    .unwrap();
+    deposit_lot_spec_for_test(&registries, &mut state, source, lot).unwrap();
+    for bin in [source, destination] {
+        validate_place_ground_stockpile(&state, bin, at)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+    }
+    validate_admit_player(&registries, &state, at)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    let before = state.clone();
+    let conserved = calculate_matter_accounting(&state).unwrap().total();
+    let options =
+        player_local_powered_ore_options(&registries, &state, PlayerPoweredOreOperation::Screening)
+            .unwrap();
+    let option = options
+        .iter()
+        .find(|option| {
+            option.source() == source
+                && option.destination() == destination
+                && option.equipment() == machine
+                && option.process() == PROCESS_SCREEN_CRUSHED_ORE
+        })
+        .unwrap();
+    assert_eq!(option.maximum_mass(), Mass::from_milligrams(60_000));
+    assert_eq!(
+        option.required_energy_for_maximum(),
+        Energy::from_nanojoules(6_000_000_000)
+    );
+    assert!(matches!(
+        validate_start_player_powered_ore_option(
+            &registries,
+            &state,
+            option,
+            Mass::from_milligrams(59_999)
+        ),
+        Err(PlayerPoweredOreOptionError::Screening(_))
+    ));
+    assert_eq!(state, before);
+    let job = validate_start_player_powered_ore_option(
+        &registries,
+        &state,
+        option,
+        option.maximum_mass(),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    let checkpoint = crate::persistence::SaveEnvelope::new(&registries, &state);
+    let bytes = serde_json::to_vec(&checkpoint).unwrap();
+    let mut restored = serde_json::from_slice::<crate::persistence::LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    for _ in 0..10_000 {
+        if state.production().get_job(job).is_none() {
+            break;
+        }
+        let _ = advance_control_tick(&registries, &mut state).unwrap();
+        let _ = advance_control_tick(&registries, &mut restored).unwrap();
+    }
+    assert!(state.production().get_job(job).is_none());
+    assert_eq!(state, restored);
+    let stacks = project_material_stacks(&registries, &state, destination).unwrap();
+    assert_eq!(stacks.len(), 2);
+    for stack in &stacks {
+        assert_eq!(stack.mass(), Mass::from_milligrams(30_000));
+    }
+    let envelopes = stacks
+        .iter()
+        .map(|stack| stack.particle_size_distribution().unwrap().envelope())
+        .collect::<Vec<_>>();
+    assert!(envelopes.contains(&class(500, 2000).range()));
+    assert!(envelopes.contains(&class(2001, 4000).range()));
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}

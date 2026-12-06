@@ -316,11 +316,11 @@ impl Session {
                 let report = power::start(&self.registries, &mut self.state, args)?;
                 report + &view::status(&self.registries, &self.state)
             }
-            "crush" | "separate" if args.len() <= 2 => {
-                let operation = if verb == "crush" {
-                    PlayerPoweredOreOperation::Comminution
-                } else {
-                    PlayerPoweredOreOperation::Separation
+            "crush" | "separate" | "screen" if args.len() <= 2 => {
+                let operation = match verb {
+                    "crush" => PlayerPoweredOreOperation::Comminution,
+                    "separate" => PlayerPoweredOreOperation::Separation,
+                    _ => PlayerPoweredOreOperation::Screening,
                 };
                 if args.is_empty() {
                     powered_ore::catalog(&self.registries, &self.state, operation)?

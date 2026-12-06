@@ -42,7 +42,7 @@ fn usage() -> &'static str {
      plan-at STACK X Y Z, build-at STACK X Y Z (grounded post/roller or supported framing/panel),\n\
      fire, build-fire, feed-fire FIRE STACK,\n\
      power, build-power ID, upgrade-power STORE ID, generate METHOD STORE JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]],\n\
-     crush [OPTION [grams]], separate [OPTION [grams]], workshop [find NAME], machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER],\n\
+     crush [OPTION [grams]], separate [OPTION [grams]], screen [OPTION [grams]], workshop [find NAME], machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER],\n\
      thermal, cooling, wait cool CONTAINER, build-heat ID, feed-heat STORE STACK, heat PROCESS STACK|C:STACK STATION STORE [grams] [to CONTAINER],\n\
      n|s|e|w [ticks], trek DIRECTION [cells] [rugged] [steady|prospect], climb DIRECTION, descend DIRECTION, sprint|sneak DIRECTION [ticks], crouch [ticks],\n\
      jump [direction] [ticks], center, wait [ticks|work|finish|boundary|until PHASE],\n\

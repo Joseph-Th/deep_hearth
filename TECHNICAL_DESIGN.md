@@ -2096,12 +2096,13 @@ and remaining condition life. Replenishment views remain capped by the same stor
 imply an external unlimited source. These envelopes are disposable planning evidence; exact resolver/validator
 semantics remain authoritative.
 
-`player_local_powered_ore_options` uses those envelopes for exact-local comminution and constituent-separation
+`player_local_powered_ore_options` uses those envelopes for exact-local comminution, constituent-separation and screening
 choices, keeping each visible physical feed cohort and destination distinct. Each candidate resolves its actual
 inputs and validates all output streams together against the chosen combined destination. Choices between slow
 boundaries are explicitly deferred and execution revalidates the selected cohort and canonical start. The text
-adapter exposes these through `crush` and `separate`; screening and independent target/residue routing are not
-part of this catalog.
+adapter exposes these through `crush`, `separate` and `screen`. The screening owner projects the largest exact
+partition at or below the candidate mass; explicit requests still require exact representability. Independent
+output routing is not part of this catalog.
 
 `project_powered_ore_order` projects bounded multi-batch work over immutable definitions, sequential wear,
 whole-tick timing, finite per-batch energy, and an optional declared maintenance policy. It does not claim future

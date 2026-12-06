@@ -116,6 +116,33 @@ pub fn grams(mass: Mass) -> String {
     }
 }
 
+/// Distinguish physically different particulate cohorts without exposing private lot IDs or assay.
+pub(super) fn particle_size_hint(
+    stack: &deep_hearth::inventory::MaterialStackProjection,
+) -> String {
+    let Some(distribution) = stack.particle_size_distribution() else {
+        return String::new();
+    };
+    let classes = distribution.classes();
+    let mut label = String::from(" | grain sizes ");
+    for (i, class) in classes.iter().enumerate() {
+        if i != 0 {
+            label.push_str(", ");
+        }
+        let range = class.range();
+        let _ = write!(
+            label,
+            "{}-{} µm",
+            range.minimum_diameter().micrometers(),
+            range.maximum_diameter().micrometers()
+        );
+        if classes.len() > 1 {
+            let _ = write!(label, " (weight {})", class.weight());
+        }
+    }
+    label
+}
+
 /// Reservations occupy capacity without contributing to current carried weight.
 pub(super) fn stockpile_capacity_label(stockpile: &PlayerStockpileProjection) -> String {
     format!(

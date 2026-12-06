@@ -27,8 +27,10 @@ use crate::registry::Registries;
 use super::{
     ComminutionRequest, ComminutionResolutionError, ConstituentSeparationRequest,
     ConstituentSeparationResolutionError, ResolvedComminution, ResolvedConstituentSeparation,
+    ResolvedScreening, ScreeningRequest, ScreeningResolutionError,
     assess_powered_ore_mass_envelope, resolve_comminution_process,
-    resolve_constituent_separation_process,
+    resolve_constituent_separation_process, resolve_representable_screening_mass,
+    resolve_screening_process,
 };
 
 /// A currently possible local feed, equipment, power store, and output route.
@@ -94,6 +96,7 @@ pub enum PlayerPoweredOreOptionError {
     Stack(MaterialStackProjectionError),
     Comminution(ComminutionResolutionError),
     Separation(ConstituentSeparationResolutionError),
+    Screening(ScreeningResolutionError),
     Start(StartPlayerProcessError),
 }
 
@@ -110,11 +113,13 @@ impl Error for PlayerPoweredOreOptionError {}
 pub enum PlayerPoweredOreOperation {
     Comminution,
     Separation,
+    Screening,
 }
 
 enum ResolvedPoweredOreBatch {
     Comminution(ResolvedComminution),
     Separation(ResolvedConstituentSeparation),
+    Screening(ResolvedScreening),
 }
 
 impl ResolvedPoweredOreBatch {
@@ -122,6 +127,7 @@ impl ResolvedPoweredOreBatch {
         match self {
             Self::Comminution(batch) => batch.process_resolution(),
             Self::Separation(batch) => batch.process_resolution(),
+            Self::Screening(batch) => batch.process_resolution(),
         }
     }
 
@@ -129,6 +135,7 @@ impl ResolvedPoweredOreBatch {
         match self {
             Self::Comminution(batch) => batch.required_energy(),
             Self::Separation(batch) => batch.required_energy(),
+            Self::Screening(batch) => batch.required_energy(),
         }
     }
 
@@ -170,6 +177,14 @@ fn resolve_batch(
         )
         .map(ResolvedPoweredOreBatch::Separation)
         .map_err(PlayerPoweredOreOptionError::Separation)
+    } else if registries.ore_processing().get_screening(process).is_some() {
+        resolve_screening_process(
+            registries,
+            state,
+            ScreeningRequest::new(process, source, selections, machine, store),
+        )
+        .map(ResolvedPoweredOreBatch::Screening)
+        .map_err(PlayerPoweredOreOptionError::Screening)
     } else {
         resolve_comminution_process(
             registries,
@@ -283,6 +298,15 @@ fn ready_option_for_route(
         stockpile.available_capacity()
     };
     let mass = stack.mass().min(maximum_mass).min(headroom);
+    let mass = match registries.ore_processing().get_screening(process) {
+        Some(definition) => resolve_representable_screening_mass(
+            definition,
+            stack.particle_size_distribution()?,
+            mass,
+        )
+        .ok()?,
+        None => mass,
+    };
     if mass.is_zero() {
         return None;
     }
@@ -330,6 +354,11 @@ fn available_capacities_for_form(
     let processes = match operation {
         PlayerPoweredOreOperation::Comminution => ore
             .comminution_definitions()
+            .filter(|definition| definition.input_form() == form)
+            .map(|definition| definition.process())
+            .collect::<Vec<_>>(),
+        PlayerPoweredOreOperation::Screening => ore
+            .screening_definitions()
             .filter(|definition| definition.input_form() == form)
             .map(|definition| definition.process())
             .collect::<Vec<_>>(),

@@ -5,7 +5,8 @@ use std::fmt::Write as _;
 use deep_hearth::inventory::StockpileId;
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::ore_processing::{
-    PlayerPoweredOreOperation, player_local_powered_ore_options,
+    PlayerPoweredOreOperation, PlayerPoweredOreOptionError, ScreeningBatchError,
+    ScreeningResolutionError, player_local_powered_ore_options,
     validate_start_player_powered_ore_option,
 };
 use deep_hearth::{AppState, Registries};
@@ -30,6 +31,7 @@ fn verb(operation: PlayerPoweredOreOperation) -> &'static str {
     match operation {
         PlayerPoweredOreOperation::Comminution => "crush",
         PlayerPoweredOreOperation::Separation => "separate",
+        PlayerPoweredOreOperation::Screening => "screen",
     }
 }
 
@@ -48,11 +50,14 @@ pub(super) fn catalog(
         match operation {
             PlayerPoweredOreOperation::Comminution => "comminution",
             PlayerPoweredOreOperation::Separation => "constituent separation",
+            PlayerPoweredOreOperation::Screening => "particle-size screening",
         },
         verb(operation)
     );
-    if operation == PlayerPoweredOreOperation::Separation {
-        out.push_str("Recovered material and physical residue go to the selected destination as distinct streams.\n");
+    match operation {
+        PlayerPoweredOreOperation::Separation => out.push_str("Recovered material and physical residue go to the selected destination as distinct streams.\n"),
+        PlayerPoweredOreOperation::Screening => out.push_str("Screening needs a ground feed with size classes on both sides of the screen aperture. Fine and coarse outputs retain separate size profiles in the selected destination. The maximum is rounded down only to an exactly representable partition; explicit amounts are validated without rounding.\n"),
+        PlayerPoweredOreOperation::Comminution => {}
     }
     for (index, option) in options.iter().enumerate() {
         let source = std::iter::once(inventory.carried())
@@ -95,12 +100,13 @@ pub(super) fn catalog(
             .unwrap_or("material");
         let _ = writeln!(
             out,
-            "  {}. {process} | {} stack {}: {feed}, {} g at {} C -> {}",
+            "  {}. {process} | {} stack {}: {feed}, {} g at {} C{} -> {}",
             index + 1,
             custody(&inventory, option.source()),
             stack + 1,
             view::grams(option.feed_stack().mass()),
             view::celsius(option.feed_stack().temperature()),
+            view::particle_size_hint(option.feed_stack()),
             custody(&inventory, option.destination())
         );
         let _ = writeln!(
@@ -121,6 +127,32 @@ pub(super) fn catalog(
         out.push_str("  No currently feasible local powered batch. Check ore feed, compatible assembled gear, charged power stores, and destination headroom. Use 'gear', 'power' and 'inventory'.\n");
     }
     Ok(out)
+}
+
+fn batch_blocker(error: PlayerPoweredOreOptionError) -> String {
+    match error {
+        PlayerPoweredOreOptionError::Screening(ScreeningResolutionError::Batch(
+            ScreeningBatchError::UnrepresentableClassMass {
+                mass,
+                undersize_weight,
+                total_weight,
+            },
+        )) => format!(
+            "{} g cannot be split exactly at milligram precision (fine fraction {undersize_weight}/{total_weight}); choose a representable amount or omit grams to use the listed maximum",
+            view::grams(mass)
+        ),
+        PlayerPoweredOreOptionError::AboveCurrentMaximum { requested, maximum } => format!(
+            "requested {} g exceeds the current batch maximum of {} g",
+            view::grams(requested),
+            view::grams(maximum)
+        ),
+        PlayerPoweredOreOptionError::ZeroMass => "powered batch mass must be positive".to_owned(),
+        PlayerPoweredOreOptionError::Screening(error) => error.to_string(),
+        PlayerPoweredOreOptionError::Comminution(error) => error.to_string(),
+        PlayerPoweredOreOptionError::Separation(error) => error.to_string(),
+        PlayerPoweredOreOptionError::Start(error) => error.to_string(),
+        PlayerPoweredOreOptionError::Stack(error) => error.to_string(),
+    }
 }
 
 pub(super) fn start(
@@ -145,7 +177,7 @@ pub(super) fn start(
         .transpose()?
         .unwrap_or(option.maximum_mass());
     let job = validate_start_player_powered_ore_option(registries, state, option, mass)
-        .map_err(|e| e.to_string())?
+        .map_err(batch_blocker)?
         .commit(state)
         .map_err(|e| e.to_string())?;
     let record = state.production().get_job(job).expect("started batch");
@@ -161,3 +193,7 @@ pub(super) fn start(
         activity::gathering_duration(record.completes_at().value() - state.tick().value())
     ))
 }
+
+#[cfg(test)]
+#[path = "powered_ore_tests.rs"]
+mod tests;

@@ -145,11 +145,12 @@ pub fn inventory(registries: &Registries, state: &AppState) -> Result<String, St
     for (index, stack) in carried.stacks().iter().enumerate() {
         let _ = writeln!(
             output,
-            "  {}. {} | {} g | {} C{}{}",
+            "  {}. {} | {} g | {} C{}{}{}",
             index + 1,
             name(registries, stack.commodity()),
             grams(stack.mass()),
             celsius(stack.temperature()),
+            super::particle_size_hint(stack),
             composition_hint(stack),
             food_freshness_hint(registries, state, stack)?,
         );
@@ -195,11 +196,12 @@ pub fn inventory(registries: &Registries, state: &AppState) -> Result<String, St
         for (stack_index, stack) in local.stacks().iter().enumerate() {
             let _ = writeln!(
                 output,
-                "    {}. {} | {} g | {} C{}{}",
+                "    {}. {} | {} g | {} C{}{}{}",
                 stack_index + 1,
                 name(registries, stack.commodity()),
                 grams(stack.mass()),
                 celsius(stack.temperature()),
+                super::particle_size_hint(stack),
                 composition_hint(stack),
                 food_freshness_hint(registries, state, stack)?,
             );
