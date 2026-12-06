@@ -125,6 +125,7 @@ pub fn catalog(registries: &Registries, state: &AppState, width: usize) -> Resul
             view::runway_label(Some(option.duration().value())),
             option.abundance_uncertainty_ppm(),
         );
+        append_survey_precision(&mut output, &option);
         if option.requires_equipment() {
             let accepted = option
                 .accepted_instrument_definitions()
@@ -135,7 +136,7 @@ pub fn catalog(registries: &Registries, state: &AppState, width: usize) -> Resul
                 .join(" / ");
             let _ = write!(output, " | requires {accepted}");
             if option.instruments().is_empty() {
-                output.push_str(" (none usable here)");
+                append_missing_survey_instrument(&mut output, registries, &option);
             } else {
                 if carried.is_none() {
                     carried = Some(
@@ -162,7 +163,42 @@ pub fn catalog(registries: &Registries, state: &AppState, width: usize) -> Resul
         }
         output.push('\n');
     }
+    output.push_str("Smaller uncertainty and resolution values give finer evidence. Hardness and surveyed mass require a positive finding; aggregate multi-voxel evidence may need a separate exact-local survey before mining. Inspect 'gear' for construction requirements or service.\n");
     Ok(output)
+}
+
+fn append_survey_precision(
+    output: &mut String,
+    option: &deep_hearth::geology::PlayerProspectingOption,
+) {
+    let maximum = option.maximum_region_voxels();
+    let unit = if maximum == 1 { "voxel" } else { "voxels" };
+    let _ = write!(output, " | up to {maximum} {unit}");
+    if let Some(hardness) = option.excavation_hardness_resolution() {
+        let _ = write!(output, " | hardness resolution {} Pa", hardness.pascals());
+    }
+    if let Some(mass) = option.resource_mass_resolution() {
+        let _ = write!(
+            output,
+            " | surveyed mass resolution {} g",
+            view::grams(mass)
+        );
+    }
+}
+
+fn append_missing_survey_instrument(
+    output: &mut String,
+    registries: &Registries,
+    option: &deep_hearth::geology::PlayerProspectingOption,
+) {
+    output.push_str(" (none usable here)");
+    let choices = super::infrastructure::equipment_acquisition_choices(
+        registries,
+        option.accepted_instrument_definitions(),
+    );
+    if !choices.is_empty() {
+        let _ = write!(output, " | construction: {choices}");
+    }
 }
 
 fn append_survey_instrument(
@@ -428,8 +464,52 @@ fn target_blocker(
             format!("Acquired evidence rules out {name} here. Look for another visible clue.")
         }
         MiningTargetResolutionError::EvidenceInsufficientToResolveTarget { .. } => format!(
-            "Acquired evidence for {name} does not yet resolve a unique extraction target. Inspect 'knowledge' and 'surveys'; a more precise local sample may help."
+            "Acquired evidence for {name} does not yet resolve a unique extraction target. Inspect 'knowledge' and 'surveys'; mining needs a positive lower abundance bound localized to one voxel. Try a width-1 survey with smaller abundance uncertainty; this may still yield no target."
         ),
+    }
+}
+
+/// Nominal tool pickup and construction routes, not a prediction of extraction admission.
+fn append_mining_tool_acquisition(output: &mut String, registries: &Registries, state: &AppState) {
+    for (index, id) in equipment::local_stationary(state).into_iter().enumerate() {
+        let Some(record) = state.equipment().get_equipment(id) else {
+            continue;
+        };
+        let Some(definition) = registries.equipment().get_equipment(record.definition()) else {
+            continue;
+        };
+        if !registries
+            .mining()
+            .definitions()
+            .any(|method| method.supports_nominal_portable_provider(definition))
+        {
+            continue;
+        }
+        let pickup = validate_pickup_equipment(registries, state, id);
+        let status =
+            pickup.map_or_else(|error| format!("blocked: {error}"), |_| "ready".to_owned());
+        let _ = writeln!(
+            output,
+            "    Local nominal mining tool: {} | take {}: {status} (mining admission still depends on the site and tool)",
+            definition.name(),
+            index + 1
+        );
+    }
+    for method in registries.mining().definitions() {
+        let providers = registries
+            .equipment()
+            .definitions()
+            .filter(|definition| method.supports_nominal_portable_provider(definition))
+            .map(|definition| definition.id())
+            .collect::<Vec<_>>();
+        let choices = super::infrastructure::equipment_acquisition_choices(registries, &providers);
+        if !choices.is_empty() {
+            let _ = writeln!(
+                output,
+                "    {} construction choices: {choices} (actual admission depends on the site and tool)",
+                method.name()
+            );
+        }
     }
 }
 
@@ -463,8 +543,9 @@ pub fn mining_catalog(registries: &Registries, state: &AppState) -> Result<Strin
         if choices.is_empty() {
             let _ = writeln!(
                 output,
-                "  {name}: no usable carried mining tool; inspect gear and take a suitable tool."
+                "  {name}: no usable carried mining tool; inspect 'gear' to assemble, service or take a suitable tool."
             );
+            append_mining_tool_acquisition(&mut output, registries, state);
         }
         for choice in choices {
             let index = inventory

@@ -875,7 +875,7 @@ fn natural_copper_route_previews_dressing_and_upgrades_a_real_pick() {
     );
     let mining = run(&mut session, "mine");
     assert!(
-        mining.contains("more precise local sample may help"),
+        mining.contains("positive lower abundance bound localized to one voxel"),
         "{mining}"
     );
     let error = session.command("mine copper 200 with 2").unwrap_err();
@@ -1744,6 +1744,25 @@ fn field_prospecting_uses_acquired_evidence_and_cannot_invent_locality() {
     assert!(all.contains("1. SurfaceExposure"));
     assert!(all.contains("2. ExcavationSample"));
     assert!(all.contains("none usable here"));
+    let quick = all
+        .lines()
+        .find(|line| line.contains("2. ExcavationSample"))
+        .unwrap();
+    let extended = all
+        .lines()
+        .find(|line| line.contains("8. ExcavationSample"))
+        .unwrap();
+    assert!(quick.contains("hardness resolution 50000000 Pa"), "{quick}");
+    assert!(quick.contains("surveyed mass resolution 5000 g"), "{quick}");
+    assert!(
+        extended.contains("surveyed mass resolution 1000 g"),
+        "{extended}"
+    );
+    assert!(
+        quick.contains("stone geological sampling hammer (assemble 21)"),
+        "{quick}"
+    );
+    assert!(all.contains("aggregate multi-voxel evidence may need a separate exact-local survey"));
     let broad = run(&mut session, "surveys 2");
     assert!(!broad.contains("1. SurfaceExposure"));
     assert!(broad.contains("4. SurfaceExposure"));
@@ -1807,8 +1826,55 @@ fn field_prospecting_uses_acquired_evidence_and_cannot_invent_locality() {
         "2 x 2 aggregate evidence cannot be narrowed into an unobserved one-voxel deposit"
     );
     let before = snapshot(&session);
-    assert!(session.command("mine copper 300 with 2").is_err());
+    let error = session.command("mine copper 300 with 2").unwrap_err();
+    assert!(
+        error.contains("positive lower abundance bound localized to one voxel"),
+        "{error}"
+    );
     assert_eq!(snapshot(&session), before);
+}
+
+#[test]
+fn mining_catalog_identifies_nominal_tool_construction_without_a_carried_pick() {
+    let mut session = equipped_for_copper_survey_and_mining();
+    run(&mut session, "prospect copper 2 with 1");
+    finish_work(&mut session);
+    run(&mut session, "equip 2");
+    run(&mut session, "drop");
+    run(&mut session, "wait boundary");
+    let before = snapshot(&session);
+    let catalog = run(&mut session, "mine");
+    assert!(
+        catalog.contains("no usable carried mining tool"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("knapped stone pick (assemble 6)"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("Local nominal mining tool: knapped stone pick | take 1: ready"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("actual admission depends on the site and tool"),
+        "{catalog}"
+    );
+    assert!(
+        !catalog.contains("stone geological sampling hammer (assemble 21)"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "take 1");
+    let catalog = run(&mut session, "mine");
+    assert!(
+        catalog.contains("with 2 using 1 | copper | ready"),
+        "{catalog}"
+    );
+    assert!(
+        !catalog.contains("no usable carried mining tool"),
+        "{catalog}"
+    );
 }
 
 #[test]

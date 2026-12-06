@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::capability::{CapabilityId, CapabilityRegistry, CapabilityValue, CapabilityValueKind};
-use crate::equipment::EquipmentRegistry;
+use crate::equipment::{EquipmentDefinition, EquipmentRegistry};
 use crate::maintenance::assert_valid_condition_wear_ppm_per_tick;
 use crate::survival::SurvivalExertion;
 
@@ -92,6 +92,25 @@ impl MiningMethodDefinition {
     pub const fn exertion(&self) -> SurvivalExertion {
         self.exertion
     }
+
+    /// Whether an authored equipment definition provides the nominal portable
+    /// capabilities for this method. Actual work still requires live admission.
+    #[must_use]
+    pub fn supports_nominal_portable_provider(&self, provider: &EquipmentDefinition) -> bool {
+        !provider.requires_structural_support()
+            && matches!(
+                provider.capabilities().get_capability(self.mass_flow_capability()),
+                Some(CapabilityValue::MassFlow(value)) if !value.is_zero()
+            )
+            && matches!(
+                provider.capabilities().get_capability(self.max_batch_mass_capability()),
+                Some(CapabilityValue::Mass(value)) if !value.is_zero()
+            )
+            && matches!(
+                provider.capabilities().get_capability(self.max_hardness_capability()),
+                Some(CapabilityValue::Pressure(value)) if !value.is_zero()
+            )
+    }
 }
 
 #[cfg(test)]
@@ -156,25 +175,9 @@ impl MiningRegistry {
                 );
             }
             assert!(
-                equipment.definitions().any(|provider| {
-                    !provider.requires_structural_support()
-                        && matches!(
-                            provider.capabilities().get_capability(method.mass_flow_capability()),
-                            Some(CapabilityValue::MassFlow(value)) if !value.is_zero()
-                        )
-                        && matches!(
-                            provider
-                                .capabilities()
-                                .get_capability(method.max_batch_mass_capability()),
-                            Some(CapabilityValue::Mass(value)) if !value.is_zero()
-                        )
-                        && matches!(
-                            provider
-                                .capabilities()
-                                .get_capability(method.max_hardness_capability()),
-                            Some(CapabilityValue::Pressure(value)) if !value.is_zero()
-                        )
-                }),
+                equipment
+                    .definitions()
+                    .any(|provider| method.supports_nominal_portable_provider(provider)),
                 "mining method {} has no portable equipment provider with usable flow, batch, and hardness capabilities",
                 method.id().value()
             );
