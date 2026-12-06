@@ -535,6 +535,82 @@ fn built_fire_is_reported_from_its_real_warmth_radius_without_remote_fuel_access
 }
 
 #[test]
+fn natural_base_assets_remain_discoverable_without_remote_access() {
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use deep_hearth::world::HabitatKind;
+
+    let mut session = super::super::Session::new_natural_in_habitat(
+        3_487_037_793_321_849_878,
+        Some(HabitatKind::MixedWoodland),
+    )
+    .unwrap();
+    let run = |session: &mut super::super::Session, command: &str| {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"))
+            .0
+    };
+    for command in [
+        "trek n 9 rugged steady",
+        "trek w 1 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "craft 7",
+        "wait finish",
+        "trek e 5 rugged steady",
+        "trek n 5 rugged steady",
+        "descend n",
+        "trek n 3 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "craft 8",
+        "wait finish",
+        "assemble 6",
+        "build-fire",
+        "feed-fire 1 3",
+        "craft 14 2",
+        "wait finish",
+        "craft 27",
+        "wait finish",
+        "place-store 5",
+        "stash 1 stone 1000",
+    ] {
+        run(&mut session, command);
+    }
+    let camp = session.player_position().unwrap();
+    let local = run(&mut session, "look");
+    assert!(local.contains("Placed knapped stone pick here (use 'gear')"));
+    assert!(local.contains("Placed rough timber field box here (use 'storage')"));
+    run(&mut session, "trek e 2 rugged steady");
+    let remote = run(&mut session, "look");
+    for name in ["knapped stone pick", "rough timber field box"] {
+        assert!(
+            remote.contains(&format!("Visible {name} 2 west at (-102,-1,-356)")),
+            "{remote}"
+        );
+    }
+    assert!(!remote.contains("1000 g stone"), "{remote}");
+    let saved =
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap();
+    assert!(session.command("take 1").is_err());
+    assert!(session.command("withdraw 1 1 1000").is_err());
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap(),
+        saved
+    );
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert_eq!(run(&mut session, "look"), remote);
+    run(&mut session, "trek w 2 rugged steady");
+    assert_eq!(session.player_position().unwrap(), camp);
+    assert!(run(&mut session, "withdraw 1 1 1000").contains("1000 g stone"));
+    assert!(run(&mut session, "take 1").contains("Picked up knapped stone pick"));
+    assert!(!run(&mut session, "look").contains("Placed knapped stone pick"));
+}
+
+#[test]
 fn exact_gram_labels_retain_milligrams_without_trailing_zeros() {
     use deep_hearth::core::quantity::Mass;
 

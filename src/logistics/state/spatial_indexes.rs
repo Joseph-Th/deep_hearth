@@ -120,6 +120,15 @@ impl LogisticsState {
             .flat_map(|(position, ids)| ids.iter().map(move |id| (*id, *position)))
     }
 
+    /// Bounded stationary stockpile candidates, excluding the carried pack.
+    pub(crate) fn stockpile_locations_near(
+        &self,
+        position: VoxelCoord,
+        radius: u8,
+    ) -> impl Iterator<Item = (StockpileId, VoxelCoord)> + '_ {
+        indexed_positions_near(&self.stockpiles_by_position, position, radius)
+    }
+
     /// Only stores inside the maximum mathematically possible finite-light range.
     /// Source order remains stable by ID for deterministic equal-brightness ties.
     pub(crate) fn energy_store_locations_near(

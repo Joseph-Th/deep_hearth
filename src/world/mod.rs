@@ -10,6 +10,7 @@ mod forage_cycle;
 mod forage_scent;
 mod generation;
 mod local_visibility;
+mod placed_sight;
 mod sky;
 mod spring_identity;
 mod spring_sight;
@@ -93,6 +94,7 @@ pub(crate) use local_visibility::{
     has_clear_two_step_sightline, nearby_two_step_cells, player_can_see_from_eye,
     player_can_see_from_eye_at, within_manhattan_reach,
 };
+pub use placed_sight::{PlacedAsset, PlacedAssetKind, available_placed_assets};
 pub use sky::assess_generated_skylight;
 pub(crate) use sky::is_generated_night;
 pub(crate) use spring_identity::seeded_spring_matches;

@@ -50,22 +50,40 @@ fn material_name(registries: &Registries, id: MaterialId) -> &str {
         .map_or("unidentified material", |definition| definition.name())
 }
 
-pub fn parse_material(registries: &Registries, text: &str) -> Result<MaterialId, String> {
-    if let Ok(value) = text.parse::<u32>() {
-        if value != 0 {
-            let id = MaterialId::new(value);
-            if registries.materials().get_material(id).is_some() {
-                return Ok(id);
-            }
+/// Consume the longest exact authored name (or one numeric ID), leaving the
+/// action-specific operands untouched. In particular, "iron sulfide (FeS)"
+/// must not be reinterpreted as elemental iron followed by invalid operands.
+fn parse_material<'a>(
+    registries: &Registries,
+    args: &'a [&'a str],
+) -> Result<(MaterialId, &'a [&'a str]), String> {
+    let Some((&first, rest)) = args.split_first() else {
+        return Err("expected a geological material name or ID".to_owned());
+    };
+    if let Ok(value) = first.parse::<u32>()
+        && value != 0
+    {
+        let id = MaterialId::new(value);
+        if registries.materials().get_material(id).is_some() {
+            return Ok((id, rest));
         }
     }
     registries
         .materials()
         .definitions()
-        .find(|definition| definition.name().eq_ignore_ascii_case(text))
-        .map(|definition| definition.id())
+        .filter_map(|definition| {
+            let words = definition.name().split_ascii_whitespace();
+            let count = words.clone().count();
+            (args.len() >= count
+                && words
+                    .zip(args)
+                    .all(|(word, arg)| word.eq_ignore_ascii_case(arg)))
+            .then_some((count, definition.id()))
+        })
+        .max_by_key(|(count, _)| *count)
+        .map(|(count, id)| (id, &args[count..]))
         .ok_or_else(|| {
-            format!("unknown geological material '{text}'; use an authored material name or ID")
+            format!("unknown geological material '{first}'; use an authored material name or ID")
         })
 }
 
@@ -199,8 +217,11 @@ pub fn start(
     if args.len() < 2 {
         return Err("usage: prospect MATERIAL METHOD [width] [with TOOL]".to_owned());
     }
-    let material = parse_material(registries, args[0])?;
-    let method = args[1]
+    let (material, remaining) = parse_material(registries, args)?;
+    let Some((&method, remaining)) = remaining.split_first() else {
+        return Err("usage: prospect MATERIAL METHOD [width] [with TOOL]".to_owned());
+    };
+    let method = method
         .parse::<u32>()
         .map_err(|_| "prospecting method must be a positive ID")?;
     if method == 0 {
@@ -208,7 +229,7 @@ pub fn start(
     }
     let mut width = 1;
     let mut instrument = None;
-    let mut remaining = &args[2..];
+    let mut remaining = remaining;
     if let Some(first) = remaining.first()
         && *first != "with"
     {
@@ -451,13 +472,13 @@ fn mining_order(
     state: &AppState,
     args: &[&str],
 ) -> Result<MiningOrder, String> {
-    let [material, grams, "with", equipment, ..] = args else {
+    let (material, operands) = parse_material(registries, args)?;
+    let [grams, "with", equipment, ..] = operands else {
         return Err("usage: mine MATERIAL GRAMS with TOOL [using METHOD]".to_owned());
     };
-    if !matches!(args.len(), 4 | 6) || (args.len() == 6 && args[4] != "using") {
+    if !matches!(operands.len(), 3 | 5) || (operands.len() == 5 && operands[3] != "using") {
         return Err("usage: mine MATERIAL GRAMS with TOOL [using METHOD]".to_owned());
     }
-    let material = parse_material(registries, material)?;
     let mass = quantity::parse_decimal_grams(grams, "mining mass")?;
     if mass.is_zero() {
         return Err("mining mass must be positive".to_owned());
@@ -466,8 +487,8 @@ fn mining_order(
         .parse::<usize>()
         .map_err(|_| "mining tool must be a numbered carried equipment item")?;
     let tool = carried_equipment(registries, state, equipment_index)?;
-    let method = if args.len() == 6 {
-        let id = args[5]
+    let method = if operands.len() == 5 {
+        let id = operands[4]
             .parse::<u32>()
             .map_err(|_| "mining method must be a positive ID")?;
         if id == 0 {

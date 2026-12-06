@@ -1270,6 +1270,46 @@ fn survey_catalog_identifies_local_stationary_instrument_before_pickup() {
 }
 
 #[test]
+fn geological_commands_accept_full_authored_material_names() {
+    use deep_hearth::content::{MATERIAL_GALENA, MATERIAL_IRON_SULFIDE};
+
+    for (name, id) in [
+        ("galena (PbS)", MATERIAL_GALENA),
+        ("IRON SULFIDE (FeS)", MATERIAL_IRON_SULFIDE),
+    ] {
+        let mut named = equipped_for_copper_survey_and_mining();
+        let mut numeric = equipped_for_copper_survey_and_mining();
+        let before = snapshot(&named);
+        let by_name = run(&mut named, &format!("prospect {name} 1"));
+        let by_id = run(&mut numeric, &format!("prospect {} 1", id.value()));
+        assert_eq!(by_name, by_id);
+        assert_ne!(snapshot(&named), before);
+        assert_eq!(snapshot(&named), snapshot(&numeric));
+        finish_work(&mut named);
+        finish_work(&mut numeric);
+        assert_eq!(snapshot(&named), snapshot(&numeric));
+        let before_mine = snapshot(&named);
+        let named_mine = named.command(&format!("mine {name} 200 with 2 using 1"));
+        let numeric_mine = numeric.command(&format!("mine {} 200 with 2 using 1", id.value()));
+        assert_eq!(named_mine, numeric_mine);
+        assert!(
+            named_mine.is_err(),
+            "unconfirmed ore must remain unavailable"
+        );
+        assert_eq!(snapshot(&named), before_mine);
+        assert_eq!(snapshot(&named), snapshot(&numeric));
+        for invalid in [
+            format!("prospect {name}"),
+            format!("prospect {name} 0"),
+            format!("mine {name} 200 with 2 bogus 1"),
+        ] {
+            assert!(named.command(&invalid).is_err(), "{invalid}");
+            assert_eq!(snapshot(&named), before_mine);
+        }
+    }
+}
+
+#[test]
 fn field_prospecting_uses_acquired_evidence_and_cannot_invent_locality() {
     let mut session = Session::new(24318).unwrap();
     let before = snapshot(&session);

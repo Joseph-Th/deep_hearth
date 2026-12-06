@@ -36,7 +36,8 @@ use deep_hearth::survival::{
     available_local_drink_sources,
 };
 use deep_hearth::world::{
-    assess_player_forage_scents, available_visible_campfires, available_visible_generated_trees,
+    PlacedAssetKind, assess_player_forage_scents, available_placed_assets,
+    available_visible_campfires, available_visible_generated_trees,
     available_visible_generated_water, available_visible_water_landmarks,
 };
 use deep_hearth::{AppState, Registries};
@@ -421,11 +422,54 @@ fn campfire_sight_report(registries: &Registries, state: &AppState, output: &mut
     }
 }
 
+fn placed_asset_report(registries: &Registries, state: &AppState, output: &mut String) {
+    let Some(from) = state.logistics().player().map(|player| player.position()) else {
+        return;
+    };
+    for asset in nearest_first(
+        available_placed_assets(registries, state),
+        Some(from),
+        |asset| asset.position,
+    ) {
+        let (name, command) = match asset.kind {
+            PlacedAssetKind::Equipment(id) => (
+                registries
+                    .equipment()
+                    .get_equipment(id)
+                    .map(|definition| definition.name()),
+                "gear",
+            ),
+            PlacedAssetKind::Storage(id) => (
+                registries
+                    .storage()
+                    .get(id)
+                    .map(|definition| definition.name()),
+                "storage",
+            ),
+            PlacedAssetKind::OpenGround => (Some("open ground stockpile"), "storage"),
+        };
+        let Some(name) = name else {
+            continue;
+        };
+        if asset.position == from {
+            let _ = writeln!(output, "Placed {name} here (use '{command}')");
+        } else {
+            let _ = writeln!(
+                output,
+                "Visible {name} {} at {} (stand there and use '{command}')",
+                bearing(from, asset.position),
+                pos(asset.position),
+            );
+        }
+    }
+}
+
 pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection>) -> String {
     let mut output = status(registries, state);
     output.push_str(&adjacent_footing_report(registries, state));
     surface_sight_report(registries, state, &mut output);
     campfire_sight_report(registries, state, &mut output);
+    placed_asset_report(registries, state, &mut output);
     let from = state.logistics().player().map(|player| player.position());
     for site in nearest_first(
         deep_hearth::geology::visible_weathered_copper_sites(registries, state),
