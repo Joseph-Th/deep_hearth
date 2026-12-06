@@ -1,6 +1,7 @@
-//! Physical sightings of stationary gear and storage, separate from custody.
+//! Physical sightings of stationary gear, storage and energy infrastructure, separate from custody.
 
 use crate::core::state::AppState;
+use crate::energy::EnergyStoreDefinitionId;
 use crate::equipment::EquipmentDefinitionId;
 use crate::inventory::StorageDefinitionId;
 use crate::registry::Registries;
@@ -12,6 +13,7 @@ use crate::survival::Vitality;
 pub enum PlacedAssetKind {
     Equipment(EquipmentDefinitionId),
     Storage(StorageDefinitionId),
+    EnergyStore(EnergyStoreDefinitionId),
     OpenGround,
 }
 
@@ -35,7 +37,8 @@ fn observable(
             && super::targeting::player_can_see_distant_cell(registries, state, position))
 }
 
-/// Find co-located and physically visible placed equipment and storage.
+/// Find co-located and physically visible placed equipment, storage and energy infrastructure.
+/// Remote campfires have a separate flame-state projection; do not list them twice.
 /// A bare, empty ground designation cannot be seen from another cell.
 /// The carried pack and carried tools are absent from stationary indexes.
 #[must_use]
@@ -76,7 +79,26 @@ pub fn available_placed_assets(registries: &Registries, state: &AppState) -> Vec
             };
             observable(registries, state, from, position).then_some(PlacedAsset { position, kind })
         });
-    gear.chain(storage).collect()
+    let energy = state
+        .logistics()
+        .energy_store_locations_near(from, radius)
+        .into_iter()
+        .filter_map(|(id, position)| {
+            let record = state.energy().get_store(id)?;
+            let definition = registries.energy().get_store(record.definition())?;
+            if record.embodied_mass().is_zero()
+                || (position != from
+                    && definition.is_local_warmth_source()
+                    && definition.combustion_profile().is_some())
+            {
+                return None;
+            }
+            observable(registries, state, from, position).then_some(PlacedAsset {
+                position,
+                kind: PlacedAssetKind::EnergyStore(record.definition()),
+            })
+        });
+    gear.chain(storage).chain(energy).collect()
 }
 
 #[cfg(test)]

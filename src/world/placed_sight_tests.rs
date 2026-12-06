@@ -2,10 +2,13 @@
 
 use super::*;
 use crate::content::{
-    BLOCK_STATE_STONE, EQUIPMENT_STONE_PICK, FORM_HANDLE, FORM_ROUGH_BOX_BODY, FORM_TOOL,
-    MATERIAL_STONE, MATERIAL_WOOD, STORAGE_ROUGH_TIMBER_FIELD_BOX, build_registries,
+    BLOCK_STATE_STONE, ENERGY_STONE_CERAMIC_COOLING_BED, ENERGY_STONE_FLYWHEEL_DRIVE,
+    ENERGY_STONE_RING_CAMPFIRE, EQUIPMENT_STONE_PICK, FORM_FLYWHEEL, FORM_HANDLE, FORM_LUMP,
+    FORM_ROUGH_BOX_BODY, FORM_TOOL, MATERIAL_STONE, MATERIAL_WOOD, STORAGE_ROUGH_TIMBER_FIELD_BOX,
+    build_registries,
 };
 use crate::core::quantity::{Mass, Temperature};
+use crate::energy::{validate_assemble_energy_store, validate_disassemble_energy_store};
 use crate::equipment::validate_assemble_equipment;
 use crate::inventory::{deposit_lot_for_test, validate_place_player_storage};
 use crate::logistics::{
@@ -57,7 +60,15 @@ fn placed_assets_respect_occlusion_range_and_custody() {
         ),
         (
             CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE),
-            Mass::from_milligrams(200_000),
+            Mass::from_milligrams(400_000),
+        ),
+        (
+            CommodityKey::new(MATERIAL_STONE, FORM_FLYWHEEL),
+            Mass::from_milligrams(900_000),
+        ),
+        (
+            CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+            Mass::from_milligrams(2_000_000),
         ),
         (
             CommodityKey::new(MATERIAL_WOOD, FORM_ROUGH_BOX_BODY),
@@ -102,6 +113,24 @@ fn placed_assets_respect_occlusion_range_and_custody() {
         .unwrap()
         .commit(&mut state)
         .unwrap();
+    let flywheel =
+        validate_assemble_energy_store(&registries, &state, ENERGY_STONE_FLYWHEEL_DRIVE, carried)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+    validate_assemble_energy_store(
+        &registries,
+        &state,
+        ENERGY_STONE_CERAMIC_COOLING_BED,
+        carried,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    validate_assemble_energy_store(&registries, &state, ENERGY_STONE_RING_CAMPFIRE, carried)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
     let expected = [
         PlacedAsset {
             position: site,
@@ -111,10 +140,20 @@ fn placed_assets_respect_occlusion_range_and_custody() {
             position: site,
             kind: PlacedAssetKind::Storage(STORAGE_ROUGH_TIMBER_FIELD_BOX),
         },
+        PlacedAsset {
+            position: site,
+            kind: PlacedAssetKind::EnergyStore(ENERGY_STONE_FLYWHEEL_DRIVE),
+        },
+        PlacedAsset {
+            position: site,
+            kind: PlacedAssetKind::EnergyStore(ENERGY_STONE_CERAMIC_COOLING_BED),
+        },
     ];
     relocate_player_for_test(&mut state, observer);
     assert_eq!(available_placed_assets(&registries, &state), expected);
     assert!(validate_pickup_equipment(&registries, &state, pick).is_err());
+    assert!(validate_disassemble_energy_store(&registries, &state, flywheel, carried).is_err());
+    assert_eq!(state.available_local_energy_stores().count(), 0);
     assert!(
         crate::logistics::project_player_inventory(&registries, &state)
             .unwrap()
@@ -135,7 +174,17 @@ fn placed_assets_respect_occlusion_range_and_custody() {
     };
     assert_eq!(
         available_placed_assets(&registries, &state),
-        [expected[0], expected[1], newly_visible]
+        [
+            expected[0],
+            expected[1],
+            newly_visible,
+            expected[2],
+            expected[3],
+            PlacedAsset {
+                position: site,
+                kind: PlacedAssetKind::EnergyStore(ENERGY_STONE_RING_CAMPFIRE),
+            },
+        ]
     );
     validate_pickup_equipment(&registries, &state, pick)
         .unwrap()
@@ -143,6 +192,20 @@ fn placed_assets_respect_occlusion_range_and_custody() {
         .unwrap();
     assert_eq!(
         available_placed_assets(&registries, &state),
-        [expected[1], newly_visible]
+        [
+            expected[1],
+            newly_visible,
+            expected[2],
+            expected[3],
+            PlacedAsset {
+                position: site,
+                kind: PlacedAssetKind::EnergyStore(ENERGY_STONE_RING_CAMPFIRE),
+            },
+        ]
     );
+    let _ = validate_disassemble_energy_store(&registries, &state, flywheel, carried)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert!(!available_placed_assets(&registries, &state).contains(&expected[2]));
 }

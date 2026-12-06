@@ -160,20 +160,24 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
             view::celsius(recipe.target)
         );
         let destinations = recipe.destinations(state, &inventory);
-        for (index, stack) in storage::stacks(&inventory).filter(|(_, stack)| recipe.matches(stack))
-        {
+        let mut stacks = storage::stacks(&inventory)
+            .filter(|(_, stack)| recipe.matches(stack))
+            .peekable();
+        if stacks.peek().is_some() {
+            describe_missing_infrastructure(registries, state, &recipe, &mut out);
+            if destinations.is_empty() {
+                out.push_str(
+                    "     Needs a local liquid vessel (see 'storage all'; place-store 13).\n",
+                );
+            }
+        }
+        for (index, stack) in stacks {
             let _ = writeln!(
                 out,
                 "     Stack {index}: {} g | {} C",
                 view::grams(stack.mass()),
                 view::celsius(stack.temperature())
             );
-            if destinations.is_empty() {
-                out.push_str(
-                    "     Needs a local liquid vessel (see 'storage all'; place-store 13).\n",
-                );
-                continue;
-            }
             for destination in &destinations {
                 describe_batch_choices(
                     registries,
@@ -189,6 +193,69 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
         }
     }
     Ok(out)
+}
+
+/// Authored topology describes possible infrastructure, not current admission.
+fn describe_missing_infrastructure(
+    registries: &Registries,
+    state: &AppState,
+    recipe: &PlayerThermalRecipe,
+    out: &mut String,
+) {
+    let Some(topology) = registries.process_topology(recipe.process) else {
+        return;
+    };
+    let providers = topology.nominal_providers();
+    if !state.available_local_equipment().any(|record| {
+        !state.logistics().is_equipment_carried(record.id())
+            && providers.contains(&record.definition())
+    }) {
+        let choices = providers
+            .iter()
+            .filter_map(|id| registries.equipment().get_equipment(*id))
+            .map(|definition| {
+                if definition.assembly_profile().is_some() {
+                    format!(
+                        "{} (assemble {})",
+                        definition.name(),
+                        definition.id().value()
+                    )
+                } else {
+                    definition.name().to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" / ");
+        let _ = writeln!(out, "     Needs compatible local station: {choices}");
+    }
+    let stores = topology.compatible_energy_stores();
+    if !state
+        .available_local_energy_stores()
+        .any(|record| stores.contains(&record.definition()))
+    {
+        let choices = stores
+            .iter()
+            .filter_map(|id| registries.energy().get_store(*id))
+            .map(|definition| {
+                if definition.assembly_profile().is_some() {
+                    let command = if definition.carrier() == EnergyCarrier::Electrical {
+                        "build-power"
+                    } else {
+                        "build-heat"
+                    };
+                    format!(
+                        "{} ({command} {})",
+                        definition.name(),
+                        definition.id().value()
+                    )
+                } else {
+                    definition.name().to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" / ");
+        let _ = writeln!(out, "     Needs compatible local energy store: {choices}");
+    }
 }
 
 fn batch_blocker(error: PlayerThermalBatchError, carrier: EnergyCarrier) -> String {
@@ -268,9 +335,6 @@ fn describe_batch_choices(
         format!(" to {}", index + 1)
     };
     let choices = player_thermal_batch_choices(registries, state, recipe, stack, destination);
-    if choices.is_empty() {
-        out.push_str("     Needs compatible local gear and heat store.\n");
-    }
     let cooling = match recipe.firing_ambient_cooling(registries, state, destination) {
         Some(true) => " | ambient cooling available",
         Some(false) => " | active cooling required",

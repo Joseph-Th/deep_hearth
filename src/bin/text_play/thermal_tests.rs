@@ -122,6 +122,54 @@ fn primitive_command(session: &mut Session, command: &str) -> String {
         .0
 }
 
+fn check_foundry_infrastructure_guidance(session: &mut Session) {
+    fn firing_section(session: &mut Session) -> String {
+        let before = snapshot(session);
+        let catalog = primitive_command(session, "thermal");
+        assert_eq!(snapshot(session), before);
+        catalog
+            .split("102. fire dry clay greenware")
+            .nth(1)
+            .expect("authored firing recipe")
+            .lines()
+            .take_while(|line| !line.starts_with("  ") || line.starts_with("     "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    let initial = firing_section(session);
+    assert!(
+        initial.contains("stone pit kiln with clay lining (assemble 61)"),
+        "{initial}"
+    );
+    assert!(
+        initial.contains("fueled stone pit-kiln hearth (build-heat 16)"),
+        "{initial}"
+    );
+    assert_eq!(
+        initial.matches("Needs compatible local station:").count(),
+        1
+    );
+    assert_eq!(
+        initial
+            .matches("Needs compatible local energy store:")
+            .count(),
+        1
+    );
+    primitive_command(session, "assemble 61");
+    let station = firing_section(session);
+    assert!(
+        !station.contains("Needs compatible local station:"),
+        "{station}"
+    );
+    assert!(
+        station.contains("fueled stone pit-kiln hearth (build-heat 16)"),
+        "{station}"
+    );
+    primitive_command(session, "build-heat 16");
+    let installed = firing_section(session);
+    assert!(!installed.contains("Needs compatible local"), "{installed}");
+}
+
 #[test]
 fn primitive_foundry_from_gathered_clay_wood_stone_and_mined_copper() {
     use deep_hearth::content::{
@@ -161,13 +209,13 @@ fn primitive_foundry_from_gathered_clay_wood_stone_and_mined_copper() {
         "take 1",
         "assemble 6",
         "take 1",
-        "assemble 61",
-        "build-heat 16",
-        "build-heat 17",
     ] {
         primitive_command(&mut session, command);
         finish_primitive_work(&mut session);
     }
+
+    check_foundry_infrastructure_guidance(&mut session);
+    primitive_command(&mut session, "build-heat 17");
 
     let conserved = calculate_matter_accounting(&session.state).unwrap().total();
     let chips = CommodityKey::new(MATERIAL_WOOD, FORM_CHIP);

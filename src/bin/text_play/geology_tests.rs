@@ -1065,6 +1065,71 @@ fn natural_copper_workshop_continuation(session: &mut Session) {
         deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
         Ok(())
     );
+    natural_copper_separator_continuation(session);
+}
+
+fn natural_copper_separator_continuation(session: &mut Session) {
+    let local = run(session, "look");
+    assert!(
+        local.contains("Placed stone flywheel accumulator here (use 'power')"),
+        "{local}"
+    );
+    assert!(
+        local.contains("Placed stone-ring campfire here (use 'fire')"),
+        "{local}"
+    );
+    let remote = run(session, "trek n 5 rugged steady");
+    assert!(
+        remote.contains("Visible stone flywheel accumulator 5 south, 2 up at (-363,-4,82) (stand there and use 'power')"),
+        "{remote}"
+    );
+    let checkpoint = snapshot(session);
+    assert!(session.command("generate 1 1 fill with 4").is_err());
+    assert!(session.command("recover-energy 2").is_err());
+    assert_eq!(snapshot(session), checkpoint);
+    move_along(
+        session,
+        &[
+            "begin gather 1 1100",
+            "wait finish",
+            "craft 7",
+            "wait finish",
+            "craft 8 2",
+            "wait finish",
+            "trek s 5 rugged steady",
+            "assemble 11",
+            "wait boundary",
+        ],
+    );
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    run(session, "generate 1 1 fill with 4");
+    assert!(run(session, "wait finish").contains("Manual power produced: 500 J"));
+    let menu = run(session, "separate");
+    assert!(
+        menu.contains("stone rocking separator")
+            && menu.contains("max 500 g in 2m 50s | 125 J | ready"),
+        "{menu}"
+    );
+    run(session, "separate 2 500");
+    let interrupted = run(session, "wait finish");
+    assert!(interrupted.contains("weather has shifted"), "{interrupted}");
+    let done = run(session, "wait finish");
+    for receipt in [
+        "Received 45 g native copper",
+        "Received 5 g crushed stone",
+        "Received 450 g crushed stone",
+    ] {
+        assert!(done.contains(receipt), "{done}");
+    }
+    assert!(run(session, "inventory").contains("native copper | 70 g"));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
+        Ok(())
+    );
 }
 
 #[test]

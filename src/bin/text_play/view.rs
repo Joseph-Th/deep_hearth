@@ -446,6 +446,21 @@ fn placed_asset_report(registries: &Registries, state: &AppState, output: &mut S
                     .map(|definition| definition.name()),
                 "storage",
             ),
+            PlacedAssetKind::EnergyStore(id) => {
+                let Some(definition) = registries.energy().get_store(id) else {
+                    continue;
+                };
+                let command = if definition.is_local_warmth_source()
+                    && definition.combustion_profile().is_some()
+                {
+                    "fire"
+                } else if definition.carrier() == deep_hearth::energy::EnergyCarrier::Thermal {
+                    "thermal"
+                } else {
+                    "power"
+                };
+                (Some(definition.name()), command)
+            }
             PlacedAssetKind::OpenGround => (Some("open ground stockpile"), "storage"),
         };
         let Some(name) = name else {
