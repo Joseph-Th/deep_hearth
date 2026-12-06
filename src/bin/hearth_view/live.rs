@@ -3,15 +3,22 @@
 use crate::camera::Camera;
 use crate::crafting::{self, Menu};
 use crate::scene::{Scene, SceneChanges};
+use deep_hearth::kobolds::available_nearby_kobold_scouts;
+use deep_hearth::labor::PlayerWork;
 use deep_hearth::logistics::{
     HorizontalControlInput, PlayerActiveSelection, PlayerControlInput, PlayerQuickAccessSlot,
-    project_player_inventory, validate_pickup_equipment, validate_set_active_selection,
+    player_body_is_grounded, project_player_inventory, validate_pickup_equipment,
+    validate_set_active_selection,
 };
+use deep_hearth::production::{ProductionOccupancyRelease, project_player_local_production_jobs};
 use deep_hearth::simulation::{
     PlayerDirectControlInput, PrimaryControlIntent, SecondaryControlIntent,
     advance_control_tick_with_direct_input,
 };
-use deep_hearth::spatial::ViewDirection;
+use deep_hearth::spatial::{HorizontalVelocity, ViewDirection};
+use deep_hearth::survival::{
+    HungerState, HydrationState, ThermalComfortState, Vitality, assess_survival,
+};
 use glam::Vec3;
 use std::collections::HashSet;
 use winit::event::MouseButton;
@@ -19,6 +26,7 @@ use winit::keyboard::KeyCode;
 
 const CONTROL_SECONDS: f64 = 0.05;
 const MAX_FRAME_SECONDS: f64 = 0.25;
+const WORK_SPEED: f64 = 20.0;
 
 #[derive(Default)]
 pub struct Live {
@@ -32,6 +40,8 @@ pub struct Live {
     menu: Option<Menu>,
     cursor: usize,
     refresh: bool,
+    accelerated_work: bool,
+    work_speed_interrupted: bool,
     pub notice: String,
     completed: Option<(u64, String)>,
 }
@@ -160,6 +170,50 @@ fn movement(camera: &Camera, keys: &HashSet<KeyCode>) -> Result<PlayerControlInp
         .with_climb(held(KeyCode::ControlLeft) || held(KeyCode::ControlRight)))
 }
 
+/// Only scheduled, actor-visible work is eligible for explicit time acceleration.
+fn has_scheduled_work(scene: &Scene) -> bool {
+    if let Some(work) = crate::feedback::work(scene) {
+        return !work.suspended;
+    }
+    project_player_local_production_jobs(&scene.state)
+        .into_iter()
+        .any(|job| matches!(job.release, ProductionOccupancyRelease::Scheduled(_)))
+}
+
+fn work_speed_blocker(scene: &Scene) -> Option<&'static str> {
+    let Some(survival) = assess_survival(&scene.registries, &scene.state) else {
+        return Some("No living player");
+    };
+    if survival.vitality() == Vitality::ZERO
+        || survival.hunger() != HungerState::Fed
+        || survival.hydration_state() != HydrationState::Hydrated
+        || survival.thermal_comfort_state() != ThermalComfortState::Comfortable
+    {
+        return Some("Survival warning; check food, water or warmth");
+    }
+    let Some(player) = scene.state.logistics().player() else {
+        return Some("No admitted player");
+    };
+    let body = player.body();
+    if body.horizontal_velocity() != HorizontalVelocity::ZERO
+        || body.vertical_velocity().nanometers_per_second() != 0
+        || !player_body_is_grounded(&scene.registries, &scene.state)
+    {
+        return Some("Stand still on the ground");
+    }
+    let player = player.position();
+    if available_nearby_kobold_scouts(&scene.registries, &scene.state).any(|resident| {
+        let pos = resident.position();
+        resident.is_defending()
+            || (pos.x().abs_diff(player.x()) <= 2
+                && pos.y().abs_diff(player.y()) <= 2
+                && pos.z().abs_diff(player.z()) <= 2)
+    }) {
+        return Some("A visible resident is close or defensive");
+    }
+    None
+}
+
 impl Live {
     pub fn with_menu(menu: Option<Menu>) -> Self {
         Self {
@@ -188,8 +242,13 @@ impl Live {
     pub fn cursor(&self) -> usize {
         self.cursor
     }
+    pub fn accelerated_work(&self) -> bool {
+        self.accelerated_work
+    }
     pub fn release(&mut self) {
         self.accumulator = 0.0;
+        self.accelerated_work = false;
+        self.work_speed_interrupted = false;
         self.primary_held = false;
         self.secondary_held = false;
         self.primary_pressed = false;
@@ -371,6 +430,76 @@ impl Live {
         Ok(input)
     }
 
+    fn stop_work_speed(&mut self, reason: &str) {
+        self.accelerated_work = false;
+        self.work_speed_interrupted = true;
+        self.accumulator = 0.0;
+        self.notice = format!("{reason}. Release V to accelerate again.");
+    }
+
+    fn update_timing(
+        &mut self,
+        scene: &Scene,
+        keys: &HashSet<KeyCode>,
+        elapsed: f64,
+        captured: bool,
+    ) {
+        self.accelerated_work = false;
+        if !keys.contains(&KeyCode::KeyV) {
+            self.work_speed_interrupted = false;
+        }
+        if !captured || self.menu_open() {
+            self.accumulator = 0.0;
+            return;
+        }
+        let wants_speed = keys.len() == 1
+            && keys.contains(&KeyCode::KeyV)
+            && !self.primary_held
+            && !self.secondary_held
+            && !self.primary_pressed
+            && !self.secondary_pressed
+            && self.slot.is_none()
+            && !self.drop
+            && !self.work_speed_interrupted
+            && has_scheduled_work(scene);
+        if wants_speed {
+            if let Some(reason) = work_speed_blocker(scene) {
+                self.stop_work_speed(reason);
+            } else {
+                self.accelerated_work = true;
+            }
+        }
+        let rate = if self.accelerated_work {
+            WORK_SPEED
+        } else {
+            1.0
+        };
+        self.accumulator += elapsed.clamp(0.0, MAX_FRAME_SECONDS) * rate;
+    }
+
+    fn acceleration_stop_reason(
+        scene: &Scene,
+        initial_work: Option<PlayerWork>,
+        initial_vitality: Option<Vitality>,
+        outcome: &deep_hearth::simulation::ControlTickOutcome,
+        completed: bool,
+    ) -> Option<&'static str> {
+        let vitality = scene.state.survival().player().map(|p| p.vitality());
+        if vitality < initial_vitality {
+            return Some("Vitality decreased");
+        }
+        if completed || scene.state.player_work().active() != initial_work {
+            return Some("Work finished or changed");
+        }
+        if outcome.simulation().is_some() {
+            if !has_scheduled_work(scene) {
+                return Some("No running work remains");
+            }
+            return work_speed_blocker(scene);
+        }
+        None
+    }
+
     pub fn advance(
         &mut self,
         scene: &mut Scene,
@@ -379,11 +508,9 @@ impl Live {
         elapsed: f64,
         captured: bool,
     ) -> Result<Option<SceneChanges>, String> {
-        if captured && !self.menu_open() {
-            self.accumulator += elapsed.clamp(0.0, MAX_FRAME_SECONDS);
-        } else {
-            self.accumulator = 0.0;
-        }
+        self.update_timing(scene, keys, elapsed, captured);
+        let initial_work = scene.state.player_work().active();
+        let initial_vitality = scene.state.survival().player().map(|p| p.vitality());
         let mut changed = std::mem::take(&mut self.refresh);
         let mut surface_changed = false;
         while self.accumulator >= CONTROL_SECONDS {
@@ -396,7 +523,9 @@ impl Live {
             surface_changed |= outcome.block_excavation().is_some()
                 || outcome.surface_drop_pickup().is_some()
                 || outcome.active_selection_drop().is_some();
-            if let Some(label) = crate::feedback::completion(scene, &outcome) {
+            let completion = crate::feedback::completion(scene, &outcome);
+            let completed = completion.is_some();
+            if let Some(label) = completion {
                 self.completed = Some((outcome.control_tick().value(), label));
             }
             if let Some(action) = outcome.primary_action() {
@@ -407,6 +536,18 @@ impl Live {
             }
             if let Some(action) = outcome.active_selection_drop() {
                 self.notice = format!("{action:?}");
+            }
+            if self.accelerated_work
+                && let Some(reason) = Self::acceleration_stop_reason(
+                    scene,
+                    initial_work,
+                    initial_vitality,
+                    &outcome,
+                    completed,
+                )
+            {
+                self.stop_work_speed(reason);
+                break;
             }
         }
         if !changed {

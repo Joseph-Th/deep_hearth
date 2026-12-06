@@ -4,9 +4,12 @@ use crate::icons::Icon;
 use crate::scene::Scene;
 use deep_hearth::capability::CapabilityValue;
 use deep_hearth::core::quantity::Mass;
+use deep_hearth::core::time::{CONTROL_TICK_DURATION, CONTROL_TICKS_PER_SIMULATION_TICK, TickSpan};
 use deep_hearth::crafting::{
-    ManualCraftInputMode, ManualCraftStockpileOption, player_manual_craft_options,
-    validate_start_player_manual_craft_from_stack, validate_start_player_manual_craft_option,
+    ManualCraftInputMode, ManualCraftStockpileOption, PlayerManualCraftError,
+    ValidatedManualCraftStart, player_manual_craft_options, project_manual_craft_equipment,
+    project_manual_craft_hand_work, validate_start_player_manual_craft_from_stack,
+    validate_start_player_manual_craft_option,
 };
 use deep_hearth::equipment::{
     EquipmentDefinitionId, EquipmentId, PlayerEquipmentAssemblyAvailability,
@@ -80,6 +83,7 @@ enum Action {
         option: ManualCraftStockpileOption,
         stack: Option<MaterialStackProjection>,
         equipment: Option<EquipmentId>,
+        batches: NonZeroU64,
     },
     Assemble(EquipmentDefinitionId),
     Gather(PlayerSurfaceGatheringOption, Mass),
@@ -142,10 +146,14 @@ fn recipe_inputs(
     scene: &Scene,
     option: ManualCraftStockpileOption,
     stacks: &[MaterialStackProjection],
-) -> Vec<(Option<MaterialStackProjection>, String)> {
+) -> Vec<(Option<MaterialStackProjection>, String, u64)> {
     match option.input_mode() {
         ManualCraftInputMode::Automatic(input) if input.maximum_batches() > 0 => {
-            vec![(None, format!("{} batches", input.maximum_batches()))]
+            vec![(
+                None,
+                format!("{} material batches", input.maximum_batches()),
+                input.maximum_batches(),
+            )]
         }
         ManualCraftInputMode::Automatic(_) => Vec::new(),
         ManualCraftInputMode::ExplicitStackChoice { input, batch_mass } => stacks
@@ -165,10 +173,108 @@ fn recipe_inputs(
                         i + 1,
                         stack.mass().milligrams() as f64 / 1000.0
                     ),
+                    stack.mass().milligrams() / batch_mass.milligrams(),
                 )
             })
             .collect(),
     }
+}
+
+fn manual_plan(
+    registries: &deep_hearth::Registries,
+    state: &deep_hearth::AppState,
+    option: ManualCraftStockpileOption,
+    stack: Option<&MaterialStackProjection>,
+    equipment: Option<EquipmentId>,
+    batches: NonZeroU64,
+) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
+    if let Some(stack) = stack {
+        validate_start_player_manual_craft_from_stack(
+            registries,
+            state,
+            option.process(),
+            batches,
+            stack,
+            equipment,
+        )
+    } else {
+        validate_start_player_manual_craft_option(registries, state, option, batches, equipment)
+    }
+}
+
+/// Suggest an admitted larger job at a settled work boundary. The halving
+/// search is bounded by the material count and does not claim an exact maximum.
+/// Before settling, offer the material-limited candidate for the refreshed menu.
+fn larger_recipe_batch(
+    scene: &Scene,
+    option: ManualCraftStockpileOption,
+    stack: Option<&MaterialStackProjection>,
+    equipment: Option<EquipmentId>,
+    mut count: u64,
+) -> Option<NonZeroU64> {
+    while count > 1 {
+        let batches = NonZeroU64::new(count).expect("positive batch count");
+        if !scene.state.control_tick().is_simulation_boundary()
+            || manual_plan(
+                &scene.registries,
+                &scene.state,
+                option,
+                stack,
+                equipment,
+                batches,
+            )
+            .is_ok()
+        {
+            return Some(batches);
+        }
+        count /= 2;
+    }
+    None
+}
+
+fn duration_label(duration: Option<TickSpan>) -> String {
+    let Some(duration) = duration else {
+        return "time unknown".to_owned();
+    };
+    let seconds = (u128::from(duration.value())
+        * u128::from(CONTROL_TICKS_PER_SIMULATION_TICK)
+        * u128::from(CONTROL_TICK_DURATION.microseconds()))
+    .div_ceil(1_000_000);
+    if seconds >= 60 {
+        format!("{}m{}s", seconds / 60, seconds % 60)
+    } else {
+        format!("{seconds}s")
+    }
+}
+
+fn craft_duration(
+    scene: &Scene,
+    option: ManualCraftStockpileOption,
+    equipment: Option<EquipmentId>,
+    batches: NonZeroU64,
+) -> String {
+    let duration = if let Some(id) = equipment {
+        scene
+            .state
+            .equipment()
+            .get_equipment(id)
+            .and_then(|record| {
+                project_manual_craft_equipment(
+                    &scene.registries,
+                    option.process(),
+                    batches,
+                    record.definition(),
+                    record.condition(),
+                )
+                .ok()
+                .map(|projection| projection.duration())
+            })
+    } else {
+        project_manual_craft_hand_work(&scene.registries, option.process(), batches)
+            .ok()
+            .map(|projection| projection.duration())
+    };
+    duration_label(duration)
 }
 
 fn recipe_rows(scene: &Scene) -> Vec<CraftRow> {
@@ -196,17 +302,27 @@ fn recipe_rows(scene: &Scene) -> Vec<CraftRow> {
             });
             continue;
         }
-        for (stack, input) in &inputs {
+        for (stack, input, maximum) in &inputs {
             for (equipment, tool) in &choices {
-                rows.push(CraftRow {
-                    label: format!("{} | {tool} | {input}", process.name()),
-                    icon: Icon::Recipe(option.process()),
-                    action: Some(Action::Manual {
-                        option,
-                        stack: stack.clone(),
-                        equipment: *equipment,
-                    }),
-                });
+                let larger =
+                    larger_recipe_batch(scene, option, stack.as_ref(), *equipment, *maximum);
+                for batches in std::iter::once(NonZeroU64::MIN).chain(larger) {
+                    let duration = craft_duration(scene, option, *equipment, batches);
+                    let label = format!(
+                        "{} | x{batches} {duration} | {tool} | {input}",
+                        process.name()
+                    );
+                    rows.push(CraftRow {
+                        label,
+                        icon: Icon::Recipe(option.process()),
+                        action: Some(Action::Manual {
+                            option,
+                            stack: stack.clone(),
+                            equipment: *equipment,
+                            batches,
+                        }),
+                    });
+                }
             }
         }
     }
@@ -250,31 +366,55 @@ fn gathering_rows(scene: &Scene) -> Vec<CraftRow> {
     let Ok(options) = player_surface_gathering_options(&scene.registries, &scene.state) else {
         return Vec::new();
     };
-    options
-        .into_iter()
-        .enumerate()
-        .map(|(i, option)| {
-            let mass = option.suggested_mass_at(&scene.state);
-            let name = scene
-                .registries
-                .materials()
-                .commodity_name(option.commodity())
-                .unwrap_or("material");
+    let mut rows = Vec::new();
+    for (i, option) in options.into_iter().enumerate() {
+        let default = option.suggested_mass_at(&scene.state);
+        let larger = larger_gather_mass(scene, option, default);
+        let name = scene
+            .registries
+            .materials()
+            .commodity_name(option.commodity())
+            .unwrap_or("material");
+        for mass in std::iter::once(default).chain(larger) {
+            let duration = duration_label(option.duration_for_mass(mass));
             let label = format!(
-                "{}: {name} | {:.0} g | {} s",
+                "{}: {name} | {} g | {duration}",
                 i + 1,
-                mass.milligrams() as f64 / 1000.0,
-                option
-                    .duration_for_mass(mass)
-                    .map_or(0.0, |d| d.value() as f64 * 3.6)
+                geology_menu::grams(mass)
             );
-            CraftRow {
+            rows.push(CraftRow {
                 label,
                 icon: Icon::Material(option.commodity()),
                 action: (!mass.is_zero()).then_some(Action::Gather(option, mass)),
-            }
-        })
-        .collect()
+            });
+        }
+    }
+    rows
+}
+
+/// The owner's maximum incorporates source and carried capacity. Smaller
+/// candidates still go through the real labor/temperature admission.
+fn larger_gather_mass(
+    scene: &Scene,
+    option: PlayerSurfaceGatheringOption,
+    default: Mass,
+) -> Option<Mass> {
+    let mut mass = option.maximum_mass_at(&scene.state);
+    while mass > default {
+        if !scene.state.control_tick().is_simulation_boundary()
+            || validate_start_player_surface_gathering_option(
+                &scene.registries,
+                &scene.state,
+                option,
+                mass,
+            )
+            .is_ok()
+        {
+            return Some(mass);
+        }
+        mass = Mass::from_milligrams(mass.milligrams() / 2);
+    }
+    None
 }
 
 pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
@@ -329,23 +469,10 @@ impl CraftRow {
                 option,
                 stack,
                 equipment,
+                batches,
             } => {
-                let batches = NonZeroU64::MIN;
-                let plan = if let Some(stack) = stack {
-                    validate_start_player_manual_craft_from_stack(
-                        reg,
-                        state,
-                        option.process(),
-                        batches,
-                        stack,
-                        *equipment,
-                    )
-                } else {
-                    validate_start_player_manual_craft_option(
-                        reg, state, *option, batches, *equipment,
-                    )
-                }
-                .map_err(|e| e.to_string())?;
+                let plan = manual_plan(reg, state, *option, stack.as_ref(), *equipment, *batches)
+                    .map_err(|e| e.to_string())?;
                 let _ = plan.commit(state).map_err(|e| e.to_string())?;
             }
             Action::Gather(option, mass) => {

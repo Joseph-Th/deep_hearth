@@ -186,8 +186,13 @@ fn graphical_industry_uses_gathered_crank_flywheel_and_ore() {
     });
     assert!(!live.menu_open(), "{}", live.notice);
     let job = deep_hearth::production::project_player_local_production_jobs(&scene.state)[0].job;
+    assert!(has_scheduled_work(&scene));
     walk_cell(&mut scene, 0, -1_000_000);
     assert!(deep_hearth::production::project_player_local_production_jobs(&scene.state).is_empty());
+    assert!(
+        !has_scheduled_work(&scene),
+        "remote work must not enable accelerated local time"
+    );
     let mut completed_remote = false;
     for _ in 0..12_000 {
         let outcome = advance_control_tick_with_direct_input(

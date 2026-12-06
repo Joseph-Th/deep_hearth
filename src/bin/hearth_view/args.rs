@@ -34,7 +34,7 @@ Usage: hearth-view [options]
 Window controls: click to capture the mouse, Esc to release, WASD to move, Space/C to rise
 and sink, Shift to move faster, [ and ] to change the hour, T to let time run.\n\
 Live --play: WASD walk, Space jump, C crouch, Shift sprint, Ctrl climb; mouse break/use,\n\
-1-9 slots, Q drop, E inventory, F recipes, G assembly, H gather, T storage, J garden, K thermal, L provisions, M geology, P power, O powered ore, R respawn.\n\
+1-9 slots, Q drop, E inventory, F recipes, G assembly, H gather, T storage, J garden, K thermal, L provisions, M geology, P power, O powered ore, R respawn. Hold V to accelerate scheduled work while stationary.\n\
 Menus: arrows select, Enter act, B settle to a work boundary, Escape close.\n\
 Escape releases mouse and pauses outside menus; click to resume.";
 

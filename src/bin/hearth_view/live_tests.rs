@@ -67,7 +67,7 @@ fn choose(live: &mut Live, scene: &mut Scene, menu_key: KeyCode, name: &str) {
 
 fn finish_work(scene: &mut Scene) {
     assert!(scene.state.player_work().active().is_some());
-    for _ in 0..12_000 {
+    for _ in 0..20_000 {
         if scene.state.player_work().active().is_none() {
             return;
         }
@@ -123,6 +123,237 @@ fn opening_scene(tag: &str) -> Scene {
     });
     std::fs::remove_file(&path).unwrap();
     loaded.unwrap()
+}
+
+#[test]
+fn graphical_gather_and_craft_batch_reduce_repeated_menu_actions() {
+    use deep_hearth::content::{FORM_LUMP, FORM_TOOL, MATERIAL_STONE};
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::matter::calculate_matter_accounting;
+    let mut scene = opening_scene("batch");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    live.key(&mut scene, KeyCode::KeyH);
+    live.key(&mut scene, KeyCode::KeyB);
+    let before = serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+        &scene.registries,
+        &scene.state,
+    ))
+    .unwrap();
+    let labels = menu_labels(&live, &scene);
+    assert!(
+        labels.iter().any(|row| row.contains("stone | 1000 g")),
+        "{labels:?}"
+    );
+    assert!(
+        labels.iter().any(|row| row.contains("stone | 5000 g")),
+        "{labels:?}"
+    );
+    assert_eq!(
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &scene.registries,
+            &scene.state
+        ))
+        .unwrap(),
+        before
+    );
+    live.close_menu();
+    choose(&mut live, &mut scene, KeyCode::KeyH, "stone | 5000 g");
+    assert_eq!(
+        work_speed_blocker(&scene),
+        Some("A visible resident is close or defensive")
+    );
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let before = scene.state.control_tick();
+    live.advance(
+        &mut scene,
+        &mut camera,
+        &HashSet::from([KeyCode::KeyV]),
+        0.051,
+        true,
+    )
+    .unwrap();
+    assert_eq!(scene.state.control_tick().value(), before.value() + 1);
+    assert!(!live.accelerated_work());
+    assert!(live.notice.contains("resident is close"), "{}", live.notice);
+    finish_work(&mut scene);
+    let pack = scene
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    let raw = CommodityKey::new(MATERIAL_STONE, FORM_LUMP);
+    let tool = CommodityKey::new(MATERIAL_STONE, FORM_TOOL);
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(raw),
+        Mass::from_milligrams(5_000_000)
+    );
+    live.key(&mut scene, KeyCode::KeyF);
+    live.key(&mut scene, KeyCode::KeyB);
+    let labels = menu_labels(&live, &scene);
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.contains("knap stone tool | x1 ")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.contains("knap stone tool | x5 ")),
+        "{labels:?}"
+    );
+    live.close_menu();
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "knap stone tool | x5 ",
+    );
+    finish_work(&mut scene);
+    let pile = scene.state.inventory().get_stockpile(pack).unwrap();
+    assert_eq!(pile.get_mass(raw), Mass::ZERO);
+    assert_eq!(pile.get_mass(tool), Mass::from_milligrams(4_000_000));
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
+fn accelerated_work_uses_exact_neutral_ticks_and_stops_at_completion() {
+    let mut scene = Scene::generate(&Options {
+        play: true,
+        seed: 13_997_539_925_028_657_662,
+        habitat: Some(deep_hearth::world::HabitatKind::MixedWoodland),
+        radius: 1,
+        ..Options::default()
+    })
+    .unwrap();
+    let mut live = Live::default();
+    let stone_site = deep_hearth::spatial::VoxelCoord::new(-367, -5, 87);
+    for _ in 0..2 {
+        if scene.state.logistics().player().unwrap().position() == stone_site {
+            break;
+        }
+        walk_cell(&mut scene, -1_000_000, 0);
+    }
+    for _ in 0..60 {
+        step(&mut scene, 0, 0);
+    }
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let keys = HashSet::from([KeyCode::KeyV]);
+    let before = scene.state.control_tick();
+    live.advance(&mut scene, &mut camera, &keys, 0.051, true)
+        .unwrap();
+    assert_eq!(scene.state.control_tick().value(), before.value() + 1);
+    assert!(!live.accelerated_work());
+
+    choose(&mut live, &mut scene, KeyCode::KeyH, "stone | 1000 g");
+    assert!(
+        work_speed_blocker(&scene).is_none(),
+        "{:?}",
+        work_speed_blocker(&scene)
+    );
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    let snapshot = |state: &deep_hearth::AppState, registries: &deep_hearth::Registries| {
+        serde_json::to_vec(&SaveEnvelope::new(registries, state)).unwrap()
+    };
+    let mut replay =
+        serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&scene.state, &scene.registries))
+            .unwrap()
+            .into_state(&scene.registries)
+            .unwrap();
+    let before = scene.state.control_tick();
+    live.advance(&mut scene, &mut camera, &keys, 0.051, false)
+        .unwrap();
+    assert_eq!(scene.state.control_tick(), before);
+    live.advance(&mut scene, &mut camera, &keys, 0.051, true)
+        .unwrap();
+    assert!(live.accelerated_work(), "{}", live.notice);
+    assert_eq!(scene.state.control_tick().value(), before.value() + 20);
+    for _ in 0..20 {
+        let _ = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut replay,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        snapshot(&scene.state, &scene.registries),
+        snapshot(&replay, &scene.registries)
+    );
+
+    // Release immediately returns to ordinary ticks while the same job runs.
+    let before = scene.state.control_tick();
+    live.advance(&mut scene, &mut camera, &HashSet::new(), 0.051, true)
+        .unwrap();
+    assert!(!live.accelerated_work());
+    assert_eq!(scene.state.control_tick().value(), before.value() + 1);
+    let _ = advance_control_tick_with_direct_input(
+        &scene.registries,
+        &mut replay,
+        PlayerDirectControlInput::NEUTRAL,
+    )
+    .unwrap();
+    assert_eq!(
+        snapshot(&scene.state, &scene.registries),
+        snapshot(&replay, &scene.registries)
+    );
+
+    for _ in 0..12_000 {
+        if replay.player_work().active().is_none() {
+            break;
+        }
+        let _ = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut replay,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+    }
+    assert!(replay.player_work().active().is_none());
+    for _ in 0..100 {
+        if scene.state.player_work().active().is_none() {
+            break;
+        }
+        live.advance(&mut scene, &mut camera, &keys, 0.25, true)
+            .unwrap();
+    }
+    assert!(
+        scene.state.player_work().active().is_none(),
+        "{}",
+        live.notice
+    );
+    assert!(!live.accelerated_work());
+    assert_eq!(
+        snapshot(&scene.state, &scene.registries),
+        snapshot(&replay, &scene.registries),
+        "accelerated control must stop exactly at the same completion"
+    );
+    assert!(live.completion(&scene).unwrap().contains("Gathered"));
+    assert!(live.notice.contains("Release V"), "{}", live.notice);
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
 }
 
 #[test]

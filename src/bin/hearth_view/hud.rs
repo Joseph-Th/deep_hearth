@@ -55,6 +55,7 @@ pub struct Hud {
     target: Option<Target>,
     highlight: Option<deep_hearth::meshing::SurfaceMesh>,
     work: Option<Work>,
+    accelerated_work: bool,
     completion: Option<String>,
 }
 
@@ -135,6 +136,7 @@ impl Hud {
             target,
             highlight,
             work: feedback::work(scene),
+            accelerated_work: live.accelerated_work(),
             completion: live.completion(scene).map(str::to_owned),
         }
     }
@@ -579,10 +581,10 @@ impl Canvas {
                 );
                 self.thumbnail(x + 22.0, row_y - 5.0, 24.0, icon);
             }
-            let industry = matches!(menu, Menu::Power | Menu::PoweredOre);
-            // Workshop labels include exact quantities, destination and equipment.
+            let detailed = matches!(menu, Menu::Recipes | Menu::Power | Menu::PoweredOre);
+            // Batch and workshop rows include exact quantities and work costs.
             // Fit longer rows within the panel rather than cutting off their costs.
-            let scale = if industry {
+            let scale = if detailed {
                 (810.0 / (6.0 * entry.label.chars().count().max(1) as f32)).clamp(1.4, 1.8)
             } else {
                 1.8
@@ -676,6 +678,17 @@ impl Canvas {
                 if work.suspended { MUTED } else { GOLD },
             );
         }
+        if hud.accelerated_work {
+            self.panel(x - 132.0, y + 101.0, 264.0, 26.0);
+            self.text(
+                x - 120.0,
+                y + 110.0,
+                1.5,
+                "20X WORK - RELEASE V TO STOP",
+                GOLD,
+                28,
+            );
+        }
         if let Some(label) = &hud.completion {
             let n = label.chars().count().min(48);
             let w = n as f32 * 9.0 + 26.0;
@@ -720,9 +733,9 @@ impl Canvas {
             16.0,
             self.height - 17.0,
             1.4,
-            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE P POWER O MILL Q DROP R RESPAWN ESC",
+            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE P POWER O MILL Q DROP R RESPAWN HOLD V WORK ESC",
             MUTED,
-            104,
+            118,
         );
         self.bytes
     }
