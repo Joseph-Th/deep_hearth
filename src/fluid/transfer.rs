@@ -202,9 +202,45 @@ pub fn validate_transfer_fluid_between_local_stores(
         state,
         source,
         destination,
-        volume,
+        Some(volume),
         TransferGeometry::Local,
     )
+}
+
+/// Pour the lesser of source contents and destination free capacity at the
+/// player's exact voxel. All normal compatibility, heat and structural
+/// constraints still apply; an unrepresentable temperature blend is rejected.
+pub fn validate_fill_fluid_between_local_stores(
+    registries: &Registries,
+    state: &AppState,
+    source: FluidStoreId,
+    destination: FluidStoreId,
+) -> Result<ValidatedFluidTransfer, FluidTransferError> {
+    validate_transfer_fluid(
+        registries,
+        state,
+        source,
+        destination,
+        None,
+        TransferGeometry::Local,
+    )
+}
+
+fn fill_volume(
+    source: FluidContents,
+    destination: &super::FluidStoreRecord,
+) -> Result<Volume, FluidTransferError> {
+    let available = destination
+        .capacity()
+        .checked_sub(destination.stored_volume())
+        .ok_or(FluidTransferError::DestinationOverflow)?;
+    if available.is_zero() {
+        return Err(FluidTransferError::InsufficientCapacity {
+            available,
+            requested: source.volume(),
+        });
+    }
+    Ok(source.volume().min(available))
 }
 
 /// Allows player-controlled gravity delivery from a vessel at the player's voxel
@@ -227,7 +263,7 @@ pub fn validate_gravity_feed_fluid_to_lower_store(
         state,
         source,
         destination,
-        volume,
+        Some(volume),
         TransferGeometry::Gravity,
     )
 }
@@ -300,7 +336,7 @@ fn validate_transfer_fluid(
     state: &AppState,
     source: FluidStoreId,
     destination: FluidStoreId,
-    volume: Volume,
+    volume: Option<Volume>,
     geometry: TransferGeometry,
 ) -> Result<ValidatedFluidTransfer, FluidTransferError> {
     let player_action = validate_player_action(state).map_err(|error| match error {
@@ -323,7 +359,7 @@ fn validate_transfer_fluid(
     if source == destination {
         return Err(FluidTransferError::SameStore);
     }
-    if volume.is_zero() {
+    if volume.is_some_and(|volume| volume.is_zero()) {
         return Err(FluidTransferError::ZeroVolume);
     }
     // Authorization and physical route precede vessel existence and contents.
@@ -349,6 +385,10 @@ fn validate_transfer_fluid(
             definition: before_source.fluid(),
         });
     }
+    let volume = match volume {
+        Some(exact) => exact,
+        None => fill_volume(before_source, destination_record)?,
+    };
     let remaining = before_source.volume().checked_sub(volume).ok_or(
         FluidTransferError::InsufficientVolume {
             available: before_source.volume(),

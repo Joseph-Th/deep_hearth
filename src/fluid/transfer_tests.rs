@@ -95,6 +95,103 @@ fn fixture_at(
 }
 
 #[test]
+fn local_fill_matches_exact_capacity_and_source_limited_transfers() {
+    let mut test = fixture(Some((Volume::from_microliters(123_456), ROOM_TEMPERATURE)));
+    let mut exact = test.state.clone();
+    let conserved = calculate_fluid_volume_accounting(&test.state).unwrap();
+    let fill = validate_fill_fluid_between_local_stores(
+        &test.registries,
+        &test.state,
+        test.source,
+        test.destination,
+    )
+    .unwrap();
+    assert_eq!(fill.volume(), Volume::from_microliters(876_544));
+    let _ = fill.commit(&mut test.state).unwrap();
+    let _ = validate_transfer_fluid_between_local_stores(
+        &test.registries,
+        &exact,
+        test.source,
+        test.destination,
+        Volume::from_microliters(876_544),
+    )
+    .unwrap()
+    .commit(&mut exact)
+    .unwrap();
+    assert_eq!(test.state, exact);
+    assert!(matches!(
+        validate_fill_fluid_between_local_stores(&test.registries, &test.state, test.source, test.destination),
+        Err(FluidTransferError::InsufficientCapacity { available, .. }) if available.is_zero()
+    ));
+    assert_eq!(test.state, exact);
+    let fill = validate_fill_fluid_between_local_stores(
+        &test.registries,
+        &test.state,
+        test.destination,
+        test.source,
+    )
+    .unwrap();
+    assert_eq!(fill.volume(), Volume::from_microliters(1_000_000));
+    let _ = fill.commit(&mut test.state).unwrap();
+    let _ = validate_transfer_fluid_between_local_stores(
+        &test.registries,
+        &exact,
+        test.destination,
+        test.source,
+        Volume::from_microliters(1_000_000),
+    )
+    .unwrap()
+    .commit(&mut exact)
+    .unwrap();
+    assert_eq!(test.state, exact);
+    assert_eq!(
+        calculate_fluid_volume_accounting(&test.state).unwrap(),
+        conserved
+    );
+    assert!(matches!(
+        validate_fill_fluid_between_local_stores(
+            &test.registries,
+            &test.state,
+            test.destination,
+            test.source
+        ),
+        Err(FluidTransferError::EmptySource { .. })
+    ));
+    assert_eq!(test.state, exact);
+    assert_eq!(validate_loaded_state(&test.registries, &test.state), Ok(()));
+}
+
+#[test]
+fn local_fill_does_not_round_unrepresentable_equilibrium() {
+    let test = fixture(Some((
+        Volume::from_microliters(123_456),
+        Temperature::from_millikelvin(293_151),
+    )));
+    let before = test.state.clone();
+    let actual = validate_fill_fluid_between_local_stores(
+        &test.registries,
+        &test.state,
+        test.source,
+        test.destination,
+    )
+    .unwrap_err();
+    let exact = validate_transfer_fluid_between_local_stores(
+        &test.registries,
+        &test.state,
+        test.source,
+        test.destination,
+        Volume::from_microliters(876_544),
+    )
+    .unwrap_err();
+    assert!(matches!(
+        actual,
+        FluidTransferError::UnrepresentableEquilibriumTemperature { .. }
+    ));
+    assert_eq!(actual, exact);
+    assert_eq!(test.state, before);
+}
+
+#[test]
 fn stored_fluid_contents_and_support_fields_are_required_on_load() {
     let fixture = fixture(None);
     let saved =

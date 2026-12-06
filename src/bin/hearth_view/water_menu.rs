@@ -6,7 +6,8 @@ use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
 use deep_hearth::core::quantity::Volume;
 use deep_hearth::fluid::{
     FluidContents, FluidStoreId, FluidStoreRecord, WATER_JAR_BODY_MASS, WaterJarAction,
-    validate_transfer_fluid_between_local_stores, validate_water_jar_action,
+    validate_fill_fluid_between_local_stores, validate_transfer_fluid_between_local_stores,
+    validate_water_jar_action,
 };
 use deep_hearth::material::CommodityKey;
 use deep_hearth::survival::validate_drink_store_to_full;
@@ -191,38 +192,31 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             if source.id() == dest.id() || !(source.is_water_jar() || dest.is_water_jar()) {
                 continue;
             }
-            let amount = source.stored_volume().microliters().min(
-                dest.capacity()
-                    .microliters()
-                    .saturating_sub(dest.stored_volume().microliters()),
-            );
-            if amount == 0 {
+            if source.stored_volume().is_zero() || dest.stored_volume() >= dest.capacity() {
                 continue;
             }
-            let volume = Volume::from_microliters(amount);
-            let plan = validate_transfer_fluid_between_local_stores(
+            let plan = validate_fill_fluid_between_local_stores(
                 &scene.registries,
                 state,
                 source.id(),
                 dest.id(),
-                volume,
             );
-            let status = plan
-                .as_ref()
-                .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
+            let status = plan.as_ref().map_or_else(
+                |e| e.to_string(),
+                |plan| format!("{} mL | ready", ml(plan.volume())),
+            );
             rows.push(CraftRow {
                 label: format!(
-                    "Pour #{} > #{} | {} mL | {status}",
+                    "Pour #{} > #{} | {status}",
                     source.id().value(),
-                    dest.id().value(),
-                    ml(volume)
+                    dest.id().value()
                 ),
                 icon: icon(),
-                action: plan.ok().map(|_| {
+                action: plan.ok().map(|plan| {
                     Action::Storage(StorageAction::Water(WaterAction::Pour {
                         source: source.id(),
                         destination: dest.id(),
-                        volume,
+                        volume: plan.volume(),
                         source_before: source.contents(),
                         destination_before: dest.contents(),
                     }))

@@ -120,7 +120,17 @@ fn fired_crock_transports_finite_water_and_can_be_recovered() {
         .unwrap()
         .total();
     primitive_command(&mut session, "pour 1 2 999.999");
-    primitive_command(&mut session, "pour 1 2 0.001");
+    let mut explicit = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&session))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert!(primitive_command(&mut session, "pour 1 2 fill").contains("Poured 0.001 mL."));
+    primitive_command(&mut explicit, "pour 1 2 0.001");
+    assert_eq!(snapshot(&session), snapshot(&explicit));
     assert_eq!(
         session
             .state
@@ -150,6 +160,7 @@ fn fired_crock_transports_finite_water_and_can_be_recovered() {
     assert_eq!(full.capacity(), carried.capacity());
     let full_snapshot = snapshot(&session);
     assert!(session.command("pour 1 2 0.001").is_err());
+    assert!(session.command("pour 1 2 fill").is_err());
     assert_eq!(snapshot(&session), full_snapshot);
     primitive_command(&mut session, "trek s 1 steady");
     assert_eq!(

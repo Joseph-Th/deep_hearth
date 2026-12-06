@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 
 use deep_hearth::fluid::{
-    FluidStoreRecord, WaterJarAction, validate_transfer_fluid_between_local_stores,
-    validate_water_jar_action,
+    FluidStoreRecord, WaterJarAction, validate_fill_fluid_between_local_stores,
+    validate_transfer_fluid_between_local_stores, validate_water_jar_action,
 };
 use deep_hearth::{AppState, Registries};
 
@@ -22,7 +22,7 @@ fn name<'a>(state: &AppState, record: &'a FluidStoreRecord) -> &'static str {
 
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
     let mut output = String::from(
-        "Water logistics (jar create; jar take N; jar drop; jar recover N; pour SOURCE DEST ML):\n",
+        "Water logistics (jar create; jar take N; jar drop; jar recover N; pour SOURCE DEST ML|fill):\n",
     );
     let readiness = validate_water_jar_action(registries, state, WaterJarAction::Create);
     let _ = writeln!(
@@ -72,7 +72,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
             }
         }
     }
-    output.push_str("Pour indices use this water catalog; drink indices use the drink catalog. Refresh after moving or changing custody.\n");
+    output.push_str("Use 'fill' to pour up to available source and receiving capacity; ordinary temperature and load constraints still apply. Pour indices use this water catalog; drink indices use the drink catalog. Refresh after moving or changing custody.\n");
     output
 }
 
@@ -120,17 +120,15 @@ pub(super) fn pour(
     let local = state.available_local_fluid_stores().collect::<Vec<_>>();
     let source = local[parse_index(args[0], local.len())? - 1].id();
     let destination = local[parse_index(args[1], local.len())? - 1].id();
-    let volume = parse_decimal_ml(args[2], "pour volume")?;
-    let _ = validate_transfer_fluid_between_local_stores(
-        registries,
-        state,
-        source,
-        destination,
-        volume,
-    )
-    .map_err(|e| e.to_string())?
-    .commit(state)
+    let validated = if args[2] == "fill" {
+        validate_fill_fluid_between_local_stores(registries, state, source, destination)
+    } else {
+        let volume = parse_decimal_ml(args[2], "pour volume")?;
+        validate_transfer_fluid_between_local_stores(registries, state, source, destination, volume)
+    }
     .map_err(|e| e.to_string())?;
+    let volume = validated.volume();
+    let _ = validated.commit(state).map_err(|e| e.to_string())?;
     Ok(format!(
         "Poured {} mL.\n{}",
         view::milliliters(volume),
