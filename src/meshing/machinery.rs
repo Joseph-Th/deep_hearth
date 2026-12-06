@@ -352,6 +352,19 @@ fn grindstone(m: &mut Model, p: Parts, flywheel: bool) {
     }
 }
 
+fn expanded_fueled_furnace(m: &mut Model, p: Parts) {
+    m.box_part([0.0, 0.20, 0.0], [0.73, 0.20, 0.50], p.a);
+    m.box_part([0.0, 0.60, 0.0], [0.70, 0.20, 0.46], p.b);
+    for x in [-0.35, 0.35] {
+        m.box_part([x, 0.55, -0.47], [0.18, 0.09, 0.018], DARK);
+        basin(m, [x, 0.87, -0.13], 0.28, 0.14, p.b, 12);
+    }
+    m.box_part([0.0, 0.83, -0.04], [0.68, 0.04, 0.40], p.a);
+    m.box_part([0.0, 0.91, 0.33], [0.23, 0.40, 0.15], p.a);
+    m.box_part([0.0, 1.32, 0.33], [0.26, 0.04, 0.18], p.b);
+    m.box_part([0.0, 1.37, 0.33], [0.16, 0.012, 0.085], DARK);
+}
+
 fn furnace(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
     let four = id == EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE;
     let electric = id == EQUIPMENT_ELECTRIC_FURNACE;
@@ -550,6 +563,7 @@ fn shape(m: &mut Model, p: Parts, id: EquipmentDefinitionId) -> Option<()> {
         | EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE
         | EQUIPMENT_STONE_PIT_KILN
         | EQUIPMENT_FUELED_COPPER_CRUCIBLE => furnace(m, p, id),
+        EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE => expanded_fueled_furnace(m, p),
         EQUIPMENT_CASTING_MOLD
         | EQUIPMENT_STONE_INGOT_MOLD
         | EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD

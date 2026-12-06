@@ -664,6 +664,7 @@ fn primitive_foundry_from_gathered_clay_wood_stone_and_mined_copper() {
         inv.carried().stacks()[stack_index(&session, reinforcement) - 1].mass(),
         Mass::from_milligrams(20_000)
     );
+    exercise_expanded_fueled_foundry(&mut session);
     let _ = deep_hearth::inventory::validate_start_storage_enclosure_dismantling(
         &session.registries,
         &session.state,
@@ -695,6 +696,145 @@ fn primitive_foundry_from_gathered_clay_wood_stone_and_mined_copper() {
     assert_eq!(
         deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
         Ok(())
+    );
+}
+
+/// Continue the ordinary first foundry rather than provisioning a new machine or metal.
+fn exercise_expanded_fueled_foundry(session: &mut Session) {
+    use deep_hearth::content::{
+        EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE, EQUIPMENT_FUELED_COPPER_CRUCIBLE, FORM_CHIP,
+        FORM_CRUSHED, FORM_INGOT, FORM_NATIVE_METAL, FORM_ORE, MATERIAL_COPPER,
+    };
+    let furnace = session
+        .state
+        .available_local_equipment()
+        .find(|record| record.definition() == EQUIPMENT_FUELED_COPPER_CRUCIBLE)
+        .unwrap()
+        .id();
+    let condition = session
+        .state
+        .equipment()
+        .get_equipment(furnace)
+        .unwrap()
+        .condition();
+    let before = snapshot(session);
+    assert!(session.command("upgrade 2 64").is_err());
+    assert_eq!(snapshot(session), before);
+    for command in ["gather 1 2000", "craft 101"] {
+        primitive_command(session, command);
+        finish_primitive_work(session);
+    }
+    let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
+    let fired = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
+    let log = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    primitive_command(
+        session,
+        &format!("feed-heat 1 {}", stack_index(session, log)),
+    );
+    primitive_command(
+        session,
+        &format!("heat 102 {} 1 1", stack_index(session, green)),
+    );
+    finish_primitive_work(session);
+    let hot = snapshot(session);
+    assert!(
+        session
+            .command("upgrade 2 64")
+            .unwrap_err()
+            .contains("too hot")
+    );
+    assert_eq!(snapshot(session), hot);
+    primitive_command(
+        session,
+        &format!("heat 104 {} 1 2", stack_index(session, fired)),
+    );
+    finish_primitive_work(session);
+    let catalog = primitive_command(session, "gear");
+    assert!(
+        catalog
+            .lines()
+            .any(|line| line.contains("upgrade 2 64:") && line.ends_with("ready")),
+        "{catalog}"
+    );
+    primitive_command(session, "upgrade 2 64");
+    let record = session.state.equipment().get_equipment(furnace).unwrap();
+    assert_eq!(
+        record.definition(),
+        EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE
+    );
+    assert_eq!(record.condition(), condition);
+    assert_eq!(record.embodied_mass(), Mass::from_milligrams(4_500_000));
+    let ore = CommodityKey::new(MATERIAL_COPPER, FORM_ORE);
+    let crushed = CommodityKey::new(MATERIAL_COPPER, FORM_CRUSHED);
+    let native = CommodityKey::new(MATERIAL_COPPER, FORM_NATIVE_METAL);
+    for _ in 0..6 {
+        primitive_command(session, "mine copper 200 with 2");
+        finish_primitive_work(session);
+        for _ in 0..2 {
+            primitive_command(
+                session,
+                &format!("dress 15 {} 100", stack_index(session, ore)),
+            );
+            finish_primitive_work(session);
+        }
+        primitive_command(
+            session,
+            &format!("dress 13 {} 200", stack_index(session, crushed)),
+        );
+        finish_primitive_work(session);
+    }
+    let chips = CommodityKey::new(MATERIAL_WOOD, FORM_CHIP);
+    primitive_command(
+        session,
+        &format!("feed-heat 1 {}", stack_index(session, chips)),
+    );
+    let index = stack_index(session, native);
+    let before = snapshot(session);
+    assert!(
+        session
+            .command(&format!("heat 111 {index} 2 1 84 to 1"))
+            .is_err()
+    );
+    assert_eq!(snapshot(session), before);
+    let melting = format!("heat 111 {index} 2 1 80 to 1");
+    let catalog = primitive_command(session, "thermal");
+    assert!(catalog.contains(&format!("{melting} | ready")), "{catalog}");
+    primitive_command(session, &melting);
+    let job = session.state.production().jobs().next().unwrap();
+    assert!(job.consumed_energy().unwrap().energy() > deep_hearth::core::quantity::Energy::ZERO);
+    let saved = snapshot(session);
+    let mut restored = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(
+        finish_primitive_work(session),
+        finish_primitive_work(&mut restored)
+    );
+    assert_eq!(snapshot(session), snapshot(&restored));
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(
+        inv.local_containers()[0].stacks()[0].mass(),
+        Mass::from_milligrams(80_000)
+    );
+    for _ in 0..4 {
+        primitive_command(session, "heat 3 1:1 3 2 20");
+        finish_primitive_work(session);
+    }
+    let ingot = CommodityKey::new(MATERIAL_COPPER, FORM_INGOT);
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert!(inv.local_containers()[0].stacks().is_empty());
+    assert_eq!(
+        inv.carried().stacks()[stack_index(session, ingot) - 1].mass(),
+        Mass::from_milligrams(80_000)
+    );
+    assert_eq!(
+        inv.carried().stacks()[stack_index(session, native) - 1].mass(),
+        Mass::from_milligrams(4_000)
     );
 }
 

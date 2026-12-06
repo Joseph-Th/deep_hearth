@@ -229,6 +229,7 @@ pub const OBJECT_STONE_PIT_KILN: ObjectAppearanceId = ObjectAppearanceId::new(13
 pub const OBJECT_GREENWARE_INGOT_MOLD: ObjectAppearanceId = ObjectAppearanceId::new(131);
 pub const OBJECT_FIRED_CERAMIC_INGOT_MOLD: ObjectAppearanceId = ObjectAppearanceId::new(132);
 pub const OBJECT_FUELED_COPPER_CRUCIBLE: ObjectAppearanceId = ObjectAppearanceId::new(133);
+pub const OBJECT_EXPANDED_FUELED_COPPER_CRUCIBLE: ObjectAppearanceId = ObjectAppearanceId::new(134);
 
 pub(crate) fn build_texture_registry() -> TextureRegistry {
     TextureRegistry::new(

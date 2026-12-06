@@ -95,6 +95,8 @@ pub const EQUIPMENT_STONE_PIT_KILN: EquipmentDefinitionId = EquipmentDefinitionI
 pub const EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD: EquipmentDefinitionId =
     EquipmentDefinitionId::new(62);
 pub const EQUIPMENT_FUELED_COPPER_CRUCIBLE: EquipmentDefinitionId = EquipmentDefinitionId::new(63);
+pub const EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE: EquipmentDefinitionId =
+    EquipmentDefinitionId::new(64);
 
 pub(crate) fn build_equipment_registry() -> EquipmentRegistry {
     EquipmentRegistry::new(

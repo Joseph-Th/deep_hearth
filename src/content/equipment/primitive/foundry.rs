@@ -30,10 +30,11 @@ use super::super::authoring::{
 };
 use super::super::{
     EQUIPMENT_CLAY_FACED_STONE_CASTING_BED, EQUIPMENT_DOUBLE_WOUND_TREADLE_DYNAMO,
-    EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD, EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD,
-    EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE, EQUIPMENT_FUELED_COPPER_CRUCIBLE,
-    EQUIPMENT_STONE_ARC_CRUCIBLE_FURNACE, EQUIPMENT_STONE_INGOT_MOLD, EQUIPMENT_STONE_PIT_KILN,
-    EQUIPMENT_TIMBER_TREADLE_DRIVE, EQUIPMENT_TIMBER_TREADLE_DYNAMO,
+    EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE, EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD,
+    EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD, EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE,
+    EQUIPMENT_FUELED_COPPER_CRUCIBLE, EQUIPMENT_STONE_ARC_CRUCIBLE_FURNACE,
+    EQUIPMENT_STONE_INGOT_MOLD, EQUIPMENT_STONE_PIT_KILN, EQUIPMENT_TIMBER_TREADLE_DRIVE,
+    EQUIPMENT_TIMBER_TREADLE_DYNAMO,
 };
 
 /// Primitive pit-kiln firing chamber. A fired-ceramic process must still bind
@@ -141,6 +142,54 @@ pub(super) fn fueled_copper_crucible() -> EquipmentDefinition {
         )],
     )
     .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_CLAY, FORM_PACKED_CLAY_BINDER))
+}
+
+/// An insulated twin-chamber expansion of the first wood-fired furnace.
+/// A second refractory chamber shares the original base and serviceable liner.
+/// Together they permit the existing 80 g
+/// settlement vessel to be filled in one job. Transfer power grows more slowly
+/// than capacity; the separately fueled hearth still pays the exact melt energy.
+pub(super) fn expanded_fueled_copper_crucible() -> EquipmentDefinition {
+    let crock = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
+    let stone = CommodityKey::new(MATERIAL_STONE, FORM_LUMP);
+    let binder = CommodityKey::new(MATERIAL_CLAY, FORM_PACKED_CLAY_BINDER);
+    assembled_definition_with_condition_curves(
+        EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE,
+        "expanded drafted ceramic copper crucible furnace",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(crock, Mass::from_milligrams(3_200_000)),
+            MaterialInputSpec::pure(stone, Mass::from_milligrams(800_000)),
+            MaterialInputSpec::pure(binder, Mass::from_milligrams(500_000)),
+        ]),
+        profile([
+            (
+                CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER,
+                CapabilityValue::Power(Power::from_microwatts(250_000_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_MAX_TEMPERATURE,
+                CapabilityValue::Temperature(Temperature::from_millikelvin(1_450_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_BATCH,
+                CapabilityValue::Mass(SETTLEMENT_FOUNDRY_BATCH),
+            ),
+        ]),
+        thresholds(),
+        vec![power_condition_curve(
+            CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER,
+            500_000,
+            Power::from_microwatts(125_000_000),
+        )],
+    )
+    .with_assembly_component_maintenance(binder)
+    .with_upgrade_profile(EquipmentUpgradeProfile::new(
+        EQUIPMENT_FUELED_COPPER_CRUCIBLE,
+        MaterialAssemblyProfile::new(vec![MaterialInputSpec::pure(
+            crock,
+            CLAY_CERAMIC_CROCK_BODY_MASS,
+        )]),
+    ))
 }
 
 fn casting_bed_binder_maintenance() -> EquipmentMaintenanceProfile {

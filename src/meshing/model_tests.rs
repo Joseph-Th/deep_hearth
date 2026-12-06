@@ -217,7 +217,7 @@ fn every_equipment_definition_has_a_distinct_material_bound_model() {
         })
         .sum();
     assert_eq!(gallery_count, machines.len());
-    assert_eq!(machines.len(), 45);
+    assert_eq!(machines.len(), 46);
 }
 
 #[test]

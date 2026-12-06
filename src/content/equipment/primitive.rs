@@ -76,6 +76,7 @@ pub(super) fn definitions() -> Vec<EquipmentDefinition> {
         foundry::fired_ceramic_ingot_mold(),
         foundry::stone_pit_kiln(),
         foundry::fueled_copper_crucible(),
+        foundry::expanded_fueled_copper_crucible(),
         foundry::clay_faced_stone_casting_bed(),
         foundry::four_cavity_stone_ingot_mold(),
     ]
