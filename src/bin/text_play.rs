@@ -44,7 +44,7 @@ fn usage() -> &'static str {
      power, build-power ID, upgrade-power STORE ID, generate METHOD STORE JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]],\n\
      crush [OPTION [grams]], workshop [find NAME], machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER],\n\
      thermal, cooling, wait cool CONTAINER, build-heat ID, feed-heat STORE STACK, heat PROCESS STACK|C:STACK STATION STORE [grams] [to CONTAINER],\n\
-     n|s|e|w [ticks], trek DIRECTION [cells] [steady], climb DIRECTION, descend DIRECTION, sprint|sneak DIRECTION [ticks], crouch [ticks],\n\
+     n|s|e|w [ticks], trek DIRECTION [cells] [rugged] [steady], climb DIRECTION, descend DIRECTION, sprint|sneak DIRECTION [ticks], crouch [ticks],\n\
      jump [direction] [ticks], center, wait [ticks|work|finish|boundary|until PHASE],\n\
      use [direction|at X Y Z], break [direction|at X Y Z],\n\
      break [direction|at X Y Z] repeat COUNT (terrain only, up to 32 cuts),\n\

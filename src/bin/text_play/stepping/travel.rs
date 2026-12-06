@@ -28,6 +28,13 @@ const STEP_TICK_LIMIT: u64 = 240;
 // player only for discoveries near enough to act on without a major detour.
 const DISCOVERY_ATTENTION_RADIUS: u64 = 12;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::text_play) enum TrekTerrain {
+    Ordinary,
+    Rugged,
+    Descent,
+}
+
 enum LegResult {
     Arrived,
     Interrupted,
@@ -254,7 +261,7 @@ impl Session {
         movement: PlayerControlInput,
         cells: u64,
         steady: bool,
-        descend: bool,
+        terrain: TrekTerrain,
     ) -> Result<String, String> {
         let body = self
             .state
@@ -285,7 +292,7 @@ impl Session {
         let mut steps = 0;
         for _ in 0..cells {
             let origin = self.player_position()?;
-            let Some((target, climb)) = self.plan_trek_leg(origin, movement, descend, &mut output)
+            let Some((target, climb)) = self.plan_trek_leg(origin, movement, terrain, &mut output)
             else {
                 break;
             };
@@ -336,14 +343,16 @@ impl Session {
         &self,
         origin: VoxelCoord,
         movement: PlayerControlInput,
-        descend: bool,
+        terrain: TrekTerrain,
         output: &mut String,
     ) -> Option<(VoxelCoord, Option<HorizontalControlInput>)> {
-        let Some(target) = self.trek_foothold(origin, movement, descend) else {
+        let Some(target) = self.trek_foothold(origin, movement, terrain) else {
             output.push_str(if movement.climb() {
                 "Climb stopped: no reachable fixed ledge with clear lift and landing space (up to two metres).\n"
-            } else if descend {
+            } else if terrain == TrekTerrain::Descent {
                 "Descent stopped: no clear one-, two- or three-metre landing; use trek for level ground or climb for ledges.\n"
+            } else if terrain == TrekTerrain::Rugged {
+                "Rugged trek stopped: no clear foothold or reachable ledge within two metres; inspect look for another route or a deliberate deeper descent.\n"
             } else {
                 "Trek stopped: no clear level or one-metre foothold; inspect look for a possible climb or descent, or choose another route.\n"
             });
@@ -352,7 +361,7 @@ impl Session {
         if origin.y().saturating_sub(target.y()) > MAX_LEDGE_CLIMB_METERS {
             output.push_str("Warning: this drop exceeds the short-ledge climbing limit; returning this way may be impossible.\n");
         }
-        if movement.climb() {
+        if movement.climb() || target.y().saturating_sub(origin.y()) > 1 {
             return Some((target, Some(movement.horizontal())));
         }
         let jump_too_low = target.y() > origin.y()
@@ -375,7 +384,7 @@ impl Session {
         &self,
         origin: VoxelCoord,
         movement: PlayerControlInput,
-        descend: bool,
+        terrain: TrekTerrain,
     ) -> Option<VoxelCoord> {
         if movement.climb() {
             return project_player_climb_target(
@@ -390,11 +399,33 @@ impl Session {
         let z = origin
             .z()
             .checked_add(i64::from(movement.horizontal().z_ppm().signum()))?;
-        let offsets: &[i64] = if descend { &[-1, -2, -3] } else { &[0, -1, 1] };
+        if terrain == TrekTerrain::Rugged {
+            // Prefer the ordinary foothold; only opt into an extended
+            // maneuver if normal travel cannot find one.
+            return self
+                .trek_foothold(origin, movement, TrekTerrain::Ordinary)
+                .or_else(|| {
+                    project_player_climb_target(
+                        &self.registries,
+                        &self.state,
+                        movement.horizontal(),
+                    )
+                })
+                .or_else(|| {
+                    let point = VoxelCoord::new(x, origin.y().checked_sub(2)?, z);
+                    project_player_descent_approach(&self.registries, &self.state, point)
+                        .then_some(point)
+                });
+        }
+        let offsets: &[i64] = if terrain == TrekTerrain::Descent {
+            &[-1, -2, -3]
+        } else {
+            &[0, -1, 1]
+        };
         // A conscious drop must not bypass a level or uphill standing surface.
-        if descend
+        if terrain == TrekTerrain::Descent
             && self
-                .trek_foothold(origin, movement, false)
+                .trek_foothold(origin, movement, TrekTerrain::Ordinary)
                 .is_some_and(|point| point.y() >= origin.y())
         {
             return None;

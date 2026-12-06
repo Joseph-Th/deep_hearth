@@ -23,6 +23,7 @@ use deep_hearth::spatial::{HorizontalVelocity, VerticalVelocity, VoxelCoord};
 use deep_hearth::surface::{SurfaceGatheringError, SurfaceResourceId};
 use deep_hearth::survival::Vitality;
 use deep_hearth::world::assess_player_weather;
+pub(super) use travel::TrekTerrain;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum BatchReceipt {

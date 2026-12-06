@@ -2318,6 +2318,67 @@ fn natural_visible_one_metre_descent_accepts_explicit_descent() {
 }
 
 #[test]
+fn rugged_trek_matches_explicit_two_metre_maneuvers_on_natural_terrain() {
+    let mut rugged = Session::new_natural(2_937_288_351_431_155_260).unwrap();
+    for command in [
+        "trek e 5 steady",
+        "trek s 4 steady",
+        "trek w 4 steady",
+        "trek s 3 steady",
+        "trek e 9 steady",
+        "descend s",
+        "trek s 5 steady",
+        "trek e 9 steady",
+    ] {
+        rugged.command(command).unwrap();
+    }
+    assert_eq!(
+        rugged.player_position().unwrap(),
+        VoxelCoord::new(-297, -3, -109)
+    );
+    assert!(
+        rugged
+            .command("look")
+            .unwrap()
+            .0
+            .contains("E up 2m (climb)")
+    );
+    let before = snapshot(&rugged);
+    for command in ["trek e 1 steady", "trek e 1 rugged rugged"] {
+        let result = rugged.command(command);
+        if command.ends_with("steady") {
+            assert!(result.unwrap().0.contains("Trekked 0 of 1 cells"));
+        } else {
+            assert!(result.is_err());
+        }
+        assert_eq!(snapshot(&rugged), before);
+    }
+    let mut manual = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&rugged.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for (automatic, deliberate) in [
+        ("trek e 1 rugged steady", "climb e"),
+        ("trek w 1 steady rugged", "descend w"),
+    ] {
+        let report = rugged.command(automatic).unwrap().0;
+        assert!(report.contains("Trekked 1 of 1 cells"), "{report}");
+        let report = manual.command(deliberate).unwrap().0;
+        assert!(report.contains("Trekked 1 of 1 cells"), "{report}");
+        assert_eq!(snapshot(&rugged), snapshot(&manual));
+    }
+    assert_eq!(
+        rugged.player_position().unwrap(),
+        VoxelCoord::new(-297, -3, -109)
+    );
+    validate_persistable_state(&rugged.registries, &rugged.state).unwrap();
+}
+
+#[test]
 fn natural_campaign_trek_reaches_finite_wood_and_stone_without_injury() {
     let mut session = Session::new_natural(4_909_227_005_684_505_656).unwrap();
     assert!(
