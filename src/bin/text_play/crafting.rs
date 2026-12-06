@@ -7,8 +7,8 @@ use super::view;
 use deep_hearth::capability::{CapabilityId, CapabilityValue};
 use deep_hearth::crafting::{
     ManualCraftError, ManualCraftInputMode, ManualCraftInputPlanError, PlayerManualCraftError,
-    StartManualCraftError, player_manual_craft_options,
-    validate_start_player_manual_craft_from_stack,
+    StartManualCraftError, player_manual_craft_options, project_manual_craft_equipment,
+    project_manual_craft_hand_work, validate_start_player_manual_craft_from_stack,
     validate_start_player_manual_craft_from_stack_with_residue_destination,
     validate_start_player_manual_craft_option,
     validate_start_player_manual_craft_with_residue_destination,
@@ -135,7 +135,49 @@ fn craft_error(registries: &Registries, state: &AppState, error: PlayerManualCra
     }
 }
 
-/// Present carried-input eligibility and accessible equipment; exact work admission owns costs.
+fn append_recipe_work_times(
+    out: &mut String,
+    registries: &Registries,
+    state: &AppState,
+    process: ProcessId,
+    choices: &[(CraftTool, EquipmentId, String)],
+) {
+    let mut estimates = Vec::new();
+    if let Ok(hand) = project_manual_craft_hand_work(registries, process, NonZeroU64::MIN) {
+        estimates.push(format!(
+            "by hand: {}",
+            view::runway_label(Some(hand.duration().value()))
+        ));
+    }
+    for (choice, id, _) in choices {
+        let duration = state.equipment().get_equipment(*id).and_then(|record| {
+            project_manual_craft_equipment(
+                registries,
+                process,
+                NonZeroU64::MIN,
+                record.definition(),
+                record.condition(),
+            )
+            .ok()
+            .map(|projection| projection.duration().value())
+        });
+        estimates.push(format!(
+            "{}: {}",
+            choice.label(),
+            view::runway_label(duration)
+        ));
+    }
+    if !estimates.is_empty() {
+        let _ = writeln!(
+            out,
+            "    Projected work per batch: {}",
+            estimates.join("; ")
+        );
+    }
+}
+
+/// Present carried-input eligibility, accessible equipment and projected schedules;
+/// exact work admission still owns authorization.
 pub fn catalog(
     registries: &Registries,
     state: &AppState,
@@ -160,7 +202,7 @@ pub fn catalog(
             ManualCraftInputMode::Automatic(input) => (
                 input.maximum_batches() > 0,
                 format!(
-                    "{} {} available",
+                    "materials for {} {}",
                     input.maximum_batches(),
                     if input.maximum_batches() == 1 {
                         "batch"
@@ -234,20 +276,26 @@ pub fn catalog(
             );
         }
         let _ = writeln!(out, "    Produces: {products}");
-        if let Some(profile) = definition.equipment_profile() {
+        let choices = if let Some(profile) = definition.equipment_profile() {
             let capability = profile.mass_flow_capability();
             let choices = craft_tools(registries, state, &carried, capability);
             let _ = writeln!(
                 out,
                 "    {}: {}",
                 capability_name(registries, capability),
-                if choices.is_empty() {
+                if choices.is_empty() && option.equipment_role() == ProcessEquipmentRole::Required {
+                    "blocked: no suitable local or carried equipment".to_owned()
+                } else if choices.is_empty() {
                     "no suitable local or carried equipment".to_owned()
                 } else {
                     tool_choices_label(&choices)
                 }
             );
-        }
+            choices
+        } else {
+            Vec::new()
+        };
+        append_recipe_work_times(&mut out, registries, state, option.process(), &choices);
     }
     if out.is_empty() {
         if let Some(query) = query {
@@ -257,7 +305,7 @@ pub fn catalog(
         }
     } else {
         out.push_str(
-            "Use 'craft PROCESS_ID [batches] [from STACK] [with TOOL | at STATION] [waste CONTAINER]' to attempt a recipe.\n",
+            "Material counts and one-batch time projections do not guarantee admission. Use 'craft PROCESS_ID [batches] [from STACK] [with TOOL | at STATION] [waste CONTAINER]' to attempt a recipe.\n",
         );
     }
     Ok(out)

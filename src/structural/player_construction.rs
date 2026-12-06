@@ -44,6 +44,11 @@ impl ValidatedPlayerStructuralConstructionStart {
         self.work.element()
     }
 
+    #[must_use]
+    pub const fn work(&self) -> StructuralConstructionWork {
+        self.work
+    }
+
     pub(crate) fn precheck(
         &self,
         state: &AppState,

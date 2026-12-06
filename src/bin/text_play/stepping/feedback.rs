@@ -4,11 +4,14 @@
 use deep_hearth::combat::{
     PrimitiveAttackError, PrimitiveAttackOutcome, PrimitivePreparationOutcome,
 };
+use deep_hearth::inventory::MaterialStackProjectionError;
 use deep_hearth::simulation::{
     ActiveSelectionDropOutcome, PrimaryActionOutcome, QuickAccessSelectionOutcome,
     SecondaryActionOutcome,
 };
-use deep_hearth::structural::{StructuralElementId, StructuralLifecycle};
+use deep_hearth::structural::{
+    PlayerGroundedStructuralConstructionError, StructuralElementId, StructuralLifecycle,
+};
 use deep_hearth::surface::SurfaceGatheringError;
 use deep_hearth::survival::{DrinkError, DrinkStoreToTargetError, EatError, EatStackToTargetError};
 use deep_hearth::world::{BlockExcavationError, TreeFellingError, TreeFellingStartError};
@@ -249,6 +252,13 @@ pub(super) fn secondary(registries: &Registries, outcome: &SecondaryActionOutcom
         Action::AmbiguousStructuralPlacementTarget { count } => {
             format!("{count} structures overlap the placement target. Aim more precisely.")
         }
+        Action::StructuralPlacementRejected(PlayerGroundedStructuralConstructionError::Stack(
+            MaterialStackProjectionError::MassExceedsStack { requested, available },
+        )) => format!(
+            "Placement requires {} g; selected stack contains {} g. Gather more material or choose a sufficient stack.",
+            view::grams(*requested),
+            view::grams(*available)
+        ),
         Action::StructuralPlacementRejected(error) => error.to_string(),
         Action::AlreadySatisfied => "The food or hydration target is already satisfied; no intake was needed.".to_owned(),
         Action::QueuedUntilSimulationBoundary => {

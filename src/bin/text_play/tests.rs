@@ -84,6 +84,36 @@ fn natural_stone_adze_fells_reachable_tree_on_raised_ground() {
 }
 
 #[test]
+fn recipe_catalog_projects_equipped_work_and_exposes_missing_tool() {
+    let mut session = natural_camp_after_felling();
+    for command in ["trek w 1 steady", "begin gather 1 5000", "wait finish"] {
+        session.command(command).unwrap();
+    }
+    let before = snapshot(&session);
+    let recipes = session
+        .command("recipes find shape timber boards")
+        .unwrap()
+        .0;
+    let projection = recipes
+        .lines()
+        .find_map(|line| line.split_once("; with 1: ").map(|(_, time)| time))
+        .expect("equipped adze duration");
+    assert!(recipes.contains("Projected work per batch: by hand: "));
+    assert_ne!(projection, "not projected");
+    let unavailable = session.command("recipes find rip timber boards").unwrap().0;
+    assert!(unavailable.contains("materials for "));
+    assert!(unavailable.contains("blocked: no suitable local or carried equipment"));
+    assert!(!unavailable.contains("Projected work per batch"));
+    assert_eq!(snapshot(&session), before);
+
+    let started = session.command("begin craft 14 with 1").unwrap().0;
+    assert!(
+        started.contains(&format!("scheduled completion in {projection}")),
+        "{started}"
+    );
+}
+
+#[test]
 fn natural_camp_builds_grounded_shelter_from_felled_timber() {
     use deep_hearth::logistics::{PlayerOverheadCoverAssessment, assess_player_overhead_cover};
     use deep_hearth::matter::calculate_matter_accounting;
@@ -104,6 +134,11 @@ fn natural_camp_builds_grounded_shelter_from_felled_timber() {
     assert_eq!(snapshot(&session), before);
     let preview = session.command("plan-at 2 -309 0 -109").unwrap().0;
     assert!(preview.contains("Ready: grounded timber post"), "{preview}");
+    assert!(
+        preview.contains("Requires 3250 g from stack 2"),
+        "{preview}"
+    );
+    assert!(preview.contains("scheduled work 1m 59s"), "{preview}");
     assert_eq!(snapshot(&session), before);
     let matter = calculate_matter_accounting(&session.state).unwrap().total();
     for command in [
@@ -112,7 +147,24 @@ fn natural_camp_builds_grounded_shelter_from_felled_timber() {
         "build-at 2 -309 2 -109",
         "build-at 5 -308 2 -109",
     ] {
+        let before = snapshot(&session);
+        let preview = session
+            .command(&command.replace("build-at", "plan-at"))
+            .unwrap()
+            .0;
+        let duration = preview
+            .split_once("scheduled work ")
+            .unwrap()
+            .1
+            .split('.')
+            .next()
+            .unwrap();
+        assert_eq!(snapshot(&session), before);
         let report = session.command(command).unwrap().0;
+        assert!(
+            report.contains(&format!("scheduled completion in {duration}")),
+            "{report}"
+        );
         assert!(
             report.contains("Structural construction started"),
             "{report}"
@@ -2379,6 +2431,23 @@ fn rugged_trek_matches_explicit_two_metre_maneuvers_on_natural_terrain() {
 }
 
 #[test]
+fn natural_opening_lists_visible_resources_nearest_first() {
+    let session =
+        Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
+    let before = snapshot(&session);
+    let opening = session.opening();
+    let mut resources = opening
+        .lines()
+        .filter(|line| line.starts_with("Distant visible resource:"));
+    assert_eq!(
+        resources.next(),
+        Some("Distant visible resource: stone 6 west, 4 south, 1 down at (-223,-9,-255)")
+    );
+    assert!(resources.any(|line| line.contains("(-239,-11,-259)")));
+    assert_eq!(snapshot(&session), before);
+}
+
+#[test]
 fn natural_campaign_trek_reaches_finite_wood_and_stone_without_injury() {
     let mut session = Session::new_natural(4_909_227_005_684_505_656).unwrap();
     assert!(
@@ -2683,7 +2752,8 @@ fn progression_catalog_search_exposes_missing_inputs_without_mutation() {
     );
     let (recipes, _) = session.command("recipes find WOOD HANDLE").unwrap();
     assert!(recipes.contains("8. shape wood handle"));
-    assert!(recipes.contains("1000 g timber log | 0 batches available"));
+    assert!(recipes.contains("1000 g timber log | materials for 0 batches"));
+    assert!(recipes.contains("Projected work per batch: by hand: 2m 24s"));
     assert!(!recipes.contains("knap stone tool"));
     let error = session.command("craft 8").unwrap_err();
     assert!(
@@ -2727,7 +2797,8 @@ fn gathered_flint_can_be_crafted_through_ordinary_carried_recipe() {
     assert!(gathered.contains("Gathered:"));
     let (recipes, _) = session.command("recipes").unwrap();
     assert!(recipes.contains("99. knap flint cutting head"));
-    assert!(recipes.contains("1 batch available | by hand"));
+    assert!(recipes.contains("materials for 1 batch | by hand"));
+    assert!(recipes.contains("Projected work per batch: by hand: 1m 48s"));
     let before_rejection = snapshot(&session);
     let error = session.command("craft 99 2").unwrap_err();
     assert!(

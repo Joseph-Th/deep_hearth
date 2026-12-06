@@ -41,18 +41,28 @@ impl Session {
         let coordinates = format!("({},{},{})", position.x(), position.y(), position.z());
         let roller = stack.commodity().form() == FORM_HANDLE;
         if preview {
+            let (kind, mass, work) = match &validated {
+                ValidatedTimberPlacement::Grounded(plan) => {
+                    ("grounded timber post", plan.required_mass(), plan.work())
+                }
+                ValidatedTimberPlacement::Supported(plan) => {
+                    ("supported timber", plan.required_mass(), plan.work())
+                }
+            };
+            let duration = view::runway_label(Some(
+                work.completes_at().value() - work.started_at().value(),
+            ));
+            let cost = format!(
+                "Requires {} g from stack {index}; scheduled work {duration}.",
+                view::grams(mass)
+            );
             if roller {
                 return Ok(format!(
-                    "Ready: grounded mechanical roller at {coordinates}. A contiguous straight run transmits stored work between opposed buffers; each roller loses 20% of transmitted energy.\n"
+                    "Ready: grounded mechanical roller at {coordinates}. {cost}\nA contiguous straight run transmits stored work between opposed buffers; each roller loses 20% of transmitted energy.\n"
                 ));
             }
-            let kind = if matches!(&validated, ValidatedTimberPlacement::Grounded(_)) {
-                "grounded timber post"
-            } else {
-                "supported timber"
-            };
             let mut report = format!(
-                "Ready: {kind} at {coordinates}; current material, support and work admission passed.\n"
+                "Ready: {kind} at {coordinates}; current material, support and work admission passed. {cost}\n"
             );
             if stack.commodity().form() == FORM_BOARD
                 && let Some(footprint) =

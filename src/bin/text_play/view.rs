@@ -85,6 +85,26 @@ fn pos(position: VoxelCoord) -> String {
     format!("({},{},{})", position.x(), position.y(), position.z())
 }
 
+// Prioritize visible choices by cell distance, without implying a traversable
+// route or changing the observation owner's stable identity ordering.
+fn nearest_first<T>(
+    landmarks: impl IntoIterator<Item = T>,
+    from: Option<VoxelCoord>,
+    position: impl Fn(&T) -> VoxelCoord,
+) -> Vec<T> {
+    let mut landmarks: Vec<_> = landmarks.into_iter().collect();
+    if let Some(from) = from {
+        landmarks.sort_by_key(|landmark| {
+            let to = position(landmark);
+            from.x()
+                .abs_diff(to.x())
+                .saturating_add(from.y().abs_diff(to.y()))
+                .saturating_add(from.z().abs_diff(to.z()))
+        });
+    }
+    landmarks
+}
+
 /// Preserve signed millidegrees at safety boundaries. Truncating toward zero
 /// can report both a prohibited 60.001 C item and its 60 C limit as "60 C".
 pub fn celsius(temperature: deep_hearth::core::quantity::Temperature) -> String {
@@ -343,7 +363,11 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
             );
         }
     }
-    for source in available_visible_surface_landmarks(registries, state) {
+    for source in nearest_first(
+        available_visible_surface_landmarks(registries, state),
+        from,
+        |source| source.position(),
+    ) {
         let _ = writeln!(
             output,
             "Distant visible resource: {} {} at {}",
@@ -355,7 +379,11 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
             pos(source.position()),
         );
     }
-    for shrub in available_visible_dormant_shrub_landmarks(registries, state) {
+    for shrub in nearest_first(
+        available_visible_dormant_shrub_landmarks(registries, state),
+        from,
+        |shrub| shrub.position(),
+    ) {
         let _ = writeln!(
             output,
             "Dormant {} shrub {} at {} (no harvestable crop; use garden when nearby)",
@@ -374,7 +402,11 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
     output.push_str(&adjacent_footing_report(registries, state));
     surface_sight_report(registries, state, &mut output);
     let from = state.logistics().player().map(|player| player.position());
-    for site in deep_hearth::geology::visible_weathered_copper_sites(registries, state) {
+    for site in nearest_first(
+        deep_hearth::geology::visible_weathered_copper_sites(registries, state),
+        from,
+        |site| *site,
+    ) {
         let _ = writeln!(
             output,
             "Copper-stained weathered rock {} at {} (survey from the site to assess ore)",
@@ -384,12 +416,20 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
     }
     // The world visibility query includes placed water vessels as well as
     // natural springs. Sight alone does not establish a natural source.
-    let local_water = available_visible_generated_water(registries, state)
-        .into_iter()
-        .map(|water| ("Visible water", water));
-    let landmarks = available_visible_water_landmarks(registries, state)
-        .into_iter()
-        .map(|water| ("Distant visible water", water));
+    let local_water = nearest_first(
+        available_visible_generated_water(registries, state),
+        from,
+        |water| water.position(),
+    )
+    .into_iter()
+    .map(|water| ("Visible water", water));
+    let landmarks = nearest_first(
+        available_visible_water_landmarks(registries, state),
+        from,
+        |water| water.position(),
+    )
+    .into_iter()
+    .map(|water| ("Distant visible water", water));
     for (label, water) in local_water.chain(landmarks) {
         let _ = writeln!(
             output,
@@ -410,7 +450,11 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
         output.push_str(&report);
     }
     output.push_str(&natural_spring_report(registries, state));
-    for tree in available_visible_generated_trees(registries, state) {
+    for tree in nearest_first(
+        available_visible_generated_trees(registries, state),
+        from,
+        |tree| tree.root(),
+    ) {
         let _ = writeln!(
             output,
             "Visible {} {} at {}{}",

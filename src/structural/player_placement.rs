@@ -3,6 +3,7 @@
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
+use crate::core::quantity::Mass;
 use crate::core::state::AppState;
 use crate::inventory::{MaterialStackProjection, MaterialStackProjectionError};
 use crate::labor::{StructuralConstructionMethodId, StructuralConstructionWork};
@@ -74,6 +75,7 @@ pub fn validate_start_player_multi_supported_structural_construction_from_stack(
     Ok(ValidatedPlayerSupportedStructuralConstructionStart {
         plan: validated_plan,
         construction,
+        required,
     })
 }
 
@@ -105,12 +107,23 @@ impl Display for PlayerGroundedStructuralConstructionError {
 pub struct ValidatedPlayerSupportedStructuralConstructionStart {
     plan: ValidatedPlayerStructuralElementPlan,
     construction: ValidatedPlayerStructuralConstructionStart,
+    required: Mass,
 }
 
 impl ValidatedPlayerSupportedStructuralConstructionStart {
     #[must_use]
     pub const fn element(&self) -> StructuralElementId {
         self.plan.element()
+    }
+
+    #[must_use]
+    pub const fn required_mass(&self) -> Mass {
+        self.required
+    }
+
+    #[must_use]
+    pub const fn work(&self) -> StructuralConstructionWork {
+        self.construction.work()
     }
 
     pub fn commit(
@@ -184,6 +197,7 @@ pub fn validate_start_player_supported_structural_construction_from_stack(
     Ok(ValidatedPlayerSupportedStructuralConstructionStart {
         plan: validated_plan,
         construction,
+        required,
     })
 }
 
@@ -223,12 +237,23 @@ impl Error for PlayerGroundedStructuralConstructionCommitError {
 pub struct ValidatedPlayerGroundedStructuralConstructionStart {
     plan: ValidatedPlayerStructuralElementPlan,
     construction: ValidatedPlayerStructuralConstructionStart,
+    required: Mass,
 }
 
 impl ValidatedPlayerGroundedStructuralConstructionStart {
     #[must_use]
     pub const fn element(&self) -> StructuralElementId {
         self.plan.element()
+    }
+
+    #[must_use]
+    pub const fn required_mass(&self) -> Mass {
+        self.required
+    }
+
+    #[must_use]
+    pub const fn work(&self) -> StructuralConstructionWork {
+        self.construction.work()
     }
 
     /// Commits only after both halves have been prechecked against the same pre-plan snapshot.
@@ -299,6 +324,7 @@ pub fn validate_start_player_grounded_structural_construction_from_stack(
     Ok(ValidatedPlayerGroundedStructuralConstructionStart {
         plan: validated_plan,
         construction,
+        required,
     })
 }
 
