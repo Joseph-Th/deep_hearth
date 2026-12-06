@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::core::time::SimulationTick;
 use crate::spatial::VoxelCoord;
 
+use super::super::transplant::is_local_sapling_step;
 use super::super::trees::{FelledTreeRecord, SiteGrowth, TreeIdentity, seeded_tree_identity};
 use super::super::woodland_population::{
     death_is_due, is_recruitment_front, reproductive_parent, valid_birth_site,
@@ -320,12 +321,7 @@ fn validate_transplant_paths(
             && current.root() == from
             && current.wood_at(at).milligrams() < 10_000_000
             && previous_tick.is_none_or(|previous| previous <= at)
-            && from.y() == to.y()
-            && from
-                .x()
-                .abs_diff(to.x())
-                .checked_add(from.z().abs_diff(to.z()))
-                == Some(2)
+            && is_local_sapling_step(from, to)
             && state
                 .get_chunk(ChunkCoord::containing(origin.origin))
                 .is_some()

@@ -109,6 +109,63 @@ fn natural_juvenile_can_be_relocated_through_real_walking_and_local_choices() {
 }
 
 #[test]
+fn natural_juvenile_on_raised_terrace_can_be_transplanted_and_replayed() {
+    use deep_hearth::world::HabitatKind;
+
+    let mut session = Session::new_natural_in_habitat(
+        6_364_851_424_699_905_053,
+        Some(HabitatKind::MixedWoodland),
+    )
+    .unwrap();
+    for command in [
+        "trek s 9 rugged find stone",
+        "trek w 2 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek w 7 rugged find timber log",
+        "trek n 2 rugged",
+    ] {
+        run(&mut session, command);
+    }
+    let player = session.player_position().unwrap();
+    assert_eq!(player, VoxelCoord::new(388, 9, -331));
+    let from = VoxelCoord::new(388, 10, -332);
+    let tree = *session.state.world().tree_at(from).unwrap();
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    let menu = run(&mut session, "grove");
+    assert!(
+        menu.lines()
+            .any(|line| line.contains("transplant n+1 e |") && line.ends_with("| ready")),
+        "{menu}"
+    );
+    let command = "transplant n+1 e";
+    let to = VoxelCoord::new(389, 9, -331);
+    assert_ne!(from.y(), player.y());
+    for invalid in ["transplant n+2 w", "transplant n+1 n", "transplant n+1 w-2"] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    assert_eq!(snapshot(&session), before);
+    let mut restored = replay(&session);
+    assert_eq!(run(&mut session, command), run(&mut restored, command));
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    assert!(session.state.world().tree_at(from).is_none());
+    let planted = session.state.world().tree_at(to).unwrap();
+    assert_eq!(planted.origin_root(), tree.origin_root());
+    assert_eq!(planted.sprouted_at(), tree.sprouted_at());
+    assert_eq!(
+        planted.wood_at(session.state.tick()),
+        tree.wood_at(session.state.tick())
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    assert_eq!(snapshot(&session), snapshot(&replay(&session)));
+}
+
+#[test]
 fn gathered_nuts_and_flint_route_manual_residue_into_a_built_box() {
     let mut session = Session::new(24318).unwrap();
     for command in [

@@ -143,7 +143,18 @@ impl ValidatedSaplingTransplant {
 }
 
 fn beside(player: VoxelCoord, target: VoxelCoord) -> bool {
-    player.y() == target.y() && player.is_face_adjacent_to(target)
+    player.y().abs_diff(target.y()) <= 1
+        && VoxelCoord::new(player.x(), target.y(), player.z()).is_face_adjacent_to(target)
+}
+
+/// A single move between distinct cardinal neighbors of the same actor.
+/// Trusted history can prove the displacement bound, not the former actor position.
+pub(super) fn is_local_sapling_step(from: VoxelCoord, to: VoxelCoord) -> bool {
+    from.x()
+        .abs_diff(to.x())
+        .checked_add(from.z().abs_diff(to.z()))
+        == Some(2)
+        && from.y().abs_diff(to.y()) <= 2
 }
 
 pub(crate) fn destination_clear(
@@ -229,7 +240,7 @@ pub fn validate_transplant_juvenile(
     if super::tree_has_fixed_footing_claim(state, from) {
         return Err(SaplingTransplantError::SourceSupportsFixedFooting { root: from });
     }
-    if !destination_clear(registries, state, to) {
+    if !is_local_sapling_step(from, to) || !destination_clear(registries, state, to) {
         return Err(SaplingTransplantError::DestinationBlocked { root: to });
     }
     if !state.can_spend_world_revisions(1) {
@@ -281,7 +292,7 @@ impl PlayerSaplingTransplantOption {
     }
 }
 
-/// Observes only immediately adjacent juvenile roots and their possible same-level destinations.
+/// Observes only cardinally adjacent juvenile roots and destinations within one metre of footing.
 /// No remote tree records or unseen terrain are disclosed. Admission is rechecked at action time.
 pub fn player_sapling_transplant_options(
     registries: &Registries,
@@ -298,7 +309,27 @@ pub fn player_sapling_transplant_options(
     ]
     .into_iter()
     .filter_map(|face| face.adjacent_voxel(position))
+    .flat_map(|site| {
+        [0, -1, 1].into_iter().filter_map(move |dy| {
+            site.y()
+                .checked_add(dy)
+                .map(|y| VoxelCoord::new(site.x(), y, site.z()))
+        })
+    })
     .collect::<Vec<_>>();
+    // Retain level choices and their blockers; terraces must at least have
+    // rooted standing space, as in the local shrub catalog.
+    let destinations = neighbors
+        .iter()
+        .copied()
+        .filter(|site| {
+            site.y() == position.y()
+                || (state.world().has_rootable_soil_floor(*site)
+                    && state
+                        .world()
+                        .has_standing_clearance(registries.world(), *site))
+        })
+        .collect::<Vec<_>>();
     let mut options = Vec::new();
     for &from in &neighbors {
         let Some(tree) = state.world().tree_at(from) else {
@@ -307,8 +338,8 @@ pub fn player_sapling_transplant_options(
         if !tree.is_juvenile_at(state.tick()) {
             continue;
         }
-        for &to in &neighbors {
-            if from == to {
+        for &to in &destinations {
+            if !is_local_sapling_step(from, to) {
                 continue;
             }
             options.push(PlayerSaplingTransplantOption {

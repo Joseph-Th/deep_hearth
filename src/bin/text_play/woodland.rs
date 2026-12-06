@@ -51,7 +51,7 @@ fn blocker(error: &SaplingTransplantError) -> &'static str {
         SaplingTransplantError::TooMature { .. } => "tree is too mature to transplant",
         SaplingTransplantError::SourceRemote { .. }
         | SaplingTransplantError::DestinationRemote { .. } => {
-            "both roots must be beside you at the same level"
+            "both roots must be beside you within one metre of your footing"
         }
         SaplingTransplantError::DestinationBlocked { .. } => {
             "destination needs clear, rootable soil and space without occupants"
@@ -77,7 +77,9 @@ fn standing_position(state: &AppState) -> Result<VoxelCoord, String> {
 
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
     let from = standing_position(state)?;
-    let mut out = String::from("Local woodland (transplant FROM TO; both directions n/s/e/w):\n");
+    let mut out = String::from(
+        "Local woodland (transplant FROM TO; n/s/e/w, optionally +1 or -1 for height):\n",
+    );
     let options = player_sapling_transplant_options(registries, state);
     if options.is_empty() {
         out.push_str(
@@ -88,8 +90,8 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
         let _ = writeln!(
             out,
             "  transplant {} {} | {} juvenile, {} g dry wood | {}",
-            direction(from, option.from()),
-            direction(from, option.to()),
+            terrace_direction(from, option.from()),
+            terrace_direction(from, option.to()),
             option.species().name(),
             view::grams(option.wood()),
             option.blocker().map_or("ready", blocker)
@@ -98,7 +100,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     Ok(out)
 }
 
-fn shrub_direction(player: VoxelCoord, site: VoxelCoord) -> String {
+fn terrace_direction(player: VoxelCoord, site: VoxelCoord) -> String {
     if player == site {
         return "here".to_owned();
     }
@@ -111,7 +113,7 @@ fn shrub_direction(player: VoxelCoord, site: VoxelCoord) -> String {
     }
 }
 
-fn shrub_position(player: VoxelCoord, choice: &str) -> Result<VoxelCoord, String> {
+fn terrace_position(player: VoxelCoord, choice: &str) -> Result<VoxelCoord, String> {
     let (direction, dy) = if let Some(direction) = choice.strip_suffix("+1") {
         (direction, 1)
     } else if let Some(direction) = choice.strip_suffix("-1") {
@@ -162,7 +164,7 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
             .materials()
             .commodity_name(plot.commodity)
             .unwrap_or("shrub");
-        let site = shrub_direction(player, plot.position);
+        let site = terrace_direction(player, plot.position);
         let status = if plot.ripe {
             "ripe crop; stand on the patch and gather".to_owned()
         } else {
@@ -189,8 +191,8 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
         let _ = writeln!(
             out,
             "  shrub {} {} | {name} | {status}",
-            shrub_direction(player, option.from),
-            shrub_direction(player, option.to)
+            terrace_direction(player, option.from),
+            terrace_direction(player, option.to)
         );
     }
     out.push_str("Moving a stripped shrub retains its finite roots and restarts local recovery. No new biomass is created.\n");
@@ -207,9 +209,9 @@ pub(super) fn transplant_shrub(
     let from = if source == "here" {
         player
     } else {
-        shrub_position(player, source)?
+        terrace_position(player, source)?
     };
-    let to = shrub_position(player, destination)?;
+    let to = terrace_position(player, destination)?;
     validate_transplant_shrub(registries, state, from, to)
         .map_err(|error| error.to_string())?
         .commit(registries, state)
@@ -227,8 +229,8 @@ pub(super) fn transplant(
     destination: &str,
 ) -> Result<String, String> {
     let player = standing_position(state)?;
-    let from = position(player, source)?;
-    let to = position(player, destination)?;
+    let from = terrace_position(player, source)?;
+    let to = terrace_position(player, destination)?;
     let outcome = validate_transplant_juvenile(registries, state, from, to)
         .map_err(|e| blocker(&e).to_owned())?
         .commit(registries, state)

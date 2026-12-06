@@ -457,12 +457,19 @@ fn trusted_load_rejects_missing_forged_or_future_transplant_receipts() {
             .len(),
         1
     );
-    for mutation in ["missing", "teleport", "wrong_source", "future"] {
+    for mutation in [
+        "missing",
+        "teleport",
+        "vertical_teleport",
+        "wrong_source",
+        "future",
+    ] {
         let mut value = baseline.clone();
         let history = &mut value["state"]["systems"]["world"]["transplants"];
         match mutation {
             "missing" => history.as_array_mut().unwrap().clear(),
             "teleport" => history[0]["to"]["x"] = serde_json::json!(to.x() - 5),
+            "vertical_teleport" => history[0]["to"]["y"] = serde_json::json!(from.y() + 3),
             "wrong_source" => history[0]["from"]["x"] = serde_json::json!(from.x() + 1),
             "future" => history[0]["transplanted_at"] = serde_json::json!(1u64),
             _ => unreachable!(),

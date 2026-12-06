@@ -532,7 +532,7 @@ Late exploration discovers already-senesced first mushrooms, not free fresh food
 Element-specific mineral pools, humus incorporation into soil horizons, rain-driven growth,
 actual foliage geometry, wildlife, forage reproduction and manual seed planting remain unmodeled. A bounded
 `validate_transplant_juvenile` capability relocates an existing natural sapling below 10 kg
-between two soil-supported, collision-free locations adjacent to the same living,
+between two soil-supported, collision-free locations in distinct cardinally adjacent columns within one metre vertically of the same living,
 grounded, motionless player with no active work or prepared strike. Transplanting preserves the complete tree's wood, original seed-derived identity,
 sprouting timestamp and accumulated biological growth, with one atomic world revision; it creates no new
 sapling, seed, log parcel or inventory item. Both admission and commit check local
