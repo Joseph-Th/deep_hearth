@@ -835,9 +835,20 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
     );
     assert!(run(&mut session, "crush").contains("No currently feasible"));
     assert!(run(&mut session, "separate").contains("No currently feasible"));
+    assert!(catalog.contains("need 20 g copper reinforcement (0 g carried)"));
+    assert!(
+        session
+            .command("upgrade-power 1 6")
+            .unwrap_err()
+            .contains("need 20 g copper reinforcement")
+    );
+    assert_eq!(snapshot(&session), before);
     for command in [
         "build-power 1",
         "generate 1 1 0 at 1",
+        "generate 1 1 0.0000000001 at 1",
+        "generate 1 1 -1 at 1",
+        "generate 1 1 400.0000000011 at 1",
         "generate 1 1 99999999 at 1",
         "generate 1 1 300 at 2",
         "crush 1",
@@ -859,8 +870,11 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
         .get_equipment(crank)
         .unwrap()
         .condition();
-    let started = run(&mut session, "generate 1 1 400 at 1");
-    assert!(started.contains("Started generation of 400 J"), "{started}");
+    let started = run(&mut session, "generate 1 1 400.125 at 1");
+    assert!(
+        started.contains("Started generation of 400.125 J"),
+        "{started}"
+    );
     let checkpoint = snapshot(&session);
     let mut restored = Session {
         registries: build_registries(),
@@ -873,7 +887,9 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
     assert_eq!(finish_work(&mut session), finish_work(&mut restored));
     assert_eq!(snapshot(&session), snapshot(&restored));
     let charged = session.state.energy().get_store(store).unwrap().stored();
-    assert!(charged > Energy::ZERO);
+    assert_eq!(charged, Energy::from_nanojoules(400_125_000_000));
+    let blocked = session.command("upgrade-power 1 6").unwrap_err();
+    assert!(blocked.contains("400.125 J"), "{blocked}");
     assert!(
         session
             .state

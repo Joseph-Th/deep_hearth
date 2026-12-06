@@ -5,8 +5,9 @@ use std::fmt::Write as _;
 use deep_hearth::capability::CapabilityValue;
 use deep_hearth::core::quantity::Energy;
 use deep_hearth::energy::{
-    EnergyCarrier, EnergyStoreDefinitionId, EnergyStoreId, validate_assemble_energy_store,
-    validate_disassemble_energy_store, validate_upgrade_energy_store,
+    EnergyCarrier, EnergyStoreDefinitionId, EnergyStoreId, EnergyStoreUpgradeError,
+    validate_assemble_energy_store, validate_disassemble_energy_store,
+    validate_upgrade_energy_store,
 };
 use deep_hearth::equipment::{EquipmentId, resolve_available_equipment_provider};
 use deep_hearth::labor::{ManualPowerMethodId, ManualPowerRequest, validate_start_manual_power};
@@ -105,17 +106,38 @@ fn positive_id(text: &str) -> Result<u32, String> {
 }
 
 fn joules(text: &str) -> Result<Energy, String> {
-    let value = text
-        .parse::<u128>()
-        .map_err(|_| "energy must be positive whole joules")?;
-    if value == 0 {
-        return Err("energy must be positive whole joules".to_owned());
+    let amount = super::quantity::parse_decimal_units(text, "energy", "joules", 9)?;
+    if amount == 0 {
+        return Err("energy must be positive".to_owned());
     }
-    Ok(Energy::from_nanojoules(
-        value
-            .checked_mul(1_000_000_000)
-            .ok_or("energy is too large")?,
-    ))
+    Ok(Energy::from_nanojoules(amount))
+}
+
+fn upgrade_blocker(registries: &Registries, error: EnergyStoreUpgradeError) -> String {
+    match error {
+        EnergyStoreUpgradeError::InsufficientMaterial {
+            commodity,
+            available,
+            required,
+            ..
+        } => view::missing_construction_material(registries, commodity, available, required),
+        EnergyStoreUpgradeError::UpgradeMaterialTooHot {
+            commodity,
+            temperature,
+            maximum,
+        } => view::unsafe_handling_material(
+            registries,
+            commodity,
+            temperature,
+            maximum,
+            "hand assembly",
+        ),
+        EnergyStoreUpgradeError::StoreNotEmpty { stored, .. } => format!(
+            "store still holds {}; it must be empty before upgrading",
+            joule_label(stored)
+        ),
+        other => other.to_string(),
+    }
 }
 
 pub(super) fn joule_label(energy: Energy) -> String {
@@ -193,7 +215,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
                 index + 1,
                 target.id().value(),
                 target.name(),
-                readiness.map_or_else(|e| e.to_string(), |_| "ready".to_owned())
+                readiness.map_or_else(|e| upgrade_blocker(registries, e), |_| "ready".to_owned())
             );
         }
     }
@@ -261,7 +283,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
             }
         }
     }
-    out.push_str("Generation spends real player labor and reserves store capacity; exact admission checks wear, headroom, survival and work boundary. Stored mechanical energy may dissipate.\n");
+    out.push_str("Generation accepts decimal joules to 0.000000001 J. Generation spends real player labor and reserves store capacity; exact admission checks wear, headroom, survival and work boundary. Stored mechanical energy may dissipate.\n");
     out.push_str("Line shafts: build mechanical buffers at opposite ends of a level straight run. Use plan-at STACK X Y Z and build-at STACK X Y Z with a wood handle for each grounded roller cell. A completed shaft equalizes charge automatically at up to 50 W with 20% loss per roller. Inspect each endpoint with power.\n");
     Ok(out)
 }
@@ -309,7 +331,7 @@ pub(super) fn upgrade(
         target,
         inventory.carried().stockpile(),
     )
-    .map_err(|e| e.to_string())?
+    .map_err(|e| upgrade_blocker(registries, e))?
     .commit(state)
     .map_err(|e| e.to_string())?;
     Ok("Upgraded local power store.\n".to_owned())

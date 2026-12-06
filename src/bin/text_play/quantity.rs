@@ -1,4 +1,4 @@
-//! Exact player-entered solid quantities, independent of the action that owns them.
+//! Exact player-entered physical quantities, independent of the action that owns them.
 
 use deep_hearth::core::quantity::{Mass, Volume};
 
@@ -15,9 +15,22 @@ pub(super) fn parse_decimal_ml(text: &str, quantity: &str) -> Result<Volume, Str
 }
 
 fn parse_decimal_milli(text: &str, quantity: &str, units: &str) -> Result<u64, String> {
-    let invalid = || format!("{quantity} must be decimal {units} (up to three fractional digits)");
+    u64::try_from(parse_decimal_units(text, quantity, units, 3)?)
+        .map_err(|_| format!("{quantity} is too large"))
+}
+
+/// Convert a decimal display unit to its exact integer custody unit, without
+/// rounding or using floating point.
+pub(super) fn parse_decimal_units(
+    text: &str,
+    quantity: &str,
+    units: &str,
+    precision: u32,
+) -> Result<u128, String> {
+    let invalid =
+        || format!("{quantity} must be decimal {units} (up to {precision} fractional digits)");
     let (whole, fractional) = match text.split_once('.') {
-        Some((whole, fractional)) if (1..=3).contains(&fractional.len()) => {
+        Some((whole, fractional)) if (1..=precision as usize).contains(&fractional.len()) => {
             (whole, Some(fractional))
         }
         Some(_) => return Err(invalid()),
@@ -29,25 +42,18 @@ fn parse_decimal_milli(text: &str, quantity: &str, units: &str) -> Result<u64, S
     {
         return Err(invalid());
     }
-    let grams = whole
-        .parse::<u64>()
-        .map_err(|_| format!("{quantity} is too large"))?;
-    let fractional_milligrams = match fractional {
+    let too_large = || format!("{quantity} is too large");
+    let whole = whole.parse::<u128>().map_err(|_| too_large())?;
+    let scale = 10_u128.checked_pow(precision).ok_or_else(too_large)?;
+    let fractional_units = match fractional {
         Some(fraction) => {
-            let digits = fraction.parse::<u64>().map_err(|_| invalid())?;
-            digits
-                * match fraction.len() {
-                    1 => 100,
-                    2 => 10,
-                    3 => 1,
-                    _ => unreachable!("fractional digits already validated"),
-                }
+            let digits = fraction.parse::<u128>().map_err(|_| invalid())?;
+            digits * (scale / 10_u128.pow(fraction.len() as u32))
         }
         None => 0,
     };
-    let milligrams = grams
-        .checked_mul(1_000)
-        .and_then(|amount| amount.checked_add(fractional_milligrams))
-        .ok_or_else(|| format!("{quantity} is too large"))?;
-    Ok(milligrams)
+    whole
+        .checked_mul(scale)
+        .and_then(|amount| amount.checked_add(fractional_units))
+        .ok_or_else(too_large)
 }
