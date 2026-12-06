@@ -1,0 +1,238 @@
+//! Exact physical food cohorts and local drink sources, over survival admission.
+
+use super::{Action, CraftRow};
+use crate::{icons::Icon, scene::Scene};
+use deep_hearth::content::{FORM_FIRED_CROCK, FORM_FOOD, MATERIAL_BERRIES, MATERIAL_CLAY};
+use deep_hearth::core::quantity::{Mass, Temperature, Volume};
+use deep_hearth::fluid::{FluidContents, FluidStoreId};
+use deep_hearth::inventory::MaterialStackProjection;
+use deep_hearth::logistics::project_player_inventory;
+use deep_hearth::material::CommodityKey;
+use deep_hearth::survival::{
+    DrinkError, DrinkStoreToTargetError, EatError, EatStackToTargetError, FoodCategory,
+    FoodFreshness, assess_food_stack_freshness, assess_survival, available_local_drink_sources,
+    validate_drink_store_to_full, validate_eat_stack_to_full,
+};
+
+pub(super) enum ProvisionAction {
+    Eat(MaterialStackProjection),
+    Drink {
+        store: FluidStoreId,
+        contents: FluidContents,
+    },
+}
+
+impl ProvisionAction {
+    pub(super) fn execute(&self, scene: &mut Scene) -> Result<String, String> {
+        let reg = &scene.registries;
+        let state = &mut scene.state;
+        match self {
+            Self::Eat(stack) => {
+                let plan = validate_eat_stack_to_full(reg, state, stack)
+                    .map_err(|e| meal_blocker(&e))?
+                    .ok_or("Food and this dietary reserve already full")?;
+                let outcome = plan.commit(state).map_err(|e| e.to_string())?;
+                let name = reg
+                    .materials()
+                    .commodity_name(stack.commodity())
+                    .unwrap_or("food");
+                Ok(format!("Eating {} g {name}", grams(outcome.total_mass())))
+            }
+            Self::Drink { store, contents } => {
+                if state.fluid().get_store(*store).and_then(|s| s.contents()) != Some(*contents) {
+                    return Err("Water source changed; inspect it again".to_owned());
+                }
+                let plan = validate_drink_store_to_full(reg, state, *store)
+                    .map_err(|e| drink_blocker(&e))?
+                    .ok_or("Hydration already full")?;
+                let outcome = plan.commit(state).map_err(|e| e.to_string())?;
+                Ok(format!("Drinking {} mL", ml(outcome.volume())))
+            }
+        }
+    }
+}
+
+fn decimal_thousandths(value: u64) -> String {
+    if value % 1000 == 0 {
+        format!("{}", value / 1000)
+    } else {
+        format!("{}.{:03}", value / 1000, value % 1000)
+    }
+}
+fn grams(mass: Mass) -> String {
+    decimal_thousandths(mass.milligrams())
+}
+fn ml(volume: Volume) -> String {
+    decimal_thousandths(volume.microliters())
+}
+
+fn celsius(temperature: Temperature) -> f64 {
+    f64::from(temperature.millikelvin()) / 1000.0 - 273.15
+}
+
+fn meal_blocker(error: &EatStackToTargetError) -> String {
+    match error {
+        EatStackToTargetError::Eat(EatError::SimulationBoundary(_)) => {
+            "press B to settle".to_owned()
+        }
+        EatStackToTargetError::Eat(EatError::PlayerBusy { .. }) => "finish current work".to_owned(),
+        EatStackToTargetError::Eat(EatError::Spoiled { .. }) => "spoiled; cannot eat".to_owned(),
+        EatStackToTargetError::Eat(EatError::TemperatureOutsideConsumptionRange {
+            temperature,
+            minimum,
+            maximum,
+            ..
+        }) => format!(
+            "{:.3}C; needs {:.3}-{:.3}C",
+            celsius(*temperature),
+            celsius(*minimum),
+            celsius(*maximum)
+        ),
+        _ => error.to_string(),
+    }
+}
+
+fn drink_blocker(error: &DrinkStoreToTargetError) -> String {
+    match error {
+        DrinkStoreToTargetError::Drink(DrinkError::SimulationBoundary(_)) => {
+            "press B to settle".to_owned()
+        }
+        DrinkStoreToTargetError::Drink(DrinkError::PlayerBusy { .. }) => {
+            "finish current work".to_owned()
+        }
+        _ => error.to_string(),
+    }
+}
+
+fn freshness(scene: &Scene, stack: &MaterialStackProjection) -> String {
+    match assess_food_stack_freshness(&scene.registries, &scene.state, stack) {
+        Ok(FoodFreshness::Fresh { remaining, .. }) => {
+            let minutes = remaining.value().saturating_mul(36).div_ceil(600);
+            if minutes >= 60 {
+                format!("fresh {}h {}m", minutes / 60, minutes % 60)
+            } else {
+                format!("fresh {minutes}m")
+            }
+        }
+        Ok(FoodFreshness::Spoiled { .. }) => "spoiled".to_owned(),
+        Err(_) => "freshness unavailable".to_owned(),
+    }
+}
+
+fn food_row(scene: &Scene, stack: &MaterialStackProjection, location: &str) -> Option<CraftRow> {
+    let reg = &scene.registries;
+    let state = &scene.state;
+    let food = reg.survival().get_food(stack.commodity())?;
+    let name = reg
+        .materials()
+        .commodity_name(stack.commodity())
+        .unwrap_or("food");
+    let status = validate_eat_stack_to_full(reg, state, stack);
+    let hint = match &status {
+        Ok(Some(plan)) => format!("eat {}g", grams(plan.outcome().total_mass())),
+        Ok(None) => "satisfied".to_owned(),
+        Err(error) => meal_blocker(error),
+    };
+    let fresh = freshness(scene, stack);
+    Some(CraftRow {
+        label: format!(
+            "{location} {name} {}g | {hint} | {fresh} {:?}",
+            grams(stack.mass()),
+            food.category()
+        ),
+        icon: Icon::Material(stack.commodity()),
+        action: status
+            .ok()
+            .flatten()
+            .map(|_| Action::Provision(ProvisionAction::Eat(stack.clone()))),
+    })
+}
+
+fn water_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    let reg = &scene.registries;
+    let state = &scene.state;
+    let icon = Icon::Material(CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK));
+    for source in available_local_drink_sources(reg, state) {
+        let record = state
+            .fluid()
+            .get_store(source.store())
+            .expect("observed water source");
+        let contents = record.contents().expect("observed contents");
+        let kind = if state.logistics().carried_water_jar() == Some(source.store()) {
+            "Carried jar"
+        } else if record.is_water_jar() {
+            "Ground jar"
+        } else {
+            "Local water"
+        };
+        let status = validate_drink_store_to_full(reg, state, source.store());
+        let hint = match &status {
+            Ok(Some(plan)) => format!("drink {}mL", ml(plan.outcome().volume())),
+            Ok(None) => "hydration full".to_owned(),
+            Err(error) => drink_blocker(error),
+        };
+        rows.push(CraftRow {
+            label: format!(
+                "{kind} #{} {}mL | {hint} | {:.1} C",
+                source.store().value(),
+                ml(source.available_volume()),
+                celsius(source.temperature())
+            ),
+            icon,
+            action: status.ok().flatten().map(|_| {
+                Action::Provision(ProvisionAction::Drink {
+                    store: source.store(),
+                    contents,
+                })
+            }),
+        });
+    }
+}
+
+pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
+    let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    if let Some(assessment) = assess_survival(&scene.registries, &scene.state) {
+        let (food, water) = assessment.reserve_percentages(&scene.registries);
+        let diet = assessment.nutrition();
+        let icon = Icon::Material(CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD));
+        rows.push(CraftRow {
+            label: format!(
+                "Food {food}% | Water {water}% | Diet quality {}%",
+                assessment.diet_quality_ppm() / 10_000
+            ),
+            icon,
+            action: None,
+        });
+        rows.push(CraftRow {
+            label: format!(
+                "Diet: Grain {}% | Fruit {}% | Protein {}%",
+                diet.get(FoodCategory::Grain) / 10_000,
+                diet.get(FoodCategory::Fruit) / 10_000,
+                diet.get(FoodCategory::Protein) / 10_000
+            ),
+            icon,
+            action: None,
+        });
+    }
+    for (i, stack) in inventory.carried().stacks().iter().enumerate() {
+        if let Some(row) = food_row(scene, stack, &format!("P{}", i + 1)) {
+            rows.push(row);
+        }
+    }
+    for container in inventory.local_containers() {
+        for (i, stack) in container.stacks().iter().enumerate() {
+            if let Some(row) = food_row(
+                scene,
+                stack,
+                &format!("#{}:{}", container.stockpile().value(), i + 1),
+            ) {
+                rows.push(row);
+            }
+        }
+    }
+    water_rows(scene, &mut rows);
+    rows
+}

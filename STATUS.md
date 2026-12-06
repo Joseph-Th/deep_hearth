@@ -13,7 +13,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 
 | Area | Reachable capability |
 | --- | --- |
-| Survival and labor | Spring start; 90-day seasons (30-day months), 360-day year. Metabolism, hydration, diet, spoilage, timed intake/work, exertion, weather, roofs and windbreaks. |
+| Survival and labor | Spring start; 90-day seasons (30-day months), 360-day year. Metabolism, hydration, diet, spoilage, local stored meals, timed intake/work, exertion, weather, roofs and windbreaks. |
 | Materials and inventory | Conserved lots, reservations, preservation, residues. Cache (75 kg, 4x); rack (150 kg); refractory vessel (80 g); water jar (1 L). |
 | Prospecting and mining | Weathered 10%-grade copper ore needs a stone pick, survey, mining and hand dressing; reserves stay private. |
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste). Fresh food only; routed waste, flint/copper tools, kiln, molds, maintenance. |
@@ -30,7 +30,7 @@ Missing ordinary edges:
 | Implemented side | Missing ordinary edge |
 | --- | --- |
 | Settlement batch foundry | Industrial-scale foundry acquisition, support, and high-power infrastructure. |
-| First-person play + local/thermal menus | Graphical mining, powered work, residency and remote discovery. |
+| First-person play + local menus | Graphical mining, powered work, residency and remote discovery. |
 | Structural physics | Broader panels/joints, cascade demolition, and terrain support. |
 | Player equipment service/recovery | Maintenance-tool requirements and service-site transport beyond exact-local carried stock. |
 | Finite energy stores | Branching, gears, electrical distribution and conversion beyond straight timber shaft runs. |
@@ -56,7 +56,7 @@ Owners may lack ordinary acquisition.
 | Storage recovery | Timed storage dismantling, exact body recovery; empty energy-store recovery. |
 | Structures | Support/load/failure; timed posts, framing, cover and grounded timber roller; timed primary-break recovery. |
 | Block world | Excavatable soil and bedrock, mineral provinces, biome trees, rooted forage, springs, ruins; finite water. |
-| Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, preview/PNG capture, live first-person controls, local gathering/craft/assembly/inventory/storage/thermal menus and shared saves. |
+| Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, preview/PNG capture, live first-person controls, local gathering/craft/gear/storage/thermal/provisions menus and shared saves. |
 
 ## Capability-only evaluation
 

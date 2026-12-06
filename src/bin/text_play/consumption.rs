@@ -1,8 +1,8 @@
-//! Exact carried-cohort food and exact-local water commands.
+//! Exact carried/local food cohorts and exact-local water commands.
 
 use std::fmt::Write as _;
 
-use super::{Session, command::parse_index, stepping::AdmissionWatch, view};
+use super::{Session, command::parse_index, stepping::AdmissionWatch, storage, view};
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::simulation::{PlayerDirectControlInput, SecondaryControlIntent};
 
@@ -10,14 +10,15 @@ impl Session {
     pub(super) fn eat(&mut self, selection: &str) -> Result<String, String> {
         let inventory = project_player_inventory(&self.registries, &self.state)
             .map_err(|error| error.to_string())?;
-        let stacks = inventory.carried().stacks();
-        // A food name is stable across inventory reordering, whereas row
-        // numbers are not. Require an unambiguous whole displayed name when
-        // there are multiple carried cohorts; never choose one arbitrarily.
-        let index = if selection.bytes().all(|byte| byte.is_ascii_digit()) {
-            parse_index(selection, stacks.len())?
+        let stack = if selection.contains(':')
+            || selection.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            storage::stack(&inventory, selection)?
         } else {
-            let matching = stacks
+            // Names identify only carried food. Local containers use C:STACK.
+            let matching = inventory
+                .carried()
+                .stacks()
                 .iter()
                 .enumerate()
                 .filter(|(_, stack)| {
@@ -26,23 +27,22 @@ impl Session {
                         .commodity_name(stack.commodity())
                         .is_some_and(|name| name.eq_ignore_ascii_case(selection))
                 })
-                .map(|(index, _)| index + 1)
                 .collect::<Vec<_>>();
             match matching.as_slice() {
-                [index] => *index,
+                [(_, stack)] => *stack,
                 [] => {
                     return Err(format!(
-                        "no carried stack named {selection:?}; use inventory to inspect exact food names"
+                        "no carried stack named {selection:?}; use eat to inspect exact food names"
                     ));
                 }
                 _ => {
+                    let rows = matching.iter().map(|(i, _)| i + 1).collect::<Vec<_>>();
                     return Err(format!(
-                        "multiple carried stacks named {selection:?} at rows {matching:?}; use eat N to select the intended cohort"
+                        "multiple carried stacks named {selection:?} at rows {rows:?}; use eat N to select the intended cohort"
                     ));
                 }
             }
         };
-        let stack = &stacks[index - 1];
         if self
             .registries
             .survival()
@@ -55,7 +55,7 @@ impl Session {
                 .commodity_name(stack.commodity())
                 .unwrap_or("unidentified material");
             return Err(format!(
-                "carried stack {index} ({name}) is not edible; inspect inventory and select a food stack"
+                "stack {selection} ({name}) is not edible; use eat to inspect food stacks"
             ));
         }
         let mut output = String::new();

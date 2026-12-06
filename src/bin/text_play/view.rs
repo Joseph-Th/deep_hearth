@@ -40,7 +40,7 @@ use deep_hearth::world::{
     available_visible_generated_water, available_visible_water_landmarks,
 };
 use deep_hearth::{AppState, Registries};
-pub use provisions::{drink_options, gather_options};
+pub use provisions::{drink_options, food_options, gather_options};
 use provisions::{drink_sources_report, natural_spring_report};
 
 fn name<'a>(registries: &'a Registries, commodity: deep_hearth::material::CommodityKey) -> &'a str {

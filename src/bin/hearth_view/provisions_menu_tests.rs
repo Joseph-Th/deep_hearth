@@ -1,0 +1,192 @@
+//! Food and water progression through the live graphical menus.
+
+use super::*;
+use deep_hearth::content::{
+    FORM_FOOD, FORM_WINTER_PROVISIONS, MATERIAL_BERRIES, MATERIAL_WILD_NUTS,
+};
+use deep_hearth::core::quantity::Mass;
+use deep_hearth::material::CommodityKey;
+use deep_hearth::matter::calculate_matter_accounting;
+use deep_hearth::persistence::SaveEnvelope;
+use deep_hearth::survival::{FoodCategory, assess_survival};
+
+fn snapshot(scene: &Scene) -> Vec<u8> {
+    serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+}
+
+fn select_storage(live: &mut Live, scene: &mut Scene, predicate: impl Fn(&str) -> bool) {
+    live.close_menu();
+    live.key(scene, KeyCode::KeyT);
+    live.key(scene, KeyCode::KeyB);
+    let labels = menu_labels(live, scene);
+    let index = labels
+        .iter()
+        .position(|row| predicate(row))
+        .unwrap_or_else(|| panic!("missing storage choice: {labels:?}"));
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    live.key(scene, KeyCode::Enter);
+    assert!(live.menu_open(), "{}", live.notice);
+}
+
+fn work(live: &mut Live, scene: &mut Scene, key: KeyCode, name: &str) {
+    choose(live, scene, key, name);
+    assert!(
+        scene.state.player_work().active().is_some(),
+        "{name}: no active work"
+    );
+    for _ in 0..60_000 {
+        if scene.state.player_work().active().is_none() {
+            return;
+        }
+        step(scene, 0, 0);
+    }
+    panic!(
+        "{name}: work did not finish: {:?}",
+        scene.state.player_work().active()
+    );
+}
+
+fn mass_at(scene: &Scene, id: deep_hearth::inventory::StockpileId, key: CommodityKey) -> Mass {
+    scene
+        .state
+        .inventory()
+        .get_stockpile(id)
+        .unwrap()
+        .get_mass(key)
+}
+
+#[test]
+fn graphical_provisions_gathers_preserves_stores_eats_and_drinks() {
+    let mut scene = opening_scene("provisions");
+    let mut live = Live::default();
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    walk_cell(&mut scene, 1_000_000, 0);
+    work(&mut live, &mut scene, KeyCode::KeyH, "berries");
+    walk_cell(&mut scene, 1_000_000, 0);
+    for _ in 0..2 {
+        work(&mut live, &mut scene, KeyCode::KeyH, "wild nuts");
+    }
+    work(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "sort wild nuts for winter",
+    );
+    walk_cell(&mut scene, 0, 1_000_000);
+    for _ in 0..2 {
+        work(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+        work(&mut live, &mut scene, KeyCode::KeyF, "shape timber boards");
+    }
+    work(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "assemble rough timber field box body",
+    );
+    walk_cell(&mut scene, -1_000_000, 0);
+    // The spring and the built food store share a real accessible voxel.
+    select_storage(&mut live, &mut scene, |row| {
+        row.starts_with("Place rough timber field box") && row.ends_with("ready")
+    });
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let pack = inventory.carried().stockpile();
+    let cache = inventory.local_containers()[0].stockpile();
+    let berry = CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD);
+    let nut = CommodityKey::new(MATERIAL_WILD_NUTS, FORM_WINTER_PROVISIONS);
+    assert_eq!(mass_at(&scene, pack, nut), Mass::from_milligrams(450_000));
+    select_storage(&mut live, &mut scene, |row| {
+        row.starts_with("Store") && row.contains("sorted shell-on wild nuts")
+    });
+    assert_eq!(mass_at(&scene, pack, nut), Mass::ZERO);
+    assert_eq!(mass_at(&scene, cache, nut), Mass::from_milligrams(450_000));
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyB);
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyL);
+    assert_eq!(live.menu(), Some(Menu::Provisions));
+    let labels = menu_labels(&live, &scene);
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.starts_with("Diet:") && row.contains("Protein")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.starts_with('P') && row.contains("berries") && row.contains("fresh")),
+        "{labels:?}"
+    );
+    let tag = format!("#{}:", cache.value());
+    assert!(
+        labels.iter().any(|row| row.starts_with(&tag)
+            && row.contains("sorted shell-on wild nuts")
+            && row.contains("eat")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.starts_with("Local water") && row.contains("drink")),
+        "{labels:?}"
+    );
+    assert_eq!(snapshot(&scene), before);
+    live.close_menu();
+    let berries_before = mass_at(&scene, pack, berry);
+    let fruit_before = assess_survival(&scene.registries, &scene.state)
+        .unwrap()
+        .nutrition()
+        .get(FoodCategory::Fruit);
+    let stale_food = crafting::rows(&scene, Menu::Provisions)
+        .into_iter()
+        .find(|row| row.label.starts_with('P') && row.label.contains("berries"))
+        .unwrap();
+    work(&mut live, &mut scene, KeyCode::KeyL, "berries");
+    assert!(mass_at(&scene, pack, berry) < berries_before);
+    assert!(
+        assess_survival(&scene.registries, &scene.state)
+            .unwrap()
+            .nutrition()
+            .get(FoodCategory::Fruit)
+            > fruit_before
+    );
+    let after = snapshot(&scene);
+    assert!(stale_food.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), after);
+    let nuts_before = mass_at(&scene, cache, nut);
+    work(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyL,
+        "sorted shell-on wild nuts",
+    );
+    assert!(mass_at(&scene, cache, nut) < nuts_before);
+    assert_eq!(mass_at(&scene, pack, nut), Mass::ZERO);
+    let source =
+        deep_hearth::survival::available_local_drink_sources(&scene.registries, &scene.state)
+            .next()
+            .unwrap();
+    let water_before = source.available_volume();
+    let stale_drink = crafting::rows(&scene, Menu::Provisions)
+        .into_iter()
+        .find(|row| row.label.starts_with("Local water"))
+        .unwrap();
+    work(&mut live, &mut scene, KeyCode::KeyL, "Local water");
+    let water_after = scene
+        .state
+        .fluid()
+        .get_store(source.store())
+        .unwrap()
+        .stored_volume();
+    assert!(water_after < water_before);
+    let after = snapshot(&scene);
+    assert!(stale_drink.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), after);
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}

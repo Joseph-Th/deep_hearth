@@ -12,7 +12,51 @@ use deep_hearth::world::assess_player_local_natural_spring;
 use deep_hearth::{AppState, Registries};
 
 use super::{celsius, freshness_label, grams, milliliters, name, runway_label};
-use crate::text_play::{activity, errors, fire, gathering::DefaultGatheringBatch};
+use crate::text_play::{activity, errors, fire, gathering::DefaultGatheringBatch, storage};
+
+/// Carried and exact-local food cohorts, retaining the inventory's original indices.
+pub fn food_options(registries: &Registries, state: &AppState) -> Result<String, String> {
+    let inventory = deep_hearth::logistics::project_player_inventory(registries, state)
+        .map_err(|e| e.to_string())?;
+    let mut output =
+        String::from("Food (eat STACK | C:STACK | exact carried NAME; inventory indices):\n");
+    if let Some(assessment) = deep_hearth::survival::assess_survival(registries, state) {
+        use deep_hearth::survival::FoodCategory::{Fruit, Grain, Protein};
+        let nutrition = assessment.nutrition();
+        let (food, water) = assessment.reserve_percentages(registries);
+        let _ = writeln!(
+            output,
+            "  Reserves: food {food}%, water {water}% | diet grain {}%, fruit {}%, protein {}%",
+            nutrition.get(Grain) / 10_000,
+            nutrition.get(Fruit) / 10_000,
+            nutrition.get(Protein) / 10_000
+        );
+    }
+    let mut count = 0;
+    for (index, stack) in storage::stacks(&inventory) {
+        let Some(food) = registries.survival().get_food(stack.commodity()) else {
+            continue;
+        };
+        count += 1;
+        let freshness =
+            deep_hearth::survival::assess_food_stack_freshness(registries, state, stack)
+                .map(freshness_label)
+                .unwrap_or_else(|_| "freshness unavailable".to_owned());
+        let _ = writeln!(
+            output,
+            "  {}. {} | {} g | {:?} | {} C | {freshness}",
+            index,
+            name(registries, stack.commodity()),
+            grams(stack.mass()),
+            food.category(),
+            celsius(stack.temperature())
+        );
+    }
+    if count == 0 {
+        output.push_str("  No carried or local stored food. Gather edible materials first.\n");
+    }
+    Ok(output)
+}
 
 /// Numbered exact-local drinking choices, never remote or unsafe water.
 /// Choosing one still revalidates the actual finite source on the input tick.

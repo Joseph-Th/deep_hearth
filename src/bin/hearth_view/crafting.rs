@@ -30,6 +30,9 @@ use storage_menu::StorageAction;
 #[path = "thermal_menu.rs"]
 mod thermal_menu;
 use thermal_menu::ThermalAction;
+#[path = "provisions_menu.rs"]
+mod provisions_menu;
+use provisions_menu::ProvisionAction;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
@@ -40,6 +43,7 @@ pub enum Menu {
     Storage,
     Garden,
     Thermal,
+    Provisions,
 }
 
 impl Menu {
@@ -52,6 +56,7 @@ impl Menu {
             Self::Storage => "LOCAL STORAGE",
             Self::Garden => "LOCAL GARDEN",
             Self::Thermal => "THERMAL WORKSHOP",
+            Self::Provisions => "FOOD AND WATER",
         }
     }
 }
@@ -67,6 +72,7 @@ enum Action {
     Storage(StorageAction),
     Shrub(PlayerShrubOption),
     Thermal(ThermalAction),
+    Provision(ProvisionAction),
 }
 
 pub struct CraftRow {
@@ -261,6 +267,7 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
         Menu::Storage => storage_menu::rows(scene),
         Menu::Garden => garden_menu::rows(scene),
         Menu::Thermal => thermal_menu::rows(scene),
+        Menu::Provisions => provisions_menu::rows(scene),
         Menu::Inventory => Vec::new(),
     }
 }
@@ -270,7 +277,7 @@ impl CraftRow {
         match &self.action {
             Some(Action::Storage(action)) => action.needs_boundary(),
             Some(Action::Thermal(action)) => action.needs_boundary(),
-            Some(Action::Manual { .. } | Action::Gather(..)) => true,
+            Some(Action::Manual { .. } | Action::Gather(..) | Action::Provision(_)) => true,
             _ => false,
         }
     }
@@ -319,6 +326,7 @@ impl CraftRow {
             }
             Action::Storage(action) => return action.execute(scene),
             Action::Thermal(action) => return action.execute(scene),
+            Action::Provision(action) => return action.execute(scene),
             Action::Shrub(option) => {
                 validate_player_shrub_option(reg, state, *option)
                     .map_err(|e| e.to_string())?

@@ -410,6 +410,12 @@ pub(super) fn validate_admitted_meal(
 }
 
 impl ValidatedEat {
+    /// Read the exact admitted portion and schedule without consuming it.
+    #[must_use]
+    pub const fn outcome(&self) -> &EatOutcome {
+        &self.outcome
+    }
+
     pub fn commit(self, state: &mut AppState) -> Result<EatOutcome, EatCommitError> {
         self.attention
             .precheck(state)

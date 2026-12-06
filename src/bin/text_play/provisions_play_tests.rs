@@ -1,0 +1,129 @@
+//! Ordinary food selection and local stored meal proof through text play.
+
+use super::*;
+use deep_hearth::content::{
+    FORM_FOOD, FORM_WINTER_PROVISIONS, MATERIAL_BERRIES, MATERIAL_WILD_NUTS,
+};
+use deep_hearth::core::quantity::Mass;
+use deep_hearth::logistics::project_player_inventory;
+use deep_hearth::material::CommodityKey;
+use deep_hearth::matter::calculate_matter_accounting;
+
+fn play(session: &mut Session, command: &str) -> String {
+    session
+        .command(command)
+        .unwrap_or_else(|e| panic!("{command}: {e}"))
+        .0
+}
+
+#[test]
+fn food_catalog_and_local_stored_meals_use_exact_physical_cohorts() {
+    let mut session = Session::new(24318).unwrap();
+    let initial = snapshot(&session);
+    assert!(play(&mut session, "eat").contains("No carried or local stored food"));
+    assert_eq!(snapshot(&session), initial);
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    for command in [
+        "e 20",
+        "wait 10",
+        "gather 1 500",
+        "wait finish",
+        "e 20",
+        "wait 10",
+        "gather 1 500",
+        "wait finish",
+        "craft 109 from 2",
+        "wait finish",
+        "ground",
+    ] {
+        play(&mut session, command);
+    }
+    let nut = CommodityKey::new(MATERIAL_WILD_NUTS, FORM_WINTER_PROVISIONS);
+    let berry = CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD);
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    let pack = inv.carried().stockpile();
+    let ground = inv.local_containers()[0].stockpile();
+    let index = inv
+        .carried()
+        .stacks()
+        .iter()
+        .position(|s| s.commodity() == nut)
+        .unwrap()
+        + 1;
+    play(&mut session, &format!("stash 1 {index}"));
+    let before = snapshot(&session);
+    let catalog = play(&mut session, "eat");
+    assert!(
+        catalog.contains("1:1. sorted shell-on wild nuts | 450 g"),
+        "{catalog}"
+    );
+    assert!(catalog.contains("1. berries | 500 g"), "{catalog}");
+    assert!(catalog.contains("fresh; estimated spoilage"), "{catalog}");
+    assert!(catalog.contains("diet grain"), "{catalog}");
+    assert!(!catalog.contains("rejected nut fragments"), "{catalog}");
+    for invalid in [
+        "eat 0:1",
+        "eat 1:0",
+        "eat 2:1",
+        "eat 1:2",
+        "eat sorted shell-on wild nuts",
+    ] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+    }
+    assert_eq!(snapshot(&session), before);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let report = play(&mut session, "eat 1:1");
+    assert!(report.contains("Eating started:"), "{report}");
+    assert_eq!(report, play(&mut replay, "eat 1:1"));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(nut)
+            < Mass::from_milligrams(450_000)
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(nut),
+        Mass::ZERO
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(berry),
+        Mass::from_milligrams(500_000)
+    );
+    assert_eq!(
+        play(&mut session, "wait finish"),
+        play(&mut replay, "wait finish")
+    );
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    play(&mut session, "trek w 1 steady");
+    let away = snapshot(&session);
+    assert!(!play(&mut session, "eat").contains("sorted shell-on wild nuts"));
+    assert!(session.command("eat 1:1").is_err());
+    assert_eq!(snapshot(&session), away);
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}

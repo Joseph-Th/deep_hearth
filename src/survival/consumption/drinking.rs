@@ -269,6 +269,12 @@ pub(super) fn validate_drink_with_mode(
 }
 
 impl ValidatedDrink {
+    /// Read the exact admitted portion and schedule without consuming it.
+    #[must_use]
+    pub const fn outcome(&self) -> DrinkOutcome {
+        self.outcome
+    }
+
     pub fn commit(self, state: &mut AppState) -> Result<DrinkOutcome, DrinkCommitError> {
         self.attention
             .precheck(state)

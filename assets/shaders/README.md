@@ -55,16 +55,16 @@ and Ctrl climbs. Left mouse breaks; right mouse uses the active selection in con
 Number keys 1–9 select slots, Q drops the active selection, and R requests respawn.
 E opens inventory (Enter binds carried matter/equipment or takes nearby equipment),
 F opens one-batch manual crafting, G opens equipment assembly, H opens exact-local
-resource gathering, J opens the local garden, K opens the thermal workshop, and T opens local storage. The garden shows
+resource gathering, J opens the local garden, K opens the thermal workshop, L opens provisions, and T opens local storage. The garden shows
 adjacent or underfoot living shrubs and their current growth blockers; select an allowed
 move after harvesting the shrub. Storage shows container capacities and reservations,
 placement, open ground designation (10 kg), ceramic temperature and conditional cooldown estimates,
 maximum-fit transfers between the pack and containers, and separate timed dismantling
 actions. Water-jar rows create, lift, place, recover, fill/decant and drink from a selected local jar; pours use the maximum fitting exact volume, with canonical temperature checks. Placement and transfers leave the menu open. Use arrows to select and Enter to act. B explicitly advances neutral
 control steps to the next work boundary if admission requires it; choose the row again
-there. The thermal menu builds heat stores (including campfires), charges them with carried fuel, and lists exact-local firing, cooling, melting and casting batches, with ground output preferred for firing. E-number labels identify local equipment, H-number labels energy stores, P-number labels carried stacks; GROUND# and # identify stationary destinations by stockpile ID. Use T to designate ground or place a vessel, and G to assemble stations. Thermal work runs unattended: close the menu and resume play for scheduled jobs to advance. Escape closes a menu or releases the mouse to pause; click to resume, or press
+there. The provisions menu shows dietary reserves, exact carried and local stored food cohorts, freshness estimates, and admissible meal/drink portions. Select a specific food stack or local spring/jar to start timed intake without moving food from storage; B settles the work boundary if needed. A stale choice is rejected, and the menu closes to allow consumption to finish. The thermal menu builds heat stores (including campfires), charges them with carried fuel, and lists exact-local firing, cooling, melting and casting batches, with ground output preferred for firing. E-number labels identify local equipment, H-number labels energy stores, P-number labels carried stacks; GROUND# and # identify stationary destinations by stockpile ID. Use T to designate ground or place a vessel, and G to assemble stations. Thermal work runs unattended: close the menu and resume play for scheduled jobs to advance. Escape closes a menu or releases the mouse to pause; click to resume, or press
 Escape again outside menus to exit. Menus pause ordinary stepping. `--menu inventory`,
-`recipes`, `assembly`, `gather`, `garden`, `thermal` or `storage` opens the corresponding panel at live startup, also
+`recipes`, `assembly`, `gather`, `garden`, `thermal`, `provisions` or `storage` opens the corresponding panel at live startup, also
 for headless captures. Health, food, hydration, carrying load and slots show live projections.
 The survival panel also displays thermal comfort with a fourth reserve bar and distinct
 status pictograms. A separate environmental panel shows the authoritative date, daylight

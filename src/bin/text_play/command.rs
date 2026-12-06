@@ -162,6 +162,7 @@ impl Session {
             "transplant" if args.len() == 2 => {
                 woodland::transplant(&self.registries, &mut self.state, args[0], args[1])?
             }
+            "eat" if args.is_empty() => view::food_options(&self.registries, &self.state)?,
             "eat" if !args.is_empty() => self.eat(&args.join(" "))?,
             "drink" if args.is_empty() => view::drink_options(&self.registries, &self.state),
             "drink" if args.len() == 1 => self.drink(args[0])?,
