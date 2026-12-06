@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use super::command::parse_index;
+use super::quantity::parse_decimal_grams;
 use super::view;
 use deep_hearth::core::quantity::Mass;
 use deep_hearth::inventory::{
@@ -221,7 +222,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
         output.push_str("  None currently placeable. Use 'storage all' to inspect blockers.\n");
     }
     output.push_str(
-        "Local containers (stash CONTAINER STACK [grams] / withdraw CONTAINER STACK [grams]):\n",
+        "Local containers (stash CONTAINER STACK|NAME [grams] / withdraw CONTAINER STACK|NAME [grams]):\n",
     );
     if projection.local_containers().is_empty() {
         output.push_str("  (none)\n");
@@ -272,13 +273,89 @@ pub fn place(registries: &Registries, state: &mut AppState, number: u32) -> Resu
     ))
 }
 
+/// Resolve the displayed name only within the chosen source inventory. An
+/// ambiguous name never combines lots or guesses which physical cohort to move.
+pub(super) fn named_stack_matches<'a>(
+    registries: &Registries,
+    stacks: &'a [MaterialStackProjection],
+    name: &str,
+) -> Vec<(usize, &'a MaterialStackProjection)> {
+    stacks
+        .iter()
+        .enumerate()
+        .filter(|(_, stack)| {
+            registries
+                .materials()
+                .commodity_name(stack.commodity())
+                .is_some_and(|candidate| candidate.eq_ignore_ascii_case(name))
+        })
+        .collect()
+}
+
+fn unique_transfer_stack<'a>(
+    matches: &[(usize, &'a MaterialStackProjection)],
+    name: &str,
+) -> Result<&'a MaterialStackProjection, String> {
+    match matches {
+        [(_, stack)] => Ok(*stack),
+        [] => Err(format!(
+            "no stack named {name:?} in the source inventory; inspect inventory"
+        )),
+        _ => {
+            let rows = matches
+                .iter()
+                .map(|(index, _)| index + 1)
+                .collect::<Vec<_>>();
+            Err(format!(
+                "multiple stacks named {name:?} at source rows {rows:?}; use a numbered stack to select the intended cohort"
+            ))
+        }
+    }
+}
+
+/// A full commodity name takes precedence over interpreting its final word
+/// as a quantity. Otherwise a known name prefix accepts an exact gram amount.
+fn resolve_transfer_stack<'a>(
+    registries: &Registries,
+    stacks: &'a [MaterialStackProjection],
+    args: &[&str],
+) -> Result<(&'a MaterialStackProjection, Option<Mass>), String> {
+    let Some((&first, rest)) = args.split_first() else {
+        return Err("select a stack number or exact displayed material name".to_owned());
+    };
+    if first.parse::<usize>().is_ok() || first.bytes().all(|byte| byte.is_ascii_digit()) {
+        let stack = &stacks[parse_index(first, stacks.len())? - 1];
+        let mass = match rest {
+            [] => None,
+            [grams] => Some(parse_decimal_grams(grams, "transfer mass")?),
+            _ => return Err("use STACK [grams] or NAME [grams]".to_owned()),
+        };
+        return Ok((stack, mass));
+    }
+    let name = args.join(" ");
+    let matches = named_stack_matches(registries, stacks, &name);
+    if matches.is_empty()
+        && let Some((&grams, words)) = args.split_last()
+        && !words.is_empty()
+    {
+        let prefix = words.join(" ");
+        let partial = named_stack_matches(registries, stacks, &prefix);
+        if !partial.is_empty() {
+            return Ok((
+                unique_transfer_stack(&partial, &prefix)?,
+                Some(parse_decimal_grams(grams, "transfer mass")?),
+            ));
+        }
+    }
+    Ok((unique_transfer_stack(&matches, &name)?, None))
+}
+
 pub fn move_stack(
     registries: &Registries,
     state: &mut AppState,
     container_index: usize,
-    stack_index: usize,
+    selection: &[&str],
     take_from_container: bool,
-    requested: Option<Mass>,
 ) -> Result<String, String> {
     let projection =
         project_player_inventory(registries, state).map_err(|error| error.to_string())?;
@@ -295,13 +372,7 @@ pub fn move_stack(
     } else {
         (projection.carried().stacks(), container.stockpile())
     };
-    let stack = source
-        .get(
-            stack_index
-                .checked_sub(1)
-                .ok_or("stack indices begin at 1")?,
-        )
-        .ok_or("no material stack at that index")?;
+    let (stack, requested) = resolve_transfer_stack(registries, source, selection)?;
     let commodity = registries
         .materials()
         .commodity_name(stack.commodity())

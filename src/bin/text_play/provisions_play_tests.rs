@@ -17,6 +17,61 @@ fn play(session: &mut Session, command: &str) -> String {
 }
 
 #[test]
+fn named_storage_transfers_survive_inventory_row_changes() {
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "e 20",
+        "wait 10",
+        "gather 1 500",
+        "wait finish",
+        "e 20",
+        "wait 10",
+        "gather 1 500",
+        "wait finish",
+        "craft 109 from 2",
+        "wait finish",
+        "ground",
+    ] {
+        play(&mut session, command);
+    }
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    for invalid in [
+        "stash 1 berries 500.001",
+        "stash 1 berries 0.0001",
+        "stash 1 berries -1",
+        "stash 1 nut",
+    ] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    for (command, receipt) in [
+        ("stash 1 berries", "Stashed 500 g berries"),
+        (
+            "stash 1 sorted shell-on wild nuts",
+            "Stashed 450 g sorted shell-on wild nuts",
+        ),
+        (
+            "stash 1 rejected nut fragments",
+            "Stashed 50 g rejected nut fragments",
+        ),
+        (
+            "withdraw 1 sorted shell-on wild nuts 123.456",
+            "Withdrew 123.456 g sorted shell-on wild nuts",
+        ),
+        ("withdraw 1 berries", "Withdrew 500 g berries"),
+    ] {
+        let report = play(&mut session, command);
+        assert!(report.contains(receipt), "{report}");
+    }
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    validate_persistable_state(&session.registries, &session.state).unwrap();
+}
+
+#[test]
 fn food_catalog_and_local_stored_meals_use_exact_physical_cohorts() {
     let mut session = Session::new(24318).unwrap();
     let initial = snapshot(&session);

@@ -1788,9 +1788,7 @@ fn stone_campfire_from_wilderness() -> Session {
     session
 }
 
-#[test]
-fn campfire_catalog_lists_each_physical_fuel_cohort() {
-    let mut session = stone_campfire_from_wilderness();
+fn split_single_stack_into_thermal_cohorts(session: &mut Session) {
     // Preserve the gathered mass but model two distinct thermal cohorts in a
     // current-schema save, then admit it through the normal load boundary.
     let mut saved: serde_json::Value = serde_json::from_slice(&snapshot(&session)).unwrap();
@@ -1811,7 +1809,40 @@ fn campfire_catalog_lists_each_physical_fuel_cohort() {
         .unwrap()
         .into_state(&session.registries)
         .unwrap();
+}
 
+#[test]
+fn named_storage_transfers_preserve_distinct_thermal_cohorts() {
+    let mut session = stone_campfire_from_wilderness();
+    session.command("ground").unwrap();
+    split_single_stack_into_thermal_cohorts(&mut session);
+    let before = snapshot(&session);
+    for command in [
+        "stash 1 timber log",
+        "stash 1 timber log 0.001",
+        "stash 1 stone",
+    ] {
+        assert!(session.command(command).is_err(), "{command}");
+        assert_eq!(snapshot(&session), before);
+    }
+    session.command("stash 1 1").unwrap();
+    session.command("stash 1 timber log").unwrap();
+    let stored = snapshot(&session);
+    let error = session.command("withdraw 1 timber log").unwrap_err();
+    assert!(error.contains("multiple stacks"), "{error}");
+    assert_eq!(snapshot(&session), stored);
+    session.command("withdraw 1 1").unwrap();
+    session.command("withdraw 1 timber log").unwrap();
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(inventory.carried().stacks().len(), 2);
+    assert!(inventory.local_containers()[0].stacks().is_empty());
+    validate_persistable_state(&session.registries, &session.state).unwrap();
+}
+
+#[test]
+fn campfire_catalog_lists_each_physical_fuel_cohort() {
+    let mut session = stone_campfire_from_wilderness();
+    split_single_stack_into_thermal_cohorts(&mut session);
     let before = snapshot(&session);
     let (catalog, _) = session.command("fire").unwrap();
     assert!(catalog.contains("feed-fire 1 1 ("), "{catalog}");
@@ -2984,7 +3015,7 @@ fn rough_field_box_placement_and_local_quick_moves_are_production_backed() {
 
     assert!(session.command("stash 1 1 400.001").is_err());
     assert_eq!(snapshot(&session), before_rejections);
-    let (partial, _) = session.command("stash 1 1 125.375").unwrap();
+    let (partial, _) = session.command("stash 1 WOOD CHIPS 125.375").unwrap();
     assert!(
         partial.contains("Stashed 125.375 g wood chips"),
         "{partial}"
@@ -2992,7 +3023,7 @@ fn rough_field_box_placement_and_local_quick_moves_are_production_backed() {
     let before_partial_rejection = snapshot(&session);
     assert!(session.command("withdraw 1 1 125.376").is_err());
     assert_eq!(snapshot(&session), before_partial_rejection);
-    let (partial, _) = session.command("withdraw 1 1 125.375").unwrap();
+    let (partial, _) = session.command("withdraw 1 wood chips 125.375").unwrap();
     assert!(
         partial.contains("Withdrew 125.375 g wood chips"),
         "{partial}"
@@ -3024,7 +3055,7 @@ fn rough_field_box_placement_and_local_quick_moves_are_production_backed() {
         seed: None,
     };
     assert_eq!(snapshot(&restored), saved);
-    let (withdrawn, _) = session.command("withdraw 1 1").unwrap();
+    let (withdrawn, _) = session.command("withdraw 1 wood chips").unwrap();
     let (replayed, _) = restored.command("withdraw 1 1").unwrap();
     assert_eq!(withdrawn, replayed);
     assert_eq!(snapshot(&session), snapshot(&restored));

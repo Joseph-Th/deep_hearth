@@ -276,18 +276,14 @@ impl Session {
                 let report = storage::place(&self.registries, &mut self.state, id)?;
                 report + &storage::catalog(&self.registries, &self.state, false)?
             }
-            "stash" | "withdraw" if (2..=3).contains(&args.len()) => {
+            "stash" | "withdraw" if args.len() >= 2 => {
                 let container = parse_index(args[0], usize::MAX)?;
-                let stack = parse_index(args[1], usize::MAX)?;
                 let report = storage::move_stack(
                     &self.registries,
                     &mut self.state,
                     container,
-                    stack,
+                    &args[1..],
                     verb == "withdraw",
-                    args.get(2)
-                        .map(|value| super::quantity::parse_decimal_grams(value, "transfer mass"))
-                        .transpose()?,
                 )?;
                 report + &view::inventory(&self.registries, &self.state)?
             }

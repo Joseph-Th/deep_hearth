@@ -16,18 +16,11 @@ impl Session {
             storage::stack(&inventory, selection)?
         } else {
             // Names identify only carried food. Local containers use C:STACK.
-            let matching = inventory
-                .carried()
-                .stacks()
-                .iter()
-                .enumerate()
-                .filter(|(_, stack)| {
-                    self.registries
-                        .materials()
-                        .commodity_name(stack.commodity())
-                        .is_some_and(|name| name.eq_ignore_ascii_case(selection))
-                })
-                .collect::<Vec<_>>();
+            let matching = storage::named_stack_matches(
+                &self.registries,
+                inventory.carried().stacks(),
+                selection,
+            );
             match matching.as_slice() {
                 [(_, stack)] => *stack,
                 [] => {
