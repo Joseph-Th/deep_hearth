@@ -8,8 +8,9 @@ use std::fmt::Write as _;
 
 use super::view;
 use deep_hearth::equipment::{
-    EquipmentDefinitionId, PlayerEquipmentAssemblyAvailability, player_equipment_assembly_options,
-    validate_assemble_equipment, validate_player_disassemble_equipment,
+    EquipmentAssemblyError, EquipmentDefinitionId, PlayerEquipmentAssemblyAvailability,
+    player_equipment_assembly_options, validate_assemble_equipment,
+    validate_player_disassemble_equipment,
 };
 use deep_hearth::logistics::{
     PlayerActiveSelection, project_player_inventory, validate_pickup_equipment,
@@ -172,6 +173,29 @@ pub fn catalog(
     Ok(output)
 }
 
+fn assembly_blocker(registries: &Registries, error: EquipmentAssemblyError) -> String {
+    match error {
+        EquipmentAssemblyError::InsufficientMaterial {
+            commodity,
+            available,
+            required,
+            ..
+        } => view::missing_construction_material(registries, commodity, available, required),
+        EquipmentAssemblyError::AssemblyMaterialTooHot {
+            commodity,
+            temperature,
+            maximum,
+        } => view::unsafe_handling_material(
+            registries,
+            commodity,
+            temperature,
+            maximum,
+            "hand assembly",
+        ),
+        other => other.to_string(),
+    }
+}
+
 pub fn assemble(
     registries: &Registries,
     state: &mut AppState,
@@ -184,7 +208,7 @@ pub fn assemble(
         .ok_or("equipment definition is not in the assembly catalog")?;
     let name = tool_name(registries, definition);
     let id = validate_assemble_equipment(registries, state, definition, carried(state)?)
-        .map_err(|error| error.to_string())?
+        .map_err(|error| assembly_blocker(registries, error))?
         .commit(state)
         .map_err(|error| error.to_string())?;
     Ok(format!(

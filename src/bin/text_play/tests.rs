@@ -2676,6 +2676,11 @@ fn progression_catalog_search_exposes_missing_inputs_without_mutation() {
     assert!(gear.contains("23. hafted stone woodworking adze"));
     assert!(gear.contains("Requires 200 g wood handle"));
     assert!(!gear.contains("knapped stone pick"));
+    let error = session.command("assemble 23").unwrap_err();
+    assert!(
+        error.contains("need 200 g wood handle (0 g carried)"),
+        "{error}"
+    );
     let (recipes, _) = session.command("recipes find WOOD HANDLE").unwrap();
     assert!(recipes.contains("8. shape wood handle"));
     assert!(recipes.contains("1000 g timber log | 0 batches available"));

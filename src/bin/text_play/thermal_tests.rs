@@ -181,7 +181,12 @@ fn primitive_foundry_from_gathered_clay_wood_stone_and_mined_copper() {
     primitive_command(&mut session, &firing);
     finish_primitive_work(&mut session);
     let hot = snapshot(&session);
-    assert!(session.command("assemble 63").is_err());
+    let error = session.command("assemble 63").unwrap_err();
+    assert!(
+        error.contains("fired ceramic provisions crock body is too hot for hand assembly"),
+        "{error}"
+    );
+    assert!(error.contains("826.85 C"), "{error}");
     assert_eq!(snapshot(&session), hot);
     let cooling = format!("heat 104 {} 1 2", stack_index(&session, fired));
     primitive_command(&mut session, &cooling);
