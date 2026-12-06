@@ -9,8 +9,7 @@ use crate::content::{
 use crate::core::quantity::{Area, Force, Length, Mass, Temperature};
 use crate::core::state::{AppState, validate_loaded_state};
 use crate::inventory::{
-    MaterialStackProjectionError, add_solid_stockpile_for_test, deposit_lot_for_test,
-    project_material_stacks,
+    add_solid_stockpile_for_test, deposit_lot_for_test, project_material_stacks,
 };
 use crate::labor::PlayerWork;
 use crate::logistics::relocate_player_for_test;
@@ -1078,7 +1077,7 @@ fn atomic_grounded_construction_rejects_stale_stack_without_orphaning_planned_me
 }
 
 #[test]
-fn atomic_grounded_construction_rejects_noncarried_stack_before_allocating_member() {
+fn atomic_grounded_construction_rejects_unlocated_supply_before_allocating_member() {
     let registries = build_registries();
     let mut state = AppState::new();
     let remote = add_solid_stockpile_for_test(&mut state, MEMBER_MASS)
@@ -1111,9 +1110,134 @@ fn atomic_grounded_construction_rejects_noncarried_stack_before_allocating_membe
             local_member_plan(),
             &stack,
         ),
-        Err(PlayerGroundedStructuralConstructionError::Stack(
-            MaterialStackProjectionError::SourceMismatch { .. }
+        Err(PlayerGroundedStructuralConstructionError::Construction(
+            PlayerStructuralConstructionError::SourceAccess(_)
         ))
     ));
     assert_eq!(state, before);
+}
+
+#[test]
+fn atomic_grounded_construction_uses_exact_local_unmounted_supply_and_rejects_stale_or_remote_supply()
+ {
+    use crate::logistics::{
+        validate_allocate_player_ground_stockpile, validate_quick_move_player_stack,
+    };
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let carried = validate_admit_player(&registries, &state, ORIGIN)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        carried,
+        CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
+        MEMBER_MASS,
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let local = validate_allocate_player_ground_stockpile(&registries, &state, MEMBER_MASS)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let carried_stack = project_material_stacks(&registries, &state, carried)
+        .unwrap()
+        .remove(0);
+    let _ = validate_quick_move_player_stack(&registries, &state, &carried_stack, local)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let stack = project_material_stacks(&registries, &state, local)
+        .unwrap()
+        .remove(0);
+    let validate = |state: &AppState| {
+        validate_start_player_grounded_structural_construction_from_stack(
+            &registries,
+            state,
+            STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
+            local_member_plan(),
+            &stack,
+        )
+    };
+    let original = state.clone();
+    let pending = validate(&state).unwrap();
+    relocate_player_for_test(&mut state, VoxelCoord::new(0, 0, 1));
+    let moved = state.clone();
+    assert!(matches!(
+        validate(&state),
+        Err(PlayerGroundedStructuralConstructionError::Construction(
+            PlayerStructuralConstructionError::SourceAccess(_)
+        ))
+    ));
+    assert!(pending.commit(&mut state).is_err());
+    assert_eq!(state, moved);
+    state = original.clone();
+    let _ = advance_tick(&registries, &mut state).unwrap();
+    let stale = state.clone();
+    assert!(matches!(
+        validate(&state),
+        Err(PlayerGroundedStructuralConstructionError::Stack(
+            crate::inventory::MaterialStackProjectionError::StaleSimulationTick { .. }
+        ))
+    ));
+    assert_eq!(state, stale);
+    state = original.clone();
+    let support = active_fixture_support(&registries, &mut state, ORIGIN, "mounted supply");
+    let _ = crate::inventory::validate_mount_stockpile(&registries, &state, local, support)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let mounted = project_material_stacks(&registries, &state, local)
+        .unwrap()
+        .remove(0);
+    let before = state.clone();
+    assert!(matches!(
+        validate_start_player_grounded_structural_construction_from_stack(
+            &registries, &state, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER, local_member_plan(), &mounted
+        ),
+        Err(PlayerGroundedStructuralConstructionError::Construction(
+            PlayerStructuralConstructionError::MountedSource { stockpile }
+        )) if stockpile == local
+    ));
+    assert_eq!(state, before);
+    state = original;
+    let conserved = calculate_matter_accounting(&state).unwrap().total();
+    let start = validate(&state).unwrap();
+    let id = start.element();
+    let work = start.commit(&mut state).unwrap();
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(local)
+            .unwrap()
+            .stored_mass(),
+        Mass::ZERO
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(carried)
+            .unwrap()
+            .stored_mass(),
+        Mass::ZERO
+    );
+    assert_eq!(
+        state.structures().get_element(id).unwrap().embodied_mass(),
+        MEMBER_MASS
+    );
+    while state.tick() < work.completes_at() {
+        let _ = advance_tick(&registries, &mut state).unwrap();
+    }
+    assert_eq!(
+        state.structures().get_element(id).unwrap().lifecycle(),
+        StructuralLifecycle::Active
+    );
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
 }

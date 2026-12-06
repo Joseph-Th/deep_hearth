@@ -1,10 +1,18 @@
-//! Exact local member recovery; owner validation still decides every action.
+//! Exact local member recovery and stocked worksite construction.
 
 use super::{Action, CraftRow};
 use crate::{icons::Icon, scene::Scene};
-use deep_hearth::content::{FORM_LOG, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER as HAND_SET};
+use deep_hearth::content::{
+    FORM_BOARD, FORM_HANDLE, FORM_LOG, MATERIAL_WOOD,
+    STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER as HAND_SET,
+};
+use deep_hearth::inventory::{MaterialStackChoice, resolve_material_stack_choice};
+use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
+use deep_hearth::simulation::{SecondaryActionOutcome, validate_start_player_timber_at};
+use deep_hearth::spatial::{CubeFace, VoxelCoord};
 use deep_hearth::structural::{
+    PlayerGroundedStructuralConstructionError, PlayerStructuralConstructionError,
     StructuralElementId, StructuralLifecycle, available_player_local_structural_members,
     validate_cancel_player_structural_plan, validate_start_player_structural_construction,
     validate_start_player_structural_dismantling,
@@ -15,6 +23,7 @@ pub(super) enum MemberAction {
     Finish(StructuralElementId),
     Dismantle(StructuralElementId),
     Cancel(StructuralElementId),
+    Build(MaterialStackChoice, VoxelCoord),
 }
 
 impl MemberAction {
@@ -47,6 +56,132 @@ impl MemberAction {
                     .commit(state)
                     .map_err(|e| e.to_string())?;
                 Ok(format!("Cancelled empty plan #{}", id.value()))
+            }
+            Self::Build(choice, position) => {
+                let stack =
+                    resolve_material_stack_choice(reg, state, choice).map_err(|e| e.to_string())?;
+                let plan = validate_start_player_timber_at(reg, state, &stack, position)
+                    .map_err(|error| placement_blocker(&error))?;
+                let _ = plan.commit(state).map_err(|e| e.to_string())?;
+                Ok(format!(
+                    "Building at ({},{},{}) from local storage",
+                    position.x(),
+                    position.y(),
+                    position.z()
+                ))
+            }
+        }
+    }
+}
+
+fn placement_blocker(outcome: &SecondaryActionOutcome) -> String {
+    match outcome {
+        SecondaryActionOutcome::StructuralPlacementRejected(error) => error.to_string(),
+        _ => format!("{outcome:?}"),
+    }
+}
+
+const SIDES: [CubeFace; 4] = [
+    CubeFace::North,
+    CubeFace::South,
+    CubeFace::East,
+    CubeFace::West,
+];
+
+/// Offer nearby ground cells, one-cell terraces and faces of reachable active
+/// supports. Every candidate still goes through the exact placement owner.
+fn local_build_candidates(
+    scene: &Scene,
+    player: VoxelCoord,
+) -> std::collections::BTreeSet<VoxelCoord> {
+    let mut candidates = std::collections::BTreeSet::new();
+    for neighbor in SIDES
+        .into_iter()
+        .filter_map(|face| face.adjacent_voxel(player))
+    {
+        candidates.insert(neighbor);
+        candidates.extend(
+            [CubeFace::Top, CubeFace::Bottom]
+                .into_iter()
+                .filter_map(|face| face.adjacent_voxel(neighbor)),
+        );
+    }
+    for member in available_player_local_structural_members(&scene.registries, &scene.state) {
+        if member.lifecycle() == StructuralLifecycle::Active {
+            let cell = member.bounds().min();
+            candidates.extend(
+                SIDES
+                    .into_iter()
+                    .chain([CubeFace::Top, CubeFace::Bottom])
+                    .filter_map(|face| face.adjacent_voxel(cell)),
+            );
+        }
+    }
+    candidates
+}
+
+fn append_build_rows(scene: &Scene, player: VoxelCoord, rows: &mut Vec<CraftRow>) {
+    let reg = &scene.registries;
+    let state = &scene.state;
+    let Ok(inventory) = project_player_inventory(reg, state) else {
+        return;
+    };
+    let candidates = local_build_candidates(scene, player);
+    for pile in inventory.local_containers() {
+        for (index, stack) in pile.stacks().iter().enumerate() {
+            let commodity = stack.commodity();
+            if commodity.material() != MATERIAL_WOOD {
+                continue;
+            }
+            let kind = match commodity.form() {
+                FORM_LOG => "framing",
+                FORM_BOARD => "panel",
+                FORM_HANDLE => "roller",
+                _ => continue,
+            };
+            let icon = Icon::Material(commodity);
+            if state
+                .inventory()
+                .get_stockpile(pile.stockpile())
+                .is_some_and(|record| record.supported_by().is_some())
+            {
+                rows.push(CraftRow {
+                    label: format!(
+                        "Supply #{0}:{1} {kind} mounted | withdraw before building",
+                        pile.stockpile().value(),
+                        index + 1
+                    ),
+                    icon,
+                    action: None,
+                });
+                continue;
+            }
+            for &position in &candidates {
+                let result = validate_start_player_timber_at(reg, state, stack, position);
+                let status = match &result {
+                    Ok(_) => "ready".to_owned(),
+                    Err(SecondaryActionOutcome::StructuralPlacementRejected(
+                        PlayerGroundedStructuralConstructionError::Construction(
+                            PlayerStructuralConstructionError::Work(error),
+                        ),
+                    )) => error.to_string(),
+                    _ => continue,
+                };
+                let label = format!(
+                    "Build {kind} E{:+} Y{:+} S{:+} from #{}:{} | {status}",
+                    position.x() - player.x(),
+                    position.y() - player.y(),
+                    position.z() - player.z(),
+                    pile.stockpile().value(),
+                    index + 1,
+                );
+                rows.push(CraftRow {
+                    label,
+                    icon,
+                    action: result
+                        .ok()
+                        .map(|_| Action::Member(MemberAction::Build(stack.choice(), position))),
+                });
             }
         }
     }
@@ -124,5 +259,6 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             validate_start_player_structural_dismantling(reg, state, id, HAND_SET),
         ));
     }
+    append_build_rows(scene, player, &mut rows);
     rows
 }

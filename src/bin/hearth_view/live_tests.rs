@@ -529,9 +529,12 @@ fn graphical_garden_relocates_a_natural_juvenile_without_matter_change() {
 #[test]
 fn graphical_structure_menu_recovers_a_member_built_from_gathered_timber() {
     use deep_hearth::content::{FORM_LOG, MATERIAL_WOOD};
+    use deep_hearth::logistics::{
+        PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, validate_allocate_player_ground_stockpile,
+        validate_quick_move_player_stack,
+    };
     use deep_hearth::material::CommodityKey;
     use deep_hearth::matter::calculate_matter_accounting;
-    use deep_hearth::simulation::validate_start_player_timber_at;
     use deep_hearth::spatial::VoxelCoord;
     let mut scene = opening_scene("structures");
     let mut live = Live::default();
@@ -547,7 +550,16 @@ fn graphical_structure_menu_recovers_a_member_built_from_gathered_timber() {
     live.key(&mut scene, KeyCode::KeyN);
     live.key(&mut scene, KeyCode::KeyB);
     live.close_menu();
+    let ground = validate_allocate_player_ground_stockpile(
+        &scene.registries,
+        &scene.state,
+        PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY,
+    )
+    .unwrap()
+    .commit(&mut scene.state)
+    .unwrap();
     let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let pack = inventory.carried().stockpile();
     let stack = inventory
         .carried()
         .stacks()
@@ -555,16 +567,38 @@ fn graphical_structure_menu_recovers_a_member_built_from_gathered_timber() {
         .find(|stack| stack.commodity() == CommodityKey::new(MATERIAL_WOOD, FORM_LOG))
         .unwrap();
     let before = calculate_matter_accounting(&scene.state).unwrap().total();
-    let plan = validate_start_player_timber_at(
-        &scene.registries,
-        &scene.state,
-        stack,
-        VoxelCoord::new(10, 2, 10),
-    )
-    .unwrap();
-    let _ = plan.commit(&mut scene.state).unwrap();
+    let _ = validate_quick_move_player_stack(&scene.registries, &scene.state, stack, ground)
+        .unwrap()
+        .commit(&mut scene.state)
+        .unwrap();
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyN,
+        "Build framing E+0 Y+0 S+1",
+    );
+    assert!(live.notice.contains("from local storage"));
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_WOOD, FORM_LOG)),
+        deep_hearth::core::quantity::Mass::ZERO
+    );
     finish_work(&mut scene);
     let id = scene.state.structures().elements().next().unwrap().id();
+    assert_eq!(
+        scene
+            .state
+            .structures()
+            .get_element(id)
+            .unwrap()
+            .bounds()
+            .min(),
+        VoxelCoord::new(10, 2, 10)
+    );
     choose(
         &mut live,
         &mut scene,

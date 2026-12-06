@@ -55,6 +55,7 @@ impl ValidatedTimberPlacement {
 /// Validate exact destination placement of a grounded or supported timber post,
 /// supported roof panel, or grounded mechanical roller. All variants require a
 /// reachable visible air cell and the ordinary material, support and work checks.
+/// The stack must come from carried or exact-local unmounted custody.
 pub fn validate_start_player_timber_at(
     registries: &crate::registry::Registries,
     state: &crate::core::state::AppState,

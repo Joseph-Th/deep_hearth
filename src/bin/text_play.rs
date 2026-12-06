@@ -39,7 +39,7 @@ fn usage() -> &'static str {
      gear [all|find NAME], assemble ID [from CONTAINER], take N, equip N, recover N [to CONTAINER],\n\
      service carried|local N [from CONTAINER], upgrade LOCAL_N DEFINITION_ID [from CONTAINER],\n\
      storage [all], ground, place-store ID, dismantle-store CONTAINER [to CONTAINER], stash CONTAINER STACK|NAME [grams], withdraw CONTAINER STACK|NAME [grams],\n\
-     plan-at [STACK X Y Z], build-at STACK X Y Z (construction materials, grounded post/roller or supported framing/panel),\n\
+     plan-at [STACK|C:STACK X Y Z], build-at STACK|C:STACK X Y Z (grounded post/roller or supported framing/panel),\n\
      structures, finish-member ID, dismantle-member ID, cancel-plan ID (reachable member work),\n\
      fire, build-fire, feed-fire FIRE STACK,\n\
      power, build-power ID [from CONTAINER], upgrade-power STORE ID [from CONTAINER], generate METHOD STORE JOULES|fill|target JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]],\n\

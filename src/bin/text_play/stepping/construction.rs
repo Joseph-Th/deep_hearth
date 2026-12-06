@@ -125,6 +125,16 @@ impl Session {
 }
 
 impl Session {
+    pub(in crate::text_play) fn construction_stack(
+        &self,
+        choice: &str,
+    ) -> Result<deep_hearth::inventory::MaterialStackProjection, String> {
+        let inventory =
+            deep_hearth::logistics::project_player_inventory(&self.registries, &self.state)
+                .map_err(|error| error.to_string())?;
+        crate::text_play::storage::stack(&inventory, choice).cloned()
+    }
+
     pub(in crate::text_play) fn construction_catalog(&self) -> Result<String, String> {
         let inventory =
             deep_hearth::logistics::project_player_inventory(&self.registries, &self.state)
@@ -134,10 +144,10 @@ impl Session {
              Shelter: use timber logs directly for a grounded post, then extend the post upward with logs.\n\
              Shape timber boards ('recipes find timber board') and place a supported panel over clear standing space beside the raised post.\n\
              Wood handles can form grounded mechanical rollers.\n\
-             Carried construction materials:\n",
+             Carried and exact-local construction materials (container:stack for local supplies):\n",
         );
         let mut found = false;
-        for (index, stack) in inventory.carried().stacks().iter().enumerate() {
+        for (choice, stack) in crate::text_play::storage::stacks(&inventory) {
             let commodity = stack.commodity();
             if commodity.material() != MATERIAL_WOOD {
                 continue;
@@ -152,7 +162,7 @@ impl Session {
             let _ = writeln!(
                 report,
                 "  {}. {purpose} | {} g",
-                index + 1,
+                choice,
                 view::grams(stack.mass())
             );
         }
@@ -165,22 +175,15 @@ impl Session {
 
     pub(in crate::text_play) fn build_at(
         &mut self,
-        index: usize,
+        choice: &str,
         position: VoxelCoord,
         preview: bool,
     ) -> Result<String, String> {
-        let inventory =
-            deep_hearth::logistics::project_player_inventory(&self.registries, &self.state)
-                .map_err(|error| error.to_string())?;
-        let stack = inventory
-            .carried()
-            .stacks()
-            .get(index - 1)
-            .ok_or("no carried stack at that index")?;
+        let stack = self.construction_stack(choice)?;
         let validated = deep_hearth::simulation::validate_start_player_timber_at(
             &self.registries,
             &self.state,
-            stack,
+            &stack,
             position,
         )
         .map_err(|outcome| match outcome {
@@ -207,7 +210,7 @@ impl Session {
                 work.completes_at().value() - work.started_at().value(),
             ));
             let cost = format!(
-                "Requires {} g from stack {index}; scheduled work {duration}.",
+                "Requires {} g from stack {choice}; scheduled work {duration}.",
                 view::grams(mass)
             );
             if roller {

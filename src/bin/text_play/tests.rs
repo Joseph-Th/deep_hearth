@@ -1061,12 +1061,21 @@ fn exact_supported_placement_builds_usable_shelter_on_level_ground() {
     for (plan, build) in [
         ("plan-at 1 9 0 11", "build-at 1 9 0 11"),
         ("plan-at 1 9 1 11", "build-at 1 9 1 11"),
-        ("plan-at 3 8 1 11", "build-at 3 8 1 11"),
+        ("plan-at 1:1 8 1 11", "build-at 1:1 8 1 11"),
     ] {
+        if plan.starts_with("plan-at 1:1") {
+            session.command("ground").unwrap();
+            session.command("stash 1 3").unwrap();
+            let catalog = session.command("plan-at").unwrap().0;
+            assert!(
+                catalog.contains("1:1. timber board | supported panels"),
+                "{catalog}"
+            );
+        }
         let before = snapshot(&session);
         let (preview, _) = session.command(plan).unwrap();
         assert!(preview.contains("Ready:"), "{preview}");
-        if plan == "plan-at 3 8 1 11" {
+        if plan.starts_with("plan-at 1:1") {
             assert!(
                 preview.contains("above the entire current standing footprint"),
                 "the supported panel must be previewed as a prospective roof: {preview}"
@@ -1074,12 +1083,27 @@ fn exact_supported_placement_builds_usable_shelter_on_level_ground() {
             assert!(preview.contains("wind from the sides"), "{preview}");
         }
         assert_eq!(snapshot(&session), before, "preview is read-only");
+        let report = if plan.starts_with("plan-at 1:1") {
+            session.command("wait 1").unwrap();
+            let mut manual = Session {
+                registries: build_registries(),
+                state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&session))
+                    .unwrap()
+                    .into_state(&session.registries)
+                    .unwrap(),
+                seed: None,
+            };
+            manual.command("wait boundary").unwrap();
+            manual.command(build).unwrap();
+            let report = session.command(&format!("begin {build}")).unwrap().0;
+            assert_eq!(snapshot(&session), snapshot(&manual));
+            report
+        } else {
+            session.command(build).unwrap().0
+        };
         assert!(
-            session
-                .command(build)
-                .unwrap()
-                .0
-                .contains("Structural construction started")
+            report.contains("Structural construction started"),
+            "{report}"
         );
         assert_eq!(
             assess_player_overhead_cover(&session.registries, &session.state),
@@ -1098,6 +1122,18 @@ fn exact_supported_placement_builds_usable_shelter_on_level_ground() {
     assert_eq!(
         assess_player_overhead_cover(&session.registries, &session.state),
         Some(PlayerOverheadCoverAssessment::Covered)
+    );
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert!(
+        inventory
+            .carried()
+            .stacks()
+            .iter()
+            .all(|stack| stack.commodity().form() != deep_hearth::content::FORM_BOARD)
+    );
+    assert_eq!(
+        inventory.local_containers()[0].stacks()[0].mass(),
+        deep_hearth::core::quantity::Mass::from_milligrams(700_000)
     );
     let before = snapshot(&session);
     let (pointed, _) = session.command("look at 8 1 11").unwrap();

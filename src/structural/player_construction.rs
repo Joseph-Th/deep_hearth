@@ -21,7 +21,9 @@ use crate::player::{PlayerActionValidationError, validate_player_action};
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
 
-use super::construction_execution::ValidatedStructuralConstruction;
+use super::construction_execution::{
+    StructuralConstructionResolution, ValidatedStructuralConstruction,
+};
 use super::{
     StructuralElementId, StructuralElementRecord, StructuralLifecycle,
     bind_structural_construction_selection, bounds_are_within_player_reach, resolve_required_mass,
@@ -297,7 +299,7 @@ pub(crate) fn validate_start_player_structural_construction_for_planned_member(
     method: StructuralConstructionMethodId,
     record: &StructuralElementRecord,
     expected_structure_revision: u64,
-    selections: &[MaterialLotSelection],
+    resolution: StructuralConstructionResolution,
 ) -> Result<ValidatedPlayerStructuralConstructionStart, PlayerStructuralConstructionError> {
     validate_start_player_structural_construction_for_planned_member_with_support(
         registries,
@@ -305,7 +307,7 @@ pub(crate) fn validate_start_player_structural_construction_for_planned_member(
         method,
         record,
         expected_structure_revision,
-        selections,
+        resolution,
         None,
     )
 }
@@ -316,7 +318,7 @@ pub(crate) fn validate_start_player_structural_construction_for_supported_planne
     method: StructuralConstructionMethodId,
     record: &StructuralElementRecord,
     expected_structure_revision: u64,
-    selections: &[MaterialLotSelection],
+    resolution: StructuralConstructionResolution,
     support: StructuralElementId,
 ) -> Result<ValidatedPlayerStructuralConstructionStart, PlayerStructuralConstructionError> {
     validate_start_player_structural_construction_for_multi_supported_planned_member(
@@ -325,7 +327,7 @@ pub(crate) fn validate_start_player_structural_construction_for_supported_planne
         method,
         record,
         expected_structure_revision,
-        selections,
+        resolution,
         &[support],
     )
 }
@@ -336,7 +338,7 @@ pub(crate) fn validate_start_player_structural_construction_for_multi_supported_
     method: StructuralConstructionMethodId,
     record: &StructuralElementRecord,
     expected_structure_revision: u64,
-    selections: &[MaterialLotSelection],
+    resolution: StructuralConstructionResolution,
     supports: &[StructuralElementId],
 ) -> Result<ValidatedPlayerStructuralConstructionStart, PlayerStructuralConstructionError> {
     validate_start_player_structural_construction_for_planned_member_with_support(
@@ -345,7 +347,7 @@ pub(crate) fn validate_start_player_structural_construction_for_multi_supported_
         method,
         record,
         expected_structure_revision,
-        selections,
+        resolution,
         Some(supports),
     )
 }
@@ -356,7 +358,7 @@ fn validate_start_player_structural_construction_for_planned_member_with_support
     method: StructuralConstructionMethodId,
     record: &StructuralElementRecord,
     expected_structure_revision: u64,
-    selections: &[MaterialLotSelection],
+    resolution: StructuralConstructionResolution,
     transient_supports: Option<&[StructuralElementId]>,
 ) -> Result<ValidatedPlayerStructuralConstructionStart, PlayerStructuralConstructionError> {
     let context = validate_player_structural_construction_context(
@@ -376,9 +378,6 @@ fn validate_start_player_structural_construction_for_planned_member_with_support
     if !state.can_spend_structure_revisions(3) {
         return Err(PlayerStructuralConstructionError::StructureRevisionExhausted);
     }
-    let resolution =
-        bind_structural_construction_selection(state, record.id(), context.carried, selections)
-            .map_err(PlayerStructuralConstructionError::Binding)?;
     let material = validate_structural_construction_for_planned_member(
         registries,
         state,

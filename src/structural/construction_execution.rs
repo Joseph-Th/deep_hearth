@@ -106,7 +106,7 @@ impl ValidatedStructuralConstruction {
     /// Prechecks a construction token against the snapshot immediately before its planned member
     /// is inserted by the same atomic player action.
     ///
-    /// This narrow path is only valid for carried material, so no structure-owned source-stockpile
+    /// This narrow path is only valid for unmounted local material, so no structure-owned source-stockpile
     /// load mutation may accompany the egress. The member record and projected revision are supplied
     /// by the already-validated player planning token rather than being read from authoritative state.
     pub(crate) fn precheck_before_planned_member(
@@ -134,7 +134,7 @@ impl ValidatedStructuralConstruction {
         self.precheck_record(record)?;
         assert!(
             self.stockpile_load.is_none(),
-            "atomic planned-member construction must consume player-carried, unsupported material"
+            "atomic planned-member construction must consume unmounted local material"
         );
         self.egress.assert_matches_state(state.inventory());
         Ok(())
@@ -230,7 +230,7 @@ impl ValidatedStructuralConstruction {
 /// Validates materialization for a member that will be inserted immediately before construction
 /// starts in the same atomic player action.
 ///
-/// The source must be the player's carried stockpile, which has no structural support load. That
+/// The source must be the player's carried or exact-local unmounted stockpile, which has no structural support load. That
 /// lets this validator bind the post-plan structural revision without cloning or temporarily
 /// mutating the world state.
 pub(crate) fn validate_structural_construction_for_planned_member(
@@ -247,23 +247,13 @@ pub(crate) fn validate_structural_construction_for_planned_member(
     let required_mass = validate_construction_batch(registries, state, record, &resolution)?;
     let selection = resolution.into_selection();
     let source = selection.source();
-    let carried = state
-        .logistics()
-        .player()
-        .map(|player| player.carried_stockpile())
-        .unwrap_or_else(|| {
-            unreachable!("validated planned-member construction requires admitted player logistics")
-        });
-    assert_eq!(
-        source, carried,
-        "planned-member atomic construction must bind player-carried material"
-    );
+    assert!(crate::logistics::validate_player_stockpile_access(state, source).is_ok());
     assert!(
         state
             .inventory()
-            .get_stockpile(carried)
+            .get_stockpile(source)
             .is_some_and(|stockpile| stockpile.supported_by().is_none()),
-        "player-carried stockpile cannot be structurally mounted"
+        "atomic construction source cannot be structurally mounted"
     );
     let egress =
         validate_material_egress_from_selection(state.inventory(), selection).map_err(|error| {

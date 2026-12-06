@@ -288,9 +288,8 @@ impl Session {
                 self.structural_action(verb, deep_hearth::structural::StructuralElementId::new(id))?
             }
             "plan-at" | "build-at" if args.len() == 4 => {
-                let stack = parse_index(args[0], usize::MAX)?;
                 let target = parse_voxel(args[1], args[2], args[3])?;
-                self.build_at(stack, target, verb == "plan-at")?
+                self.build_at(args[0], target, verb == "plan-at")?
             }
             "ground" if args.is_empty() => storage::ground(&self.registries, &mut self.state)?,
             "storage" if args.is_empty() || args == ["all"] => {
@@ -429,6 +428,8 @@ impl Session {
             .then(|| GatheringOrder::resolve(&self.registries, &self.state, operands));
         let survey = (verb == "prospect" && remainder != 0)
             .then(|| geology::resolve_survey_order(&self.registries, &self.state, operands));
+        let construction_supply = (verb == "build-at" && remainder != 0 && operands.len() == 4)
+            .then(|| self.construction_stack(operands[0]));
         let mut report = String::new();
         let mut alignment_summary_start = 0;
         if remainder != 0 {
@@ -455,6 +456,22 @@ impl Session {
             }
         }
         let aligned = self.state.control_tick().value() - clock_before;
+        if let Some(original) = construction_supply {
+            let original = original.map_err(|error| format!(
+                "begin {verb} rejected after advancing {aligned} control ticks to the next boundary: {error}"
+            ))?;
+            let same = original
+                .refreshed(&self.registries, &self.state)
+                .map_err(|error| error.to_string())
+                .and_then(|stack| {
+                    self.construction_stack(operands[0])
+                        .map(|current| current == stack)
+                });
+            if !matches!(same, Ok(true)) {
+                report.push_str("Begin interrupted: the selected construction supply changed during boundary alignment; requested work was not started. Inspect plan-at again.\n");
+                return Ok((report, true));
+            }
+        }
         let started = match gathering {
             Some(Ok(mut order)) => match order.refresh(&self.registries, &self.state) {
                 Ok(true) => self

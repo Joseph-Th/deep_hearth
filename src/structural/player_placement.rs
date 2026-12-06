@@ -1,8 +1,11 @@
-//! Atomic ordinary-player composition of grounded planning, carried matter, and hand-setting work.
+//! Atomic ordinary-player composition of grounded planning, local matter, and hand-setting work.
 
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
+use super::construction_execution::{
+    StructuralConstructionResolution, bind_structural_construction_selection,
+};
 use crate::core::quantity::Mass;
 use crate::core::state::AppState;
 use crate::inventory::{MaterialStackProjection, MaterialStackProjectionError};
@@ -23,12 +26,46 @@ use super::{
     validate_start_player_structural_construction_for_supported_planned_member,
 };
 
-/// Failure while composing one visible carried stack into a new grounded member and timed work.
+/// Failure while composing one visible local stack into a new grounded member and timed work.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlayerGroundedStructuralConstructionError {
     Plan(PlanPlayerStructuralElementError),
     Stack(MaterialStackProjectionError),
     Construction(PlayerStructuralConstructionError),
+}
+
+/// Resolve the exact displayed cohort, never implicitly merge supplies from
+/// elsewhere. Mounted stockpiles require an additional support-load mutation,
+/// which the atomic new-member transaction does not yet admit.
+fn resolve_local_supply(
+    state: &AppState,
+    element: StructuralElementId,
+    stack: &MaterialStackProjection,
+    required: Mass,
+) -> Result<StructuralConstructionResolution, PlayerGroundedStructuralConstructionError> {
+    let source = stack.stockpile();
+    crate::logistics::validate_player_stockpile_access(state, source).map_err(|error| {
+        PlayerGroundedStructuralConstructionError::Construction(
+            PlayerStructuralConstructionError::SourceAccess(error),
+        )
+    })?;
+    if state
+        .inventory()
+        .get_stockpile(source)
+        .is_some_and(|pile| pile.supported_by().is_some())
+    {
+        return Err(PlayerGroundedStructuralConstructionError::Construction(
+            PlayerStructuralConstructionError::MountedSource { stockpile: source },
+        ));
+    }
+    let selections = stack
+        .selections_for_mass(state, source, required)
+        .map_err(PlayerGroundedStructuralConstructionError::Stack)?;
+    bind_structural_construction_selection(state, element, source, &selections).map_err(|error| {
+        PlayerGroundedStructuralConstructionError::Construction(
+            PlayerStructuralConstructionError::Binding(error),
+        )
+    })
 }
 
 pub fn validate_start_player_multi_supported_structural_construction_from_stack(
@@ -53,14 +90,7 @@ pub fn validate_start_player_multi_supported_structural_construction_from_stack(
             },
         )
     })?;
-    let carried = state
-        .logistics()
-        .player()
-        .map(|player| player.carried_stockpile())
-        .unwrap_or_else(|| unreachable!("validated multi-support plan has admitted logistics"));
-    let selections = stack
-        .selections_for_mass(state, carried, required)
-        .map_err(PlayerGroundedStructuralConstructionError::Stack)?;
+    let resolution = resolve_local_supply(state, record.id(), stack, required)?;
     let construction =
         validate_start_player_structural_construction_for_multi_supported_planned_member(
             registries,
@@ -68,7 +98,7 @@ pub fn validate_start_player_multi_supported_structural_construction_from_stack(
             method,
             record,
             validated_plan.next_structure_revision(),
-            &selections,
+            resolution,
             &supports,
         )
         .map_err(PlayerGroundedStructuralConstructionError::Construction)?;
@@ -176,21 +206,14 @@ pub fn validate_start_player_supported_structural_construction_from_stack(
             },
         )
     })?;
-    let carried = state
-        .logistics()
-        .player()
-        .map(|player| player.carried_stockpile())
-        .unwrap_or_else(|| unreachable!("validated supported player plan has admitted logistics"));
-    let selections = stack
-        .selections_for_mass(state, carried, required)
-        .map_err(PlayerGroundedStructuralConstructionError::Stack)?;
+    let resolution = resolve_local_supply(state, record.id(), stack, required)?;
     let construction = validate_start_player_structural_construction_for_supported_planned_member(
         registries,
         state,
         method,
         record,
         validated_plan.next_structure_revision(),
-        &selections,
+        resolution,
         support,
     )
     .map_err(PlayerGroundedStructuralConstructionError::Construction)?;
@@ -278,7 +301,7 @@ impl ValidatedPlayerGroundedStructuralConstructionStart {
     }
 }
 
-/// Atomically starts one grounded structural member from a visible carried material stack.
+/// Atomically starts one grounded structural member from a visible carried or exact-local unmounted material stack.
 ///
 /// The caller chooses profile/material/geometry and one revision-bound projected stack. Exact lot
 /// identity stays private: the structural owner derives the member's geometry-backed mass, inventory
@@ -304,21 +327,14 @@ pub fn validate_start_player_grounded_structural_construction_from_stack(
             },
         )
     })?;
-    let carried = state
-        .logistics()
-        .player()
-        .map(|player| player.carried_stockpile())
-        .unwrap_or_else(|| unreachable!("validated grounded player plan has admitted logistics"));
-    let selections = stack
-        .selections_for_mass(state, carried, required)
-        .map_err(PlayerGroundedStructuralConstructionError::Stack)?;
+    let resolution = resolve_local_supply(state, record.id(), stack, required)?;
     let construction = validate_start_player_structural_construction_for_planned_member(
         registries,
         state,
         method,
         record,
         validated_plan.next_structure_revision(),
-        &selections,
+        resolution,
     )
     .map_err(PlayerGroundedStructuralConstructionError::Construction)?;
     Ok(ValidatedPlayerGroundedStructuralConstructionStart {

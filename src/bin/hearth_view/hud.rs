@@ -553,7 +553,7 @@ impl Canvas {
                         Menu::Power => "NO LOCAL POWER OPTIONS",
                         Menu::PoweredOre => "NO POWERED BATCHES; CHECK P POWER AND G GEAR",
                         Menu::PoweredCraft => "NO FABRICATION OPTIONS; CHECK P POWER / G GEAR",
-                        Menu::Structures => "NO REACHABLE STRUCTURAL MEMBERS",
+                        Menu::Structures => "NO LOCAL STRUCTURAL WORK OPTIONS",
                         _ => "NO RECIPES MATCH CARRIED MATERIALS",
                     }
                 },

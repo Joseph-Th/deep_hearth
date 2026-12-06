@@ -68,6 +68,11 @@ N opens local structural work: select a reachable member by ID and relative loca
 finish interrupted materialized construction, recover an isolated member into the pack,
 or cancel an empty plan. Use B to settle for timed work; the same physical reach and
 dependency checks as pointed break still apply.
+At a stocked worksite, N also offers nearby buildable cells for the individual
+log, board and handle stacks in exact-local unmounted storage, including cells
+next to reachable active supports. The row identifies the source stockpile and
+stack, and construction consumes that material directly. Mounted supplies
+still require withdrawal; carried materials retain the ordinary pointed use action.
 Storage shows container capacities and reservations,
 placement, open ground designation (10 kg), ceramic temperature and conditional cooldown estimates,
 maximum-fit or exact gram transfers between the pack and containers, and separate timed dismantling

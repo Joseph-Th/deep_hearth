@@ -41,6 +41,10 @@ pub enum PlayerStructuralConstructionError {
         element: StructuralElementId,
     },
     StructureRevisionExhausted,
+    SourceAccess(crate::logistics::PlayerStockpileAccessError),
+    MountedSource {
+        stockpile: crate::inventory::StockpileId,
+    },
     Binding(StructuralConstructionBindingError),
     Material(StructuralConstructionError),
     Work(PlayerWorkStartError),
@@ -65,6 +69,8 @@ impl Display for PlayerStructuralConstructionError {
             Self::UnexpectedMaterialSelection => formatter.write_str("already-materialized structural construction cannot accept another material selection"),
             Self::MaterialStateChanged { element } => write!(formatter, "structural element {} material state is inconsistent with its geometry", element.value()),
             Self::StructureRevisionExhausted => formatter.write_str("structural revision space is exhausted for construction"),
+            Self::SourceAccess(error) => write!(formatter, "construction supply is inaccessible: {error}"),
+            Self::MountedSource { stockpile } => write!(formatter, "construction supply #{} is structurally mounted; withdraw material or use unmounted local storage", stockpile.value()),
             Self::Binding(error) => write!(formatter, "structural construction material selection is invalid: {error}"),
             Self::Material(error) => write!(formatter, "structural construction materialization failed: {error}"),
             Self::Work(error) => write!(formatter, "structural construction cannot reserve player work: {error}"),
@@ -78,6 +84,7 @@ impl Error for PlayerStructuralConstructionError {
             Self::Binding(error) => Some(error),
             Self::Material(error) => Some(error),
             Self::Work(error) => Some(error),
+            Self::SourceAccess(error) => Some(error),
             Self::PlayerNotAdmitted
             | Self::PlayerDead
             | Self::UnknownMethod { .. }
@@ -89,6 +96,7 @@ impl Error for PlayerStructuralConstructionError {
             | Self::CompletionTickOverflow
             | Self::UnexpectedMaterialSelection
             | Self::MaterialStateChanged { .. }
+            | Self::MountedSource { .. }
             | Self::StructureRevisionExhausted => None,
         }
     }
