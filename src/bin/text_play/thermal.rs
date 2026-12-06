@@ -9,7 +9,7 @@ use deep_hearth::energy::{
 };
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
-use deep_hearth::production::ProcessId;
+use deep_hearth::production::{ProcessId, StartPlayerProcessError, StartProcessError};
 use deep_hearth::thermal::{
     CastingResolutionError, MeltingResolutionError, PlayerThermalBatchError,
     PlayerThermalBatchPreview, PlayerThermalRecipe, SensibleCoolingResolutionError,
@@ -214,6 +214,19 @@ fn batch_blocker(error: PlayerThermalBatchError, carrier: EnergyCarrier) -> Stri
             "Energy store has {} available; batch requires {}.",
             energy_label(carrier, available),
             energy_label(carrier, requested)
+        ),
+        PlayerThermalBatchError::Start(StartPlayerProcessError::Process(
+            StartProcessError::CapacityExceeded {
+                capacity,
+                committed_after_consumption,
+                requested_inbound,
+                ..
+            },
+        )) => format!(
+            "Output destination has {} g committed / {} g capacity; batch needs {} g inbound. Free space or choose a smaller batch.",
+            view::grams(committed_after_consumption),
+            view::grams(capacity),
+            view::grams(requested_inbound),
         ),
         PlayerThermalBatchError::Firing(
             SensibleHeatingResolutionError::BatchMassExceedsEquipmentCapacity { selected, maximum },

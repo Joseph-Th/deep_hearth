@@ -271,6 +271,198 @@ fn provisioned_opening_builds_and_charges_first_electrical_buffer() {
     );
     assert!(run(&mut session, "generate 4 1 fill at 1").contains("already full"));
     assert_eq!(snapshot(&session), full);
+    build_electrical_foundry(&mut session);
+}
+
+fn build_electrical_foundry(session: &mut Session) {
+    // Continue the observed provisioned route. The original stone deposit is
+    // exhausted; the player must find and carry a second deposit's stone home.
+    for command in [
+        "ground",
+        "stash 1 9",
+        "stash 1 8",
+        "stash 1 5 2000",
+        "begin gather 1 3000",
+        "wait finish",
+        "craft 101",
+        "wait finish",
+        "craft 61 2",
+        "wait finish",
+        "mine copper 200 with 2 repeat 5",
+        "dress 15 11 100 repeat 10",
+        "dress 13 11 200 repeat 5",
+        "stash 1 12",
+        "stash 1 11",
+        "craft 10 2",
+        "wait finish",
+        "craft 29",
+        "wait finish",
+        "trek n 1 rugged steady",
+        "drink 1",
+        "wait finish",
+        "trek n 1 rugged steady",
+        "begin gather 1 1000",
+        "wait finish",
+        "eat berries",
+        "wait finish",
+        "trek e 1 rugged steady",
+        "trek s 1 rugged steady",
+        "begin gather 1 3000",
+        "wait finish",
+        "trek w 1 rugged steady",
+        "trek s 1 rugged steady",
+        "begin craft 14 2",
+        "wait finish",
+        "assemble 42",
+        "trek e 20 rugged find stone",
+        "trek e 20 rugged find stone",
+        "trek e 20 rugged find stone",
+        "trek e 4 rugged steady",
+        "trek n 5 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek s 5 rugged steady",
+        "trek w 20 rugged steady",
+        "trek w 20 rugged steady",
+        "trek w 6 rugged steady",
+        "trek w 2 rugged steady",
+        "assemble 61",
+        "build-heat 16",
+        "build-heat 17",
+        "feed-heat 2 5",
+        "begin heat 102 9 3 2",
+    ] {
+        run(session, command);
+    }
+    finish(session);
+    run(session, "heat 104 10 3 3");
+    finish(session);
+    run(session, "place-store 13");
+    verify_electrical_melting(session);
+    verify_electrical_casting(session);
+}
+
+fn verify_electrical_melting(session: &mut Session) {
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let initial = snapshot(session);
+    let catalog = run(session, "thermal");
+    assert!(
+        catalog.contains("heat 2 7 2 1 20 to 2 | ready"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(session), initial);
+    run(session, "heat 2 7 2 1 20 to 2");
+    let mut restored = replay(session);
+    let done = finish(session);
+    assert!(done.contains("Received 20 g molten copper"), "{done}");
+    assert_eq!(done, finish(&mut restored));
+    assert_eq!(snapshot(session), snapshot(&restored));
+
+    let before = snapshot(session);
+    let catalog = run(session, "thermal");
+    assert!(
+        catalog.contains("2702.426 J available; batch requires 9223.1805 J"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("heat 2 7 2 1 4.395 to 2 | ready | work 29s"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(session), before);
+    assert!(session.command("heat 2 7 2 1 to 2").is_err());
+    assert!(session.command("heat 2 7 2 1 4.396 to 2").is_err());
+    assert_eq!(snapshot(session), before);
+    run(session, "heat 2 7 2 1 4.395 to 2");
+    assert!(finish(session).contains("Received 4.395 g molten copper"));
+    let catalog = run(session, "thermal");
+    assert!(catalog.contains("0.0341135 J available"), "{catalog}");
+    assert!(
+        !catalog
+            .lines()
+            .any(|line| line.contains("heat 2 7 2 1") && line.contains("| ready")),
+        "{catalog}"
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+}
+
+fn verify_electrical_casting(session: &mut Session) {
+    for command in [
+        "begin gather 1 1000",
+        "wait finish",
+        "craft 105",
+        "wait finish",
+    ] {
+        run(session, command);
+    }
+    verify_thermal_output_headroom(session);
+    for command in ["heat 106 10 3 2", "heat 107 10 3 3", "assemble 62"] {
+        run(session, command);
+        finish(session);
+    }
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(session);
+    let catalog = run(session, "thermal");
+    assert!(catalog.contains("heat 3 2:1 4 3 20 | ready"), "{catalog}");
+    assert_eq!(snapshot(session), before);
+    run(session, "heat 3 2:1 4 3 20");
+    let mut restored = replay(session);
+    let done = finish(session);
+    assert!(done.contains("Received 20 g copper ingot"), "{done}");
+    assert_eq!(done, finish(&mut restored));
+    assert_eq!(snapshot(session), snapshot(&restored));
+    run(session, "heat 3 2:1 4 3");
+    assert!(finish(session).contains("Received 4.395 g copper ingot"));
+    let inventory = run(session, "inventory");
+    assert!(
+        inventory.contains("copper ingot | 24.395 g | 20 C"),
+        "{inventory}"
+    );
+    assert!(
+        inventory.contains("refractory molten metal vessel | 0 g / 80 g"),
+        "{inventory}"
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
+        Ok(())
+    );
+}
+
+fn verify_thermal_output_headroom(session: &Session) {
+    // Branch the actual campaign at the greenware stage, and fill its ground
+    // stockpile with another gathered clay batch. No privileged storage edits.
+    use deep_hearth::content::{FORM_LUMP, MATERIAL_CLAY};
+    let mut branch = replay(session);
+    run(&mut branch, "begin gather 1 5000");
+    finish(&mut branch);
+    let clay = carried_index(&branch, CommodityKey::new(MATERIAL_CLAY, FORM_LUMP));
+    run(&mut branch, &format!("stash 1 {clay}"));
+    let before = snapshot(&branch);
+    let catalog = run(&mut branch, "thermal");
+    assert!(
+        catalog.contains("9805 g committed / 10000 g capacity; batch needs 800 g inbound"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("heat 106 10 3 2 195 to 1 | ready"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&branch), before);
+    assert!(branch.command("heat 106 10 3 2 to 1").is_err());
+    assert_eq!(snapshot(&branch), before);
+    let conserved = calculate_matter_accounting(&branch.state).unwrap().total();
+    run(&mut branch, "heat 106 10 3 2 195 to 1");
+    assert!(finish(&mut branch).contains("Received 195 g fired ceramic ingot mold body"));
+    assert_eq!(
+        calculate_matter_accounting(&branch.state).unwrap().total(),
+        conserved
+    );
 }
 
 #[test]

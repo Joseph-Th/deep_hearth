@@ -6,12 +6,14 @@
 use crate::core::quantity::{Energy, Mass, Temperature};
 use crate::core::state::AppState;
 use crate::core::time::TickSpan;
-use crate::energy::EnergyStoreId;
+use crate::energy::{EnergySinkError, EnergyStoreId, EnergySupplyError};
 use crate::equipment::EquipmentId;
 use crate::inventory::{MaterialStackProjection, StockpileId};
 use crate::logistics::PlayerInventoryProjection;
 use crate::material::{CommodityKey, MaterialPhase};
-use crate::production::{ProcessId, ValidatedStartProcess};
+use crate::production::{
+    ProcessId, StartPlayerProcessError, StartProcessError, ValidatedStartProcess,
+};
 use crate::registry::Registries;
 
 use super::{
@@ -205,9 +207,69 @@ fn batch_limit(error: &PlayerThermalBatchError) -> Option<Mass> {
     }
 }
 
+/// Choose another candidate from a mass-dependent rejection. The ratio is only
+/// a search hint: whole-nanojoule rounding, mixed lot slices and deferred sink
+/// recovery can change admission. Never expose an unvalidated candidate as ready.
+fn smaller_candidate(mass: Mass, error: &PlayerThermalBatchError) -> Option<Mass> {
+    if let Some(limit) = batch_limit(error) {
+        return (!limit.is_zero() && limit < mass).then_some(limit);
+    }
+    let current = mass.milligrams();
+    let estimate = match error {
+        PlayerThermalBatchError::Firing(SensibleHeatingResolutionError::Energy(
+            EnergySupplyError::InsufficientEnergy {
+                available,
+                requested,
+                ..
+            },
+        ))
+        | PlayerThermalBatchError::Melting(MeltingResolutionError::Energy(
+            EnergySupplyError::InsufficientEnergy {
+                available,
+                requested,
+                ..
+            },
+        )) => {
+            if available.is_zero() {
+                return None;
+            }
+            u128::from(current)
+                .checked_mul(available.nanojoules())
+                .and_then(|scaled| scaled.checked_div(requested.nanojoules()))
+                .and_then(|value| u64::try_from(value).ok())
+                .unwrap_or(current / 2)
+        }
+        PlayerThermalBatchError::Cooling(SensibleCoolingResolutionError::EnergySink(
+            EnergySinkError::InsufficientCapacity { .. },
+        ))
+        | PlayerThermalBatchError::Casting(CastingResolutionError::EnergySink(
+            EnergySinkError::InsufficientCapacity { .. },
+        )) => current / 2,
+        PlayerThermalBatchError::Start(StartPlayerProcessError::Process(
+            StartProcessError::CapacityExceeded {
+                capacity,
+                committed_after_consumption,
+                requested_inbound,
+                ..
+            },
+        )) => {
+            let headroom = capacity.checked_sub(*committed_after_consumption)?;
+            u64::try_from(
+                u128::from(current) * u128::from(headroom.milligrams())
+                    / u128::from(requested_inbound.milligrams().max(1)),
+            )
+            .unwrap_or(current / 2)
+        }
+        _ => return None,
+    };
+    let next = estimate.min(current.saturating_sub(1));
+    (next != 0).then_some(Mass::from_milligrams(next))
+}
+
 /// Enumerate compatible exact-local station/store pairs for a specific observed
-/// stack and destination. A rejected full stack is retained for explanation;
-/// an equipment-limited smaller choice is independently validated, not inferred.
+/// stack and destination. A rejected full stack is retained for explanation.
+/// Independently validate a bounded sequence of smaller mass candidates for
+/// equipment, finite energy and output capacity limits, not a claimed maximum.
 pub fn player_thermal_batch_choices(
     registries: &Registries,
     state: &AppState,
@@ -248,11 +310,23 @@ pub fn player_thermal_batch_choices(
                 )
                 .map(PlayerThermalBatchPreview::from_validated),
             };
-            let full = make(stack.mass());
-            let limit = full.admission.as_ref().err().and_then(batch_limit);
-            choices.push(full);
-            if let Some(mass) = limit.filter(|mass| !mass.is_zero() && *mass < stack.mass()) {
-                choices.push(make(mass));
+            let mut choice = make(stack.mass());
+            // Keep the original rejection and a bounded set of retryable choices.
+            for _ in 0..4 {
+                let next = choice
+                    .admission
+                    .as_ref()
+                    .err()
+                    .and_then(|error| smaller_candidate(choice.mass, error));
+                choices.push(choice);
+                let Some(mass) = next else {
+                    break;
+                };
+                choice = make(mass);
+                if choice.admission.is_ok() {
+                    choices.push(choice);
+                    break;
+                }
             }
         }
     }
