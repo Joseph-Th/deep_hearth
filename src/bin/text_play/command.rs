@@ -325,7 +325,10 @@ impl Session {
                 };
                 powered_ore::command(&self.registries, &mut self.state, args, operation)?
             }
-            "thermal" if args.is_empty() => thermal::catalog(&self.registries, &self.state)?,
+            "thermal" if args.is_empty() => thermal::catalog(&self.registries, &self.state, None)?,
+            "thermal" if args.first() == Some(&"find") && args.len() > 1 => {
+                thermal::catalog(&self.registries, &self.state, Some(&args[1..].join(" ")))?
+            }
             "cooling" if args.is_empty() => cooling::catalog(&self.registries, &self.state)?,
             "wait" if args.len() == 2 && args[0] == "cool" => cooling::wait(self, args[1])?,
             "build-heat" if args.len() == 1 => {

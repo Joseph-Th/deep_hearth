@@ -122,6 +122,81 @@ fn primitive_command(session: &mut Session, command: &str) -> String {
         .0
 }
 
+#[test]
+fn thermal_search_exposes_early_infrastructure_without_requiring_feed() {
+    let mut session = Session::new(24318).unwrap();
+    let before = snapshot(&session);
+    let search = primitive_command(&mut session, "thermal find UNFIRED CLAY CROCK");
+    assert!(search.contains("102. fire dry clay greenware"), "{search}");
+    assert!(
+        search.contains("No matching carried or local input stack"),
+        "{search}"
+    );
+    assert!(
+        search.contains("stone pit kiln with clay lining (assemble 61)"),
+        "{search}"
+    );
+    assert!(
+        search.contains("fueled stone pit-kiln hearth (build-heat 16)"),
+        "{search}"
+    );
+    assert!(!search.contains("111. melt recovered copper"), "{search}");
+    let missing = primitive_command(&mut session, "thermal find nonexistent");
+    assert!(
+        missing.contains("No thermal recipes match 'nonexistent'"),
+        "{missing}"
+    );
+    assert!(session.command("thermal find").is_err());
+    assert_eq!(snapshot(&session), before);
+}
+
+#[test]
+fn thermal_auto_feed_resolves_current_stack_and_refuses_ambiguous_custody() {
+    let mut session = workshop();
+    let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
+    let chips = CommodityKey::new(MATERIAL_WOOD, deep_hearth::content::FORM_CHIP);
+    let fuel = format!("feed-heat 1 {}", stack_index(&session, chips));
+    let charged = primitive_command(&mut session, &fuel);
+    assert!(charged.contains("Refresh 'thermal'"), "{charged}");
+
+    let checkpoint = snapshot(&session);
+    let missing = session.command("heat 104 auto 1 2").unwrap_err();
+    assert!(
+        missing.contains("no carried or local stack matches"),
+        "{missing}"
+    );
+    assert_eq!(snapshot(&session), checkpoint);
+
+    let mut explicit = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let command = format!("heat 102 {} 1 1", stack_index(&explicit, green));
+    let automatic = primitive_command(&mut session, "heat 102 auto 1 1");
+    assert_eq!(automatic, primitive_command(&mut explicit, &command));
+    assert_eq!(snapshot(&session), snapshot(&explicit));
+
+    // Two visible custody choices for one recipe must not be silently merged
+    // or selected by whichever index happens to come first.
+    primitive_command(&mut explicit, "wait finish");
+    let mut ambiguous = workshop();
+    primitive_command(&mut ambiguous, "ground");
+    let selector = format!("stash 1 {} 800", stack_index(&ambiguous, green));
+    primitive_command(&mut ambiguous, &selector);
+    let before = snapshot(&ambiguous);
+    let error = ambiguous.command("heat 102 auto 1 1").unwrap_err();
+    assert!(
+        error.contains("multiple stacks match this thermal recipe"),
+        "{error}"
+    );
+    assert!(error.contains("1:1"), "{error}");
+    assert_eq!(snapshot(&ambiguous), before);
+}
+
 fn check_foundry_infrastructure_guidance(session: &mut Session) {
     fn firing_section(session: &mut Session) -> String {
         let before = snapshot(session);

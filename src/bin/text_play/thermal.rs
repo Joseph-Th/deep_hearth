@@ -57,11 +57,16 @@ fn stores(registries: &Registries, state: &AppState) -> Vec<EnergyStoreId> {
         .collect()
 }
 
-pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
+pub(super) fn catalog(
+    registries: &Registries,
+    state: &AppState,
+    query: Option<&str>,
+) -> Result<String, String> {
+    let filter = query.map(str::to_ascii_lowercase);
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let source = inventory.carried().stockpile();
     let mut out = String::from(
-        "Thermal workshop: use 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\nUse 'ground' to designate an open solid stockpile. Fire clay ware with 'heat ... to CONTAINER'; exposed fired ware cools gradually in local ambient air. The finite cooling bed is faster. Wait until the ware is safe to handle before withdrawing it.\n",
+        "Thermal workshop: use 'thermal find NAME' to inspect a specific process or input, 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\nUse 'ground' to designate an open solid stockpile. Fire clay ware with 'heat ... to CONTAINER'; exposed fired ware cools gradually in local ambient air. The finite cooling bed is faster. Wait until the ware is safe to handle before withdrawing it.\n",
     );
     for definition in registries
         .energy()
@@ -139,7 +144,8 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     if local_stores.is_empty() {
         out.push_str("  (none)\n");
     }
-    out.push_str("Firing, cooling, melting and casting (heat PROCESS STACK|C:STACK STATION STORE [grams] [to CONTAINER]; stations use 'gear' indices, containers use 'storage' indices):\n");
+    out.push_str("Firing, cooling, melting and casting (heat PROCESS STACK|C:STACK|auto STATION STORE [grams] [to CONTAINER]; stations use 'gear' indices, containers use 'storage' indices):\nUse 'auto' instead of a stack number only when exactly one local or carried stack matches the recipe. Refresh numbered choices after fueling or other inventory changes.\n");
+    let mut matching_recipes = 0;
     for recipe in player_thermal_recipes(registries) {
         let process = recipe.process;
         let name = registries
@@ -153,6 +159,12 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
             .filter_map(|key| registries.materials().commodity_name(*key))
             .collect::<Vec<_>>()
             .join(", ");
+        if filter.as_ref().is_some_and(|term| {
+            !name.to_ascii_lowercase().contains(term) && !inputs.to_ascii_lowercase().contains(term)
+        }) {
+            continue;
+        }
+        matching_recipes += 1;
         let _ = writeln!(
             out,
             "  {}. {name} | {} C target | input: {inputs}",
@@ -163,7 +175,11 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
         let mut stacks = storage::stacks(&inventory)
             .filter(|(_, stack)| recipe.matches(stack))
             .peekable();
-        if stacks.peek().is_some() {
+        let has_feed = stacks.peek().is_some();
+        if query.is_some() && !has_feed {
+            out.push_str("     No matching carried or local input stack.\n");
+        }
+        if has_feed || query.is_some() {
             super::infrastructure::describe_missing(registries, state, process, &mut out);
             if destinations.is_empty() {
                 out.push_str(
@@ -191,6 +207,11 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
                 );
             }
         }
+    }
+    if matching_recipes == 0
+        && let Some(query) = query
+    {
+        let _ = writeln!(out, "  No thermal recipes match '{query}'.");
     }
     Ok(out)
 }
@@ -380,7 +401,7 @@ pub(super) fn fuel(
     )
     .map_err(|e| fire::fuel_blocker(registries, e))?;
     let report = format!(
-        "Charged heat store with {} g fuel, releasing {}.\n",
+        "Charged heat store with {} g fuel, releasing {}. Refresh 'thermal' before using numbered stack choices; fuel consumption may have changed them.\n",
         view::grams(charge.consumed_mass()),
         fire::energy_label(charge.released_energy())
     );
@@ -408,6 +429,42 @@ fn thermal_route(
     Ok((mass, destination))
 }
 
+/// Resolve the currently unique observable feed for a known recipe. Never
+/// merge or select arbitrarily between separate physical cohorts or custodians.
+fn thermal_stack<'a>(
+    registries: &Registries,
+    inventory: &'a PlayerInventoryProjection,
+    process: ProcessId,
+    choice: &str,
+) -> Result<&'a MaterialStackProjection, String> {
+    if choice != "auto" {
+        return storage::stack(inventory, choice);
+    }
+    let recipe = player_thermal_recipes(registries)
+        .into_iter()
+        .find(|recipe| recipe.process == process)
+        .ok_or("use a process ID from thermal")?;
+    let matches = storage::stacks(inventory)
+        .filter(|(_, stack)| recipe.matches(stack))
+        .collect::<Vec<_>>();
+    match matches.as_slice() {
+        [(_, stack)] => Ok(*stack),
+        [] => Err(
+            "no carried or local stack matches this thermal recipe; inspect 'thermal'".to_owned(),
+        ),
+        _ => {
+            let indices = matches
+                .iter()
+                .map(|(index, _)| index.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            Err(format!(
+                "multiple stacks match this thermal recipe ({indices}); inspect 'thermal' and select a numbered stack"
+            ))
+        }
+    }
+}
+
 pub(super) fn start(
     registries: &Registries,
     state: &mut AppState,
@@ -421,7 +478,7 @@ pub(super) fn start(
             .ok_or("use a process ID from thermal")?,
     );
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
-    let stack = storage::stack(&inventory, args[1])?;
+    let stack = thermal_stack(registries, &inventory, process, args[1])?;
     let stations = equipment::local_stationary(state);
     let station = stations[parse_index(args[2], stations.len())? - 1];
     let local = stores(registries, state);

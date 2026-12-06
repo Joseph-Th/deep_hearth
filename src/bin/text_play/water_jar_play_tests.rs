@@ -11,6 +11,111 @@ use deep_hearth::logistics::assess_player_carrying;
 use deep_hearth::matter::calculate_matter_accounting;
 
 #[test]
+fn natural_wilderness_reaches_portable_water_without_provisioned_resources() {
+    let mut session = Session::new_natural_in_habitat(
+        13_997_539_925_028_657_662,
+        Some(deep_hearth::world::HabitatKind::MixedWoodland),
+    )
+    .unwrap();
+    // Replayed natural-world route: gather stone, timber and clay, then
+    // establish the ceramic workshop at an accessible stone exposure.
+    for command in [
+        "trek w 2 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek e 4 rugged steady",
+        "trek n 5 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "craft 14",
+        "wait finish",
+        "trek e 6 rugged steady",
+        "trek s 20 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "craft 101",
+        "wait finish",
+        "craft 61 2",
+        "wait finish",
+        "trek e 8 rugged steady",
+        "trek s 5 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek e 6 rugged steady",
+        "trek n 10 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "assemble 61",
+        "build-heat 16",
+        "build-heat 17",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
+    let old_index = stack_index(&session, green);
+    let fuel = format!(
+        "feed-heat 1 {}",
+        stack_index(
+            &session,
+            CommodityKey::new(MATERIAL_WOOD, deep_hearth::content::FORM_CHIP)
+        )
+    );
+    primitive_command(&mut session, &fuel);
+    assert_ne!(stack_index(&session, green), old_index);
+    let fueled = snapshot(&session);
+    assert!(
+        session
+            .command(&format!("heat 102 {old_index} 1 1"))
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), fueled);
+    for command in [
+        "heat 102 auto 1 1",
+        "wait finish",
+        "heat 104 auto 1 2",
+        "wait finish",
+        "jar create",
+        "jar take 1",
+        "trek n 25 rugged steady",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let water = primitive_command(&mut session, "water");
+    assert!(
+        water.contains("1. local fluid source | 1763.586"),
+        "{water}"
+    );
+    assert!(
+        water.contains("2. carried ceramic water jar | 0 / 1000 mL"),
+        "{water}"
+    );
+    let before_fill = calculate_fluid_volume_accounting(&session.state).unwrap();
+    assert!(primitive_command(&mut session, "pour 1 2 fill").contains("Poured 1000 mL"));
+    assert_eq!(
+        calculate_fluid_volume_accounting(&session.state).unwrap(),
+        before_fill
+    );
+    for command in ["drink 1", "wait finish", "trek s 1 rugged steady"] {
+        primitive_command(&mut session, command);
+    }
+    let remote = primitive_command(&mut session, "drink");
+    assert!(
+        remote.contains("1000 mL available | 20 C | carried ceramic jar"),
+        "{remote}"
+    );
+    primitive_command(&mut session, "drink 1");
+    primitive_command(&mut session, "wait finish");
+    let remaining = primitive_command(&mut session, "water");
+    assert!(
+        remaining.contains("carried ceramic water jar | 750 / 1000 mL"),
+        "{remaining}"
+    );
+    assert!(primitive_command(&mut session, "status").contains("vitality 100%"));
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn fired_crock_transports_finite_water_and_can_be_recovered() {
     let mut session = workshop();
     let fired = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
