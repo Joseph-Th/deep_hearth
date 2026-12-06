@@ -149,6 +149,134 @@ fn repeated_mining_matches_explicit_batches_and_conserves_matter() {
 }
 
 #[test]
+fn mined_stockpile_reinvests_locally_dressed_copper_without_pack_transfers() {
+    use deep_hearth::content::{FORM_ORE, FORM_REINFORCEMENT};
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+    let mut session = equipped_for_copper_survey_and_mining();
+    run(&mut session, "prospect copper 2 with 1");
+    finish_work(&mut session);
+    run(&mut session, "ground");
+    let view = project_player_inventory(&session.registries, &session.state).unwrap();
+    let pack = view.carried().stockpile();
+    let ground = view.local_containers()[0].stockpile();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    assert!(run(&mut session, "mine").contains("with 2 using 1 to 1 | copper | ready"));
+    assert!(session.command("mine copper 200 with 2 to 2").is_err());
+    assert_eq!(snapshot(&session), before);
+    let report = run(&mut session, "mine copper 200 with 2 to 1 repeat 2");
+    assert!(
+        report.contains("Mining repeat: 2 batches completed"),
+        "{report}"
+    );
+    let ore = CommodityKey::new(MATERIAL_COPPER, FORM_ORE);
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(ore),
+        Mass::from_milligrams(400_000)
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(ore),
+        Mass::ZERO
+    );
+    let catalog = run(&mut session, "ore");
+    assert!(catalog.contains("dress 15 1:1 100"), "{catalog}");
+    run(&mut session, "dress 15 1:1 100");
+    let saved = snapshot(&session);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert!(finish_work(&mut session).contains("local storage"));
+    let report = run(&mut session, "dress 15 1:1 100 repeat 3");
+    assert!(
+        report.contains("Dressing repeat: 3 batches completed"),
+        "{report}"
+    );
+    let view = project_player_inventory(&session.registries, &session.state).unwrap();
+    let crushed = view.local_containers()[0]
+        .stacks()
+        .iter()
+        .position(|stack| {
+            session
+                .registries
+                .materials()
+                .commodity_name(stack.commodity())
+                == Some("crushed copper ore")
+        })
+        .unwrap()
+        + 1;
+    let report = run(&mut session, &format!("dress 13 1:{crushed} 200 repeat 2"));
+    assert!(
+        report.contains("Dressing repeat: 2 batches completed"),
+        "{report}"
+    );
+    let view = project_player_inventory(&session.registries, &session.state).unwrap();
+    let native = view.local_containers()[0]
+        .stacks()
+        .iter()
+        .position(|stack| {
+            session
+                .registries
+                .materials()
+                .commodity_name(stack.commodity())
+                == Some("native copper")
+        })
+        .unwrap()
+        + 1;
+    assert_eq!(
+        view.local_containers()[0].stacks()[native - 1].mass(),
+        Mass::from_milligrams(26_000)
+    );
+    run(&mut session, &format!("craft 10 from 1:{native}"));
+    finish_work(&mut session);
+    let part = CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT);
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(part),
+        Mass::from_milligrams(20_000)
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .stored_mass(),
+        Mass::from_milligrams(400_000)
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(part),
+        Mass::ZERO
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn resource_mass_history_keeps_the_tightest_earlier_physical_bound() {
     use deep_hearth::core::state::StateValidationError;
     use deep_hearth::geology::{GeologicalKnowledgeValidationError, GeologicalObservationId};
@@ -433,7 +561,24 @@ fn mined_copper_ore_can_be_broken_and_sorted_into_finite_native_metal() {
             .lines()
             .any(|line| line.contains("service local 1") && line.contains("ready"))
     );
-    run(&mut stationary, "service local 1");
+    run(&mut stationary, "ground");
+    run(&mut stationary, "stash 1 knapped stone tool");
+    let stored = snapshot(&stationary);
+    assert!(
+        run(&mut stationary, "gear")
+            .lines()
+            .any(|line| line.contains("service local 1 from 1:") && line.ends_with("ready"))
+    );
+    assert!(stationary.command("service local 1").is_err());
+    assert!(stationary.command("service local 1 from 2").is_err());
+    assert_eq!(snapshot(&stationary), stored);
+    run(&mut stationary, "service local 1 from 1");
+    let admitted = snapshot(&stationary);
+    stationary.state = serde_json::from_slice::<LoadedSaveEnvelope>(&admitted)
+        .unwrap()
+        .into_state(&stationary.registries)
+        .unwrap();
+    assert!(run(&mut stationary, "inventory").contains("stone scrap | 800 g"));
     assert!(finish_work(&mut stationary).contains("Maintenance finished:"));
     assert_eq!(
         stationary
@@ -496,7 +641,16 @@ fn mined_copper_ore_can_be_broken_and_sorted_into_finite_native_metal() {
     run(&mut session, "drop");
     run(&mut session, "wait boundary");
     let upgrade = deep_hearth::content::EQUIPMENT_COPPER_REINFORCED_PICK;
-    let command = format!("upgrade 1 {}", upgrade.value());
+    run(&mut session, "ground");
+    run(&mut session, "stash 1 copper reinforcement");
+    let command = format!("upgrade 1 {} from 1", upgrade.value());
+    let before_missing = snapshot(&session);
+    assert!(
+        session
+            .command(&format!("upgrade 1 {}", upgrade.value()))
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), before_missing);
     let before = snapshot(&session);
     let catalog = run(&mut session, "gear");
     assert!(

@@ -2,16 +2,19 @@
 
 use std::fmt::Write as _;
 
+use crate::text_play::storage;
 use deep_hearth::equipment::{
     EquipmentDefinitionId, EquipmentId, EquipmentMaintenanceResolutionError, EquipmentUpgradeError,
-    PlayerEquipmentMaintenanceStartError, player_equipment_maintenance_options,
-    player_equipment_upgrade_options, validate_start_player_equipment_maintenance,
+    PlayerEquipmentMaintenanceStartError, player_equipment_maintenance_options_from,
+    player_equipment_upgrade_options, validate_start_player_equipment_maintenance_from,
     validate_upgrade_equipment,
 };
+use deep_hearth::inventory::StockpileId;
+use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::MaterialInputSpec;
 use deep_hearth::{AppState, Registries};
 
-use super::{carried, local_stationary, tool_name};
+use super::{local_stationary, tool_name};
 use crate::text_play::{activity, errors, view};
 
 fn service_blocker(registries: &Registries, error: PlayerEquipmentMaintenanceStartError) -> String {
@@ -86,23 +89,55 @@ pub(super) fn catalog(
     local: &[EquipmentId],
     output: &mut String,
 ) -> Result<(), String> {
-    maintenance_catalog(registries, state, local, output)?;
-    upgrade_catalog(registries, state, local, output)
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    output.push_str(
+        "Equipment maintenance (service carried N / service local N [from CONTAINER]):\n",
+    );
+    maintenance_catalog(
+        registries,
+        state,
+        local,
+        (inventory.carried().stockpile(), None),
+        output,
+    )?;
+    output.push_str("Equipment upgrades (upgrade LOCAL_N DEFINITION_ID [from CONTAINER]):\n");
+    upgrade_catalog(
+        registries,
+        state,
+        local,
+        (inventory.carried().stockpile(), None),
+        output,
+    )?;
+    for (i, pile) in inventory.local_containers().iter().enumerate() {
+        if pile.stacks().is_empty() {
+            continue;
+        }
+        let source = (pile.stockpile(), Some(i + 1));
+        maintenance_catalog(registries, state, local, source, output)?;
+        upgrade_catalog(registries, state, local, source, output)?;
+    }
+    carried_upgrade_guidance(registries, state, output);
+    Ok(())
 }
 
 fn maintenance_catalog(
     registries: &Registries,
     state: &AppState,
     local: &[EquipmentId],
+    source: (StockpileId, Option<usize>),
     output: &mut String,
 ) -> Result<(), String> {
-    output.push_str("Equipment maintenance (service carried N / service local N):\n");
-    let options = player_equipment_maintenance_options(registries, state)
+    let (source, container) = source;
+    let suffix = container.map_or_else(String::new, |i| format!(" from {i}"));
+    let options = player_equipment_maintenance_options_from(registries, state, source)
         .map_err(|error| error.to_string())?;
-    if options.is_empty() {
+    if options.is_empty() && container.is_none() {
         output.push_str("  (no idle equipment needs service)\n");
     }
     for option in options {
+        if container.is_some() && !option.replacement_ready() {
+            continue;
+        }
         let selector = equipment_selector(state, local, option.equipment())
             .expect("maintenance projection refers to observable equipment");
         let replacement = registries
@@ -119,7 +154,7 @@ fn maintenance_catalog(
         };
         let _ = writeln!(
             output,
-            "  service {selector}: {} | condition {}% -> {}% | requires {} g {replacement}; returns {spent} | {} | {availability}",
+            "  service {selector}{suffix}: {} | condition {}% -> {}% | requires {} g {replacement}; returns {spent} | {} | {availability}",
             tool_name(registries, option.definition()),
             condition_label(option.condition_before()),
             condition_label(option.target_condition()),
@@ -139,15 +174,20 @@ fn upgrade_catalog(
     registries: &Registries,
     state: &AppState,
     local: &[EquipmentId],
+    source: (StockpileId, Option<usize>),
     output: &mut String,
 ) -> Result<(), String> {
-    output.push_str("Equipment upgrades (upgrade LOCAL_N DEFINITION_ID):\n");
-    let options = player_equipment_upgrade_options(registries, state, carried(state)?)
+    let (source, container) = source;
+    let suffix = container.map_or_else(String::new, |i| format!(" from {i}"));
+    let options = player_equipment_upgrade_options(registries, state, source)
         .map_err(|error| error.to_string())?;
-    if options.is_empty() {
+    if options.is_empty() && container.is_none() {
         output.push_str("  (no idle local equipment upgrades)\n");
     }
     for option in options {
+        if container.is_some() && !option.material_ready() {
+            continue;
+        }
         let index = local
             .iter()
             .position(|id| *id == option.equipment())
@@ -159,7 +199,7 @@ fn upgrade_catalog(
         };
         let _ = writeln!(
             output,
-            "  upgrade {index} {}: {} -> {} | {} g | {availability}",
+            "  upgrade {index} {}{suffix}: {} -> {} | {} g | {availability}",
             option.target_definition().value(),
             tool_name(registries, option.base_definition()),
             option.target_name(),
@@ -167,7 +207,6 @@ fn upgrade_catalog(
         );
         append_upgrade_additions(registries, option.additions(), output);
     }
-    carried_upgrade_guidance(registries, state, output);
     Ok(())
 }
 
@@ -221,6 +260,7 @@ pub(in crate::text_play) fn service(
     state: &mut AppState,
     custody: &str,
     index: usize,
+    source: Option<&str>,
 ) -> Result<String, String> {
     let index = index.checked_sub(1).ok_or("indices begin at 1")?;
     let equipment = match custody {
@@ -229,8 +269,11 @@ pub(in crate::text_play) fn service(
         _ => return Err("service requires carried or local equipment".to_owned()),
     }
     .ok_or("no equipment at that index")?;
-    let validated = validate_start_player_equipment_maintenance(registries, state, equipment)
-        .map_err(|error| service_blocker(registries, error))?;
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let source = storage::destination(&inventory, source.unwrap_or("pack"))?;
+    let validated =
+        validate_start_player_equipment_maintenance_from(registries, state, equipment, source)
+            .map_err(|error| service_blocker(registries, error))?;
     let name = tool_name(
         registries,
         state
@@ -252,6 +295,7 @@ pub(in crate::text_play) fn upgrade(
     state: &mut AppState,
     index: usize,
     target: u32,
+    source: Option<&str>,
 ) -> Result<String, String> {
     let equipment = *local_stationary(state)
         .get(index.checked_sub(1).ok_or("indices begin at 1")?)
@@ -260,9 +304,10 @@ pub(in crate::text_play) fn upgrade(
         return Err("equipment definition IDs start at 1".to_owned());
     }
     let target = EquipmentDefinitionId::new(target);
-    let validated =
-        validate_upgrade_equipment(registries, state, equipment, target, carried(state)?)
-            .map_err(|error| upgrade_blocker(registries, error))?;
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let source = storage::destination(&inventory, source.unwrap_or("pack"))?;
+    let validated = validate_upgrade_equipment(registries, state, equipment, target, source)
+        .map_err(|error| upgrade_blocker(registries, error))?;
     let before = tool_name(
         registries,
         state

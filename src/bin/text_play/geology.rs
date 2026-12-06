@@ -13,8 +13,8 @@ use deep_hearth::logistics::{
 };
 use deep_hearth::material::MaterialId;
 use deep_hearth::mining::{
-    MiningMethodId, MiningTargetRequest, MiningTargetResolutionError, player_mining_choices,
-    resolve_mining_target, validate_start_mining,
+    MiningMethodId, MiningTargetRequest, MiningTargetResolutionError, PlayerMiningChoice,
+    player_mining_choices, player_mining_choices_to, resolve_mining_target, validate_start_mining,
 };
 use deep_hearth::spatial::{VoxelBounds, VoxelCoord};
 use deep_hearth::{AppState, Registries};
@@ -552,12 +552,52 @@ fn append_mining_tool_acquisition(output: &mut String, registries: &Registries, 
     }
 }
 
+fn append_mining_choices(
+    output: &mut String,
+    inventory: &PlayerInventoryProjection,
+    material: MaterialId,
+    name: &str,
+    choices: Vec<PlayerMiningChoice>,
+    suffix: &str,
+) {
+    for choice in choices {
+        let index = inventory
+            .equipment()
+            .iter()
+            .position(|item| item.equipment() == choice.tool)
+            .expect("carried mining tool");
+        let status = choice
+            .admission
+            .map_or_else(super::errors::work_start_error, |_| {
+                choice.duration.map_or_else(
+                    || "ready | duration not projected without sampled hardness".to_owned(),
+                    |span| {
+                        format!(
+                            "ready | scheduled work {}",
+                            view::runway_label(Some(span.value()))
+                        )
+                    },
+                )
+            });
+        let _ = writeln!(
+            output,
+            "  mine {} {} with {} using {}{suffix} | {name} | {status}",
+            material.value(),
+            view::grams(choice.mass),
+            index + 1,
+            choice.method.value()
+        );
+    }
+}
+
 /// Exact-local, read-only extraction commands from historical acquired evidence.
 pub fn mining_catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
     let region = region(state, 1)?;
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let map = build_geological_knowledge_map(state.geological_knowledge(), region);
-    let mut output = String::from("Local mining (mine MATERIAL GRAMS with TOOL using METHOD):\n");
+    let mut output = String::from(
+        "Local mining (mine MATERIAL GRAMS with TOOL [using METHOD] [to CONTAINER]):\n",
+    );
     if map.assessments().is_empty() {
         output.push_str(
             "  No acquired evidence here; inspect 'surveys' and prospect a visible clue first.\n",
@@ -586,36 +626,20 @@ pub fn mining_catalog(registries: &Registries, state: &AppState) -> Result<Strin
             );
             append_mining_tool_acquisition(&mut output, registries, state);
         }
-        for choice in choices {
-            let index = inventory
-                .equipment()
-                .iter()
-                .position(|item| item.equipment() == choice.tool)
-                .expect("carried mining tool");
-            let status = choice
-                .admission
-                .map_or_else(super::errors::work_start_error, |_| {
-                    choice.duration.map_or_else(
-                        || "ready | duration not projected without sampled hardness".to_owned(),
-                        |span| {
-                            format!(
-                                "ready | scheduled work {}",
-                                view::runway_label(Some(span.value()))
-                            )
-                        },
-                    )
-                });
-            let _ = writeln!(
-                output,
-                "  mine {} {} with {} using {} | {name} | {status}",
-                material.value(),
-                view::grams(choice.mass),
-                index + 1,
-                choice.method.value()
+        append_mining_choices(&mut output, &inventory, material, name, choices, "");
+        for (i, pile) in inventory.local_containers().iter().enumerate() {
+            let choices = player_mining_choices_to(registries, state, target, pile.stockpile());
+            append_mining_choices(
+                &mut output,
+                &inventory,
+                material,
+                name,
+                choices,
+                &format!(" to {}", i + 1),
             );
         }
     }
-    output.push_str("Requested mass is bounded by the tool and pack; actual extraction may be smaller. No live deposit reserve is shown.\n");
+    output.push_str("Requested mass is bounded by the tool and selected destination; actual extraction may be smaller. No live deposit reserve is shown.\n");
     Ok(output)
 }
 
@@ -637,11 +661,21 @@ fn mining_order(
 ) -> Result<MiningOrder, String> {
     let (material, operands) = parse_material(registries, args)?;
     let [grams, "with", equipment, ..] = operands else {
-        return Err("usage: mine MATERIAL GRAMS with TOOL [using METHOD]".to_owned());
+        return Err(
+            "usage: mine MATERIAL GRAMS with TOOL [using METHOD] [to CONTAINER]".to_owned(),
+        );
     };
-    if !matches!(operands.len(), 3 | 5) || (operands.len() == 5 && operands[3] != "using") {
-        return Err("usage: mine MATERIAL GRAMS with TOOL [using METHOD]".to_owned());
-    }
+    let (method_arg, destination_arg) = match &operands[3..] {
+        [] => (None, "pack"),
+        ["using", method] => (Some(*method), "pack"),
+        ["to", destination] => (None, *destination),
+        ["using", method, "to", destination] => (Some(*method), *destination),
+        _ => {
+            return Err(
+                "usage: mine MATERIAL GRAMS with TOOL [using METHOD] [to CONTAINER]".to_owned(),
+            );
+        }
+    };
     let mass = quantity::parse_decimal_grams(grams, "mining mass")?;
     if mass.is_zero() {
         return Err("mining mass must be positive".to_owned());
@@ -650,8 +684,8 @@ fn mining_order(
         .parse::<usize>()
         .map_err(|_| "mining tool must be a numbered carried equipment item")?;
     let tool = carried_equipment(registries, state, equipment_index)?;
-    let method = if operands.len() == 5 {
-        let id = operands[4]
+    let method = if let Some(method) = method_arg {
+        let id = method
             .parse::<u32>()
             .map_err(|_| "mining method must be a positive ID")?;
         if id == 0 {
@@ -664,11 +698,8 @@ fn mining_order(
     let target =
         resolve_mining_target(state, MiningTargetRequest::new(region(state, 1)?, material))
             .map_err(|error| target_blocker(registries, material, error))?;
-    let destination = state
-        .logistics()
-        .player()
-        .ok_or("no admitted player")?
-        .carried_stockpile();
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let destination = super::storage::destination(&inventory, destination_arg)?;
     Ok(MiningOrder {
         target,
         destination,

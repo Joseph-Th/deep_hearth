@@ -252,17 +252,29 @@ impl Session {
                 parse_index(id, usize::MAX)?,
                 Some(target),
             )?,
-            "service" if args.len() == 2 => {
+            "service" if matches!(args, [_, _] | [_, _, "from", _]) => {
                 let index = parse_index(args[1], usize::MAX)?;
-                let report = equipment::service(&self.registries, &mut self.state, args[0], index)?;
+                let report = equipment::service(
+                    &self.registries,
+                    &mut self.state,
+                    args[0],
+                    index,
+                    args.get(3).copied(),
+                )?;
                 report + &view::status(&self.registries, &self.state)
             }
-            "upgrade" if args.len() == 2 => {
+            "upgrade" if matches!(args, [_, _] | [_, _, "from", _]) => {
                 let index = parse_index(args[0], usize::MAX)?;
                 let target = args[1]
                     .parse::<u32>()
                     .map_err(|_| "equipment definition ID must be a positive integer")?;
-                let report = equipment::upgrade(&self.registries, &mut self.state, index, target)?;
+                let report = equipment::upgrade(
+                    &self.registries,
+                    &mut self.state,
+                    index,
+                    target,
+                    args.get(3).copied(),
+                )?;
                 report + &view::status(&self.registries, &self.state)
             }
             "plan-at" if args.is_empty() => self.construction_catalog()?,
@@ -327,7 +339,7 @@ impl Session {
                 args[0],
                 args.get(2).copied(),
             )?,
-            "upgrade-power" if args.len() == 2 || matches!(args, [_, _, "from", _]) => {
+            "upgrade-power" if matches!(args, [_, _] | [_, _, "from", _]) => {
                 power::upgrade(&self.registries, &mut self.state, args)?
             }
             "generate" => {

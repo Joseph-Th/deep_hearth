@@ -1,4 +1,4 @@
-//! Player-facing equipment-service discovery and carried-stock admission.
+//! Player-facing equipment-service discovery and accessible-stock admission.
 
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -6,7 +6,10 @@ use std::fmt::{Display, Formatter};
 use crate::core::quantity::Mass;
 use crate::core::state::AppState;
 use crate::core::time::TickSpan;
-use crate::logistics::validate_player_equipment_access;
+use crate::inventory::StockpileId;
+use crate::logistics::{
+    PlayerStockpileAccessError, validate_player_equipment_access, validate_player_stockpile_access,
+};
 use crate::maintenance::Condition;
 use crate::material::CommodityKey;
 use crate::registry::Registries;
@@ -22,6 +25,7 @@ use super::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerEquipmentMaintenanceOption {
     equipment: EquipmentId,
+    source: StockpileId,
     definition: EquipmentDefinitionId,
     condition_before: Condition,
     target_condition: Condition,
@@ -36,6 +40,11 @@ impl PlayerEquipmentMaintenanceOption {
     #[must_use]
     pub const fn equipment(&self) -> EquipmentId {
         self.equipment
+    }
+
+    #[must_use]
+    pub const fn source(&self) -> StockpileId {
+        self.source
     }
 
     #[must_use]
@@ -91,6 +100,7 @@ impl PlayerEquipmentMaintenanceOption {
 pub enum PlayerEquipmentMaintenanceCatalogError {
     PlayerNotAdmitted,
     PlayerDead,
+    SourceAccess(PlayerStockpileAccessError),
 }
 
 impl Display for PlayerEquipmentMaintenanceCatalogError {
@@ -98,6 +108,9 @@ impl Display for PlayerEquipmentMaintenanceCatalogError {
         match self {
             Self::PlayerNotAdmitted => formatter.write_str("player is not admitted"),
             Self::PlayerDead => formatter.write_str("player is dead"),
+            Self::SourceAccess(error) => {
+                write!(formatter, "equipment service source access failed: {error}")
+            }
         }
     }
 }
@@ -112,12 +125,28 @@ pub fn player_equipment_maintenance_options(
     registries: &Registries,
     state: &AppState,
 ) -> Result<Vec<PlayerEquipmentMaintenanceOption>, PlayerEquipmentMaintenanceCatalogError> {
+    let source = state
+        .logistics()
+        .player()
+        .ok_or(PlayerEquipmentMaintenanceCatalogError::PlayerNotAdmitted)?
+        .carried_stockpile();
+    player_equipment_maintenance_options_from(registries, state, source)
+}
+
+/// Project exact-local service against one accessible replacement stockpile.
+pub fn player_equipment_maintenance_options_from(
+    registries: &Registries,
+    state: &AppState,
+    source: StockpileId,
+) -> Result<Vec<PlayerEquipmentMaintenanceOption>, PlayerEquipmentMaintenanceCatalogError> {
     if state.logistics().player().is_none() {
         return Err(PlayerEquipmentMaintenanceCatalogError::PlayerNotAdmitted);
     }
     if state.player_observation_position().is_none() {
         return Err(PlayerEquipmentMaintenanceCatalogError::PlayerDead);
     }
+    validate_player_stockpile_access(state, source)
+        .map_err(PlayerEquipmentMaintenanceCatalogError::SourceAccess)?;
     let mut options = Vec::new();
     for record in state.available_local_equipment() {
         if equipment_occupancy(state, record.id()).is_some() {
@@ -135,10 +164,16 @@ pub fn player_equipment_maintenance_options(
         if record.condition() >= profile.restored_condition() {
             continue;
         }
-        let admission =
-            validate_start_player_equipment_maintenance(registries, state, record.id()).map(|_| ());
+        let admission = validate_start_player_equipment_maintenance_from(
+            registries,
+            state,
+            record.id(),
+            source,
+        )
+        .map(|_| ());
         options.push(PlayerEquipmentMaintenanceOption {
             equipment: record.id(),
+            source,
             definition: record.definition(),
             condition_before: record.condition(),
             target_condition: profile.restored_condition(),
@@ -200,6 +235,20 @@ pub fn validate_start_player_equipment_maintenance(
         .player()
         .map(|player| player.carried_stockpile())
         .ok_or(PlayerEquipmentMaintenanceStartError::PlayerNotAdmitted)?;
+    validate_start_player_equipment_maintenance_from(registries, state, equipment, carried)
+}
+
+/// Service equipment using replacement stock at an accessible worksite. Spent matter
+/// returns to that same stockpile; no transfer through carried custody occurs.
+pub fn validate_start_player_equipment_maintenance_from(
+    registries: &Registries,
+    state: &AppState,
+    equipment: EquipmentId,
+    source: StockpileId,
+) -> Result<ValidatedEquipmentMaintenance, PlayerEquipmentMaintenanceStartError> {
+    if state.logistics().player().is_none() {
+        return Err(PlayerEquipmentMaintenanceStartError::PlayerNotAdmitted);
+    }
     if state.player_observation_position().is_none() {
         return Err(PlayerEquipmentMaintenanceStartError::PlayerDead);
     }
@@ -208,10 +257,13 @@ pub fn validate_start_player_equipment_maintenance(
     validate_player_equipment_access(state, equipment)
         .map_err(EquipmentMaintenanceError::EquipmentAccess)
         .map_err(PlayerEquipmentMaintenanceStartError::Validation)?;
+    validate_player_stockpile_access(state, source)
+        .map_err(EquipmentMaintenanceError::MaterialSourceAccess)
+        .map_err(PlayerEquipmentMaintenanceStartError::Validation)?;
     let resolution = resolve_equipment_maintenance(
         registries,
         state,
-        EquipmentMaintenanceRequest::new(equipment, carried, carried),
+        EquipmentMaintenanceRequest::new(equipment, source, source),
     )
     .map_err(PlayerEquipmentMaintenanceStartError::Resolution)?;
     validate_equipment_maintenance(registries, state, resolution)

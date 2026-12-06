@@ -18,14 +18,6 @@ use deep_hearth::logistics::{
 };
 use deep_hearth::{AppState, Registries};
 
-fn carried(state: &AppState) -> Result<deep_hearth::inventory::StockpileId, String> {
-    state
-        .logistics()
-        .player()
-        .map(|player| player.carried_stockpile())
-        .ok_or("no admitted player".to_owned())
-}
-
 pub(super) fn local_stationary(state: &AppState) -> Vec<deep_hearth::equipment::EquipmentId> {
     state
         .available_local_equipment()

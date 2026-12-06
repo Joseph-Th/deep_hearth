@@ -6,6 +6,8 @@ use crate::core::quantity::Mass;
 use crate::core::state::AppState;
 use crate::core::time::TickSpan;
 use crate::equipment::{EquipmentId, resolve_available_equipment_provider};
+use crate::inventory::StockpileId;
+use crate::logistics::validate_player_stockpile_access;
 use crate::registry::Registries;
 
 /// One independently validated requested batch, not a forecast of hidden ore yield.
@@ -29,7 +31,22 @@ pub fn player_mining_choices(
     let Some(player) = state.logistics().player() else {
         return Vec::new();
     };
-    let destination = player.carried_stockpile();
+    player_mining_choices_to(registries, state, target, player.carried_stockpile())
+}
+
+/// Project extraction into one accessible, explicitly selected stockpile. Capacity
+/// bounds are public custody facts; private deposit size remains unreported.
+pub fn player_mining_choices_to(
+    registries: &Registries,
+    state: &AppState,
+    target: MiningTargetResolution,
+    destination: StockpileId,
+) -> Vec<PlayerMiningChoice> {
+    if state.player_observation_position().is_none()
+        || validate_player_stockpile_access(state, destination).is_err()
+    {
+        return Vec::new();
+    }
     let Some(pack) = state.inventory().get_stockpile(destination) else {
         return Vec::new();
     };

@@ -15,7 +15,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | --- | --- |
 | Survival and labor | Spring start; 90-day seasons (30-day months), 360-day year. Metabolism, hydration, diet, spoilage, local stored meals, timed intake/work, exertion, weather, roofs and windbreaks. |
 | Materials and inventory | Conserved lots, reservations, preservation, residues. Cache (75 kg, 4x); rack (150 kg); refractory vessel (80 g); water jar (1 L). |
-| Prospecting and mining | Weathered 10%-grade copper ore needs a stone pick, survey, mining and hand dressing; reserves stay private. |
+| Prospecting and mining | Survey, pick and dress weathered 10%-grade copper; mine to storage, dress in place. Reserves remain private. |
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste); proportional 100 g batches also available. Fresh food only; routed waste, flint/copper tools, kiln, molds, maintenance. |
 | Power | Crank, treadle, flywheels, buffers and straight timber shafts (50 W; 20% loss/roller). No gears or electric networks. |
 | Processing | Ore dressing, powered fabrication and crusher batches; wood-fueled pure copper remelting (20 g), casting, electric remelting, PbS+Fe smelting, kiln firing and finite cooling. No general reduction; ambient ceramic cooldown. |
@@ -32,7 +32,7 @@ Missing ordinary edges:
 | Settlement batch foundry | Industrial-scale foundry acquisition, support, and high-power infrastructure. |
 | First-person play + local menus | Other industrial controls, residency and remote discovery. |
 | Structural physics | Broader panels/joints, cascade demolition, and terrain support. |
-| Player equipment service/recovery | Maintenance-tool requirements and service-site transport beyond exact-local carried stock. |
+| Player equipment service/recovery | Maintenance-tool requirements and remote service transport. |
 | Finite energy stores | Branching, gears, electrical distribution and conversion beyond straight timber shaft runs. |
 | Finite fluid stores | Pumping, pipes, chemical mixing and pressure networks. |
 | Industrial workshop/ore/foundry execution | Raw acquisition, placed workshop parts, located ore bins and multi-stage autonomous processing. |
@@ -49,7 +49,7 @@ Owners may lack ordinary acquisition.
 | Core | Persisted 20 Hz `ControlTick` + exact 72:1 `SimulationTick`; slow-step only when no control-rate consequence can occur. |
 | Persistence | Trusted load rebuilds derived indexes, validates state; adapters own byte storage. |
 | Production | Conserved timed work, routed outputs, both clients' local crushing/separation/screening choices, metal remelting/casting and iron upkeep. PbS+Fe yields lead and FeS matte. |
-| Crafting | Timed exact-lot processing in pack or local storage, staged assembly, iron head finishing and conserved outputs. |
+| Crafting | Exact-lot crafting, assembly, service and upgrades from pack or local storage; iron head finishing. |
 | Logistics | 20 Hz body collision, carrying/load exertion, falling injury, equipment and inventory access, nine-slot hotbar, buffered actions. |
 | Loose surface matter | Finite gathering/drops; emergency fresh forage can spend vitality. Pickup respects capacity, heat, delay and work; timber loads deliberately. Deep residue obstructs storage footing. |
 | Energy and fluids | Finite energy/losses, shafts, campfire, drinking; exact local/downhill pouring forbids bare-hand fluid >353.15 K at touched ends. |

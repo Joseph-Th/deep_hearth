@@ -31,6 +31,23 @@ fn take(live: &mut Live, scene: &mut Scene, name: &str) {
     live.close_menu();
 }
 
+fn store_material(live: &mut Live, scene: &mut Scene, material: &str) {
+    live.close_menu();
+    live.key(scene, KeyCode::KeyT);
+    live.key(scene, KeyCode::KeyB);
+    let labels = menu_labels(live, scene);
+    let index = labels
+        .iter()
+        .position(|row| row.starts_with("Store pack") && row.contains(material))
+        .unwrap_or_else(|| panic!("missing storage choice for {material}: {labels:?}"));
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    live.key(scene, KeyCode::Enter);
+    assert!(live.menu_open(), "{}", live.notice);
+    live.close_menu();
+}
+
 fn select(live: &mut Live, scene: &mut Scene, predicate: impl Fn(&str) -> bool) {
     live.close_menu();
     live.key(scene, KeyCode::KeyM);
@@ -154,9 +171,22 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
     assert!(stale.execute(&mut scene).is_err());
     assert_eq!(snapshot(&scene), away);
     walk_cell(&mut scene, 0, 1_000_000);
+    live.key(&mut scene, KeyCode::KeyT);
+    live.key(&mut scene, KeyCode::KeyB);
+    let labels = menu_labels(&live, &scene);
+    let index = labels
+        .iter()
+        .position(|row| row.starts_with("Designate open ground"))
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    let ground = deep_hearth::logistics::player_open_ground_stockpile(&scene.state).unwrap();
+    live.close_menu();
     for _ in 0..2 {
         select(&mut live, &mut scene, |row| {
-            row.starts_with("Mine copper 200g")
+            row.starts_with("Mine copper 200g") && row.contains(&format!(">#{}", ground.value()))
         });
         finish_work(&mut scene);
     }
@@ -164,10 +194,19 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
         scene
             .state
             .inventory()
-            .get_stockpile(pack)
+            .get_stockpile(ground)
             .unwrap()
             .get_mass(ore),
         Mass::from_milligrams(400_000)
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(ore),
+        Mass::ZERO
     );
     let stale = crafting::rows(&scene, Menu::Geology)
         .into_iter()
@@ -176,6 +215,7 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
     for _ in 0..4 {
         select(&mut live, &mut scene, |row| {
             row.contains("break ore by hand")
+                && row.starts_with(&format!("Dress #{}:", ground.value()))
         });
         finish_work(&mut scene);
     }
@@ -184,13 +224,18 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
     assert_eq!(snapshot(&scene), after);
     for _ in 0..2 {
         select(&mut live, &mut scene, |row| {
-            row.contains("sort copper by hand") && row.contains("13g + 187g residue")
+            row.contains("sort copper by hand")
+                && row.contains("13g + 187g residue")
+                && row.starts_with(&format!("Dress #{}:", ground.value()))
         });
         finish_work(&mut scene);
     }
     let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
     let native = inventory
-        .carried()
+        .local_containers()
+        .iter()
+        .find(|pile| pile.stockpile() == ground)
+        .unwrap()
         .stacks()
         .iter()
         .filter(|s| {
@@ -198,7 +243,7 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
         })
         .map(|s| s.mass().milligrams())
         .sum::<u64>();
-    assert_eq!(native, 26_000, "{:?}", inventory.carried().stacks());
+    assert_eq!(native, 26_000, "{:?}", inventory.local_containers());
     // The graphical client must let the player reinvest recovered copper,
     // rather than requiring a switch to the terminal client for the upgrade.
     work(
@@ -237,6 +282,7 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
         .position(|row| {
             row.starts_with("Upgrade E")
                 && row.contains("to copper-reinforced stone pick")
+                && row.contains(&format!("from #{}", ground.value()))
                 && row.ends_with("ready")
         })
         .unwrap_or_else(|| panic!("missing upgrade: {labels:?}"));
@@ -280,11 +326,16 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
                 == "copper-reinforced stone pick"
         })
         .unwrap();
+    store_material(&mut live, &mut scene, "knapped stone tool");
     work(
         &mut live,
         &mut scene,
         KeyCode::KeyG,
-        &format!("Service E{} copper-reinforced stone pick", pick.value()),
+        &format!(
+            "Service E{} copper-reinforced stone pick from #{}",
+            pick.value(),
+            ground.value()
+        ),
     );
     assert_eq!(
         scene

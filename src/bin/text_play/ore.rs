@@ -1,4 +1,4 @@
-//! Canonical hand ore-breaking and sorting over selected carried physical cohorts.
+//! Canonical hand ore-breaking and sorting over selected accessible physical cohorts.
 
 use std::error::Error;
 use std::fmt::Write as _;
@@ -37,7 +37,7 @@ fn append_candidate_stacks(
     (input_form, target): (FormId, Option<MaterialId>),
 ) {
     let tools = available_tools(registries, state, inventory, profile);
-    for (index, stack) in inventory.carried().stacks().iter().enumerate() {
+    for (index, stack) in super::storage::stacks(inventory) {
         if stack.commodity().form() != input_form
             || target.is_some_and(|material| stack.composition().parts_per_million(material) == 0)
         {
@@ -46,7 +46,7 @@ fn append_candidate_stacks(
         let _ = writeln!(
             output,
             "     Candidate stack {}: {} | {} g | {} C",
-            index + 1,
+            index,
             registries
                 .materials()
                 .commodity_name(stack.commodity())
@@ -55,12 +55,7 @@ fn append_candidate_stacks(
             view::celsius(stack.temperature()),
         );
         let mass = stack.mass().min(profile.max_batch_mass());
-        let command = format!(
-            "dress {} {} {}",
-            process.value(),
-            index + 1,
-            view::grams(mass)
-        );
+        let command = format!("dress {} {} {}", process.value(), index, view::grams(mass));
         let routes = std::iter::once((String::new(), None)).chain(
             tools
                 .iter()
@@ -206,7 +201,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
     let inventory =
         project_player_inventory(registries, state).map_err(|error| error.to_string())?;
     let mut output = String::from(
-        "Hand ore processing (dress PROCESS STACK GRAMS [with TOOL | at STATION] [repeat COUNT]):\n",
+        "Hand ore processing (dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [repeat COUNT]):\n",
     );
     for definition in registries.ore_processing().manual_comminution_definitions() {
         let _ = writeln!(
@@ -256,7 +251,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             (definition.input_form(), Some(definition.target_material())),
         );
     }
-    output.push_str("Previewed batches use the current selected stack, up to the process maximum. Composition, particle-size, temperature, capacity and work admission are rechecked at execution; smaller batches may be possible. Outputs enter carried inventory.\n");
+    output.push_str("Previewed batches use the current selected stack, up to the process maximum. Composition, particle-size, temperature, capacity and work admission are rechecked at execution; smaller batches may be possible. Outputs return to the selected source stockpile.\n");
     Ok(output)
 }
 
@@ -287,7 +282,11 @@ fn order(
         [process, stack, grams, kind @ ("with" | "at"), index] => {
             (process, stack, grams, Some((*kind, *index)))
         }
-        _ => return Err("usage: dress PROCESS STACK GRAMS [with TOOL | at STATION]".to_owned()),
+        _ => {
+            return Err(
+                "usage: dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION]".to_owned(),
+            );
+        }
     };
     let process = process
         .parse::<u32>()
@@ -296,24 +295,13 @@ fn order(
         return Err("process IDs begin at 1".to_owned());
     }
     let process = ProcessId::new(process);
-    let stack_index = stack_index
-        .parse::<usize>()
-        .map_err(|_| "stack must be a numbered carried material")?;
     let mass = quantity::parse_decimal_grams(grams, "processing quantity")?;
     if mass.is_zero() {
         return Err("processing quantity must be positive".to_owned());
     }
     let inventory =
         project_player_inventory(registries, state).map_err(|error| error.to_string())?;
-    let stack = inventory
-        .carried()
-        .stacks()
-        .get(
-            stack_index
-                .checked_sub(1)
-                .ok_or("stack indices begin at 1")?,
-        )
-        .ok_or("no carried material at that stack index")?;
+    let stack = super::storage::stack(&inventory, stack_index)?;
     let equipment = match tool {
         Some(("with", index)) => {
             let index = super::command::parse_index(index, inventory.equipment().len())?;

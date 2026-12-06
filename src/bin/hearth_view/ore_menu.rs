@@ -1,4 +1,4 @@
-//! Exact carried-stack manual ore work through the existing production owners.
+//! Exact accessible-stack manual ore work through the existing production owners.
 
 use super::{Action, CraftRow, grams};
 use crate::{icons::Icon, scene::Scene};
@@ -125,7 +125,7 @@ struct Recipe {
 fn append_choices(
     scene: &Scene,
     stack: &MaterialStackProjection,
-    index: usize,
+    source_label: &str,
     recipe: Recipe,
     rows: &mut Vec<CraftRow>,
 ) {
@@ -163,7 +163,7 @@ fn append_choices(
             .map_or_else(|e| e.clone(), |(_, label)| label.clone());
         rows.push(CraftRow {
             label: format!(
-                "Dress P{index} {}g {name} {tool_name} | {status}",
+                "Dress {source_label} {}g {name} {tool_name} | {status}",
                 grams(mass)
             ),
             icon: Icon::Material(stack.commodity()),
@@ -176,39 +176,56 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) else {
         return;
     };
+    let pack = inventory.carried().stockpile();
+    for pile in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
+        for (i, stack) in pile.stacks().iter().enumerate() {
+            let label = if pile.stockpile() == pack {
+                format!("P{}", i + 1)
+            } else {
+                format!("#{}:{}", pile.stockpile().value(), i + 1)
+            };
+            append_stack_rows(scene, stack, &label, rows);
+        }
+    }
+}
+
+fn append_stack_rows(
+    scene: &Scene,
+    stack: &MaterialStackProjection,
+    source_label: &str,
+    rows: &mut Vec<CraftRow>,
+) {
     let ore = scene.registries.ore_processing();
-    for (i, stack) in inventory.carried().stacks().iter().enumerate() {
-        for recipe in ore
-            .manual_comminution_definitions()
-            .filter(|d| d.input_form() == stack.commodity().form())
-        {
-            append_choices(
-                scene,
-                stack,
-                i + 1,
-                Recipe {
-                    process: recipe.process(),
-                    maximum: recipe.max_batch_mass(),
-                    profile: recipe.operating_profile(),
-                },
-                rows,
-            );
-        }
-        for recipe in ore.manual_constituent_separation_definitions().filter(|d| {
-            d.input_form() == stack.commodity().form()
-                && stack.composition().parts_per_million(d.target_material()) > 0
-        }) {
-            append_choices(
-                scene,
-                stack,
-                i + 1,
-                Recipe {
-                    process: recipe.process(),
-                    maximum: recipe.max_batch_mass(),
-                    profile: recipe.operating_profile(),
-                },
-                rows,
-            );
-        }
+    for recipe in ore
+        .manual_comminution_definitions()
+        .filter(|d| d.input_form() == stack.commodity().form())
+    {
+        append_choices(
+            scene,
+            stack,
+            source_label,
+            Recipe {
+                process: recipe.process(),
+                maximum: recipe.max_batch_mass(),
+                profile: recipe.operating_profile(),
+            },
+            rows,
+        );
+    }
+    for recipe in ore.manual_constituent_separation_definitions().filter(|d| {
+        d.input_form() == stack.commodity().form()
+            && stack.composition().parts_per_million(d.target_material()) > 0
+    }) {
+        append_choices(
+            scene,
+            stack,
+            source_label,
+            Recipe {
+                process: recipe.process(),
+                maximum: recipe.max_batch_mass(),
+                profile: recipe.operating_profile(),
+            },
+            rows,
+        );
     }
 }

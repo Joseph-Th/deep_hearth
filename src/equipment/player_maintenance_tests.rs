@@ -305,6 +305,36 @@ fn maintenance_uses_newer_cool_replacement_without_consuming_hot_material() {
 }
 
 #[test]
+fn local_service_source_rejects_remote_stock_before_inspecting_material() {
+    use crate::logistics::PlayerStockpileAccessError;
+    let (registries, mut state, pick) = worn_pick_with_player();
+    let source =
+        add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(1_000_000)).unwrap();
+    let remote_position = VoxelCoord::new(2, 0, 0);
+    validate_place_ground_stockpile(&state, source, remote_position)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let before = state.clone();
+    let access = PlayerStockpileAccessError::RemoteKnownStockpile {
+        stockpile: source,
+        stockpile_position: remote_position,
+        player_position: VoxelCoord::new(0, 0, 0),
+    };
+    assert_eq!(
+        player_equipment_maintenance_options_from(&registries, &state, source).err(),
+        Some(PlayerEquipmentMaintenanceCatalogError::SourceAccess(access))
+    );
+    assert_eq!(
+        validate_start_player_equipment_maintenance_from(&registries, &state, pick, source).err(),
+        Some(PlayerEquipmentMaintenanceStartError::Validation(
+            EquipmentMaintenanceError::MaterialSourceAccess(access)
+        ))
+    );
+    assert_eq!(state, before);
+}
+
+#[test]
 fn remote_target_maintenance_rejects_before_resolving_service_requirements() {
     use crate::logistics::{PlayerEquipmentAccessError, relocate_player_for_test};
 

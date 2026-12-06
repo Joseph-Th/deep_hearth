@@ -12,8 +12,8 @@ use deep_hearth::geology::{
 use deep_hearth::inventory::StockpileId;
 use deep_hearth::material::{CommodityKey, MaterialId};
 use deep_hearth::mining::{
-    MiningMethodId, MiningTargetRequest, MiningTargetResolution, player_mining_choices,
-    resolve_mining_target, validate_start_mining,
+    MiningMethodId, MiningTargetRequest, MiningTargetResolution, PlayerMiningChoice,
+    player_mining_choices, player_mining_choices_to, resolve_mining_target, validate_start_mining,
 };
 use deep_hearth::spatial::{VoxelBounds, VoxelCoord};
 
@@ -206,6 +206,34 @@ fn mining_rows(scene: &Scene, region: VoxelBounds, material: MaterialId, rows: &
             action: None,
         });
     }
+    append_mining_rows(scene, target, destination, choices, "", rows);
+    if let Ok(inventory) = deep_hearth::logistics::project_player_inventory(reg, state) {
+        for pile in inventory.local_containers() {
+            let source = pile.stockpile();
+            let choices = player_mining_choices_to(reg, state, target, source);
+            append_mining_rows(
+                scene,
+                target,
+                source,
+                choices,
+                &format!(" >#{}", source.value()),
+                rows,
+            );
+        }
+    }
+}
+
+fn append_mining_rows(
+    scene: &Scene,
+    target: MiningTargetResolution,
+    destination: StockpileId,
+    choices: Vec<PlayerMiningChoice>,
+    suffix: &str,
+    rows: &mut Vec<CraftRow>,
+) {
+    let reg = &scene.registries;
+    let state = &scene.state;
+    let name = material_name(scene, target.material());
     for choice in choices {
         let gear = state
             .equipment()
@@ -222,7 +250,7 @@ fn mining_rows(scene: &Scene, region: VoxelBounds, material: MaterialId, rows: &
             .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
         rows.push(CraftRow {
             label: format!(
-                "Mine {name} {}g E{} {tool_name} | {} | {status}",
+                "Mine {name} {}g E{} {tool_name}{suffix} | {} | {status}",
                 grams(choice.mass),
                 choice.tool.value(),
                 duration_label(choice.duration)

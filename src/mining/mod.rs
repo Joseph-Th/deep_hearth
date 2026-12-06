@@ -25,7 +25,7 @@ pub use order::{
 };
 pub use physics::MiningPhysicsError;
 pub(crate) use physics::resolve_mining_physics;
-pub use player_choices::{PlayerMiningChoice, player_mining_choices};
+pub use player_choices::{PlayerMiningChoice, player_mining_choices, player_mining_choices_to};
 pub use state::{MiningJobId, MiningJobRecord, MiningState, MiningValidationError};
 pub(crate) use state::{serialize_mining_state, validate_loaded_mining};
 pub use target_resolution::{

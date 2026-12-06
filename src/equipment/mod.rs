@@ -60,7 +60,8 @@ pub use player_assembly::{
 pub use player_maintenance::{
     PlayerEquipmentMaintenanceCatalogError, PlayerEquipmentMaintenanceOption,
     PlayerEquipmentMaintenanceStartError, player_equipment_maintenance_options,
-    validate_start_player_equipment_maintenance,
+    player_equipment_maintenance_options_from, validate_start_player_equipment_maintenance,
+    validate_start_player_equipment_maintenance_from,
 };
 pub use player_recovery::{PlayerEquipmentRecoveryError, validate_player_disassemble_equipment};
 pub use player_upgrade::{

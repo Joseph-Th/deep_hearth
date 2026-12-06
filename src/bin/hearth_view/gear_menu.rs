@@ -4,8 +4,8 @@ use super::{Action, CraftRow, duration_label, geology_menu::grams};
 use crate::{icons::Icon, scene::Scene};
 use deep_hearth::equipment::{
     EquipmentDefinitionId, EquipmentId, PlayerEquipmentUpgradeOption,
-    player_equipment_maintenance_options, player_equipment_upgrade_options,
-    validate_disassemble_equipment, validate_start_player_equipment_maintenance,
+    player_equipment_maintenance_options_from, player_equipment_upgrade_options,
+    validate_disassemble_equipment, validate_start_player_equipment_maintenance_from,
     validate_upgrade_player_equipment_option,
 };
 use deep_hearth::inventory::StockpileId;
@@ -13,23 +13,24 @@ use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::MaterialInputSpec;
 
 pub(super) enum GearAction {
-    Service(EquipmentId),
+    Service(EquipmentId, StockpileId),
     Upgrade(PlayerEquipmentUpgradeOption),
     Recover(EquipmentId, StockpileId),
 }
 
 impl GearAction {
     pub(super) fn needs_boundary(&self) -> bool {
-        matches!(self, Self::Service(_))
+        matches!(self, Self::Service(..))
     }
 
     pub(super) fn execute(&self, scene: &mut Scene) -> Result<String, String> {
         let reg = &scene.registries;
         let state = &mut scene.state;
         match self {
-            Self::Service(id) => {
-                let plan = validate_start_player_equipment_maintenance(reg, state, *id)
-                    .map_err(|error| error.to_string())?;
+            Self::Service(id, source) => {
+                let plan =
+                    validate_start_player_equipment_maintenance_from(reg, state, *id, *source)
+                        .map_err(|error| error.to_string())?;
                 let outcome = plan.commit(state).map_err(|error| error.to_string())?;
                 Ok(format!(
                     "Started service E{} using {}g replacement",
@@ -83,11 +84,16 @@ fn additions(scene: &Scene, inputs: &[MaterialInputSpec]) -> String {
         .join(" + ")
 }
 
-fn service_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
-    let Ok(options) = player_equipment_maintenance_options(&scene.registries, &scene.state) else {
+fn service_rows(scene: &Scene, source: StockpileId, suffix: &str, rows: &mut Vec<CraftRow>) {
+    let Ok(options) =
+        player_equipment_maintenance_options_from(&scene.registries, &scene.state, source)
+    else {
         return;
     };
     for option in options {
+        if !suffix.is_empty() && !option.replacement_ready() {
+            continue;
+        }
         let before = f64::from(option.condition_before().parts_per_million()) / 10_000.0;
         let after = f64::from(option.target_condition().parts_per_million()) / 10_000.0;
         let material = scene
@@ -101,7 +107,7 @@ fn service_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
         rows.push(CraftRow {
             label: format!(
-                "Service E{} {} {before:.2}>{after:.2}% | {}g {material} | {} | {status}",
+                "Service E{} {}{suffix} {before:.2}>{after:.2}% | {}g {material} | {} | {status}",
                 option.equipment().value(),
                 name(scene, option.definition()),
                 grams(option.required_replacement_mass()),
@@ -111,30 +117,30 @@ fn service_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             action: option
                 .admission()
                 .is_ok()
-                .then_some(Action::Gear(GearAction::Service(option.equipment()))),
+                .then_some(Action::Gear(GearAction::Service(
+                    option.equipment(),
+                    option.source(),
+                ))),
         });
     }
 }
 
-fn upgrade_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
-    let Some(player) = scene.state.logistics().player() else {
-        return;
-    };
-    let Ok(options) = player_equipment_upgrade_options(
-        &scene.registries,
-        &scene.state,
-        player.carried_stockpile(),
-    ) else {
+fn upgrade_rows(scene: &Scene, source: StockpileId, suffix: &str, rows: &mut Vec<CraftRow>) {
+    let Ok(options) = player_equipment_upgrade_options(&scene.registries, &scene.state, source)
+    else {
         return;
     };
     for option in options {
+        if !suffix.is_empty() && !option.material_ready() {
+            continue;
+        }
         let status = option
             .admission()
             .as_ref()
             .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
         rows.push(CraftRow {
             label: format!(
-                "Upgrade E{} to {} | {} | {status}",
+                "Upgrade E{} to {}{suffix} | {} | {status}",
                 option.equipment().value(),
                 option.target_name(),
                 additions(scene, option.additions())
@@ -146,6 +152,9 @@ fn upgrade_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
                 .then_some(Action::Gear(GearAction::Upgrade(option))),
         });
     }
+}
+
+fn carried_upgrade_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     for id in scene.state.logistics().carried_equipment() {
         let Some(record) = scene.state.equipment().get_equipment(id) else {
             continue;
@@ -172,11 +181,22 @@ fn upgrade_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
 }
 
 pub(super) fn append_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
-    service_rows(scene, rows);
-    upgrade_rows(scene, rows);
     let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) else {
         return;
     };
+    let pack = inventory.carried().stockpile();
+    service_rows(scene, pack, "", rows);
+    upgrade_rows(scene, pack, "", rows);
+    for pile in inventory.local_containers() {
+        if pile.stacks().is_empty() {
+            continue;
+        }
+        let source = pile.stockpile();
+        let suffix = format!(" from #{}", source.value());
+        service_rows(scene, source, &suffix, rows);
+        upgrade_rows(scene, source, &suffix, rows);
+    }
+    carried_upgrade_rows(scene, rows);
     for record in scene
         .state
         .available_local_equipment()
