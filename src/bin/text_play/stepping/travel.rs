@@ -40,6 +40,7 @@ pub(in crate::text_play) enum TrekAttention {
     Discoveries,
     Steady,
     Prospecting,
+    WaterSearch,
 }
 
 enum LegResult {
@@ -69,11 +70,7 @@ impl TravelDiscoveries {
                     .map(|site| (site.position(), site.commodity())),
             )
             .collect();
-        let water = available_visible_generated_water(registries, state)
-            .into_iter()
-            .chain(available_visible_water_landmarks(registries, state))
-            .map(|source| (source.position(), source.store()))
-            .collect();
+        let water = visible_water_sites(session);
         Self {
             observer: state.logistics().player().map(|player| player.position()),
             resources,
@@ -138,9 +135,20 @@ impl TravelDiscoveries {
     }
 }
 
+/// The sight owner excludes empty basins and does not disclose remote volume.
+fn visible_water_sites(session: &Session) -> BTreeSet<(VoxelCoord, FluidStoreId)> {
+    let (registries, state) = (&session.registries, &session.state);
+    available_visible_generated_water(registries, state)
+        .into_iter()
+        .chain(available_visible_water_landmarks(registries, state))
+        .map(|source| (source.position(), source.store()))
+        .collect()
+}
+
 enum DiscoveryWatch {
     All(TravelDiscoveries),
     Copper(BTreeSet<VoxelCoord>),
+    Water(BTreeSet<(VoxelCoord, FluidStoreId)>),
     None,
 }
 
@@ -149,6 +157,7 @@ impl DiscoveryWatch {
         match attention {
             TrekAttention::Discoveries => Self::All(TravelDiscoveries::capture(session)),
             TrekAttention::Steady => Self::None,
+            TrekAttention::WaterSearch => Self::Water(visible_water_sites(session)),
             TrekAttention::Prospecting => Self::Copper(
                 visible_weathered_copper_sites(&session.registries, &session.state)
                     .into_iter()
@@ -165,6 +174,12 @@ impl DiscoveryWatch {
                 let newly_visible = visible.iter().any(|site| !known.contains(site));
                 known.extend(visible);
                 newly_visible.then_some("Newly visible copper-stained rock.")
+            }
+            Self::Water(known) => {
+                let visible = visible_water_sites(session);
+                let newly_visible = !visible.is_subset(known);
+                known.extend(visible);
+                newly_visible.then_some("A new water source is visible.")
             }
             Self::None => None,
         }

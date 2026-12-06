@@ -70,6 +70,73 @@ fn prospecting_trek_finds_natural_copper_without_stopping_for_other_resources() 
 }
 
 #[test]
+fn water_search_trek_stops_at_first_new_visible_water_without_retargeting() {
+    let mut watched = Session::new_natural(2_937_288_351_431_155_260).unwrap();
+    let mut manual = Session::new_natural(2_937_288_351_431_155_260).unwrap();
+    for command in [
+        "trek e 5 rugged steady",
+        "trek s 4 rugged steady",
+        "trek w 4 rugged steady",
+        "trek s 3 rugged steady",
+        "trek e 9 rugged steady",
+        "descend s",
+        "trek s 5 rugged steady",
+        "trek e 5 rugged steady",
+        "trek s 7 rugged steady",
+    ] {
+        assert_eq!(
+            watched.command(command).unwrap(),
+            manual.command(command).unwrap()
+        );
+    }
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&watched);
+    for invalid in [
+        "trek e 32 water steady",
+        "trek e 32 water water",
+        "trek e 32 prospect water",
+    ] {
+        assert!(watched.command(invalid).is_err());
+        assert_eq!(snapshot(&watched), before);
+    }
+    let known = visible_water_sites(&manual);
+    assert!(!known.is_empty());
+    let mut discovery_step = None;
+    for step in 1..=32 {
+        let (report, _) = manual.command("trek e 1 rugged steady").unwrap();
+        assert!(report.contains("Trekked 1 of 1 cells"), "{report}");
+        if !visible_water_sites(&manual).is_subset(&known) {
+            discovery_step = Some(step);
+            break;
+        }
+    }
+    let step = discovery_step.expect("natural route must reveal another visible water source");
+    let (report, _) = watched.command("trek e 32 rugged water").unwrap();
+    assert!(
+        report.contains("Trek stopped: A new water source is visible."),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!("Trekked {step} of 32 cells")),
+        "{report}"
+    );
+    assert_eq!(snapshot(&watched), snapshot(&manual));
+    assert!(
+        visible_water_sites(&watched)
+            .iter()
+            .any(|source| !known.contains(source))
+    );
+    deep_hearth::persistence::validate_persistable_state(&watched.registries, &watched.state)
+        .unwrap();
+}
+
+#[test]
 fn approaching_already_visible_stone_does_not_interrupt_trek_as_a_discovery() {
     let mut session =
         Session::new_natural_in_habitat(20, Some(HabitatKind::MixedWoodland)).unwrap();
