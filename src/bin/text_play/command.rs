@@ -231,13 +231,27 @@ impl Session {
             "assemble" | "take" | "equip" | "recover" if args.len() == 1 => {
                 let index = parse_index(args[0], usize::MAX)?;
                 let report = match verb {
-                    "assemble" => equipment::assemble(&self.registries, &mut self.state, index),
+                    "assemble" => {
+                        equipment::assemble(&self.registries, &mut self.state, index, None)
+                    }
                     "take" => equipment::take(&self.registries, &mut self.state, index),
                     "equip" => equipment::equip(&self.registries, &mut self.state, index),
-                    _ => equipment::recover(&self.registries, &mut self.state, index),
+                    _ => equipment::recover(&self.registries, &mut self.state, index, None),
                 }?;
                 report + &view::status(&self.registries, &self.state)
             }
+            "assemble" if let [id, "from", source] = args => equipment::assemble(
+                &self.registries,
+                &mut self.state,
+                parse_index(id, usize::MAX)?,
+                Some(source),
+            )?,
+            "recover" if let [id, "to", target] = args => equipment::recover(
+                &self.registries,
+                &mut self.state,
+                parse_index(id, usize::MAX)?,
+                Some(target),
+            )?,
             "service" if args.len() == 2 => {
                 let index = parse_index(args[1], usize::MAX)?;
                 let report = equipment::service(&self.registries, &mut self.state, args[0], index)?;
@@ -307,10 +321,13 @@ impl Session {
                 power::recover(&self.registries, &mut self.state, args)?
             }
             "power" if args.is_empty() => power::catalog(&self.registries, &self.state)?,
-            "build-power" if args.len() == 1 => {
-                power::build(&self.registries, &mut self.state, args[0])?
-            }
-            "upgrade-power" if args.len() == 2 => {
+            "build-power" if args.len() == 1 || matches!(args, [_, "from", _]) => power::build(
+                &self.registries,
+                &mut self.state,
+                args[0],
+                args.get(2).copied(),
+            )?,
+            "upgrade-power" if args.len() == 2 || matches!(args, [_, _, "from", _]) => {
                 power::upgrade(&self.registries, &mut self.state, args)?
             }
             "generate" => {
@@ -331,9 +348,12 @@ impl Session {
             }
             "cooling" if args.is_empty() => cooling::catalog(&self.registries, &self.state)?,
             "wait" if args.len() == 2 && args[0] == "cool" => cooling::wait(self, args[1])?,
-            "build-heat" if args.len() == 1 => {
-                thermal::build(&self.registries, &mut self.state, args[0])?
-            }
+            "build-heat" if args.len() == 1 || matches!(args, [_, "from", _]) => thermal::build(
+                &self.registries,
+                &mut self.state,
+                args[0],
+                args.get(2).copied(),
+            )?,
             "feed-heat" if args.len() == 2 => {
                 thermal::fuel(&self.registries, &mut self.state, args)?
             }

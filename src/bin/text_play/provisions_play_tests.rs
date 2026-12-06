@@ -106,20 +106,33 @@ fn food_recipe_catalog_guides_exact_carried_and_stored_stack_selection() {
         "{catalog}"
     );
     assert!(
-        catalog.contains("withdraw 1 1 500 (then refresh recipes)"),
+        catalog.contains("from 1:1 (500 g batch; output stays there)"),
         "{catalog}"
     );
-    let rejected = session.command("craft 109 from 1:1").unwrap_err();
-    assert!(rejected.contains("withdraw CONTAINER STACK"), "{rejected}");
     assert_eq!(snapshot(&session), before);
-
-    play(&mut session, "withdraw 1 1 500");
-    let catalog = play(&mut session, "recipes find wild nuts");
+    let view = project_player_inventory(&session.registries, &session.state).unwrap();
+    let container = view.local_containers()[0].stockpile();
+    let pack = view.carried().stockpile();
+    let stale = view.local_containers()[0].stacks()[0].clone();
+    play(&mut session, "craft 109 from 1:1");
+    let inflight = snapshot(&session);
     assert!(
-        catalog.contains("fresh carried candidates: from 2"),
-        "{catalog}"
+        deep_hearth::crafting::validate_start_player_local_manual_craft_from_stack(
+            &session.registries,
+            &session.state,
+            deep_hearth::content::PROCESS_SORT_WILD_NUTS_FOR_WINTER,
+            std::num::NonZeroU64::MIN,
+            &stale,
+            None,
+            None
+        )
+        .is_err()
     );
-    play(&mut session, "craft 109 from 2");
+    assert_eq!(snapshot(&session), inflight);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&inflight)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
     let clock = session.state.control_tick().value();
     let partial = play(&mut session, "wait work");
     assert!(
@@ -133,6 +146,25 @@ fn food_recipe_catalog_guides_exact_carried_and_stored_stack_selection() {
     assert!(
         completion.contains("450 g sorted shell-on wild nuts"),
         "{completion}"
+    );
+    let preserved = CommodityKey::new(MATERIAL_WILD_NUTS, FORM_WINTER_PROVISIONS);
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(container)
+            .unwrap()
+            .get_mass(preserved),
+        Mass::from_milligrams(450_000)
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(preserved),
+        Mass::ZERO
     );
     assert_eq!(
         calculate_matter_accounting(&session.state).unwrap().total(),

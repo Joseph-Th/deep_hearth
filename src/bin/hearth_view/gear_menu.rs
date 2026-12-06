@@ -5,15 +5,17 @@ use crate::{icons::Icon, scene::Scene};
 use deep_hearth::equipment::{
     EquipmentDefinitionId, EquipmentId, PlayerEquipmentUpgradeOption,
     player_equipment_maintenance_options, player_equipment_upgrade_options,
-    validate_player_disassemble_equipment, validate_start_player_equipment_maintenance,
+    validate_disassemble_equipment, validate_start_player_equipment_maintenance,
     validate_upgrade_player_equipment_option,
 };
+use deep_hearth::inventory::StockpileId;
+use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::MaterialInputSpec;
 
 pub(super) enum GearAction {
     Service(EquipmentId),
     Upgrade(PlayerEquipmentUpgradeOption),
-    Recover(EquipmentId),
+    Recover(EquipmentId, StockpileId),
 }
 
 impl GearAction {
@@ -42,8 +44,8 @@ impl GearAction {
                     .map_err(|error| error.to_string())?;
                 Ok(format!("Upgraded to {}", option.target_name()))
             }
-            Self::Recover(id) => {
-                let receipt = validate_player_disassemble_equipment(reg, state, *id)
+            Self::Recover(id, destination) => {
+                let receipt = validate_disassemble_equipment(reg, state, *id, *destination)
                     .map_err(|error| error.to_string())?
                     .commit(state)
                     .map_err(|error| error.to_string())?;
@@ -172,26 +174,41 @@ fn upgrade_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
 pub(super) fn append_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     service_rows(scene, rows);
     upgrade_rows(scene, rows);
+    let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) else {
+        return;
+    };
     for record in scene
         .state
         .available_local_equipment()
         .filter(|record| !scene.state.logistics().is_equipment_carried(record.id()))
     {
-        let admission =
-            validate_player_disassemble_equipment(&scene.registries, &scene.state, record.id());
-        let status = admission
-            .as_ref()
-            .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
-        rows.push(CraftRow {
-            label: format!(
-                "Recover E{} {} | {status}",
-                record.id().value(),
-                name(scene, record.definition())
-            ),
-            icon: Icon::Equipment(record.definition()),
-            action: admission
-                .is_ok()
-                .then_some(Action::Gear(GearAction::Recover(record.id()))),
-        });
+        for pile in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
+            let destination = pile.stockpile();
+            let suffix = if destination == inventory.carried().stockpile() {
+                String::new()
+            } else {
+                format!(" > #{}", destination.value())
+            };
+            let admission = validate_disassemble_equipment(
+                &scene.registries,
+                &scene.state,
+                record.id(),
+                destination,
+            );
+            let status = admission
+                .as_ref()
+                .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
+            rows.push(CraftRow {
+                label: format!(
+                    "Recover E{} {}{suffix} | {status}",
+                    record.id().value(),
+                    name(scene, record.definition())
+                ),
+                icon: Icon::Equipment(record.definition()),
+                action: admission
+                    .is_ok()
+                    .then_some(Action::Gear(GearAction::Recover(record.id(), destination))),
+            });
+        }
     }
 }

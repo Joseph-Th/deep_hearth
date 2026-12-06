@@ -555,6 +555,41 @@ fn graphical_powered_fabrication_reinvests_gathered_materials_and_routes_residue
             .stored_mass(),
         mass
     );
+    let pack_before = scene
+        .state
+        .inventory()
+        .get_stockpile(pack)
+        .unwrap()
+        .stored_mass();
+    select(&mut live, &mut scene, KeyCode::KeyP, |row| {
+        row.starts_with("Build stone flywheel accumulator")
+            && row.contains(&format!("from #{}", ground.value()))
+            && row.ends_with("ready")
+    });
+    assert!(
+        scene
+            .state
+            .available_local_energy_stores()
+            .any(|store| store.embodied_mass() == mass)
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .stored_mass(),
+        Mass::ZERO
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .stored_mass(),
+        pack_before
+    );
     assert_eq!(
         calculate_matter_accounting(&scene.state).unwrap().total(),
         conserved

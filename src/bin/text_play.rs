@@ -32,18 +32,18 @@ fn usage() -> &'static str {
      Commands: help, look [direction], status, inventory, gather, gather N [decimal grams|max],\n\
      gather N [decimal grams|max] repeat COUNT (up to 32 batches; stops at interruptions),\n\
      eat, eat STACK|C:STACK|NAME, drink, drink SOURCE, water, jar create|take N|drop|recover N, pour SOURCE DEST ML|fill, grove, transplant FROM TO (n/s/e/w optionally +1/-1), garden, shrub FROM TO (source here/n/s/e/w; cardinal directions optionally +1/-1),\n\
-     recipes [all|find NAME], craft PROCESS_ID [batches] [from STACK] [with TOOL | at STATION] [waste CONTAINER],\n\
+     recipes [all|find NAME], craft PROCESS_ID [batches] [from STACK|C:STACK] [with TOOL | at STATION] [waste CONTAINER],\n\
      begin craft|gather|prospect|mine|dress|build-at|heat ... (align to next work boundary),\n\
      surveys [width], prospect MATERIAL METHOD [width] [with TOOL | at STATION], knowledge [width],\n\
      mine, mine MATERIAL GRAMS with TOOL [using METHOD] [repeat COUNT], ore, dress PROCESS STACK GRAMS [with TOOL | at STATION] [repeat COUNT],\n\
-     gear [all|find NAME], assemble ID, take N, equip N, recover N,\n\
+     gear [all|find NAME], assemble ID [from CONTAINER], take N, equip N, recover N [to CONTAINER],\n\
      service carried|local N, upgrade LOCAL_N DEFINITION_ID,\n\
      storage [all], ground, place-store ID, dismantle-store CONTAINER [to CONTAINER], stash CONTAINER STACK|NAME [grams], withdraw CONTAINER STACK|NAME [grams],\n\
      plan-at [STACK X Y Z], build-at STACK X Y Z (construction materials, grounded post/roller or supported framing/panel),\n\
      fire, build-fire, feed-fire FIRE STACK,\n\
-     power, build-power ID, upgrade-power STORE ID, generate METHOD STORE JOULES|fill|target JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]],\n\
+     power, build-power ID [from CONTAINER], upgrade-power STORE ID [from CONTAINER], generate METHOD STORE JOULES|fill|target JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]],\n\
      crush [find NAME | OPTION [grams]], separate [find NAME | OPTION [grams] [waste DEST]], screen [find NAME | OPTION [grams] [coarse DEST]], workshop [find NAME], machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER],\n\
-     thermal [find NAME], cooling, wait cool CONTAINER, build-heat ID, feed-heat STORE STACK, heat PROCESS STACK|C:STACK|auto STATION STORE [grams] [to CONTAINER],\n\
+     thermal [find NAME], cooling, wait cool CONTAINER, build-heat ID [from CONTAINER], feed-heat STORE STACK|C:STACK, heat PROCESS STACK|C:STACK|auto STATION STORE [grams] [to CONTAINER],\n\
      n|s|e|w [ticks], trek DIRECTION [cells] [rugged] [steady|prospect|water|forage|find NAME], climb DIRECTION, descend DIRECTION, sprint|sneak DIRECTION [ticks], crouch [ticks],\n\
      jump [direction] [ticks], center, wait [ticks|work|finish|boundary|until PHASE],\n\
      use [direction|at X Y Z], break [direction|at X Y Z],\n\

@@ -206,6 +206,35 @@ pub fn validate_start_player_manual_craft_from_stack_with_residue_destination(
     )
 }
 
+/// Work on an accessible local material cohort without passing it through the
+/// pack. The selected source owns the input and receives the useful output;
+/// optional residue is routed through the usual canonical reservations.
+pub fn validate_start_player_local_manual_craft_from_stack(
+    registries: &Registries,
+    state: &AppState,
+    process: ProcessId,
+    batches: NonZeroU64,
+    stack: &MaterialStackProjection,
+    equipment: Option<EquipmentId>,
+    residue_destination: Option<StockpileId>,
+) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
+    let _ = carried_stockpile(state)?;
+    let source = stack.stockpile();
+    crate::logistics::validate_player_stockpile_access(state, source)
+        .map_err(StartManualCraftError::StockpileAccess)
+        .map_err(PlayerManualCraftError::Start)?;
+    start_from_source(
+        registries,
+        state,
+        process,
+        batches,
+        stack,
+        equipment,
+        residue_destination,
+        source,
+    )
+}
+
 fn start_from_stack(
     registries: &Registries,
     state: &AppState,
@@ -216,6 +245,28 @@ fn start_from_stack(
     residue_destination: Option<StockpileId>,
 ) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
     let carried = carried_stockpile(state)?;
+    start_from_source(
+        registries,
+        state,
+        process,
+        batches,
+        stack,
+        equipment,
+        residue_destination,
+        carried,
+    )
+}
+
+fn start_from_source(
+    registries: &Registries,
+    state: &AppState,
+    process: ProcessId,
+    batches: NonZeroU64,
+    stack: &MaterialStackProjection,
+    equipment: Option<EquipmentId>,
+    residue_destination: Option<StockpileId>,
+    source: StockpileId,
+) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
     let definition = registries.crafting().get_manual(process).ok_or({
         PlayerManualCraftError::InputPlan(ManualCraftInputPlanError::UnknownManualProcess {
             process,
@@ -239,10 +290,10 @@ fn start_from_stack(
             })
         })?;
     let selections = stack
-        .selections_for_mass(state, carried, required)
+        .selections_for_mass(state, source, required)
         .map_err(PlayerManualCraftError::Stack)?;
     let craft = with_optional_equipment(
-        ManualCraftRequest::new(process, carried, selections),
+        ManualCraftRequest::new(process, source, selections),
         equipment,
     );
     let mut request = ManualCraftStartRequest::in_place(craft);

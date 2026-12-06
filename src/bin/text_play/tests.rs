@@ -14,6 +14,8 @@ mod stewardship_tests;
 mod thermal_tests;
 #[path = "workshop_tests.rs"]
 mod workshop_tests;
+#[path = "worksite_tests.rs"]
+mod worksite_tests;
 use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
 use deep_hearth::labor::PlayerWork;
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};
@@ -2819,7 +2821,7 @@ fn gathered_flint_can_be_crafted_through_ordinary_carried_recipe() {
     let mut session = Session::new(24318).unwrap();
     let before = snapshot(&session);
     let (empty, _) = session.command("recipes").unwrap();
-    assert!(empty.contains("No recipes have enough carried input"));
+    assert!(empty.contains("No recipes have enough carried or local stored input"));
     let (all, _) = session.command("recipes all").unwrap();
     assert!(all.contains("99. knap flint cutting head"));
     for invalid in [
@@ -2975,7 +2977,7 @@ fn flint_knife_assembly_local_pickup_and_disassembly_conserve_player_matter() {
     assert!(all.contains("58. hafted flint woodworking knife"));
     assert!(all.contains("Requires 220 g knapped flint cutting head"));
     let (ready, _) = session.command("gear").unwrap();
-    assert!(ready.contains("None available from your carried materials"));
+    assert!(ready.contains("None available from carried or local stored materials"));
     for invalid in [
         "assemble 58",
         "assemble 0",

@@ -57,17 +57,13 @@ fn stores(registries: &Registries, state: &AppState) -> Vec<EnergyStoreId> {
         .collect()
 }
 
-pub(super) fn catalog(
+fn append_heat_build_catalog(
     registries: &Registries,
     state: &AppState,
-    query: Option<&str>,
-) -> Result<String, String> {
-    let filter = query.map(str::to_ascii_lowercase);
-    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    inventory: &PlayerInventoryProjection,
+    out: &mut String,
+) {
     let source = inventory.carried().stockpile();
-    let mut out = String::from(
-        "Thermal workshop: use 'thermal find NAME' to inspect a specific process or input, 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\nUse 'ground' to designate an open solid stockpile. Fire clay ware with 'heat ... to CONTAINER'; exposed fired ware cools gradually in local ambient air. The finite cooling bed is faster. Wait until the ware is safe to handle before withdrawing it.\n",
-    );
     for definition in registries
         .energy()
         .definitions()
@@ -85,6 +81,11 @@ pub(super) fn catalog(
                 |_| "ready".to_owned()
             )
         );
+        for (i, pile) in inventory.local_containers().iter().enumerate() {
+            if validate_assemble_energy_store(registries, state, id, pile.stockpile()).is_ok() {
+                let _ = writeln!(out, "     build-heat {} from {} | ready", id.value(), i + 1);
+            }
+        }
         for input in definition
             .assembly_profile()
             .expect("ceramic store assembly")
@@ -101,9 +102,22 @@ pub(super) fn catalog(
             );
         }
     }
+}
+
+pub(super) fn catalog(
+    registries: &Registries,
+    state: &AppState,
+    query: Option<&str>,
+) -> Result<String, String> {
+    let filter = query.map(str::to_ascii_lowercase);
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let mut out = String::from(
+        "Thermal workshop: use 'thermal find NAME' to inspect a specific process or input, 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\nUse 'ground' to designate an open solid stockpile. Fire clay ware with 'heat ... to CONTAINER'; exposed fired ware cools gradually in local ambient air. The finite cooling bed is faster. Wait until the ware is safe to handle before withdrawing it.\n",
+    );
+    append_heat_build_catalog(registries, state, &inventory, &mut out);
     let local_stores = stores(registries, state);
     let power_stores = power::stores(registries, state);
-    out.push_str("Local heat stores (feed-heat STORE STACK):\n");
+    out.push_str("Local heat stores (feed-heat STORE STACK|C:STACK):\n");
     for (i, id) in local_stores.iter().enumerate() {
         let store = state.energy().get_store(*id).expect("local energy store");
         let definition = registries
@@ -136,10 +150,21 @@ pub(super) fn catalog(
             state,
             *id,
             definition,
-            inventory.carried(),
+            (inventory.carried(), None),
             &format!("feed-heat {}", i + 1),
             &mut out,
         );
+        for (c, pile) in inventory.local_containers().iter().enumerate() {
+            fire::append_fuel_choices(
+                registries,
+                state,
+                *id,
+                definition,
+                (pile, Some(c + 1)),
+                &format!("feed-heat {}", i + 1),
+                &mut out,
+            );
+        }
     }
     if local_stores.is_empty() {
         out.push_str("  (none)\n");
@@ -381,6 +406,7 @@ pub(super) fn build(
     registries: &Registries,
     state: &mut AppState,
     id: &str,
+    source: Option<&str>,
 ) -> Result<String, String> {
     let id = id
         .parse::<u32>()
@@ -402,7 +428,7 @@ pub(super) fn build(
         registries,
         state,
         definition,
-        inventory.carried().stockpile(),
+        storage::destination(&inventory, source.unwrap_or("pack"))?,
     )
     .map_err(|e| fire::assembly_blocker(registries, e))?
     .commit(state)
@@ -426,16 +452,9 @@ pub(super) fn fuel(
     let local = stores(registries, state);
     let store = local[parse_index(args[0], local.len())? - 1];
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
-    let stacks = inventory.carried().stacks();
-    let stack = &stacks[parse_index(args[1], stacks.len())? - 1];
-    let charge = validate_combust_stack_fuel(
-        registries,
-        state,
-        store,
-        inventory.carried().stockpile(),
-        stack,
-    )
-    .map_err(|e| fire::fuel_blocker(registries, e))?;
+    let stack = storage::stack(&inventory, args[1])?;
+    let charge = validate_combust_stack_fuel(registries, state, store, stack.stockpile(), stack)
+        .map_err(|e| fire::fuel_blocker(registries, e))?;
     let report = format!(
         "Charged heat store with {} g fuel, releasing {}. Refresh 'thermal' before using numbered stack choices; fuel consumption may have changed them.\n",
         view::grams(charge.consumed_mass()),

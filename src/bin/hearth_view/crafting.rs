@@ -8,7 +8,7 @@ use deep_hearth::core::time::{CONTROL_TICK_DURATION, CONTROL_TICKS_PER_SIMULATIO
 use deep_hearth::crafting::{
     ManualCraftInputMode, ManualCraftStockpileOption, PlayerManualCraftError,
     ValidatedManualCraftStart, player_manual_craft_options, project_manual_craft_equipment,
-    project_manual_craft_hand_work, validate_start_player_manual_craft_from_stack,
+    project_manual_craft_hand_work, validate_start_player_local_manual_craft_from_stack,
     validate_start_player_manual_craft_option,
 };
 use deep_hearth::equipment::{
@@ -16,7 +16,7 @@ use deep_hearth::equipment::{
     player_equipment_assembly_options, resolve_available_equipment_provider,
     validate_assemble_equipment,
 };
-use deep_hearth::inventory::MaterialStackProjection;
+use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::registry::ProcessEquipmentRole;
 use deep_hearth::surface::{
@@ -91,7 +91,7 @@ enum Action {
         equipment: Option<EquipmentId>,
         batches: NonZeroU64,
     },
-    Assemble(EquipmentDefinitionId),
+    Assemble(EquipmentDefinitionId, StockpileId),
     Gear(gear_menu::GearAction),
     Gather(PlayerSurfaceGatheringOption, Mass),
     Storage(StorageAction),
@@ -197,13 +197,14 @@ fn manual_plan(
     batches: NonZeroU64,
 ) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
     if let Some(stack) = stack {
-        validate_start_player_manual_craft_from_stack(
+        validate_start_player_local_manual_craft_from_stack(
             registries,
             state,
             option.process(),
             batches,
             stack,
             equipment,
+            None,
         )
     } else {
         validate_start_player_manual_craft_option(registries, state, option, batches, equipment)
@@ -285,6 +286,31 @@ fn craft_duration(
     duration_label(duration)
 }
 
+fn append_local_recipe_inputs(
+    scene: &Scene,
+    option: ManualCraftStockpileOption,
+    inventory: &deep_hearth::logistics::PlayerInventoryProjection,
+    inputs: &mut Vec<(Option<MaterialStackProjection>, String, u64)>,
+) {
+    let definition = scene
+        .registries
+        .crafting()
+        .get_manual(option.process())
+        .expect("authored recipe");
+    for pile in inventory.local_containers() {
+        for (i, stack) in pile.stacks().iter().enumerate() {
+            if stack.commodity() != definition.input() || stack.mass() < definition.input_mass() {
+                continue;
+            }
+            inputs.push((
+                Some(stack.clone()),
+                format!("#{}:{} in place", pile.stockpile().value(), i + 1),
+                stack.mass().milligrams() / definition.input_mass().milligrams(),
+            ));
+        }
+    }
+}
+
 fn recipe_rows(scene: &Scene) -> Vec<CraftRow> {
     let Ok(options) = player_manual_craft_options(&scene.registries, &scene.state) else {
         return Vec::new();
@@ -297,7 +323,8 @@ fn recipe_rows(scene: &Scene) -> Vec<CraftRow> {
         let Some(process) = scene.registries.production().get_process(option.process()) else {
             continue;
         };
-        let inputs = recipe_inputs(scene, option, inventory.carried().stacks());
+        let mut inputs = recipe_inputs(scene, option, inventory.carried().stacks());
+        append_local_recipe_inputs(scene, option, &inventory, &mut inputs);
         if inputs.is_empty() {
             continue;
         }
@@ -338,14 +365,25 @@ fn recipe_rows(scene: &Scene) -> Vec<CraftRow> {
 }
 
 fn assembly_rows(scene: &Scene) -> Vec<CraftRow> {
-    let Some(player) = scene.state.logistics().player() else {
+    let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) else {
         return Vec::new();
     };
-    let Ok(options) = player_equipment_assembly_options(
-        &scene.registries,
-        &scene.state,
-        player.carried_stockpile(),
-    ) else {
+    let mut rows = Vec::new();
+    for pile in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
+        let source = pile.stockpile();
+        let suffix = if source == inventory.carried().stockpile() {
+            String::new()
+        } else {
+            format!(" from #{}", source.value())
+        };
+        rows.extend(assembly_rows_from(scene, source, &suffix));
+    }
+    rows
+}
+
+fn assembly_rows_from(scene: &Scene, source: StockpileId, suffix: &str) -> Vec<CraftRow> {
+    let Ok(options) = player_equipment_assembly_options(&scene.registries, &scene.state, source)
+    else {
         return Vec::new();
     };
     options
@@ -362,9 +400,9 @@ fn assembly_rows(scene: &Scene) -> Vec<CraftRow> {
                 other => format!("{other:?}"),
             };
             CraftRow {
-                label: format!("{} | {status}", option.name()),
+                label: format!("{}{suffix} | {status}", option.name()),
                 icon: Icon::Equipment(option.definition()),
-                action: ready.then(|| Action::Assemble(option.definition())),
+                action: ready.then(|| Action::Assemble(option.definition(), source)),
             }
         })
         .collect()
@@ -575,13 +613,8 @@ impl CraftRow {
                     .map_err(|e| e.to_string())?;
                 return Ok("Transplanted living shrub; recovery restarts".to_owned());
             }
-            Action::Assemble(definition) => {
-                let carried = state
-                    .logistics()
-                    .player()
-                    .ok_or("No admitted player")?
-                    .carried_stockpile();
-                let _ = validate_assemble_equipment(reg, state, *definition, carried)
+            Action::Assemble(definition, source) => {
+                let _ = validate_assemble_equipment(reg, state, *definition, *source)
                     .map_err(|e| e.to_string())?
                     .commit(state)
                     .map_err(|e| e.to_string())?;

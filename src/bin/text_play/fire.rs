@@ -129,10 +129,11 @@ pub(super) fn append_fuel_choices(
     state: &AppState,
     id: EnergyStoreId,
     definition: &EnergyStoreDefinition,
-    carried: &PlayerStockpileProjection,
+    source: (&PlayerStockpileProjection, Option<usize>),
     command_prefix: &str,
     output: &mut String,
 ) {
+    let (carried, container) = source;
     for profile in definition.combustion_profiles() {
         let material = registries
             .materials()
@@ -151,7 +152,10 @@ pub(super) fn append_fuel_choices(
             .filter(|(_, stack)| stack.commodity() == profile.fuel())
         {
             matching = true;
-            let stack_index = index + 1;
+            let stack_index = match container {
+                Some(c) => format!("{c}:{}", index + 1),
+                None => (index + 1).to_string(),
+            };
             let choice = match validate_combust_stack_fuel(
                 registries,
                 state,
@@ -176,7 +180,11 @@ pub(super) fn append_fuel_choices(
             );
         }
         if !matching {
-            output.push_str("       no matching carried stack\n");
+            if let Some(c) = container {
+                let _ = writeln!(output, "       no matching stack in container {c}");
+            } else {
+                output.push_str("       no matching carried stack\n");
+            }
         }
     }
 }
@@ -240,7 +248,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             state,
             id,
             definition,
-            inventory.carried(),
+            (inventory.carried(), None),
             &format!("feed-fire {count}"),
             &mut output,
         );

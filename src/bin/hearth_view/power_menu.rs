@@ -20,8 +20,8 @@ use deep_hearth::labor::{
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 
 pub(super) enum PowerAction {
-    Build(EnergyStoreDefinitionId),
-    Upgrade(EnergyStoreId, EnergyStoreDefinitionId),
+    Build(EnergyStoreDefinitionId, StockpileId),
+    Upgrade(EnergyStoreId, EnergyStoreDefinitionId, StockpileId),
     Recover(EnergyStoreId, StockpileId),
     Generate {
         method: ManualPowerMethodId,
@@ -263,23 +263,17 @@ impl PowerAction {
         {
             return generate(scene, method, gear, store, amount);
         }
-        let pack = scene
-            .state
-            .logistics()
-            .player()
-            .ok_or("No admitted player")?
-            .carried_stockpile();
         let reg = &scene.registries;
         match *self {
-            Self::Build(id) => {
-                let store = validate_assemble_energy_store(reg, &scene.state, id, pack)
+            Self::Build(id, source) => {
+                let store = validate_assemble_energy_store(reg, &scene.state, id, source)
                     .map_err(|error| super::thermal_menu::assembly_status(scene, &error))?
                     .commit(&mut scene.state)
                     .map_err(|error| error.to_string())?;
                 Ok(format!("Built power store H{}", store.value()))
             }
-            Self::Upgrade(store, target) => {
-                validate_upgrade_energy_store(reg, &scene.state, store, target, pack)
+            Self::Upgrade(store, target, source) => {
+                validate_upgrade_energy_store(reg, &scene.state, store, target, source)
                     .map_err(|error| upgrade_status(scene, &error))?
                     .commit(&mut scene.state)
                     .map_err(|error| error.to_string())?;
@@ -427,8 +421,35 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
                 icon: Icon::Material(profile.inputs()[0].commodity()),
                 action: ready
                     .ok()
-                    .map(|_| Action::Power(PowerAction::Upgrade(store.id(), target.id()))),
+                    .map(|_| Action::Power(PowerAction::Upgrade(store.id(), target.id(), pack))),
             });
+            for pile in inventory.local_containers() {
+                let source = pile.stockpile();
+                if validate_upgrade_energy_store(
+                    &scene.registries,
+                    &scene.state,
+                    store.id(),
+                    target.id(),
+                    source,
+                )
+                .is_ok()
+                {
+                    rows.push(CraftRow {
+                        label: format!(
+                            "Upgrade H{} to {} from #{} | ready",
+                            store.id().value(),
+                            target.name(),
+                            source.value()
+                        ),
+                        icon: Icon::Material(profile.inputs()[0].commodity()),
+                        action: Some(Action::Power(PowerAction::Upgrade(
+                            store.id(),
+                            target.id(),
+                            source,
+                        ))),
+                    });
+                }
+            }
         }
     }
 }
@@ -460,8 +481,29 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             icon: Icon::Material(profile.inputs()[0].commodity()),
             action: ready
                 .ok()
-                .map(|_| Action::Power(PowerAction::Build(definition.id()))),
+                .map(|_| Action::Power(PowerAction::Build(definition.id(), pack))),
         });
+        for pile in inventory.local_containers() {
+            let source = pile.stockpile();
+            if validate_assemble_energy_store(
+                &scene.registries,
+                &scene.state,
+                definition.id(),
+                source,
+            )
+            .is_ok()
+            {
+                rows.push(CraftRow {
+                    label: format!(
+                        "Build {} from #{} | ready",
+                        definition.name(),
+                        source.value()
+                    ),
+                    icon: Icon::Material(profile.inputs()[0].commodity()),
+                    action: Some(Action::Power(PowerAction::Build(definition.id(), source))),
+                });
+            }
+        }
     }
     rows
 }

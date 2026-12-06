@@ -348,10 +348,14 @@ fn describe_generation_requirements(
     }
 }
 
-pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
-    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+fn append_build_catalog(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &deep_hearth::logistics::PlayerInventoryProjection,
+    out: &mut String,
+) {
     let source = inventory.carried().stockpile();
-    let mut out = String::from("Power stores (build-power DEFINITION):\n");
+    out.push_str("Power stores (build-power DEFINITION [from CONTAINER]):\n");
     for definition in registries.energy().definitions().filter(|definition| {
         definition.carrier() != EnergyCarrier::Thermal && definition.assembly_profile().is_some()
     }) {
@@ -367,6 +371,18 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
                 |_| "ready".to_owned()
             )
         );
+        for (i, pile) in inventory.local_containers().iter().enumerate() {
+            if validate_assemble_energy_store(registries, state, definition.id(), pile.stockpile())
+                .is_ok()
+            {
+                let _ = writeln!(
+                    out,
+                    "     build-power {} from {} | ready",
+                    definition.id().value(),
+                    i + 1
+                );
+            }
+        }
         for input in definition
             .assembly_profile()
             .expect("assemblable store")
@@ -383,8 +399,17 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
             );
         }
     }
+}
+
+fn append_local_catalog(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &deep_hearth::logistics::PlayerInventoryProjection,
+    local: &[EnergyStoreId],
+    out: &mut String,
+) {
     out.push_str("Local power stores:\n");
-    let local = stores(registries, state);
+    let source = inventory.carried().stockpile();
     for (index, id) in local.iter().enumerate() {
         let record = state.energy().get_store(*id).expect("local store");
         let definition = registries
@@ -417,11 +442,38 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
                     |_| "ready".to_owned()
                 )
             );
+            for (i, pile) in inventory.local_containers().iter().enumerate() {
+                if validate_upgrade_energy_store(
+                    registries,
+                    state,
+                    *id,
+                    target.id(),
+                    pile.stockpile(),
+                )
+                .is_ok()
+                {
+                    let _ = writeln!(
+                        out,
+                        "     upgrade-power {} {} from {} | ready",
+                        index + 1,
+                        target.id().value(),
+                        i + 1
+                    );
+                }
+            }
         }
     }
     if local.is_empty() {
         out.push_str("  (none)\n");
     }
+}
+
+pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let mut out = String::new();
+    append_build_catalog(registries, state, &inventory, &mut out);
+    let local = stores(registries, state);
+    append_local_catalog(registries, state, &inventory, &local, &mut out);
     let tools = inventory
         .equipment()
         .iter()
@@ -509,6 +561,7 @@ pub(super) fn build(
     registries: &Registries,
     state: &mut AppState,
     id: &str,
+    source: Option<&str>,
 ) -> Result<String, String> {
     let id = EnergyStoreDefinitionId::new(positive_id(id)?);
     let definition = registries
@@ -520,11 +573,11 @@ pub(super) fn build(
         })
         .ok_or("use an assemblable definition from 'power'")?;
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
-    let store =
-        validate_assemble_energy_store(registries, state, id, inventory.carried().stockpile())
-            .map_err(|e| fire::assembly_blocker(registries, e))?
-            .commit(state)
-            .map_err(|e| e.to_string())?;
+    let source = storage::destination(&inventory, source.unwrap_or("pack"))?;
+    let store = validate_assemble_energy_store(registries, state, id, source)
+        .map_err(|e| fire::assembly_blocker(registries, e))?
+        .commit(state)
+        .map_err(|e| e.to_string())?;
     Ok(format!(
         "Built {} (store {}).\n",
         definition.name(),
@@ -546,7 +599,7 @@ pub(super) fn upgrade(
         state,
         store,
         target,
-        inventory.carried().stockpile(),
+        storage::destination(&inventory, args.get(3).copied().unwrap_or("pack"))?,
     )
     .map_err(|e| upgrade_blocker(registries, state, e))?
     .commit(state)

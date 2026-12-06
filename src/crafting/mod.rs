@@ -43,7 +43,8 @@ pub use input_planning::{
     plan_manual_craft_from_stockpile,
 };
 pub use personal::{
-    PlayerManualCraftError, player_manual_craft_options, validate_start_player_manual_craft,
+    PlayerManualCraftError, player_manual_craft_options,
+    validate_start_player_local_manual_craft_from_stack, validate_start_player_manual_craft,
     validate_start_player_manual_craft_from_stack,
     validate_start_player_manual_craft_from_stack_with_residue_destination,
     validate_start_player_manual_craft_option,

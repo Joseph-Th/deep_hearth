@@ -9,7 +9,8 @@ use deep_hearth::core::quantity::Mass;
 use deep_hearth::crafting::{
     ManualCraftError, ManualCraftInputMode, ManualCraftInputPlanError, PlayerManualCraftError,
     StartManualCraftError, player_manual_craft_options, project_manual_craft_equipment,
-    project_manual_craft_hand_work, validate_start_player_manual_craft_from_stack,
+    project_manual_craft_hand_work, validate_start_player_local_manual_craft_from_stack,
+    validate_start_player_manual_craft_from_stack,
     validate_start_player_manual_craft_from_stack_with_residue_destination,
     validate_start_player_manual_craft_option,
     validate_start_player_manual_craft_with_residue_destination,
@@ -284,7 +285,7 @@ fn explicit_food_input_label(
         input,
         batch_mass,
     );
-    let ready = !carried.is_empty();
+    let mut ready = !carried.is_empty();
     let mut label = if ready {
         format!(
             "fresh carried candidates: {}",
@@ -299,9 +300,10 @@ fn explicit_food_input_label(
     };
     for (index, container) in inventory.local_containers().iter().enumerate() {
         for stack in fresh_food_rows(registries, state, container.stacks(), input, batch_mass) {
+            ready = true;
             let _ = write!(
                 label,
-                "; stored candidate: withdraw {} {} {} (then refresh recipes)",
+                "; stored candidate: from {}:{} ({} g batch; output stays there)",
                 index + 1,
                 stack,
                 view::grams(batch_mass)
@@ -313,6 +315,34 @@ fn explicit_food_input_label(
 
 /// Present carried-input eligibility, accessible equipment and projected schedules;
 /// exact work admission still owns authorization.
+fn describe_local_durable_inputs(
+    inventory: &PlayerInventoryProjection,
+    mode: ManualCraftInputMode,
+    definition: &deep_hearth::crafting::ManualCraftDefinition,
+    available: &mut String,
+) -> bool {
+    let mut eligible = false;
+    if matches!(mode, ManualCraftInputMode::Automatic(_)) {
+        for (index, stack) in
+            super::storage::stacks(inventory).filter(|(index, _)| index.contains(':'))
+        {
+            if stack.commodity() != definition.input()
+                || stack.mass() < definition.input_mass()
+                || stack.temperature() > deep_hearth::material::MAX_HAND_SAFE_MATERIAL_TEMPERATURE
+            {
+                continue;
+            }
+            eligible = true;
+            let _ = write!(
+                available,
+                "; from {index}: up to {} batches in place",
+                stack.mass().milligrams() / definition.input_mass().milligrams()
+            );
+        }
+    }
+    eligible
+}
+
 pub fn catalog(
     registries: &Registries,
     state: &AppState,
@@ -333,7 +363,7 @@ pub fn catalog(
             .crafting()
             .get_manual(option.process())
             .ok_or("recipe catalog contains an unknown manual process")?;
-        let (eligible, available) = match option.input_mode() {
+        let (mut eligible, mut available) = match option.input_mode() {
             ManualCraftInputMode::Automatic(input) => (
                 input.maximum_batches() > 0,
                 format!(
@@ -350,6 +380,12 @@ pub fn catalog(
                 explicit_food_input_label(registries, state, &inventory, input, batch_mass)
             }
         };
+        eligible |= describe_local_durable_inputs(
+            &inventory,
+            option.input_mode(),
+            definition,
+            &mut available,
+        );
         if !eligible && !show_all {
             continue;
         }
@@ -411,11 +447,11 @@ pub fn catalog(
         if let Some(query) = query {
             let _ = writeln!(out, "No manual recipes match '{query}'.");
         } else {
-            out.push_str("No recipes have enough carried input. Use 'recipes find NAME' or 'recipes all' for the authored recipe book.\n");
+            out.push_str("No recipes have enough carried or local stored input. Use 'recipes find NAME' or 'recipes all' for the authored recipe book.\n");
         }
     } else {
         out.push_str(
-            "Material counts and one-batch time projections do not guarantee admission. Use 'craft PROCESS_ID [batches] [from STACK] [with TOOL | at STATION] [waste CONTAINER]' to attempt a recipe.\n",
+            "Material counts and one-batch time projections do not guarantee admission. Use 'craft PROCESS_ID [batches] [from STACK|C:STACK] [with TOOL | at STATION] [waste CONTAINER]' to attempt a recipe. A selected local stack receives the useful output in place.\n",
         );
     }
     Ok(out)
@@ -425,6 +461,7 @@ struct CraftOrder {
     process: ProcessId,
     batches: NonZeroU64,
     stack_index: Option<usize>,
+    local_stack: Option<String>,
     tool_choice: Option<CraftTool>,
     waste_index: Option<usize>,
 }
@@ -454,6 +491,7 @@ fn parse_order(args: &[&str]) -> Result<CraftOrder, String> {
         NonZeroU64::new(1).unwrap_or_else(|| unreachable!("one is nonzero"))
     };
     let mut stack_index = None;
+    let mut local_stack = None;
     let mut tool_choice = None;
     let mut waste_index = None;
     while next < args.len() {
@@ -462,7 +500,11 @@ fn parse_order(args: &[&str]) -> Result<CraftOrder, String> {
             .get(next + 1)
             .ok_or_else(|| format!("{key} requires an inventory index"))?;
         if key == "from" && value.contains(':') {
-            return Err("manual crafting uses carried input; use 'withdraw CONTAINER STACK [grams]', then refresh 'recipes' and choose 'from STACK'".to_owned());
+            if stack_index.is_some() || local_stack.replace((*value).to_owned()).is_some() {
+                return Err("repeated craft source".to_owned());
+            }
+            next += 2;
+            continue;
         }
         let index = value
             .parse::<usize>()
@@ -471,7 +513,7 @@ fn parse_order(args: &[&str]) -> Result<CraftOrder, String> {
             return Err("inventory indices begin at 1".to_owned());
         }
         match key {
-            "from" if stack_index.replace(index).is_none() => {}
+            "from" if local_stack.is_none() && stack_index.replace(index).is_none() => {}
             "with" if tool_choice.replace(CraftTool::Carried(index)).is_none() => {}
             "at" if tool_choice.replace(CraftTool::Local(index)).is_none() => {}
             "waste" if waste_index.replace(index).is_none() => {}
@@ -483,6 +525,7 @@ fn parse_order(args: &[&str]) -> Result<CraftOrder, String> {
         process,
         batches,
         stack_index,
+        local_stack,
         tool_choice,
         waste_index,
     })
@@ -497,6 +540,7 @@ pub fn start(
         process,
         batches,
         stack_index,
+        local_stack,
         tool_choice,
         waste_index,
     } = parse_order(args)?;
@@ -564,7 +608,10 @@ pub fn start(
                 .ok_or_else(|| format!("local container index {index} does not exist"))
         })
         .transpose()?;
-    let candidate = match (option.input_mode(), stack_index) {
+    let candidate = if let Some(index) = local_stack {
+        let stack = super::storage::stack(&projection, &index)?;
+        validate_start_player_local_manual_craft_from_stack(registries, state, process, batches, stack, equipment, waste)
+    } else { match (option.input_mode(), stack_index) {
         (ManualCraftInputMode::Automatic(_), None) => match waste {
             Some(destination) => validate_start_player_manual_craft_with_residue_destination(
                 registries,
@@ -603,7 +650,7 @@ pub fn start(
         }
         (ManualCraftInputMode::ExplicitStackChoice { .. }, None) => {
             return Err(
-                "this recipe requires a freshness-specific carried stack; use 'from STACK'"
+                "this recipe requires a freshness-specific stack; use 'from STACK' or 'from C:STACK'"
                     .to_owned(),
             );
         }
@@ -612,7 +659,7 @@ pub fn start(
                 "this recipe chooses its input lots automatically; omit 'from STACK'".to_owned(),
             );
         }
-    }
+    }}
     .map_err(|error| craft_error(registries, state, error))?;
     let job = candidate.commit(state).map_err(|e| e.to_string())?;
     let process_name = registries

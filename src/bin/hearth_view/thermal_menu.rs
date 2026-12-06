@@ -21,7 +21,7 @@ use deep_hearth::thermal::{
 use std::error::Error;
 
 pub(super) enum ThermalAction {
-    Build(EnergyStoreDefinitionId),
+    Build(EnergyStoreDefinitionId, StockpileId),
     Fuel {
         store: EnergyStoreId,
         stack: MaterialStackProjection,
@@ -47,13 +47,8 @@ impl ThermalAction {
         let reg = &scene.registries;
         let state = &mut scene.state;
         match self {
-            Self::Build(id) => {
-                let pack = state
-                    .logistics()
-                    .player()
-                    .ok_or("No admitted player")?
-                    .carried_stockpile();
-                let store = validate_assemble_energy_store(reg, state, *id, pack)
+            Self::Build(id, source) => {
+                let store = validate_assemble_energy_store(reg, state, *id, *source)
                     .map_err(|e| e.to_string())?
                     .commit(state)
                     .map_err(|e| e.to_string())?;
@@ -211,10 +206,37 @@ fn build_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
         rows.push(CraftRow {
             label: format!("Build {} | {status}", definition.name()),
             icon: Icon::Material(profile.inputs()[0].commodity()),
-            action: ready
-                .ok()
-                .map(|_| Action::Thermal(ThermalAction::Build(definition.id()))),
+            action: ready.ok().map(|_| {
+                Action::Thermal(ThermalAction::Build(
+                    definition.id(),
+                    inventory.carried().stockpile(),
+                ))
+            }),
         });
+        for pile in inventory.local_containers() {
+            let source = pile.stockpile();
+            if validate_assemble_energy_store(
+                &scene.registries,
+                &scene.state,
+                definition.id(),
+                source,
+            )
+            .is_ok()
+            {
+                rows.push(CraftRow {
+                    label: format!(
+                        "Build {} from #{} | ready",
+                        definition.name(),
+                        source.value()
+                    ),
+                    icon: Icon::Material(profile.inputs()[0].commodity()),
+                    action: Some(Action::Thermal(ThermalAction::Build(
+                        definition.id(),
+                        source,
+                    ))),
+                });
+            }
+        }
     }
 }
 
@@ -288,11 +310,19 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
         if definition.carrier() == EnergyCarrier::Thermal {
             super::power_menu::recovery_rows(scene, inventory, store.id(), icon, rows);
         }
-        for (i, stack) in inventory
-            .carried()
-            .stacks()
-            .iter()
-            .enumerate()
+        for (source_label, stack) in std::iter::once(inventory.carried())
+            .chain(inventory.local_containers())
+            .flat_map(|pile| {
+                let prefix = if pile.stockpile() == inventory.carried().stockpile() {
+                    "P".to_owned()
+                } else {
+                    format!("#{}:", pile.stockpile().value())
+                };
+                pile.stacks()
+                    .iter()
+                    .enumerate()
+                    .map(move |(i, stack)| (format!("{prefix}{}", i + 1), stack))
+            })
             .filter(|(_, s)| definition.combustion_profile_for(s.commodity()).is_some())
         {
             let name = scene
@@ -318,7 +348,10 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
                 },
             );
             rows.push(CraftRow {
-                label: format!("Fuel H{} P{} {name} | {status}", store.id().value(), i + 1),
+                label: format!(
+                    "Fuel H{} {source_label} {name} | {status}",
+                    store.id().value()
+                ),
                 icon: Icon::Material(stack.commodity()),
                 action: result.ok().map(|_| {
                     Action::Thermal(ThermalAction::Fuel {

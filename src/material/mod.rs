@@ -41,7 +41,7 @@ pub const COMPOSITION_PARTS_PER_MILLION: u32 =
 /// Maximum temperature of material that the player can physically handle without
 /// protective equipment, including assembly, transfer, gathering, fueling,
 /// and manual material processing.
-pub(crate) const MAX_HAND_SAFE_MATERIAL_TEMPERATURE: crate::core::quantity::Temperature =
+pub const MAX_HAND_SAFE_MATERIAL_TEMPERATURE: crate::core::quantity::Temperature =
     crate::core::quantity::Temperature::from_millikelvin(353_150);
 
 #[cfg(test)]

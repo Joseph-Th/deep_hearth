@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use super::view;
 use deep_hearth::equipment::{
     EquipmentAssemblyError, EquipmentDefinitionId, PlayerEquipmentAssemblyAvailability,
-    player_equipment_assembly_options, validate_assemble_equipment,
+    player_equipment_assembly_options, validate_assemble_equipment, validate_disassemble_equipment,
     validate_player_disassemble_equipment,
 };
 use deep_hearth::logistics::{
@@ -44,22 +44,23 @@ fn tool_name<'a>(
         .map_or("unidentified equipment", |record| record.name())
 }
 
-pub fn catalog(
+fn assembly_catalog(
     registries: &Registries,
     state: &AppState,
+    source: deep_hearth::inventory::StockpileId,
+    source_label: &str,
     show_all: bool,
     query: Option<&str>,
-) -> Result<String, String> {
-    let query = query.map(str::to_ascii_lowercase);
-    let options = player_equipment_assembly_options(registries, state, carried(state)?)
+    output: &mut String,
+) -> Result<usize, String> {
+    let options = player_equipment_assembly_options(registries, state, source)
         .map_err(|error| error.to_string())?;
-    let mut output = String::from("Assembly (assemble DEFINITION_ID):\n");
     let mut count = 0;
     for option in &options {
         if !option.has_usable_materials() && !show_all {
             continue;
         }
-        if let Some(query) = &query
+        if let Some(query) = query
             && !option.name().to_ascii_lowercase().contains(query)
         {
             continue;
@@ -67,7 +68,7 @@ pub fn catalog(
         count += 1;
         let _ = write!(
             output,
-            "  {}. {} | {} g | ",
+            "  {}. {}{source_label} | {} g | ",
             option.definition().value(),
             option.name(),
             view::grams(option.embodied_mass())
@@ -127,14 +128,51 @@ pub fn catalog(
             }
         }
     }
+
+    Ok(count)
+}
+
+pub fn catalog(
+    registries: &Registries,
+    state: &AppState,
+    show_all: bool,
+    query: Option<&str>,
+) -> Result<String, String> {
+    let query = query.map(str::to_ascii_lowercase);
+    let inventory =
+        project_player_inventory(registries, state).map_err(|error| error.to_string())?;
+    let mut output = String::from("Assembly (assemble DEFINITION_ID [from CONTAINER]):\n");
+    let mut count = assembly_catalog(
+        registries,
+        state,
+        inventory.carried().stockpile(),
+        "",
+        show_all,
+        query.as_deref(),
+        &mut output,
+    )?;
+    for (i, pile) in inventory.local_containers().iter().enumerate() {
+        if pile.stacks().is_empty() {
+            continue;
+        }
+        count += assembly_catalog(
+            registries,
+            state,
+            pile.stockpile(),
+            &format!(" from {}", i + 1),
+            query.is_some(),
+            query.as_deref(),
+            &mut output,
+        )?;
+    }
     if count == 0 {
         if let Some(query) = query {
             let _ = writeln!(output, "  No assembly definitions match '{query}'.");
         } else {
-            output.push_str("  None available from your carried materials. Use 'gear find NAME' or 'gear all' to inspect requirements.\n");
+            output.push_str("  None available from carried or local stored materials. Use 'gear find NAME' or 'gear all' to inspect requirements.\n");
         }
     }
-    output.push_str("Local stationary gear (take N, recover N):\n");
+    output.push_str("Local stationary gear (take N, recover N [to CONTAINER]):\n");
     let local = local_stationary(state);
     if local.is_empty() {
         output.push_str("  (none)\n");
@@ -158,6 +196,13 @@ pub fn catalog(
             }
             Err(error) => {
                 let _ = writeln!(output, "     take {}: blocked: {error}", index + 1);
+            }
+        }
+        for (i, pile) in inventory.local_containers().iter().enumerate() {
+            if validate_disassemble_equipment(registries, state, *equipment, pile.stockpile())
+                .is_ok()
+            {
+                let _ = writeln!(output, "     recover {} to {}: ready", index + 1, i + 1);
             }
         }
         match validate_player_disassemble_equipment(registries, state, *equipment) {
@@ -200,6 +245,7 @@ pub fn assemble(
     registries: &Registries,
     state: &mut AppState,
     index: usize,
+    source: Option<&str>,
 ) -> Result<String, String> {
     let definition = u32::try_from(index)
         .ok()
@@ -207,7 +253,9 @@ pub fn assemble(
         .map(EquipmentDefinitionId::new)
         .ok_or("equipment definition is not in the assembly catalog")?;
     let name = tool_name(registries, definition);
-    let id = validate_assemble_equipment(registries, state, definition, carried(state)?)
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let source = super::storage::destination(&inventory, source.unwrap_or("pack"))?;
+    let id = validate_assemble_equipment(registries, state, definition, source)
         .map_err(|error| assembly_blocker(registries, error))?
         .commit(state)
         .map_err(|error| error.to_string())?;
@@ -261,6 +309,7 @@ pub fn recover(
     registries: &Registries,
     state: &mut AppState,
     index: usize,
+    destination: Option<&str>,
 ) -> Result<String, String> {
     let id = *local_stationary(state)
         .get(index.checked_sub(1).ok_or("indices begin at 1")?)
@@ -270,13 +319,20 @@ pub fn recover(
         .get_equipment(id)
         .ok_or("equipment disappeared")?
         .definition();
-    let result = validate_player_disassemble_equipment(registries, state, id)
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let target = super::storage::destination(&inventory, destination.unwrap_or("pack"))?;
+    let result = validate_disassemble_equipment(registries, state, id, target)
         .map_err(|error| error.to_string())?
         .commit(state)
         .map_err(|error| error.to_string())?;
     Ok(format!(
-        "Recovered {} into carried materials ({} surviving lots).\n",
+        "Recovered {} into {} ({} surviving lots).\n",
         tool_name(registries, definition),
+        if target == inventory.carried().stockpile() {
+            "carried materials"
+        } else {
+            "selected local storage"
+        },
         result.recovered_lots().len()
     ))
 }
