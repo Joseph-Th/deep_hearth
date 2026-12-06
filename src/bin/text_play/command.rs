@@ -330,6 +330,16 @@ impl Session {
                 )?;
                 report + &view::inventory(&self.registries, &self.state)?
             }
+            "transfer" if args.len() >= 3 => {
+                let report = storage::transfer_local(
+                    &self.registries,
+                    &mut self.state,
+                    parse_index(args[0], usize::MAX)?,
+                    parse_index(args[1], usize::MAX)?,
+                    &args[2..],
+                )?;
+                report + &view::inventory(&self.registries, &self.state)?
+            }
             "fire" if args.is_empty() => fire::catalog(&self.registries, &self.state)?,
             "build-fire" if args.is_empty() => {
                 let report = fire::build(&self.registries, &mut self.state)?;

@@ -3425,6 +3425,34 @@ fn rough_field_box_placement_and_local_quick_moves_are_production_backed() {
             .total(),
         before_placement,
     );
+    session.command("ground").unwrap();
+    let before = snapshot(&session);
+    for invalid in ["transfer 1 1 1", "transfer 1 3 1", "transfer 1 2 1 400.001"] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let report = session
+        .command("transfer 1 2 wood chips 125.375")
+        .unwrap()
+        .0;
+    assert!(
+        report.contains("Transferred 125.375 g wood chips from container 1 to 2"),
+        "{report}"
+    );
+    assert!(report.contains("Carried matter: 0 g / 25000 g"));
+    let report = session.command("transfer 1 2 1").unwrap().0;
+    assert!(
+        report.contains("Transferred 274.625 g wood chips"),
+        "{report}"
+    );
+    let report = session.command("transfer 2 1 1").unwrap().0;
+    assert!(report.contains("Transferred 400 g wood chips"), "{report}");
+    assert_eq!(
+        deep_hearth::matter::calculate_matter_accounting(&session.state)
+            .unwrap()
+            .total(),
+        before_placement
+    );
     let saved = snapshot(&session);
     let mut restored = Session {
         registries: build_registries(),

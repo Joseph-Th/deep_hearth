@@ -14,7 +14,7 @@ use deep_hearth::inventory::{
 use deep_hearth::logistics::{
     GroundMaterialTransferError, PlayerInventoryProjection, project_player_inventory,
     validate_drop_stack_to_ground, validate_pickup_stack_from_ground,
-    validate_quick_move_player_stack,
+    validate_quick_move_player_stack, validate_transfer_local_stack,
 };
 use deep_hearth::{AppState, Registries};
 
@@ -234,7 +234,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
         output.push_str("  None currently placeable. Use 'storage all' to inspect blockers.\n");
     }
     output.push_str(
-        "Local containers (stash CONTAINER STACK|NAME [grams] / withdraw CONTAINER STACK|NAME [grams]):\n",
+        "Local containers (stash CONTAINER STACK|NAME [grams] / withdraw CONTAINER STACK|NAME [grams] / transfer FROM TO STACK|NAME [grams]):\n",
     );
     if projection.local_containers().is_empty() {
         output.push_str("  (none)\n");
@@ -425,5 +425,48 @@ pub fn move_stack(
         view::grams(moved_mass),
         if take_from_container { "from" } else { "in" },
         local_storage_name(registries, container.storage_definition()),
+    ))
+}
+
+pub(super) fn transfer_local(
+    registries: &Registries,
+    state: &mut AppState,
+    from: usize,
+    to: usize,
+    selection: &[&str],
+) -> Result<String, String> {
+    let inventory =
+        project_player_inventory(registries, state).map_err(|error| error.to_string())?;
+    let local = inventory.local_containers();
+    let source = local
+        .get(from.checked_sub(1).ok_or("container indices begin at 1")?)
+        .ok_or("no local source container at that index")?;
+    let target = local
+        .get(to.checked_sub(1).ok_or("container indices begin at 1")?)
+        .ok_or("no local destination container at that index")?;
+    if from == to {
+        return Err("source and destination must be distinct containers".to_owned());
+    }
+    let (stack, requested) = resolve_transfer_stack(registries, source.stacks(), selection)?;
+    let name = registries
+        .materials()
+        .commodity_name(stack.commodity())
+        .unwrap_or("material");
+    let moved = if let Some(mass) = requested {
+        validate_transfer_local_stack(registries, state, stack, target.stockpile(), mass)
+            .map_err(|error| transfer_blocker(registries, error))?
+            .commit(state)
+            .map_err(|error| error.to_string())?;
+        mass
+    } else {
+        validate_quick_move_player_stack(registries, state, stack, target.stockpile())
+            .map_err(|error| transfer_blocker(registries, error))?
+            .commit(state)
+            .map_err(|error| error.to_string())?
+            .mass()
+    };
+    Ok(format!(
+        "Transferred {} g {name} from container {from} to {to}.\n",
+        view::grams(moved)
     ))
 }

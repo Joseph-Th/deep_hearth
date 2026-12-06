@@ -1,4 +1,4 @@
-//! Exact same-voxel material transfer between carried and ground custody.
+//! Exact same-voxel hand transfer between carried and stationary custody.
 
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -40,6 +40,13 @@ pub enum GroundMaterialTransferError {
     },
     DestinationRequiresFixedFloor {
         stockpile: StockpileId,
+    },
+    HandTransferLimit {
+        requested: Mass,
+        maximum: Mass,
+    },
+    NonSolidHandTransfer {
+        commodity: CommodityKey,
     },
     Stack(MaterialStackProjectionError),
     Selection(ExplicitConsumptionSelectionError),
@@ -96,6 +103,18 @@ impl Display for GroundMaterialTransferError {
                 "cannot deposit into loose ground cache {} without fixed footing beneath it",
                 stockpile.value()
             ),
+            Self::HandTransferLimit { requested, maximum } => write!(
+                formatter,
+                "local hand transfer requests {} mg; maximum per move is {} mg",
+                requested.milligrams(),
+                maximum.milligrams()
+            ),
+            Self::NonSolidHandTransfer { commodity } => write!(
+                formatter,
+                "material {} form {} is not solid; use the appropriate fluid or thermal operation",
+                commodity.material().value(),
+                commodity.form().value()
+            ),
             Self::Stack(error) => write!(formatter, "ground stack projection failed: {error}"),
             Self::Selection(error) => {
                 write!(formatter, "ground transfer selection failed: {error}")
@@ -120,6 +139,8 @@ impl Error for GroundMaterialTransferError {
             | Self::MaterialTooHot { .. }
             | Self::GroundStockpileNotLocated { .. }
             | Self::GroundStockpileNotAtPlayer { .. }
+            | Self::HandTransferLimit { .. }
+            | Self::NonSolidHandTransfer { .. }
             | Self::DestinationRequiresFixedFloor { .. } => None,
         }
     }
@@ -298,17 +319,7 @@ fn validate_pickup_selection(
     // may legitimately hold hot matter, but neither exact lot selections nor
     // stack/quick-move UI gestures may bypass the unprotected handling limit.
     // The reverse movement remains legal so already-carried matter can be set down.
-    if let Some(trace) = selection
-        .consumed_inputs()
-        .iter()
-        .find(|trace| trace.profile().temperature() > MAX_HAND_SAFE_MATERIAL_TEMPERATURE)
-    {
-        return Err(GroundMaterialTransferError::MaterialTooHot {
-            commodity: trace.profile().commodity(),
-            temperature: trace.profile().temperature(),
-            maximum: MAX_HAND_SAFE_MATERIAL_TEMPERATURE,
-        });
-    }
+    validate_hand_temperature(&selection)?;
     let relocation = validate_material_relocation_from_selection(
         registries,
         state,
@@ -323,6 +334,23 @@ fn validate_pickup_selection(
         expected_footing_revisions: None,
         relocation,
     })
+}
+
+fn validate_hand_temperature(
+    selection: &crate::inventory::ConsumptionSelection,
+) -> Result<(), GroundMaterialTransferError> {
+    if let Some(trace) = selection
+        .consumed_inputs()
+        .iter()
+        .find(|trace| trace.profile().temperature() > MAX_HAND_SAFE_MATERIAL_TEMPERATURE)
+    {
+        return Err(GroundMaterialTransferError::MaterialTooHot {
+            commodity: trace.profile().commodity(),
+            temperature: trace.profile().temperature(),
+            maximum: MAX_HAND_SAFE_MATERIAL_TEMPERATURE,
+        });
+    }
+    Ok(())
 }
 
 /// Validates familiar stack pickup without exposing the projection's runtime lot identities.
@@ -384,6 +412,24 @@ fn validate_drop_selection(
     // Empty site markers can survive removal of their terrain, but filling
     // one must not suspend physical matter. Use the fixed-floor collision
     // query shared by player placement, not nearby ledge or actor support.
+    let footing = destination_footing(registries, state, destination)?;
+    let relocation =
+        validate_material_relocation_from_selection(registries, state, destination, selection)
+            .map_err(GroundMaterialTransferError::Inventory)?;
+    Ok(ValidatedGroundMaterialTransfer {
+        player_action,
+        expected_logistics_revision: state.logistics().revision(),
+        expected_combat_revision: state.combat().revision(),
+        expected_footing_revisions: footing,
+        relocation,
+    })
+}
+
+fn destination_footing(
+    registries: &Registries,
+    state: &AppState,
+    destination: StockpileId,
+) -> Result<Option<(u64, u64)>, GroundMaterialTransferError> {
     let loose_ground = state
         .inventory()
         .get_stockpile(destination)
@@ -402,6 +448,50 @@ fn validate_drop_selection(
     } else {
         None
     };
+    Ok(footing)
+}
+
+/// Move one exact, hand-safe solid stack between two co-located stationary
+/// containers without inventing an intermediate carried lot or storage history.
+/// A single gesture is bounded by the pack's authored mass capacity, but does
+/// not require free pack space: the material never enters carried custody.
+pub fn validate_transfer_local_stack(
+    registries: &Registries,
+    state: &AppState,
+    stack: &MaterialStackProjection,
+    destination: StockpileId,
+    mass: Mass,
+) -> Result<ValidatedGroundMaterialTransfer, GroundMaterialTransferError> {
+    let source = stack.stockpile();
+    let (player, player_action) = validate_ground_access(state, source)?;
+    let _ = validate_ground_access(state, destination)?;
+    let selections = stack
+        .selections_for_mass(state, source, mass)
+        .map_err(GroundMaterialTransferError::Stack)?;
+    let maximum = state
+        .inventory()
+        .get_stockpile(player.carried_stockpile())
+        .expect("admitted player has pack")
+        .capacity();
+    if mass > maximum {
+        return Err(GroundMaterialTransferError::HandTransferLimit {
+            requested: mass,
+            maximum,
+        });
+    }
+    if !registries
+        .materials()
+        .get_form(stack.commodity().form())
+        .is_some_and(|form| form.phase() == crate::material::MaterialPhase::Solid)
+    {
+        return Err(GroundMaterialTransferError::NonSolidHandTransfer {
+            commodity: stack.commodity(),
+        });
+    }
+    let selection = validate_explicit_consumption_selection(state.inventory(), source, &selections)
+        .map_err(GroundMaterialTransferError::Selection)?;
+    validate_hand_temperature(&selection)?;
+    let footing = destination_footing(registries, state, destination)?;
     let relocation =
         validate_material_relocation_from_selection(registries, state, destination, selection)
             .map_err(GroundMaterialTransferError::Inventory)?;

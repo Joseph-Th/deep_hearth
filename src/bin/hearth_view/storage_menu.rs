@@ -14,6 +14,7 @@ use deep_hearth::logistics::{
     PlayerStockpileProjection, player_open_ground_stockpile, project_player_inventory,
     validate_allocate_player_ground_stockpile, validate_drop_stack_to_ground,
     validate_pickup_stack_from_ground, validate_quick_move_player_stack,
+    validate_transfer_local_stack,
 };
 
 #[path = "water_menu.rs"]
@@ -107,7 +108,7 @@ impl StorageAction {
         } else if *destination == pack {
             validate_pickup_stack_from_ground(reg, state, stack.stockpile(), stack, mass)
         } else {
-            return Err("Transfer must involve the pack".to_owned());
+            validate_transfer_local_stack(reg, state, stack, *destination, mass)
         }
         .map_err(|error| error.to_string())?;
         transfer.commit(state).map_err(|error| error.to_string())?;
@@ -221,6 +222,7 @@ fn local_rows(
     scene: &Scene,
     carried: &PlayerStockpileProjection,
     local: &PlayerStockpileProjection,
+    containers: &[PlayerStockpileProjection],
     rows: &mut Vec<CraftRow>,
 ) {
     let definition = local
@@ -298,6 +300,21 @@ fn local_rows(
             carried.stockpile(),
             &format!("Take {tag}:{}:", index + 1),
         ));
+        for target in containers
+            .iter()
+            .filter(|target| target.stockpile() != local.stockpile())
+        {
+            rows.push(move_row(
+                scene,
+                stack,
+                target.stockpile(),
+                &format!(
+                    "Move {tag}:{} to #{}:",
+                    index + 1,
+                    target.stockpile().value()
+                ),
+            ));
+        }
     }
     for (index, stack) in carried.stacks().iter().enumerate() {
         rows.push(move_row(
@@ -317,7 +334,13 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let mut rows = Vec::new();
     water_menu::rows(scene, &mut rows);
     for local in inventory.local_containers() {
-        local_rows(scene, carried, local, &mut rows);
+        local_rows(
+            scene,
+            carried,
+            local,
+            inventory.local_containers(),
+            &mut rows,
+        );
     }
     let record = scene
         .state

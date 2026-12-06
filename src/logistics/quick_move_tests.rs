@@ -477,6 +477,110 @@ fn hand_transfer_temperature_limit_is_inclusive_and_hot_carried_matter_can_be_se
 }
 
 #[test]
+fn direct_local_transfer_preserves_pack_custody_and_bounded_exact_matter() {
+    use crate::core::state::validate_loaded_state;
+    use crate::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let capacity = Mass::from_milligrams(60_000_000);
+    let source = local_container_with_wood(&registries, &mut state, capacity, capacity);
+    let target = local_container_with_wood(&registries, &mut state, capacity, Mass::ZERO);
+    let remote = add_solid_stockpile_for_test(&mut state, capacity).unwrap();
+    validate_place_ground_stockpile(&state, remote, VoxelCoord::new(0, 0, 1))
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let pack = validate_admit_player(&registries, &state, POSITION)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    let limit = state.inventory().get_stockpile(pack).unwrap().capacity();
+    let commodity = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    deposit_lot_for_test(&registries, &mut state, pack, commodity, limit, TEMPERATURE).unwrap();
+    let stack = project_material_stacks(&registries, &state, source)
+        .unwrap()
+        .remove(0);
+    let before = state.clone();
+    let total = calculate_matter_accounting(&state).unwrap().total();
+    assert!(
+        matches!(validate_quick_move_player_stack(&registries, &state, &stack, remote), Err(PlayerQuickMoveError::Transfer(GroundMaterialTransferError::GroundStockpileNotAtPlayer { stockpile, .. })) if stockpile == remote)
+    );
+    assert!(
+        matches!(validate_transfer_local_stack(&registries, &state, &stack, target, capacity), Err(GroundMaterialTransferError::HandTransferLimit { maximum, .. }) if maximum == limit)
+    );
+    assert_eq!(state, before);
+    let precise = Mass::from_milligrams(12_345);
+    validate_transfer_local_stack(&registries, &state, &stack, target, precise)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(target)
+            .unwrap()
+            .stored_mass(),
+        precise
+    );
+    assert!(validate_quick_move_player_stack(&registries, &state, &stack, target).is_err());
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    for game in [&mut state, &mut replay] {
+        let stack = project_material_stacks(&registries, game, source)
+            .unwrap()
+            .remove(0);
+        let moved = validate_quick_move_player_stack(&registries, game, &stack, target)
+            .unwrap()
+            .commit(game)
+            .unwrap();
+        assert_eq!(moved.mass(), limit);
+        assert_eq!(
+            game.inventory().get_stockpile(pack).unwrap().stored_mass(),
+            limit
+        );
+    }
+    assert_eq!(state, replay);
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(target)
+            .unwrap()
+            .stored_mass(),
+        precise.checked_add(limit).unwrap()
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
+fn direct_local_transfer_rejects_hot_material_before_moving_it() {
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let capacity = Mass::from_milligrams(1_000_000);
+    let source = local_container_with_wood(&registries, &mut state, capacity, Mass::ZERO);
+    let target = local_container_with_wood(&registries, &mut state, capacity, Mass::ZERO);
+    let _ = validate_admit_player(&registries, &state, POSITION)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let hot = Temperature::from_millikelvin(423_150);
+    let commodity = CommodityKey::new(crate::content::MATERIAL_STONE, crate::content::FORM_CHIP);
+    deposit_lot_for_test(&registries, &mut state, source, commodity, capacity, hot).unwrap();
+    let stack = project_material_stacks(&registries, &state, source)
+        .unwrap()
+        .remove(0);
+    let before = state.clone();
+    assert!(
+        matches!(validate_quick_move_player_stack(&registries, &state, &stack, target), Err(PlayerQuickMoveError::Transfer(GroundMaterialTransferError::MaterialTooHot { temperature, .. })) if temperature == hot)
+    );
+    assert_eq!(state, before);
+}
+
+#[test]
 fn quick_move_from_local_container_fills_carried_capacity_and_keeps_remainder() {
     let registries = build_registries();
     let mut state = AppState::new();

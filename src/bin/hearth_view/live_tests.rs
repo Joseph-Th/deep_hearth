@@ -856,6 +856,57 @@ fn graphical_storage_round_trip_and_recovery_from_gathered_materials() {
         before
     );
     select(&mut live, &mut scene, |row| {
+        row.starts_with("Designate open ground")
+    });
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let ground = inventory
+        .local_containers()
+        .iter()
+        .find(|pile| pile.stockpile() != container)
+        .unwrap()
+        .stockpile();
+    select(&mut live, &mut scene, |row| {
+        row.starts_with(&format!(
+            "Move #{}:1 to #{}:",
+            container.value(),
+            ground.value()
+        ))
+    });
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(chips),
+        mass
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(chips),
+        Mass::ZERO
+    );
+    select(&mut live, &mut scene, |row| {
+        row.starts_with(&format!(
+            "Move #{}:1 to #{}:",
+            ground.value(),
+            container.value()
+        ))
+    });
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(container)
+            .unwrap()
+            .get_mass(chips),
+        mass
+    );
+    select(&mut live, &mut scene, |row| {
         row.starts_with("Take") && row.contains("wood chips")
     });
     assert_eq!(

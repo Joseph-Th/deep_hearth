@@ -1,4 +1,4 @@
-//! Familiar maximum-fit stack transfer between carried custody and one exact-local container.
+//! Familiar maximum-fit stack transfer among carried and exact-local containers.
 
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -12,7 +12,7 @@ use super::ground::validate_ground_access;
 use super::{
     GroundMaterialTransferCommitError, GroundMaterialTransferError,
     ValidatedGroundMaterialTransfer, validate_drop_stack_to_ground,
-    validate_pickup_stack_from_ground,
+    validate_pickup_stack_from_ground, validate_transfer_local_stack,
 };
 
 /// Failure while composing one familiar quick-move gesture over canonical material relocation.
@@ -53,7 +53,7 @@ impl Display for PlayerQuickMoveError {
                 carried,
             } => write!(
                 formatter,
-                "quick-move requires exactly one carried endpoint {}; source is {}, destination is {}",
+                "quick-move requires distinct endpoints (pack {}); source is {}, destination is {}",
                 carried.value(),
                 source.value(),
                 destination.value()
@@ -125,8 +125,8 @@ impl ValidatedPlayerQuickMove {
 
 /// Quick-moves as much of one familiar stack as destination capacity currently permits.
 ///
-/// Exactly one endpoint must be the admitted player's carried stockpile. The other endpoint is
-/// still validated by the existing same-voxel ground-transfer owner, so this convenience surface
+/// Both endpoints must be distinct and accessible. Stationary endpoints are
+/// validated by the existing same-voxel ground-transfer owner, so this convenience surface
 /// does not weaken locality, storage-profile, structural-load, movement, survival, or stale-state
 /// checks. A caller typically supplies the opened exact-local container as `destination` for a
 /// carried stack, or the carried stockpile as `destination` for a container stack.
@@ -145,6 +145,7 @@ pub fn validate_quick_move_player_stack(
     let direction = match (source == carried, destination == carried) {
         (true, false) => QuickMoveDirection::Drop,
         (false, true) => QuickMoveDirection::Pickup,
+        (false, false) if source != destination => QuickMoveDirection::Local,
         _ => {
             return Err(PlayerQuickMoveError::UnsupportedEndpoints {
                 source,
@@ -156,11 +157,13 @@ pub fn validate_quick_move_player_stack(
     // Authorize the ground endpoint before consulting its capacity. Otherwise a remote
     // or dead-player request could reveal container fullness instead of the canonical
     // locality/liveness rejection returned by the transfer owner.
-    let ground = match direction {
-        QuickMoveDirection::Pickup => source,
-        QuickMoveDirection::Drop => destination,
-    };
-    let _ = validate_ground_access(state, ground).map_err(PlayerQuickMoveError::Transfer)?;
+    if source != carried {
+        let _ = validate_ground_access(state, source).map_err(PlayerQuickMoveError::Transfer)?;
+    }
+    if destination != carried {
+        let _ =
+            validate_ground_access(state, destination).map_err(PlayerQuickMoveError::Transfer)?;
+    }
     // A full destination must not turn an obsolete inventory selection into a seemingly
     // current capacity assessment. Keep locality/liveness checks ahead of this snapshot check.
     stack
@@ -172,7 +175,15 @@ pub fn validate_quick_move_player_stack(
             stockpile: destination,
         },
     )?;
-    let mass = stack.mass().min(destination_record.available_capacity());
+    let mut mass = stack.mass().min(destination_record.available_capacity());
+    if direction == QuickMoveDirection::Local {
+        let limit = state
+            .inventory()
+            .get_stockpile(carried)
+            .expect("admitted player has pack")
+            .capacity();
+        mass = mass.min(limit);
+    }
     if mass.is_zero() {
         return Err(PlayerQuickMoveError::DestinationFull {
             stockpile: destination,
@@ -184,6 +195,9 @@ pub fn validate_quick_move_player_stack(
         }
         QuickMoveDirection::Drop => {
             validate_drop_stack_to_ground(registries, state, destination, stack, mass)
+        }
+        QuickMoveDirection::Local => {
+            validate_transfer_local_stack(registries, state, stack, destination, mass)
         }
     }
     .map_err(PlayerQuickMoveError::Transfer)?;
@@ -201,6 +215,7 @@ pub fn validate_quick_move_player_stack(
 enum QuickMoveDirection {
     Pickup,
     Drop,
+    Local,
 }
 
 #[cfg(test)]

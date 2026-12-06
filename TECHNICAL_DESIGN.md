@@ -1802,6 +1802,14 @@ access, then verifies that its selected stack still belongs to the current inven
 before reporting destination capacity or delegating an exact inventory relocation. A stale stack
 cannot be interpreted as a current full-container result.
 
+Co-located stationary containers also support direct hand transfer of a selected solid stack.
+Both endpoints require exact player locality and the existing hand-work guards; the material
+must be hand-safe and the amount cannot exceed the player's current pack mass capacity per move.
+This does not require free pack space or create intermediate carried lots. Quick-move limits
+the transfer to the lesser of stack mass, destination free capacity and that hand-transfer limit.
+Exact relocation preserves material composition, temperature, provenance and storage age, updates
+both stockpiles and any support loads atomically, and retains the existing destination footing check.
+
 Pointed storage placement additionally requires a generated empty destination voxel, clearance from the player,
 stationary assets, and structural elements, and a `FullCube` terrain block directly beneath the destination.
 This contact rule belongs to player interaction, not the general-purpose stockpile custody allocator. It checks
