@@ -37,7 +37,7 @@ pub(super) enum CraftTool {
 }
 
 impl CraftTool {
-    fn label(self) -> String {
+    pub(super) fn label(self) -> String {
         match self {
             Self::Carried(index) => format!("with {index}"),
             Self::Local(index) => format!("at {index}"),

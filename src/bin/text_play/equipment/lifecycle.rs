@@ -8,6 +8,7 @@ use deep_hearth::equipment::{
     player_equipment_upgrade_options, validate_start_player_equipment_maintenance,
     validate_upgrade_equipment,
 };
+use deep_hearth::material::MaterialInputSpec;
 use deep_hearth::{AppState, Registries};
 
 use super::{carried, local_stationary, tool_name};
@@ -164,19 +165,55 @@ fn upgrade_catalog(
             option.target_name(),
             view::grams(option.target_mass()),
         );
-        for input in option.additions() {
-            let name = registries
-                .materials()
-                .commodity_name(input.commodity())
-                .unwrap_or("unidentified material");
+        append_upgrade_additions(registries, option.additions(), output);
+    }
+    carried_upgrade_guidance(registries, state, output);
+    Ok(())
+}
+
+fn append_upgrade_additions(
+    registries: &Registries,
+    inputs: &[MaterialInputSpec],
+    output: &mut String,
+) {
+    for input in inputs {
+        let name = registries
+            .materials()
+            .commodity_name(input.commodity())
+            .unwrap_or("unidentified material");
+        let _ = writeln!(
+            output,
+            "     Requires {} g {name}",
+            view::grams(input.mass())
+        );
+    }
+}
+
+/// An authored acquisition route is discoverable before dropping the tool,
+/// but actual upgrade admission is only projected for stationary local gear.
+fn carried_upgrade_guidance(registries: &Registries, state: &AppState, output: &mut String) {
+    for (index, id) in state.logistics().carried_equipment().enumerate() {
+        let Some(record) = state.equipment().get_equipment(id) else {
+            continue;
+        };
+        for target in registries.equipment().definitions() {
+            let Some(upgrade) = target
+                .upgrade_profile()
+                .filter(|upgrade| upgrade.from() == record.definition())
+            else {
+                continue;
+            };
             let _ = writeln!(
                 output,
-                "     Requires {} g {name}",
-                view::grams(input.mass())
+                "  Carried {}: {} -> {} | equip {}, drop on fixed ground, then gear to inspect upgrade readiness",
+                index + 1,
+                tool_name(registries, record.definition()),
+                target.name(),
+                index + 1,
             );
+            append_upgrade_additions(registries, upgrade.additions().inputs(), output);
         }
     }
-    Ok(())
 }
 
 pub(in crate::text_play) fn service(

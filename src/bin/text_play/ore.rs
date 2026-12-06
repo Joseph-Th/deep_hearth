@@ -8,12 +8,13 @@ use super::{Session, activity, quantity, stepping, view};
 use deep_hearth::core::quantity::Mass;
 use deep_hearth::equipment::EquipmentId;
 use deep_hearth::inventory::MaterialStackProjection;
-use deep_hearth::logistics::project_player_inventory;
+use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::material::{FormId, MaterialId};
 use deep_hearth::ore_processing::{
-    ManualOrePhysicsError, ManualOreProcessProfile, resolve_manual_comminution_from_stack,
-    resolve_manual_constituent_separation_from_stack, validate_start_manual_comminution,
-    validate_start_manual_constituent_separation,
+    ConstituentSeparationBatchError, ManualOrePhysicsError, ManualOreProcessProfile,
+    ValidatedManualComminutionStart, ValidatedManualConstituentSeparationStart,
+    resolve_manual_comminution_from_stack, resolve_manual_constituent_separation_from_stack,
+    validate_start_manual_comminution, validate_start_manual_constituent_separation,
 };
 use deep_hearth::production::{ProcessId, ProductionJobId};
 use deep_hearth::{AppState, Registries};
@@ -28,26 +29,62 @@ fn process_name(registries: &Registries, process: ProcessId) -> &str {
 fn append_candidate_stacks(
     output: &mut String,
     registries: &Registries,
-    stacks: &[MaterialStackProjection],
-    input_form: FormId,
-    target: Option<MaterialId>,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    process: ProcessId,
+    profile: ManualOreProcessProfile,
+    (input_form, target): (FormId, Option<MaterialId>),
 ) {
-    for (index, stack) in stacks.iter().enumerate() {
-        if stack.commodity().form() == input_form
-            && target.is_none_or(|material| stack.composition().parts_per_million(material) > 0)
+    let tools = available_tools(registries, state, inventory, profile);
+    for (index, stack) in inventory.carried().stacks().iter().enumerate() {
+        if stack.commodity().form() != input_form
+            || target.is_some_and(|material| stack.composition().parts_per_million(material) == 0)
         {
-            let _ = writeln!(
-                output,
-                "     Candidate stack {}: {} | {} g | {} C",
-                index + 1,
-                registries
-                    .materials()
-                    .commodity_name(stack.commodity())
-                    .unwrap_or("unidentified material"),
-                view::grams(stack.mass()),
-                view::celsius(stack.temperature()),
-            );
+            continue;
         }
+        let _ = writeln!(
+            output,
+            "     Candidate stack {}: {} | {} g | {} C",
+            index + 1,
+            registries
+                .materials()
+                .commodity_name(stack.commodity())
+                .unwrap_or("unidentified material"),
+            view::grams(stack.mass()),
+            view::celsius(stack.temperature()),
+        );
+        let mass = stack.mass().min(profile.max_batch_mass());
+        let command = format!(
+            "dress {} {} {}",
+            process.value(),
+            index + 1,
+            view::grams(mass)
+        );
+        let routes = std::iter::once((String::new(), None)).chain(
+            tools
+                .iter()
+                .map(|(choice, id, _)| (format!(" {}", choice.label()), Some(*id))),
+        );
+        for (suffix, equipment) in routes {
+            let preview = match prepare_batch(registries, state, process, stack, mass, equipment) {
+                Ok(batch) => {
+                    let status = batch
+                        .admission
+                        .map_or_else(|error| format!("blocked: {error}"), |_| "ready".to_owned());
+                    format!("{} | {status}", view::runway_label(Some(batch.duration)))
+                }
+                Err(error) => format!("blocked: {error}"),
+            };
+            let _ = writeln!(output, "       {command}{suffix} | {preview}");
+        }
+    }
+    if profile.equipment_profile().is_some() {
+        let label = if tools.is_empty() {
+            "no suitable local or carried equipment".to_owned()
+        } else {
+            super::crafting::tool_choices_label(&tools)
+        };
+        let _ = writeln!(output, "     Optional tools: {label}");
     }
 }
 
@@ -68,43 +105,53 @@ fn resolution_blocker(registries: &Registries, error: impl Error + 'static) -> S
                 "hand ore processing",
             );
         }
+        if let Some(ConstituentSeparationBatchError::SortingInputHostMaterialMismatch {
+            expected,
+            found,
+        }) = current.downcast_ref::<ConstituentSeparationBatchError>()
+        {
+            let name = |material| {
+                registries
+                    .materials()
+                    .get_material(material)
+                    .map_or("unidentified material", |definition| definition.name())
+            };
+            return format!(
+                "This sorting method requires {} as the primary feed material; selected feed is {}. Containing the target as a constituent is not sufficient.",
+                name(*expected),
+                name(*found),
+            );
+        }
         cause = current.source();
     }
     error.to_string()
 }
 
-fn append_tools(
-    output: &mut String,
+fn available_tools(
     registries: &Registries,
     state: &AppState,
-    carried: &[EquipmentId],
+    inventory: &PlayerInventoryProjection,
     profile: ManualOreProcessProfile,
-) {
-    if let Some(equipment) = profile.equipment_profile() {
-        let choices = super::crafting::craft_tools(
-            registries,
-            state,
-            carried,
-            equipment.mass_flow_capability(),
-        );
-        let label = if choices.is_empty() {
-            "no suitable local or carried equipment".to_owned()
-        } else {
-            super::crafting::tool_choices_label(&choices)
-        };
-        let _ = writeln!(output, "     Optional tools: {label}");
-    }
-}
-
-pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
-    let inventory =
-        project_player_inventory(registries, state).map_err(|error| error.to_string())?;
-    let stacks = inventory.carried().stacks();
+) -> Vec<(super::crafting::CraftTool, EquipmentId, String)> {
+    let Some(equipment) = profile.equipment_profile() else {
+        return Vec::new();
+    };
     let carried = inventory
         .equipment()
         .iter()
         .map(|item| item.equipment())
         .collect::<Vec<_>>();
+    super::crafting::craft_tools(
+        registries,
+        state,
+        &carried,
+        equipment.mass_flow_capability(),
+    )
+}
+
+pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
+    let inventory =
+        project_player_inventory(registries, state).map_err(|error| error.to_string())?;
     let mut output = String::from(
         "Hand ore processing (dress PROCESS STACK GRAMS [with TOOL | at STATION] [repeat COUNT]):\n",
     );
@@ -123,16 +170,11 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
         append_candidate_stacks(
             &mut output,
             registries,
-            stacks,
-            definition.input_form(),
-            None,
-        );
-        append_tools(
-            &mut output,
-            registries,
             state,
-            &carried,
+            &inventory,
+            definition.process(),
             definition.operating_profile(),
+            (definition.input_form(), None),
         );
     }
     for definition in registries
@@ -154,19 +196,14 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
         append_candidate_stacks(
             &mut output,
             registries,
-            stacks,
-            definition.input_form(),
-            Some(definition.target_material()),
-        );
-        append_tools(
-            &mut output,
-            registries,
             state,
-            &carried,
+            &inventory,
+            definition.process(),
             definition.operating_profile(),
+            (definition.input_form(), Some(definition.target_material())),
         );
     }
-    output.push_str("Candidate stacks may still fail current composition, particle-size, temperature, capacity, or work admission. Outputs enter carried inventory.\n");
+    output.push_str("Previewed batches use the current selected stack, up to the process maximum. Composition, particle-size, temperature, capacity and work admission are rechecked at execution; smaller batches may be possible. Outputs enter carried inventory.\n");
     Ok(output)
 }
 
@@ -239,16 +276,39 @@ fn order(
     Ok((process, stack.clone(), mass, equipment))
 }
 
-fn start_batch(
+enum DressingAdmission {
+    Comminution(ValidatedManualComminutionStart),
+    Separation(ValidatedManualConstituentSeparationStart),
+}
+
+impl DressingAdmission {
+    fn commit(self, state: &mut AppState) -> Result<ProductionJobId, String> {
+        match self {
+            Self::Comminution(plan) => plan.commit(state).map_err(|error| error.to_string()),
+            Self::Separation(plan) => plan.commit(state).map_err(|error| error.to_string()),
+        }
+    }
+}
+
+struct PreparedDressing {
+    duration: u64,
+    product: &'static str,
+    admission: Result<DressingAdmission, String>,
+}
+
+/// The preview and the actual work start share exactly the same read-only
+/// resolution and admission path. No output amounts or hidden geology are
+/// exposed before work, and only the explicit command commits the plan.
+fn prepare_batch(
     registries: &Registries,
-    state: &mut AppState,
+    state: &AppState,
     process: ProcessId,
     stack: &MaterialStackProjection,
     mass: Mass,
     equipment: Option<EquipmentId>,
-) -> Result<(ProductionJobId, String), String> {
+) -> Result<PreparedDressing, String> {
     let source = stack.stockpile();
-    let (job, duration, product) = if registries
+    let (admission, duration, product) = if registries
         .ore_processing()
         .get_manual_comminution(process)
         .is_some()
@@ -258,11 +318,11 @@ fn start_batch(
         )
         .map_err(|error| resolution_blocker(registries, error))?;
         let duration = resolved.duration().value();
-        let validated =
+        let admission =
             validate_start_manual_comminution(registries, state, &resolved, source, source)
-                .map_err(super::errors::work_start_error)?;
-        let job = validated.commit(state).map_err(|error| error.to_string())?;
-        (job, duration, "crushed material")
+                .map(DressingAdmission::Comminution)
+                .map_err(super::errors::work_start_error);
+        (admission, duration, "crushed material")
     } else if registries
         .ore_processing()
         .get_manual_constituent_separation(process)
@@ -273,24 +333,41 @@ fn start_batch(
         )
         .map_err(|error| resolution_blocker(registries, error))?;
         let duration = resolved.duration().value();
-        let validated = validate_start_manual_constituent_separation(
+        let admission = validate_start_manual_constituent_separation(
             registries, state, &resolved, source, source, source,
         )
-        .map_err(super::errors::work_start_error)?;
-        let job = validated.commit(state).map_err(|error| error.to_string())?;
-        (job, duration, "recovered constituent and residue")
+        .map(DressingAdmission::Separation)
+        .map_err(super::errors::work_start_error);
+        (admission, duration, "recovered constituent and residue")
     } else {
         return Err("process is not an authored direct-labor ore operation; see 'ore'".to_owned());
     };
+    Ok(PreparedDressing {
+        duration,
+        product,
+        admission,
+    })
+}
+
+fn start_batch(
+    registries: &Registries,
+    state: &mut AppState,
+    process: ProcessId,
+    stack: &MaterialStackProjection,
+    mass: Mass,
+    equipment: Option<EquipmentId>,
+) -> Result<(ProductionJobId, String), String> {
+    let batch = prepare_batch(registries, state, process, stack, mass, equipment)?;
+    let job = batch.admission?.commit(state)?;
     Ok((
         job,
         format!(
-            "Started {} (job {}) on {} g from stack selection; {} in {} slow ticks. Use 'wait finish' to await completion.\n",
+            "Started {} (job {}) on {} g from stack selection; {} in {}. Use 'wait finish' to await completion.\n",
             process_name(registries, process),
             job.value(),
             view::grams(mass),
-            product,
-            duration,
+            batch.product,
+            view::runway_label(Some(batch.duration)),
         ),
     ))
 }

@@ -715,6 +715,27 @@ fn dressing_equipment_accelerates_real_work_and_repetition_preserves_custody() {
     };
     run(&mut hand, &format!("dress 15 {ore} 100"));
     let hand_duration = super::activity::remaining_work_control_ticks(&hand.state).unwrap();
+    let slow_ticks = deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    let hand_time = super::view::runway_label(Some(hand_duration.div_ceil(slow_ticks)));
+    assert!(
+        catalog.contains(&format!("dress 15 {ore} 100 | {hand_time} | ready")),
+        "{catalog}"
+    );
+    let mut stationary = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut stationary, &format!("dress 15 {ore} 100 at 1"));
+    let bench_duration = super::activity::remaining_work_control_ticks(&stationary.state).unwrap();
+    let bench_time = super::view::runway_label(Some(bench_duration.div_ceil(slow_ticks)));
+    assert!(
+        catalog.contains(&format!("dress 15 {ore} 100 at 1 | {bench_time} | ready")),
+        "{catalog}"
+    );
     let projection = project_player_inventory(&session.registries, &session.state).unwrap();
     let hammer = projection.equipment()[2].equipment();
     let bench = super::equipment::local_stationary(&session.state)[0];
@@ -732,7 +753,15 @@ fn dressing_equipment_accelerates_real_work_and_repetition_preserves_custody() {
         .condition();
     let conserved = calculate_matter_accounting(&session.state).unwrap().total();
     run(&mut session, &format!("dress 15 {ore} 100 with 3"));
-    assert!(super::activity::remaining_work_control_ticks(&session.state).unwrap() < hand_duration);
+    let hammer_duration = super::activity::remaining_work_control_ticks(&session.state).unwrap();
+    assert!(hammer_duration < hand_duration);
+    let hammer_time = super::view::runway_label(Some(hammer_duration.div_ceil(slow_ticks)));
+    assert!(
+        catalog.contains(&format!(
+            "dress 15 {ore} 100 with 3 | {hammer_time} | ready"
+        )),
+        "{catalog}"
+    );
     let checkpoint = snapshot(&session);
     let mut restored = Session {
         registries: build_registries(),
@@ -777,6 +806,141 @@ fn dressing_equipment_accelerates_real_work_and_repetition_preserves_custody() {
             .unwrap()
             .condition()
             < initial_bench
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
+        Ok(())
+    );
+}
+
+#[test]
+fn natural_copper_route_previews_dressing_and_upgrades_a_real_pick() {
+    use deep_hearth::world::HabitatKind;
+
+    let mut session = Session::new_natural_in_habitat(
+        13_997_539_925_028_657_662,
+        Some(HabitatKind::MixedWoodland),
+    )
+    .unwrap();
+    move_along(
+        &mut session,
+        &[
+            "trek w 2 rugged steady",
+            "begin gather 1 max",
+            "wait finish",
+            "trek e 4 rugged steady",
+            "trek n 5 rugged steady",
+            "begin gather 1 max",
+            "wait finish",
+            "craft 7 2",
+            "wait finish",
+            "craft 8 2",
+            "wait finish",
+            "assemble 21",
+            "take 1",
+            "assemble 6",
+            "take 1",
+            "build-fire",
+            "feed-fire 1 5",
+            "trek e 20 rugged prospect",
+            "trek n 10 rugged steady",
+            "drink 1",
+            "wait finish",
+            "trek n 7 rugged steady",
+            "begin prospect copper 1",
+            "wait finish",
+        ],
+    );
+    let coarse = snapshot(&session);
+    assert!(session.command("mine copper 200 with 2").is_err());
+    assert_eq!(snapshot(&session), coarse);
+    move_along(
+        &mut session,
+        &["begin prospect copper 2 with 1", "wait finish"],
+    );
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let mined = run(&mut session, "mine copper 200 with 2 repeat 5");
+    assert!(
+        mined.contains("Mining repeat: 5 batches completed."),
+        "{mined}"
+    );
+    let ore = carried_stack(&session, "copper ore");
+    let before = snapshot(&session);
+    let catalog = run(&mut session, "ore");
+    assert!(
+        catalog.contains(&format!("dress 15 {ore} 100 | 6m 44s | ready")),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "wait 1");
+    let unaligned = snapshot(&session);
+    let catalog = run(&mut session, "ore");
+    assert!(
+        catalog.contains(&format!("dress 15 {ore} 100 | 6m 44s | blocked:")),
+        "{catalog}"
+    );
+    assert!(catalog.contains("wait boundary"), "{catalog}");
+    assert_eq!(snapshot(&session), unaligned);
+    run(&mut session, "wait boundary");
+    let report = run(&mut session, &format!("dress 15 {ore} 100 repeat 10"));
+    assert!(
+        report.contains("Dressing repeat: 10 batches completed."),
+        "{report}"
+    );
+    let crushed = carried_stack(&session, "crushed copper ore");
+    let catalog = run(&mut session, "ore");
+    assert!(
+        catalog.contains(&format!("dress 13 {crushed} 200 | 6m 44s | ready")),
+        "{catalog}"
+    );
+    let report = run(&mut session, &format!("dress 13 {crushed} 200 repeat 5"));
+    assert!(
+        report.contains("Dressing repeat: 5 batches completed."),
+        "{report}"
+    );
+    let inventory = run(&mut session, "inventory");
+    for expected in [
+        "native copper | 65 g",
+        "crushed stone | 145 g",
+        "crushed stone | 790 g",
+    ] {
+        assert!(inventory.contains(expected), "{inventory}");
+    }
+    let residue_catalog = run(&mut session, "ore");
+    assert!(
+        residue_catalog
+            .contains("requires copper as the primary feed material; selected feed is stone"),
+        "{residue_catalog}"
+    );
+    move_along(&mut session, &["craft 10 2", "wait finish"]);
+    let before_gear = snapshot(&session);
+    let gear = run(&mut session, "gear find copper");
+    assert!(
+        gear.contains("Carried 2: knapped stone pick -> copper-reinforced stone pick")
+            && gear.contains("equip 2, drop on fixed ground, then gear")
+            && gear.contains("Requires 20 g copper reinforcement"),
+        "{gear}"
+    );
+    assert_eq!(snapshot(&session), before_gear);
+    move_along(&mut session, &["equip 2", "drop", "upgrade 1 8", "take 1"]);
+    let inventory = run(&mut session, "inventory");
+    assert!(inventory.contains("Carried equipment 2: copper-reinforced stone pick | 1020 g"));
+    assert!(inventory.contains("native copper | 25 g"));
+    assert!(inventory.contains("copper reinforcement | 20 g"));
+    run(&mut session, "wait boundary");
+    let catalog = run(&mut session, "mine");
+    assert!(
+        catalog.contains("300 with 2 using 1 | copper | ready"),
+        "{catalog}"
+    );
+    let report = run(&mut session, "mine copper 300 with 2 repeat 1");
+    assert!(
+        report.contains("Mining produced: 300 g copper ore"),
+        "{report}"
     );
     assert_eq!(
         calculate_matter_accounting(&session.state).unwrap().total(),
