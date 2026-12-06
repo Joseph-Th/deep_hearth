@@ -1,0 +1,313 @@
+//! Acquired evidence and exact-local extraction, without displaying hidden deposits.
+
+use super::{Action, CraftRow};
+use crate::{icons::Icon, scene::Scene};
+use deep_hearth::content::{FORM_ORE, MATERIAL_COPPER};
+use deep_hearth::core::quantity::Mass;
+use deep_hearth::equipment::EquipmentId;
+use deep_hearth::geology::{
+    FieldProspectingRequest, GeologicalEvidenceConsistency, build_geological_knowledge_map,
+    player_prospecting_options, validate_start_field_prospecting, visible_weathered_copper_sites,
+};
+use deep_hearth::inventory::StockpileId;
+use deep_hearth::material::{CommodityKey, MaterialId};
+use deep_hearth::mining::{
+    MiningMethodId, MiningTargetRequest, MiningTargetResolution, player_mining_choices,
+    resolve_mining_target, validate_start_mining,
+};
+use deep_hearth::spatial::{VoxelBounds, VoxelCoord};
+
+#[path = "ore_menu.rs"]
+mod ore_menu;
+pub(super) use ore_menu::OreAction;
+
+pub(super) enum GeologyAction {
+    Survey(FieldProspectingRequest),
+    Mine {
+        target: MiningTargetResolution,
+        method: MiningMethodId,
+        destination: StockpileId,
+        tool: EquipmentId,
+        mass: Mass,
+    },
+}
+
+impl GeologyAction {
+    pub(super) fn execute(&self, scene: &mut Scene) -> Result<String, String> {
+        let reg = &scene.registries;
+        let state = &mut scene.state;
+        match self {
+            Self::Survey(request) => {
+                validate_start_field_prospecting(reg, state, *request)
+                    .map_err(|e| e.to_string())?
+                    .commit(state)
+                    .map_err(|e| e.to_string())?;
+                Ok("Started field survey; inspect M after work completes".to_owned())
+            }
+            Self::Mine {
+                target,
+                method,
+                destination,
+                tool,
+                mass,
+            } => {
+                validate_start_mining(reg, state, *method, *target, *destination, *tool, *mass)
+                    .map_err(|e| e.to_string())?
+                    .commit(state)
+                    .map_err(|e| e.to_string())?;
+                Ok(format!("Started extraction up to {} g", grams(*mass)))
+            }
+        }
+    }
+}
+
+pub(super) fn grams(mass: Mass) -> String {
+    let mg = mass.milligrams();
+    if mg % 1000 == 0 {
+        format!("{}", mg / 1000)
+    } else {
+        format!("{}.{:03}", mg / 1000, mg % 1000)
+    }
+}
+fn material_name(scene: &Scene, material: MaterialId) -> &str {
+    scene
+        .registries
+        .materials()
+        .get_material(material)
+        .map_or("unknown material", |d| d.name())
+}
+fn icon(material: MaterialId) -> Icon {
+    Icon::Material(CommodityKey::new(material, FORM_ORE))
+}
+
+fn local_region(scene: &Scene) -> Option<VoxelBounds> {
+    if scene.state.survival().player()?.vitality() == deep_hearth::survival::Vitality::ZERO {
+        return None;
+    }
+    let p = scene.state.logistics().player()?.position();
+    VoxelBounds::new(
+        p,
+        VoxelCoord::new(
+            p.x().checked_add(1)?,
+            p.y().checked_add(1)?,
+            p.z().checked_add(1)?,
+        ),
+    )
+    .ok()
+}
+
+fn survey_row(
+    scene: &Scene,
+    material: MaterialId,
+    request: FieldProspectingRequest,
+    label: String,
+) -> CraftRow {
+    let admission = validate_start_field_prospecting(&scene.registries, &scene.state, request);
+    let status = admission
+        .as_ref()
+        .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
+    CraftRow {
+        label: format!("{label} | {status}"),
+        icon: icon(material),
+        action: admission
+            .ok()
+            .map(|_| Action::Geology(GeologyAction::Survey(request))),
+    }
+}
+
+fn survey_rows(scene: &Scene, region: VoxelBounds, material: MaterialId, rows: &mut Vec<CraftRow>) {
+    let reg = &scene.registries;
+    let state = &scene.state;
+    let Ok(methods) = player_prospecting_options(reg, state, region) else {
+        return;
+    };
+    let name = material_name(scene, material);
+    for option in methods {
+        let label = format!(
+            "Survey {name} {} {:?} +/-{}%",
+            option.method().value(),
+            option.evidence(),
+            f64::from(option.abundance_uncertainty_ppm()) / 10_000.0
+        );
+        if !option.requires_equipment() {
+            rows.push(survey_row(
+                scene,
+                material,
+                FieldProspectingRequest::new(option.method(), region, material),
+                label,
+            ));
+            continue;
+        }
+        if option.instruments().is_empty() {
+            let accepted = option
+                .accepted_instrument_definitions()
+                .iter()
+                .filter_map(|id| reg.equipment().get_equipment(*id))
+                .map(|d| d.name())
+                .collect::<Vec<_>>()
+                .join(" / ");
+            rows.push(CraftRow {
+                label: format!("{label} | need {accepted}"),
+                icon: icon(material),
+                action: None,
+            });
+        }
+        for instrument in option.instruments() {
+            let id = instrument.equipment();
+            let tool = reg
+                .equipment()
+                .get_equipment(instrument.definition())
+                .expect("observed instrument")
+                .name();
+            rows.push(survey_row(
+                scene,
+                material,
+                FieldProspectingRequest::new_with_equipment(option.method(), region, material, id),
+                format!("{label} E{} {tool}", id.value()),
+            ));
+        }
+    }
+}
+
+fn mining_rows(scene: &Scene, region: VoxelBounds, material: MaterialId, rows: &mut Vec<CraftRow>) {
+    let reg = &scene.registries;
+    let state = &scene.state;
+    let name = material_name(scene, material);
+    let target = match resolve_mining_target(state, MiningTargetRequest::new(region, material)) {
+        Ok(target) => target,
+        Err(_) => {
+            rows.push(CraftRow {
+                label: format!("Mine {name} | needs sufficient local survey evidence"),
+                icon: icon(material),
+                action: None,
+            });
+            return;
+        }
+    };
+    let Some(player) = state.logistics().player() else {
+        return;
+    };
+    let destination = player.carried_stockpile();
+    let choices = player_mining_choices(reg, state, target);
+    if choices.is_empty() {
+        rows.push(CraftRow {
+            label: format!("Mine {name} | need usable carried pick (G gear / E take)"),
+            icon: icon(material),
+            action: None,
+        });
+    }
+    for choice in choices {
+        let gear = state
+            .equipment()
+            .get_equipment(choice.tool)
+            .expect("observed tool");
+        let tool_name = reg
+            .equipment()
+            .get_equipment(gear.definition())
+            .expect("local gear")
+            .name();
+        let status = choice
+            .admission
+            .as_ref()
+            .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
+        rows.push(CraftRow {
+            label: format!(
+                "Mine {name} {}g E{} {tool_name} | {status}",
+                grams(choice.mass),
+                choice.tool.value()
+            ),
+            icon: Icon::Equipment(gear.definition()),
+            action: choice.admission.ok().map(|_| {
+                Action::Geology(GeologyAction::Mine {
+                    target,
+                    method: choice.method,
+                    destination,
+                    tool: choice.tool,
+                    mass: choice.mass,
+                })
+            }),
+        });
+    }
+}
+
+fn field_rows(
+    scene: &Scene,
+    region: VoxelBounds,
+    rows: &mut Vec<CraftRow>,
+    surveys: &mut Vec<CraftRow>,
+) {
+    let map = build_geological_knowledge_map(scene.state.geological_knowledge(), region);
+    let mut materials = map
+        .assessments()
+        .iter()
+        .map(|a| a.material())
+        .collect::<Vec<_>>();
+    let sites = visible_weathered_copper_sites(&scene.registries, &scene.state);
+    let here = region.min();
+    for site in sites {
+        let label = if site == here {
+            "Copper-stained rock here".to_owned()
+        } else {
+            format!(
+                "Copper stain: E{:+} S{:+} Y{:+}",
+                site.x() - here.x(),
+                site.z() - here.z(),
+                site.y() - here.y()
+            )
+        };
+        rows.push(CraftRow {
+            label,
+            icon: icon(MATERIAL_COPPER),
+            action: None,
+        });
+        if site == here {
+            materials.push(MATERIAL_COPPER);
+        }
+    }
+    materials.sort_unstable();
+    materials.dedup();
+    for assessment in map.assessments() {
+        let material = assessment.material();
+        let evidence = match assessment.consistency() {
+            GeologicalEvidenceConsistency::Compatible {
+                lower_ppm,
+                upper_ppm,
+            } => format!(
+                "grade {:.2}-{:.2}%",
+                f64::from(lower_ppm) / 10_000.0,
+                f64::from(upper_ppm) / 10_000.0
+            ),
+            other => format!("{other:?}"),
+        };
+        let hardness = assessment.excavation_hardness().map_or(String::new(), |h| {
+            format!(
+                " | {}-{}MPa",
+                h.lower().pascals() / 1_000_000,
+                h.upper().pascals() / 1_000_000
+            )
+        });
+        rows.push(CraftRow {
+            label: format!(
+                "Sampled {} | {evidence}{hardness}",
+                material_name(scene, material)
+            ),
+            icon: icon(material),
+            action: None,
+        });
+    }
+    for material in materials {
+        mining_rows(scene, region, material, rows);
+        survey_rows(scene, region, material, surveys);
+    }
+}
+
+pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
+    let mut rows = Vec::new();
+    if let Some(region) = local_region(scene) {
+        let mut surveys = Vec::new();
+        field_rows(scene, region, &mut rows, &mut surveys);
+        ore_menu::rows(scene, &mut rows);
+        rows.extend(surveys);
+    }
+    rows
+}

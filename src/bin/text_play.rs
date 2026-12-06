@@ -35,7 +35,7 @@ fn usage() -> &'static str {
      recipes [all|find NAME], craft PROCESS_ID [batches] [from STACK] [with TOOL | at STATION] [waste CONTAINER],\n\
      begin craft|gather|prospect|mine|dress|build-at|heat ... (align to next work boundary),\n\
      surveys [width], prospect MATERIAL METHOD [width] [with TOOL], knowledge [width],\n\
-     mine MATERIAL GRAMS with TOOL [using METHOD] [repeat COUNT], ore, dress PROCESS STACK GRAMS [with TOOL | at STATION] [repeat COUNT],\n\
+     mine, mine MATERIAL GRAMS with TOOL [using METHOD] [repeat COUNT], ore, dress PROCESS STACK GRAMS [with TOOL | at STATION] [repeat COUNT],\n\
      gear [all|find NAME], assemble ID, take N, equip N, recover N,\n\
      service carried|local N, upgrade LOCAL_N DEFINITION_ID,\n\
      storage [all], ground, place-store ID, dismantle-store CONTAINER [to CONTAINER], stash CONTAINER STACK [grams], withdraw CONTAINER STACK [grams],\n\

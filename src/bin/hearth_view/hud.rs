@@ -543,6 +543,7 @@ impl Canvas {
                         Menu::Garden => "NO LIVING SHRUBS HERE OR BESIDE YOU",
                         Menu::Thermal => "NO LOCAL THERMAL WORKSHOP OPTIONS",
                         Menu::Provisions => "NO LOCAL PROVISIONS",
+                        Menu::Geology => "NO VISIBLE CLUES, LOCAL SAMPLES OR CARRIED ORE",
                         _ => "NO RECIPES MATCH CARRIED MATERIALS",
                     }
                 },
@@ -589,7 +590,7 @@ impl Canvas {
             x + 24.0,
             y + 389.0,
             1.6,
-            "E PACK F CRAFT G ASSEMBLE H GATHER T STORE J GARDEN K HEAT L FOOD ESC",
+            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE",
             MUTED,
             70,
         );
@@ -706,7 +707,7 @@ impl Canvas {
             16.0,
             self.height - 17.0,
             1.4,
-            "E PACK F CRAFT G ASSEMBLE H GATHER T STORE J GARDEN K HEAT L FOOD Q DROP R RESPAWN ESC PAUSE",
+            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE Q DROP R RESPAWN ESC",
             MUTED,
             90,
         );

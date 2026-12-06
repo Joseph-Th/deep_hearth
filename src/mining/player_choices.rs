@@ -1,0 +1,78 @@
+//! Read-only, exact-local player extraction choices over acquired evidence.
+
+use super::{MiningMethodId, MiningStartError, MiningTargetResolution, validate_start_mining};
+use crate::capability::CapabilityValue;
+use crate::core::quantity::Mass;
+use crate::core::state::AppState;
+use crate::equipment::{EquipmentId, resolve_available_equipment_provider};
+use crate::registry::Registries;
+
+/// One independently validated requested batch, not a forecast of hidden ore yield.
+pub struct PlayerMiningChoice {
+    pub method: MiningMethodId,
+    pub tool: EquipmentId,
+    pub mass: Mass,
+    pub admission: Result<(), MiningStartError>,
+}
+
+/// Only carried tools and the actor's own pack are proposed. Batch sizes depend
+/// on authored equipment capacity and available pack space, never private deposit
+/// mass. The caller must still revalidate the retained target and request.
+pub fn player_mining_choices(
+    registries: &Registries,
+    state: &AppState,
+    target: MiningTargetResolution,
+) -> Vec<PlayerMiningChoice> {
+    let Some(player) = state.logistics().player() else {
+        return Vec::new();
+    };
+    let destination = player.carried_stockpile();
+    let Some(pack) = state.inventory().get_stockpile(destination) else {
+        return Vec::new();
+    };
+    let mut result = Vec::new();
+    for method in registries.mining().definitions() {
+        for gear in state
+            .available_local_equipment()
+            .filter(|gear| state.logistics().is_equipment_carried(gear.id()))
+        {
+            let Ok(provider) = resolve_available_equipment_provider(registries, state, gear.id())
+            else {
+                continue;
+            };
+            let Some(CapabilityValue::Mass(maximum)) =
+                provider.get_capability(method.max_batch_mass_capability())
+            else {
+                continue;
+            };
+            if !matches!(provider.get_capability(method.mass_flow_capability()),Some(CapabilityValue::MassFlow(flow)) if flow.milligrams_per_second()>0)
+            {
+                continue;
+            }
+            let ceiling = maximum.min(pack.available_capacity());
+            // Keep an explanatory capacity failure rather than a zero-sized action.
+            let ceiling = if ceiling.is_zero() { maximum } else { ceiling };
+            let mut masses = vec![Mass::from_milligrams(200_000).min(ceiling), ceiling];
+            masses.dedup();
+            for mass in masses {
+                let admission = validate_start_mining(
+                    registries,
+                    state,
+                    method.id(),
+                    target,
+                    destination,
+                    gear.id(),
+                    mass,
+                )
+                .map(|_| ());
+                result.push(PlayerMiningChoice {
+                    method: method.id(),
+                    tool: gear.id(),
+                    mass,
+                    admission,
+                });
+            }
+        }
+    }
+    result
+}

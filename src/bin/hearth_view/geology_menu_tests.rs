@@ -1,0 +1,195 @@
+//! Graphical primitive mining and ore dressing with gathered equipment and actual evidence.
+
+use super::*;
+use deep_hearth::content::{FORM_ORE, MATERIAL_COPPER};
+use deep_hearth::core::quantity::Mass;
+use deep_hearth::material::CommodityKey;
+use deep_hearth::matter::calculate_matter_accounting;
+use deep_hearth::persistence::SaveEnvelope;
+
+fn snapshot(scene: &Scene) -> Vec<u8> {
+    serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+}
+
+fn work(live: &mut Live, scene: &mut Scene, key: KeyCode, name: &str) {
+    choose(live, scene, key, name);
+    finish_work(scene);
+}
+
+fn take(live: &mut Live, scene: &mut Scene, name: &str) {
+    live.key(scene, KeyCode::KeyE);
+    let labels = menu_labels(live, scene);
+    let index = labels
+        .iter()
+        .position(|row| row.starts_with("Nearby:") && row.contains(name))
+        .unwrap_or_else(|| panic!("missing {name}: {labels:?}"));
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    live.key(scene, KeyCode::Enter);
+    assert!(live.notice.starts_with("Took"), "{}", live.notice);
+    live.close_menu();
+}
+
+fn select(live: &mut Live, scene: &mut Scene, predicate: impl Fn(&str) -> bool) {
+    live.close_menu();
+    live.key(scene, KeyCode::KeyM);
+    live.key(scene, KeyCode::KeyB);
+    let labels = menu_labels(live, scene);
+    let index = labels
+        .iter()
+        .position(|row| predicate(row) && row.ends_with("ready"))
+        .unwrap_or_else(|| panic!("missing ready geology choice: {labels:?}"));
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    live.key(scene, KeyCode::Enter);
+    assert!(!live.menu_open(), "{}", live.notice);
+}
+
+#[test]
+fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
+    let mut scene = opening_scene("geology");
+    let mut live = Live::default();
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyM);
+    assert_eq!(live.menu(), Some(Menu::Geology));
+    assert!(
+        menu_labels(&live, &scene)
+            .iter()
+            .any(|row| row.contains("Copper stain"))
+    );
+    assert!(
+        !menu_labels(&live, &scene)
+            .iter()
+            .any(|row| row.starts_with("Mine ") && row.ends_with("ready"))
+    );
+    assert_eq!(snapshot(&scene), before);
+    live.close_menu();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    for _ in 0..4 {
+        work(&mut live, &mut scene, KeyCode::KeyH, "stone");
+    }
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    for _ in 0..2 {
+        work(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+    }
+    for _ in 0..2 {
+        work(&mut live, &mut scene, KeyCode::KeyF, "knap stone tool");
+        work(&mut live, &mut scene, KeyCode::KeyF, "shape wood handle");
+    }
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyG,
+        "stone geological sampling hammer",
+    );
+    take(&mut live, &mut scene, "stone geological sampling hammer");
+    choose(&mut live, &mut scene, KeyCode::KeyG, "knapped stone pick");
+    take(&mut live, &mut scene, "knapped stone pick");
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    live.key(&mut scene, KeyCode::KeyM);
+    live.key(&mut scene, KeyCode::KeyB);
+    let labels = menu_labels(&live, &scene);
+    assert!(
+        labels.iter().any(|row| row == "Copper-stained rock here"),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.starts_with("Mine copper") && row.contains("needs sufficient")),
+        "{labels:?}"
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|row| row.starts_with("Mine ") && row.ends_with("ready"))
+    );
+    let before = snapshot(&scene);
+    assert_eq!(menu_labels(&live, &scene), labels);
+    assert_eq!(snapshot(&scene), before);
+    select(&mut live, &mut scene, |row| {
+        row.starts_with("Survey copper 2 ")
+    });
+    finish_work(&mut scene);
+    let labels = crafting::rows(&scene, Menu::Geology)
+        .into_iter()
+        .map(|r| r.label)
+        .collect::<Vec<_>>();
+    assert!(
+        labels.iter().any(|row| row.contains("grade 7.50-12.50%")),
+        "{labels:?}"
+    );
+    let ore = CommodityKey::new(MATERIAL_COPPER, FORM_ORE);
+    let pack = scene
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    let stale = crafting::rows(&scene, Menu::Geology)
+        .into_iter()
+        .find(|row| row.label.starts_with("Mine copper 200g") && row.label.ends_with("ready"))
+        .unwrap();
+    walk_cell(&mut scene, 0, -1_000_000);
+    let away = snapshot(&scene);
+    assert!(stale.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), away);
+    walk_cell(&mut scene, 0, 1_000_000);
+    for _ in 0..2 {
+        select(&mut live, &mut scene, |row| {
+            row.starts_with("Mine copper 200g")
+        });
+        finish_work(&mut scene);
+    }
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(ore),
+        Mass::from_milligrams(400_000)
+    );
+    let stale = crafting::rows(&scene, Menu::Geology)
+        .into_iter()
+        .find(|row| row.label.contains("break ore by hand") && row.label.ends_with("ready"))
+        .unwrap();
+    for _ in 0..4 {
+        select(&mut live, &mut scene, |row| {
+            row.contains("break ore by hand")
+        });
+        finish_work(&mut scene);
+    }
+    let after = snapshot(&scene);
+    assert!(stale.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), after);
+    for _ in 0..2 {
+        select(&mut live, &mut scene, |row| {
+            row.contains("sort copper by hand") && row.contains("13g + 187g residue")
+        });
+        finish_work(&mut scene);
+    }
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let native = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .filter(|s| {
+            scene.registries.materials().commodity_name(s.commodity()) == Some("native copper")
+        })
+        .map(|s| s.mass().milligrams())
+        .sum::<u64>();
+    assert_eq!(native, 26_000, "{:?}", inventory.carried().stacks());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}

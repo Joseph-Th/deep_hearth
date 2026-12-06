@@ -13,7 +13,8 @@ use deep_hearth::logistics::{
 };
 use deep_hearth::material::MaterialId;
 use deep_hearth::mining::{
-    MiningMethodId, MiningTargetRequest, resolve_mining_target, validate_start_mining,
+    MiningMethodId, MiningTargetRequest, player_mining_choices, resolve_mining_target,
+    validate_start_mining,
 };
 use deep_hearth::spatial::{VoxelBounds, VoxelCoord};
 use deep_hearth::{AppState, Registries};
@@ -382,6 +383,58 @@ fn append_observation_details(
         );
     }
 }
+/// Exact-local, read-only extraction commands from historical acquired evidence.
+pub fn mining_catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
+    let region = region(state, 1)?;
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let map = build_geological_knowledge_map(state.geological_knowledge(), region);
+    let mut output = String::from("Local mining (mine MATERIAL GRAMS with TOOL using METHOD):\n");
+    if map.assessments().is_empty() {
+        output.push_str(
+            "  No acquired evidence here; inspect 'surveys' and prospect a visible clue first.\n",
+        );
+    }
+    for assessment in map.assessments() {
+        let material = assessment.material();
+        let name = material_name(registries, material);
+        let target = match resolve_mining_target(state, MiningTargetRequest::new(region, material))
+        {
+            Ok(target) => target,
+            Err(error) => {
+                let _ = writeln!(output, "  {name}: {error}");
+                continue;
+            }
+        };
+        let choices = player_mining_choices(registries, state, target);
+        if choices.is_empty() {
+            let _ = writeln!(
+                output,
+                "  {name}: no usable carried mining tool; inspect gear and take a suitable tool."
+            );
+        }
+        for choice in choices {
+            let index = inventory
+                .equipment()
+                .iter()
+                .position(|item| item.equipment() == choice.tool)
+                .expect("carried mining tool");
+            let status = choice
+                .admission
+                .map_or_else(super::errors::work_start_error, |_| "ready".to_owned());
+            let _ = writeln!(
+                output,
+                "  mine {} {} with {} using {} | {name} | {status}",
+                material.value(),
+                view::grams(choice.mass),
+                index + 1,
+                choice.method.value()
+            );
+        }
+    }
+    output.push_str("Requested mass is bounded by the tool and pack; actual extraction may be smaller. No live deposit reserve is shown.\n");
+    Ok(output)
+}
+
 /// A repeated order retains the original opaque geological authorization and
 /// physical tool identity. Each batch still performs ordinary fresh admission.
 struct MiningOrder {

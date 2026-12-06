@@ -33,6 +33,9 @@ use thermal_menu::ThermalAction;
 #[path = "provisions_menu.rs"]
 mod provisions_menu;
 use provisions_menu::ProvisionAction;
+#[path = "geology_menu.rs"]
+mod geology_menu;
+use geology_menu::{GeologyAction, OreAction};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
@@ -44,6 +47,7 @@ pub enum Menu {
     Garden,
     Thermal,
     Provisions,
+    Geology,
 }
 
 impl Menu {
@@ -57,6 +61,7 @@ impl Menu {
             Self::Garden => "LOCAL GARDEN",
             Self::Thermal => "THERMAL WORKSHOP",
             Self::Provisions => "FOOD AND WATER",
+            Self::Geology => "FIELD GEOLOGY AND ORE",
         }
     }
 }
@@ -73,6 +78,8 @@ enum Action {
     Shrub(PlayerShrubOption),
     Thermal(ThermalAction),
     Provision(ProvisionAction),
+    Geology(GeologyAction),
+    Ore(OreAction),
 }
 
 pub struct CraftRow {
@@ -268,6 +275,7 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
         Menu::Garden => garden_menu::rows(scene),
         Menu::Thermal => thermal_menu::rows(scene),
         Menu::Provisions => provisions_menu::rows(scene),
+        Menu::Geology => geology_menu::rows(scene),
         Menu::Inventory => Vec::new(),
     }
 }
@@ -277,7 +285,13 @@ impl CraftRow {
         match &self.action {
             Some(Action::Storage(action)) => action.needs_boundary(),
             Some(Action::Thermal(action)) => action.needs_boundary(),
-            Some(Action::Manual { .. } | Action::Gather(..) | Action::Provision(_)) => true,
+            Some(
+                Action::Manual { .. }
+                | Action::Gather(..)
+                | Action::Provision(_)
+                | Action::Geology(_)
+                | Action::Ore(_),
+            ) => true,
             _ => false,
         }
     }
@@ -327,6 +341,8 @@ impl CraftRow {
             Action::Storage(action) => return action.execute(scene),
             Action::Thermal(action) => return action.execute(scene),
             Action::Provision(action) => return action.execute(scene),
+            Action::Geology(action) => return action.execute(scene),
+            Action::Ore(action) => return action.execute(scene),
             Action::Shrub(option) => {
                 validate_player_shrub_option(reg, state, *option)
                     .map_err(|e| e.to_string())?

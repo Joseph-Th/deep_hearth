@@ -189,6 +189,7 @@ impl Session {
                 let result = geology::start(&self.registries, &mut self.state, args)?;
                 result + &view::status(&self.registries, &self.state)
             }
+            "mine" if args.is_empty() => geology::mining_catalog(&self.registries, &self.state)?,
             "mine" if let [order @ .., "repeat", count] = args => {
                 self.mine_repeated(order, count)?
             }

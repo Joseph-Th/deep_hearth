@@ -236,6 +236,7 @@ impl Live {
             KeyCode::KeyJ => self.toggle_menu(Menu::Garden),
             KeyCode::KeyK => self.toggle_menu(Menu::Thermal),
             KeyCode::KeyL => self.toggle_menu(Menu::Provisions),
+            KeyCode::KeyM => self.toggle_menu(Menu::Geology),
             KeyCode::KeyQ if !self.menu_open() => self.drop = true,
             KeyCode::KeyB if self.menu_open() => self.align_boundary(scene),
             KeyCode::KeyR => {

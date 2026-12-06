@@ -183,6 +183,9 @@ pub fn completion(outcome: &deep_hearth::simulation::ControlTickOutcome) -> Opti
         if let Some(gather) = slow.surface_gathering() {
             return Some(mass("Gathered", gather.gathered_mass()));
         }
+        if slow.field_prospecting().is_some() {
+            return Some("Survey complete; inspect geology (M)".to_owned());
+        }
         if slow.mining_output().is_some() {
             return Some("Mining complete".to_owned());
         }

@@ -86,9 +86,21 @@ fn repeated_terrain_excavation_matches_authorized_batches_and_conserves_matter()
 #[test]
 fn repeated_mining_matches_explicit_batches_and_conserves_matter() {
     let mut repeated = equipped_for_copper_survey_and_mining();
+    let unsurveyed = snapshot(&repeated);
+    assert!(run(&mut repeated, "mine").contains("No acquired evidence here"));
+    assert_eq!(snapshot(&repeated), unsurveyed);
     run(&mut repeated, "prospect copper 2 with 1");
     finish_work(&mut repeated);
     let before = snapshot(&repeated);
+    let catalog = run(&mut repeated, "mine");
+    assert!(
+        catalog.contains(&format!(
+            "mine {} 200 with 2 using 1 | copper | ready",
+            MATERIAL_COPPER.value()
+        )),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&repeated), before);
     for invalid in [
         "mine copper 200 with 2 repeat 0",
         "mine copper 200 with 2 repeat 33",
@@ -631,6 +643,16 @@ fn repeated_dressing_matches_individual_batches_and_preserves_matter() {
     }
     assert_eq!(snapshot(&repeated), snapshot(&manual));
     let crushed = carried_stack(&repeated, "crushed copper ore");
+    let before_catalog = snapshot(&repeated);
+    let catalog = run(&mut repeated, "ore");
+    assert_eq!(
+        catalog
+            .matches(&format!("Candidate stack {crushed}: crushed copper ore"))
+            .count(),
+        2,
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&repeated), before_catalog);
     let report = run(&mut repeated, &format!("dress 13 {crushed} 100 repeat 4"));
     assert!(
         report.contains("Dressing repeat: 3 batches completed."),

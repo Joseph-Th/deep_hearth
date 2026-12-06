@@ -9,7 +9,7 @@ use deep_hearth::core::quantity::Mass;
 use deep_hearth::equipment::EquipmentId;
 use deep_hearth::inventory::MaterialStackProjection;
 use deep_hearth::logistics::project_player_inventory;
-use deep_hearth::material::FormId;
+use deep_hearth::material::{FormId, MaterialId};
 use deep_hearth::ore_processing::{
     ManualOrePhysicsError, ManualOreProcessProfile, resolve_manual_comminution_from_stack,
     resolve_manual_constituent_separation_from_stack, validate_start_manual_comminution,
@@ -30,9 +30,12 @@ fn append_candidate_stacks(
     registries: &Registries,
     stacks: &[MaterialStackProjection],
     input_form: FormId,
+    target: Option<MaterialId>,
 ) {
     for (index, stack) in stacks.iter().enumerate() {
-        if stack.commodity().form() == input_form {
+        if stack.commodity().form() == input_form
+            && target.is_none_or(|material| stack.composition().parts_per_million(material) > 0)
+        {
             let _ = writeln!(
                 output,
                 "     Candidate stack {}: {} | {} g | {} C",
@@ -117,7 +120,13 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
                 .map_or("unidentified form", |form| form.name()),
             view::grams(definition.max_batch_mass()),
         );
-        append_candidate_stacks(&mut output, registries, stacks, definition.input_form());
+        append_candidate_stacks(
+            &mut output,
+            registries,
+            stacks,
+            definition.input_form(),
+            None,
+        );
         append_tools(
             &mut output,
             registries,
@@ -142,7 +151,13 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             view::grams(definition.operating_profile().max_batch_mass()),
             definition.target_recovery_ppm() / 10_000,
         );
-        append_candidate_stacks(&mut output, registries, stacks, definition.input_form());
+        append_candidate_stacks(
+            &mut output,
+            registries,
+            stacks,
+            definition.input_form(),
+            Some(definition.target_material()),
+        );
         append_tools(
             &mut output,
             registries,
