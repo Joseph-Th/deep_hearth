@@ -537,6 +537,141 @@ fn active_grounded_member() -> (
 }
 
 #[test]
+fn structural_recovery_into_local_storage_reserves_capacity_and_replays() {
+    use crate::logistics::validate_allocate_player_ground_stockpile;
+    let (registries, mut state, element, carried) = active_grounded_member();
+    let remote = add_solid_stockpile_for_test(&mut state, MEMBER_MASS).unwrap();
+    validate_place_ground_stockpile(&state, remote, VoxelCoord::new(0, 0, 2))
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let small = add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(1_000)).unwrap();
+    validate_place_ground_stockpile(&state, small, ORIGIN)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let local = validate_allocate_player_ground_stockpile(&registries, &state, MEMBER_MASS)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let start = |state: &AppState, destination| {
+        validate_start_player_structural_dismantling_to(
+            &registries,
+            state,
+            element,
+            STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
+            Some(destination),
+        )
+    };
+    let before = state.clone();
+    assert!(matches!(
+        start(&state, remote),
+        Err(PlayerStructuralDismantlingError::RecoveryAccess(_))
+    ));
+    assert!(matches!(
+        start(&state, small),
+        Err(PlayerStructuralDismantlingError::RecoveryCapacity {
+            required: MEMBER_MASS,
+            ..
+        })
+    ));
+    assert_eq!(state, before);
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let work = start(&state, local).unwrap().commit(&mut state).unwrap();
+    assert_eq!(work.recovery_destination(), local);
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(local)
+            .unwrap()
+            .reserved_inbound(),
+        MEMBER_MASS
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(carried)
+            .unwrap()
+            .reserved_inbound(),
+        Mass::ZERO
+    );
+    assert!(matches!(
+        validate_mount_stockpile(&registries, &state, local, element),
+        Err(crate::inventory::StockpileSupportError::StockpileBusyStructuralDismantling { stockpile }) if stockpile == local
+    ));
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    while state.tick() < work.completes_at() {
+        let _ = advance_tick(&registries, &mut state).unwrap();
+        let _ = advance_tick(&registries, &mut replay).unwrap();
+    }
+    assert_eq!(state, replay);
+    assert!(state.structures().get_element(element).is_none());
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(local)
+            .unwrap()
+            .stored_mass(),
+        MEMBER_MASS
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(local)
+            .unwrap()
+            .reserved_inbound(),
+        Mass::ZERO
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(carried)
+            .unwrap()
+            .stored_mass(),
+        Mass::ZERO
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
+fn fatal_tick_releases_local_structural_salvage_reservation() {
+    let (registries, mut state, element, _) = active_grounded_member();
+    let local = crate::logistics::validate_allocate_player_ground_stockpile(
+        &registries,
+        &state,
+        MEMBER_MASS,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let _ = validate_start_player_structural_dismantling_to(
+        &registries,
+        &state,
+        element,
+        STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
+        Some(local),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    make_next_tick_fatal(&registries, &mut state);
+    let outcome = advance_tick(&registries, &mut state).unwrap();
+    assert!(outcome.structural_dismantling().is_none());
+    assert!(state.structures().get_element(element).is_some());
+    let destination = state.inventory().get_stockpile(local).unwrap();
+    assert_eq!(destination.reserved_inbound(), Mass::ZERO);
+    assert_eq!(destination.stored_mass(), Mass::ZERO);
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
 fn authorized_structural_dismantling_survives_intervening_material_drop_without_panicking() {
     use crate::content::{FORM_LUMP, MATERIAL_STONE};
     use crate::simulation::advance_control_tick;

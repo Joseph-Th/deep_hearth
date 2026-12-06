@@ -145,6 +145,9 @@ pub enum StockpileSupportError {
     StockpileBusyStorageDismantling {
         stockpile: StockpileId,
     },
+    StockpileBusyStructuralDismantling {
+        stockpile: StockpileId,
+    },
     UnmountedMatterRequiresFixedFloor {
         stockpile: StockpileId,
         position: VoxelCoord,
@@ -220,6 +223,11 @@ impl Display for StockpileSupportError {
                 "stockpile {} participates in active storage-enclosure dismantling and cannot be moved",
                 stockpile.value()
             ),
+            Self::StockpileBusyStructuralDismantling { stockpile } => write!(
+                formatter,
+                "stockpile {} is reserved for structural recovery and cannot be mounted",
+                stockpile.value()
+            ),
             Self::UnmountedMatterRequiresFixedFloor {
                 stockpile,
                 position,
@@ -256,6 +264,7 @@ impl Error for StockpileSupportError {
             | Self::StockpileBusy { .. }
             | Self::StockpileBusySurfaceGathering { .. }
             | Self::StockpileBusyStorageDismantling { .. }
+            | Self::StockpileBusyStructuralDismantling { .. }
             | Self::UnmountedMatterRequiresFixedFloor { .. }
             | Self::InventoryRevisionExhausted => None,
         }
@@ -306,6 +315,9 @@ pub enum StockpileSupportCommitError {
         stockpile: StockpileId,
     },
     StockpileBusyStorageDismantling {
+        stockpile: StockpileId,
+    },
+    StockpileBusyStructuralDismantling {
         stockpile: StockpileId,
     },
     Structure(StructuralCommitError),
@@ -372,6 +384,11 @@ impl Display for StockpileSupportCommitError {
                 "stockpile {} became occupied by active storage-enclosure dismantling before support commit",
                 stockpile.value()
             ),
+            Self::StockpileBusyStructuralDismantling { stockpile } => write!(
+                formatter,
+                "stockpile {} became reserved for structural recovery before support commit",
+                stockpile.value()
+            ),
             Self::Structure(error) => write!(
                 formatter,
                 "stockpile support structural commit failed: {error}"
@@ -394,7 +411,8 @@ impl Error for StockpileSupportCommitError {
             | Self::SupportChanged { .. }
             | Self::StockpileBusy { .. }
             | Self::StockpileBusySurfaceGathering { .. }
-            | Self::StockpileBusyStorageDismantling { .. } => None,
+            | Self::StockpileBusyStorageDismantling { .. }
+            | Self::StockpileBusyStructuralDismantling { .. } => None,
         }
     }
 }

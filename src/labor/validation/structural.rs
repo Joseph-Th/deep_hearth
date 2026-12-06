@@ -29,7 +29,7 @@ pub(super) fn validate_structural_dismantling_work(
         .get_structural_construction(work.method())
         .copied()
         .ok_or(PlayerWorkValidationError::StructuralDismantlingMethodMissing)?;
-    let player = state
+    let _ = state
         .logistics()
         .player()
         .copied()
@@ -71,7 +71,8 @@ pub(super) fn validate_structural_dismantling_work(
     {
         return Err(PlayerWorkValidationError::StructuralDismantlingElementSupportsResource);
     }
-    if work.recovery_destination() != player.carried_stockpile()
+    if crate::logistics::validate_player_stockpile_access(state, work.recovery_destination())
+        .is_err()
         || work.recovered_mass() != record.embodied_mass()
     {
         return Err(PlayerWorkValidationError::StructuralDismantlingRecoveryMismatch);
@@ -80,6 +81,25 @@ pub(super) fn validate_structural_dismantling_work(
         .inventory()
         .get_stockpile(work.recovery_destination())
         .ok_or(PlayerWorkValidationError::StructuralDismantlingRecoveryMismatch)?;
+    if recovery.supported_by().is_some()
+        || crate::world::validate_stockpile_landing(registries, state, work.recovery_destination())
+            .is_err()
+        || record.embodied_material().iter().any(|trace| {
+            let profile = trace.profile();
+            crate::inventory::validate_stockpile_storage(
+                registries,
+                recovery,
+                recovery.id(),
+                profile.commodity(),
+                profile.composition(),
+                profile.temperature(),
+                profile.particle_size_distribution(),
+            )
+            .is_err()
+        })
+    {
+        return Err(PlayerWorkValidationError::StructuralDismantlingRecoveryMismatch);
+    }
     if recovery.reserved_inbound() < work.recovered_mass() {
         return Err(PlayerWorkValidationError::StructuralDismantlingRecoveryReservationMissing);
     }

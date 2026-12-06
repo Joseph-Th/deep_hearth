@@ -599,15 +599,43 @@ fn graphical_structure_menu_recovers_a_member_built_from_gathered_timber() {
             .min(),
         VoxelCoord::new(10, 2, 10)
     );
-    choose(
-        &mut live,
-        &mut scene,
-        KeyCode::KeyN,
-        &format!("Dismantle #{}", id.value()),
-    );
-    assert!(live.notice.contains("Dismantling member"));
+    live.key(&mut scene, KeyCode::KeyN);
+    live.key(&mut scene, KeyCode::KeyB);
+    let rows = menu_labels(&live, &scene);
+    let index = rows
+        .iter()
+        .position(|row| {
+            row.starts_with(&format!("Dismantle #{}", id.value()))
+                && row.contains(&format!("> #{}", ground.value()))
+                && row.ends_with("ready")
+        })
+        .unwrap_or_else(|| panic!("missing local salvage: {rows:?}"));
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("into storage"));
     finish_work(&mut scene);
     assert!(scene.state.structures().get_element(id).is_none());
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .stored_mass(),
+        deep_hearth::core::quantity::Mass::from_milligrams(5_000_000)
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_WOOD, FORM_LOG)),
+        deep_hearth::core::quantity::Mass::ZERO
+    );
     assert_eq!(
         calculate_matter_accounting(&scene.state).unwrap().total(),
         before

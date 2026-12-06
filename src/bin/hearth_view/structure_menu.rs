@@ -6,7 +6,7 @@ use deep_hearth::content::{
     FORM_BOARD, FORM_HANDLE, FORM_LOG, MATERIAL_WOOD,
     STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER as HAND_SET,
 };
-use deep_hearth::inventory::{MaterialStackChoice, resolve_material_stack_choice};
+use deep_hearth::inventory::{MaterialStackChoice, StockpileId, resolve_material_stack_choice};
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
 use deep_hearth::simulation::{SecondaryActionOutcome, validate_start_player_timber_at};
@@ -15,13 +15,13 @@ use deep_hearth::structural::{
     PlayerGroundedStructuralConstructionError, PlayerStructuralConstructionError,
     StructuralElementId, StructuralLifecycle, available_player_local_structural_members,
     validate_cancel_player_structural_plan, validate_start_player_structural_construction,
-    validate_start_player_structural_dismantling,
+    validate_start_player_structural_dismantling, validate_start_player_structural_dismantling_to,
 };
 
 #[derive(Clone, Copy)]
 pub(super) enum MemberAction {
     Finish(StructuralElementId),
-    Dismantle(StructuralElementId),
+    Dismantle(StructuralElementId, Option<StockpileId>),
     Cancel(StructuralElementId),
     Build(MaterialStackChoice, VoxelCoord),
 }
@@ -43,12 +43,25 @@ impl MemberAction {
                         .map_err(|e| e.to_string())?;
                 Ok(format!("Resumed member #{}", id.value()))
             }
-            Self::Dismantle(id) => {
-                let _ = validate_start_player_structural_dismantling(reg, state, id, HAND_SET)
-                    .map_err(|e| e.to_string())?
-                    .commit(state)
-                    .map_err(|e| e.to_string())?;
-                Ok(format!("Dismantling member #{}", id.value()))
+            Self::Dismantle(id, destination) => {
+                let _ = validate_start_player_structural_dismantling_to(
+                    reg,
+                    state,
+                    id,
+                    HAND_SET,
+                    destination,
+                )
+                .map_err(|e| e.to_string())?
+                .commit(state)
+                .map_err(|e| e.to_string())?;
+                let destination = destination.map_or_else(
+                    || "pack".to_owned(),
+                    |pile| format!("storage #{}", pile.value()),
+                );
+                Ok(format!(
+                    "Dismantling member #{} into {destination}",
+                    id.value()
+                ))
             }
             Self::Cancel(id) => {
                 let _ = validate_cancel_player_structural_plan(reg, state, id)
@@ -211,6 +224,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
         return Vec::new();
     };
     let mut rows = Vec::new();
+    let inventory = project_player_inventory(reg, state).ok();
     for member in available_player_local_structural_members(reg, state) {
         let id = member.id();
         let p = member.bounds().min();
@@ -255,9 +269,26 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
         rows.push(row(
             &format!("Dismantle {label}"),
             icon,
-            MemberAction::Dismantle(id),
+            MemberAction::Dismantle(id, None),
             validate_start_player_structural_dismantling(reg, state, id, HAND_SET),
         ));
+        if let Some(inventory) = &inventory {
+            for pile in inventory.local_containers() {
+                let destination = pile.stockpile();
+                rows.push(row(
+                    &format!("Dismantle {label} > #{}", destination.value()),
+                    icon,
+                    MemberAction::Dismantle(id, Some(destination)),
+                    validate_start_player_structural_dismantling_to(
+                        reg,
+                        state,
+                        id,
+                        HAND_SET,
+                        Some(destination),
+                    ),
+                ));
+            }
+        }
     }
     append_build_rows(scene, player, &mut rows);
     rows

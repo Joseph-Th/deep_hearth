@@ -60,11 +60,20 @@ impl Session {
             simulation
                 .structural_dismantling()
                 .map(|_| match released_work {
-                    Some(PlayerWork::StructuralDismantling { work }) => format!(
-                        "Recovered {} g of structural materials into your pack.",
-                        view::grams(work.recovered_mass()),
-                    ),
-                    _ => "Structural materials recovered into your pack.".to_owned(),
+                    Some(PlayerWork::StructuralDismantling { work }) => {
+                        let destination = if self.state.logistics().player().is_some_and(|player| {
+                            player.carried_stockpile() == work.recovery_destination()
+                        }) {
+                            "your pack".to_owned()
+                        } else {
+                            format!("local stockpile #{}", work.recovery_destination().value())
+                        };
+                        format!(
+                            "Recovered {} g of structural materials into {destination}.",
+                            view::grams(work.recovered_mass())
+                        )
+                    }
+                    _ => "Structural materials recovered into reserved storage.".to_owned(),
                 }),
         );
         interrupt |= note_text(

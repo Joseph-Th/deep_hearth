@@ -279,13 +279,20 @@ impl Session {
             }
             "plan-at" if args.is_empty() => self.construction_catalog()?,
             "structures" if args.is_empty() => self.structural_members(),
-            "finish-member" | "dismantle-member" | "cancel-plan" if args.len() == 1 => {
+            "finish-member" | "dismantle-member" | "cancel-plan"
+                if args.len() == 1
+                    || (verb == "dismantle-member" && args.len() == 3 && args[1] == "to") =>
+            {
                 let id = args[0]
                     .parse::<u32>()
                     .ok()
                     .filter(|id| *id != 0)
                     .ok_or("structural member ID must be a positive integer")?;
-                self.structural_action(verb, deep_hearth::structural::StructuralElementId::new(id))?
+                self.structural_action(
+                    verb,
+                    deep_hearth::structural::StructuralElementId::new(id),
+                    args.get(2).copied(),
+                )?
             }
             "plan-at" | "build-at" if args.len() == 4 => {
                 let target = parse_voxel(args[1], args[2], args[3])?;

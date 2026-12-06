@@ -1,4 +1,4 @@
-//! Timed recovery of one simple grounded structural member into player-carried custody.
+//! Timed recovery of one simple structural member into carried or exact-local custody.
 
 use crate::core::quantity::Mass;
 use crate::core::state::AppState;
@@ -223,6 +223,18 @@ pub fn validate_start_player_structural_dismantling(
     element: StructuralElementId,
     method: StructuralConstructionMethodId,
 ) -> Result<ValidatedPlayerStructuralDismantlingStart, PlayerStructuralDismantlingError> {
+    validate_start_player_structural_dismantling_to(registries, state, element, method, None)
+}
+
+/// Reserve the exact destination before beginning timed dismantling. None
+/// retains the familiar primary-break behavior of recovering into the pack.
+pub fn validate_start_player_structural_dismantling_to(
+    registries: &Registries,
+    state: &AppState,
+    element: StructuralElementId,
+    method: StructuralConstructionMethodId,
+    destination: Option<crate::inventory::StockpileId>,
+) -> Result<ValidatedPlayerStructuralDismantlingStart, PlayerStructuralDismantlingError> {
     // Do not expose a target's existence or embodied contents to an obsolete
     // actor. The later player-work admission still owns the actual transaction.
     validate_player_action(state).map_err(|error| match error {
@@ -253,9 +265,42 @@ pub fn validate_start_player_structural_dismantling(
         .tick()
         .checked_add_executable_span(duration)
         .ok_or(PlayerStructuralDismantlingError::CompletionTickOverflow)?;
-    let recovery_destination = player.carried_stockpile();
+    let recovery_destination = destination.unwrap_or_else(|| player.carried_stockpile());
     validate_player_stockpile_access(state, recovery_destination)
         .map_err(PlayerStructuralDismantlingError::RecoveryAccess)?;
+    // An empty open cache does not yet claim its floor. Reserving salvage
+    // would create that claim, so do not reserve the very floor being removed.
+    if let Some(floor) = removable_floor(state, element)
+        && crate::spatial::CubeFace::Top
+            .adjacent_voxel(floor)
+            .is_some_and(|above| {
+                state
+                    .logistics()
+                    .stationary_stockpile_position(recovery_destination)
+                    == Some(above)
+            })
+    {
+        return Err(PlayerStructuralDismantlingError::ElementSupportsFixedFooting { element });
+    }
+    if state
+        .inventory()
+        .get_stockpile(recovery_destination)
+        .is_some_and(|record| record.supported_by().is_some())
+    {
+        return Err(PlayerStructuralDismantlingError::RecoveryMounted {
+            stockpile: recovery_destination,
+        });
+    }
+    crate::world::validate_stockpile_landing(registries, state, recovery_destination)
+        .map_err(PlayerStructuralDismantlingError::RecoveryLanding)?;
+    if let Some(destination) = state.inventory().get_stockpile(recovery_destination)
+        && destination.available_capacity() < recovered_mass
+    {
+        return Err(PlayerStructuralDismantlingError::RecoveryCapacity {
+            required: recovered_mass,
+            available: destination.available_capacity(),
+        });
+    }
     if !state.can_spend_inventory_revisions(2) {
         return Err(PlayerStructuralDismantlingError::InventoryRevisionExhausted);
     }

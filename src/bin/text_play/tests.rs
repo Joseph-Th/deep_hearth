@@ -251,10 +251,15 @@ fn natural_camp_builds_grounded_shelter_from_felled_timber() {
         calculate_matter_accounting(&session.state).unwrap().total(),
         matter
     );
+    session.command("ground").unwrap();
     let before = snapshot(&session);
     let catalog = session.command("structures").unwrap().0;
     assert!(catalog.contains("Active at (-308,2,-109)"), "{catalog}");
     assert!(catalog.contains("dismantle-member 4 | ready"), "{catalog}");
+    assert!(
+        catalog.contains("dismantle-member 4 to 1 | ready"),
+        "{catalog}"
+    );
     assert!(
         catalog.contains("still supports dependent members"),
         "{catalog}"
@@ -266,13 +271,14 @@ fn natural_camp_builds_grounded_shelter_from_felled_timber() {
         "dismantle-member 3",
         "finish-member 4",
         "cancel-plan 4",
+        "dismantle-member 4 to 999",
     ] {
         assert!(session.command(command).is_err(), "{command}");
         assert_eq!(snapshot(&session), before);
     }
     assert!(
         session
-            .command("dismantle-member 4")
+            .command("dismantle-member 4 to 1")
             .unwrap()
             .0
             .contains("Started structural dismantling #4")
@@ -288,7 +294,7 @@ fn natural_camp_builds_grounded_shelter_from_felled_timber() {
     };
     let result = session.command("wait finish").unwrap().0;
     assert!(
-        result.contains("Recovered 6500 g of structural materials"),
+        result.contains("Recovered 6500 g of structural materials into local stockpile"),
         "{result}"
     );
     assert_eq!(result, replay.command("wait finish").unwrap().0);
@@ -298,6 +304,11 @@ fn natural_camp_builds_grounded_shelter_from_felled_timber() {
         Some(PlayerOverheadCoverAssessment::Open)
     );
     assert_eq!(session.state.structures().elements().count(), 3);
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(
+        inventory.local_containers()[0].stacks()[0].mass(),
+        deep_hearth::core::quantity::Mass::from_milligrams(6_500_000)
+    );
     assert_eq!(
         calculate_matter_accounting(&session.state).unwrap().total(),
         matter

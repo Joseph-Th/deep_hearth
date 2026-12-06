@@ -11,7 +11,7 @@ use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::structural::{
     StructuralElementId, StructuralLifecycle, available_player_local_structural_members,
     validate_cancel_player_structural_plan, validate_start_player_structural_construction,
-    validate_start_player_structural_dismantling,
+    validate_start_player_structural_dismantling, validate_start_player_structural_dismantling_to,
 };
 
 const HAND_SET: deep_hearth::labor::StructuralConstructionMethodId =
@@ -22,8 +22,9 @@ impl Session {
         let reg = &self.registries;
         let state = &self.state;
         let mut out = String::from(
-            "Reachable structural members (finish-member ID | dismantle-member ID | cancel-plan ID):\n",
+            "Reachable structural members (finish-member ID | dismantle-member ID [to CONTAINER] | cancel-plan ID):\n",
         );
+        let inventory = deep_hearth::logistics::project_player_inventory(reg, state).ok();
         let members = available_player_local_structural_members(reg, state);
         if members.is_empty() {
             out.push_str("  No reachable structural member. Approach an exposed member.\n");
@@ -72,6 +73,24 @@ impl Session {
                 id.value(),
                 result.map_or_else(|error| error.to_string(), |_| "ready".to_owned())
             );
+            if let Some(inventory) = &inventory {
+                for (index, pile) in inventory.local_containers().iter().enumerate() {
+                    let result = validate_start_player_structural_dismantling_to(
+                        reg,
+                        state,
+                        id,
+                        HAND_SET,
+                        Some(pile.stockpile()),
+                    );
+                    let _ = writeln!(
+                        out,
+                        "    dismantle-member {} to {} | {}",
+                        id.value(),
+                        index + 1,
+                        result.map_or_else(|error| error.to_string(), |_| "ready".to_owned())
+                    );
+                }
+            }
         }
         out
     }
@@ -80,6 +99,7 @@ impl Session {
         &mut self,
         verb: &str,
         id: StructuralElementId,
+        destination: Option<&str>,
     ) -> Result<String, String> {
         let reg = &self.registries;
         let state = &mut self.state;
@@ -101,10 +121,20 @@ impl Session {
                 "Resumed structural construction"
             }
             "dismantle-member" => {
-                let _ = validate_start_player_structural_dismantling(reg, state, id, HAND_SET)
-                    .map_err(|error| error.to_string())?
-                    .commit(state)
-                    .map_err(|error| error.to_string())?;
+                let target = destination
+                    .map(|choice| {
+                        let inventory =
+                            deep_hearth::logistics::project_player_inventory(reg, state)
+                                .map_err(|error| error.to_string())?;
+                        crate::text_play::storage::destination(&inventory, choice)
+                    })
+                    .transpose()?;
+                let _ = validate_start_player_structural_dismantling_to(
+                    reg, state, id, HAND_SET, target,
+                )
+                .map_err(|error| error.to_string())?
+                .commit(state)
+                .map_err(|error| error.to_string())?;
                 "Started structural dismantling"
             }
             "cancel-plan" => {

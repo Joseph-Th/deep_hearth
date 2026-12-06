@@ -2343,8 +2343,13 @@ natural generation, full-cell structural materialization, and trusted-load valid
 solid member occupying that cell. Narrow framing may share the basin cell without owning its water.
 Player-directed placement and opening-resident admission use canonical local-occupancy predicates; structural dismantling uses the existing reverse support index at
 admission and completion rather than scanning the entire topology. A timed dismantling start
-reserves exact recovered matter in the player's inventory and excludes its target from new supported
-blueprints until the work completes or is interrupted. Supported placement forecasts share that admission
+reserves capacity for exact recovered matter in the player's pack or selected co-located unmounted
+stockpile and excludes its target from new supported blueprints until the work completes or is
+interrupted. The destination must have compatible storage, sufficient free capacity, and fixed
+footing independent of the target being removed. Its inbound reservation prevents relocation,
+and mounting is blocked until recovery releases the reservation. Fatal interruption releases
+the reservation without removing the member. Trusted load validates the destination and its
+reserved mass. Supported placement forecasts share that admission
 rule. Structural planning commits bind the player-work revision so a retained plan cannot add a dependent
 after a dismantling reservation begins. Terrain excavation, full-cell member recovery, tree felling
 and sapling transplantation share the

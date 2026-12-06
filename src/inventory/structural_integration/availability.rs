@@ -18,6 +18,7 @@ enum StockpileSupportBlocker {
     },
     SurfaceGathering,
     StorageDismantling,
+    StructuralDismantling,
 }
 
 fn blocker(state: &AppState, stockpile: StockpileId) -> Option<StockpileSupportBlocker> {
@@ -36,6 +37,14 @@ fn blocker(state: &AppState, stockpile: StockpileId) -> Option<StockpileSupportB
         .is_some()
     {
         return Some(StockpileSupportBlocker::SurfaceGathering);
+    }
+    if state
+        .player_work()
+        .active()
+        .and_then(crate::labor::PlayerWork::structural_dismantling)
+        .is_some_and(|work| work.recovery_destination() == stockpile)
+    {
+        return Some(StockpileSupportBlocker::StructuralDismantling);
     }
     state
         .player_work()
@@ -62,6 +71,9 @@ pub(super) fn support_validation_error(
         StockpileSupportBlocker::StorageDismantling => {
             StockpileSupportError::StockpileBusyStorageDismantling { stockpile }
         }
+        StockpileSupportBlocker::StructuralDismantling => {
+            StockpileSupportError::StockpileBusyStructuralDismantling { stockpile }
+        }
     })
 }
 
@@ -82,6 +94,9 @@ pub(super) fn support_commit_error(
         }
         StockpileSupportBlocker::StorageDismantling => {
             StockpileSupportCommitError::StockpileBusyStorageDismantling { stockpile }
+        }
+        StockpileSupportBlocker::StructuralDismantling => {
+            StockpileSupportCommitError::StockpileBusyStructuralDismantling { stockpile }
         }
     })
 }

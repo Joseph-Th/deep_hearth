@@ -32,6 +32,7 @@ pub use dismantling::{
     PlayerStructuralDismantlingCommitError, PlayerStructuralDismantlingError,
     StructuralDismantlingOutcome, StructuralDismantlingStartOutcome,
     ValidatedPlayerStructuralDismantlingStart, validate_start_player_structural_dismantling,
+    validate_start_player_structural_dismantling_to,
 };
 pub(crate) use dismantling::{
     StructuralDismantlingCancellationPlan, StructuralDismantlingTickError,

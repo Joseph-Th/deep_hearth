@@ -65,8 +65,9 @@ adjacent or underfoot living shrubs and their current growth blockers; select an
 move after harvesting the shrub. It also lists adjacent juvenile trees and their legal
 transplant destinations, including one-metre terraces, without creating carried saplings.
 N opens local structural work: select a reachable member by ID and relative location to
-finish interrupted materialized construction, recover an isolated member into the pack,
-or cancel an empty plan. Use B to settle for timed work; the same physical reach and
+finish interrupted materialized construction, recover an isolated member into the pack
+or an exact-local unmounted stockpile (the row identifies its destination), or cancel
+an empty plan. Recovery reserves capacity until work completes. Use B to settle for timed work; the same physical reach and
 dependency checks as pointed break still apply.
 At a stocked worksite, N also offers nearby buildable cells for the individual
 log, board and handle stacks in exact-local unmounted storage, including cells

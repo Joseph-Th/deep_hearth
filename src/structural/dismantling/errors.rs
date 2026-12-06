@@ -49,6 +49,14 @@ pub enum PlayerStructuralDismantlingError {
     },
     CompletionTickOverflow,
     RecoveryAccess(crate::logistics::PlayerStockpileAccessError),
+    RecoveryMounted {
+        stockpile: crate::inventory::StockpileId,
+    },
+    RecoveryLanding(crate::world::StockpileLandingError),
+    RecoveryCapacity {
+        required: Mass,
+        available: Mass,
+    },
     RecoveryIngress,
     RecoveryReservation,
     MaterialLotIdExhausted,
@@ -127,6 +135,21 @@ impl Display for PlayerStructuralDismantlingError {
                 formatter,
                 "structural dismantling recovery stockpile is inaccessible: {error}"
             ),
+            Self::RecoveryMounted { stockpile } => write!(
+                formatter,
+                "recovery stockpile #{} is structurally mounted; use unmounted storage",
+                stockpile.value()
+            ),
+            Self::RecoveryLanding(error) => write!(formatter, "structural recovery: {error}"),
+            Self::RecoveryCapacity {
+                required,
+                available,
+            } => write!(
+                formatter,
+                "recovery needs {} mg free; only {} mg available",
+                required.milligrams(),
+                available.milligrams()
+            ),
             Self::RecoveryIngress => formatter.write_str(
                 "structural dismantling recovery material cannot enter the selected stockpile",
             ),
@@ -151,6 +174,7 @@ impl Error for PlayerStructuralDismantlingError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::RecoveryAccess(error) => Some(error),
+            Self::RecoveryLanding(error) => Some(error),
             Self::Work(error) => Some(error),
             Self::PlayerNotAdmitted
             | Self::PlayerDead
@@ -166,6 +190,8 @@ impl Error for PlayerStructuralDismantlingError {
             | Self::UnknownMethod { .. }
             | Self::MemberTooHeavy { .. }
             | Self::CompletionTickOverflow
+            | Self::RecoveryMounted { .. }
+            | Self::RecoveryCapacity { .. }
             | Self::RecoveryIngress
             | Self::RecoveryReservation
             | Self::MaterialLotIdExhausted
