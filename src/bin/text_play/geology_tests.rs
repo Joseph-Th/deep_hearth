@@ -875,11 +875,19 @@ fn natural_copper_route_previews_dressing_and_upgrades_a_real_pick() {
         &["begin prospect copper 2 with 1", "wait finish"],
     );
     let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before_mining = snapshot(&session);
+    let catalog = run(&mut session, "mine");
+    assert!(
+        catalog.contains("200 with 2 using 1 | copper | ready | scheduled work 11s"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before_mining);
     let mined = run(&mut session, "mine copper 200 with 2 repeat 5");
     assert!(
         mined.contains("Mining repeat: 5 batches completed."),
         "{mined}"
     );
+    assert!(mined.contains("scheduled work 11s"), "{mined}");
     let ore = carried_stack(&session, "copper ore");
     let before = snapshot(&session);
     let catalog = run(&mut session, "ore");
@@ -1133,6 +1141,34 @@ fn natural_copper_separator_continuation(session: &mut Session) {
 }
 
 #[test]
+fn powered_ore_menus_discover_missing_authored_infrastructure_without_mutation() {
+    let mut session = Session::new(24318).unwrap();
+    let before = snapshot(&session);
+    for (command, station) in [
+        ("crush", "stone toggle crusher (assemble 10)"),
+        ("separate", "stone rocking separator (assemble 11)"),
+        ("screen", "timber-framed copper shaker screen (assemble 20)"),
+    ] {
+        let menu = run(&mut session, command);
+        assert!(menu.contains("No currently feasible"), "{menu}");
+        assert!(menu.contains(station), "{menu}");
+        assert!(!menu.contains("workshop jaw crusher"), "{menu}");
+        assert!(!menu.contains("workshop gravity separator"), "{menu}");
+        assert!(!menu.contains("workshop dry screen"), "{menu}");
+        assert!(!menu.contains("small mechanical drive"), "{menu}");
+        assert!(
+            menu.contains("stone flywheel accumulator (build-power 5)"),
+            "{menu}"
+        );
+        assert!(
+            menu.contains("not a promise of feed suitability or batch readiness"),
+            "{menu}"
+        );
+        assert_eq!(snapshot(&session), before);
+    }
+}
+
+#[test]
 fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
     use deep_hearth::core::quantity::{Energy, Mass};
     let mut session = Session::new(24318).unwrap();
@@ -1186,6 +1222,33 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
             "{menu}"
         );
         assert!(menu.contains("empty; inspect 'power'"), "{menu}");
+        let missing_store = menu
+            .lines()
+            .find(|line| line.contains("Missing compatible local energy store"));
+        if command == "separate" {
+            // A mechanical flywheel is present, but the distinct magnetic
+            // separation family still requires an electrical buffer.
+            let missing = missing_store.expect("missing electrical route");
+            assert!(
+                missing.contains("copper-plate electrical buffer (build-power 10)"),
+                "{menu}"
+            );
+            assert!(!missing.contains("stone flywheel accumulator"), "{menu}");
+        } else {
+            assert!(missing_store.is_none(), "{menu}");
+        }
+        if command == "crush" {
+            assert!(
+                !menu.contains("stone toggle crusher (assemble 10)"),
+                "{menu}"
+            );
+        }
+        if command == "separate" {
+            assert!(
+                !menu.contains("stone rocking separator (assemble 11)"),
+                "{menu}"
+            );
+        }
     }
     assert!(catalog.contains("need 20 g copper reinforcement (0 g carried)"));
     assert!(

@@ -4,6 +4,7 @@ use super::{MiningMethodId, MiningStartError, MiningTargetResolution, validate_s
 use crate::capability::CapabilityValue;
 use crate::core::quantity::Mass;
 use crate::core::state::AppState;
+use crate::core::time::TickSpan;
 use crate::equipment::{EquipmentId, resolve_available_equipment_provider};
 use crate::registry::Registries;
 
@@ -13,6 +14,8 @@ pub struct PlayerMiningChoice {
     pub tool: EquipmentId,
     pub mass: Mass,
     pub admission: Result<(), MiningStartError>,
+    /// Only available for admitted batches with acquired hardness evidence.
+    pub duration: Option<TickSpan>,
 }
 
 /// Only carried tools and the actor's own pack are proposed. Batch sizes depend
@@ -63,13 +66,17 @@ pub fn player_mining_choices(
                     destination,
                     gear.id(),
                     mass,
-                )
-                .map(|_| ());
+                );
+                let duration = admission
+                    .as_ref()
+                    .ok()
+                    .and_then(|plan| plan.projected_duration());
                 result.push(PlayerMiningChoice {
                     method: method.id(),
                     tool: gear.id(),
                     mass,
-                    admission,
+                    admission: admission.map(|_| ()),
+                    duration,
                 });
             }
         }

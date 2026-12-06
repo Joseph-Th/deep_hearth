@@ -1,5 +1,6 @@
 //! Powered ore preparation routes over the owner's exact actor-visible choices.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use deep_hearth::inventory::StockpileId;
@@ -9,9 +10,12 @@ use deep_hearth::ore_processing::{
     ScreeningResolutionError, player_local_powered_ore_options,
     validate_start_player_powered_ore_option_routed,
 };
+use deep_hearth::registry::ProcessExecutionFamily;
 use deep_hearth::{AppState, Registries};
 
-use super::{activity, command::parse_index, equipment, power, quantity, storage, view};
+use super::{
+    activity, command::parse_index, equipment, infrastructure, power, quantity, storage, view,
+};
 
 fn custody(inventory: &PlayerInventoryProjection, id: StockpileId) -> String {
     if inventory.carried().stockpile() == id {
@@ -154,6 +158,7 @@ fn catalog(
     }
     if options.is_empty() {
         out.push_str("  No currently feasible local powered batch. Check ore feed, compatible assembled gear, charged power stores, and destination headroom. Use 'gear', 'power' and 'inventory'.\n");
+        describe_missing_powered_infrastructure(registries, state, operation, &mut out);
         if stores.is_empty() {
             out.push_str("  No local mechanical or electrical power store; inspect 'power' for construction options.\n");
         }
@@ -181,6 +186,87 @@ fn catalog(
         out.push_str("  No matching feasible local powered batch. Clear or change the filter.\n");
     }
     Ok(out)
+}
+
+/// Nominal topology for missing routes is useful before the player has the
+/// feed, machinery, or charge needed to produce an admitted option.
+fn describe_missing_powered_infrastructure(
+    registries: &Registries,
+    state: &AppState,
+    operation: PlayerPoweredOreOperation,
+    out: &mut String,
+) {
+    let family = match operation {
+        PlayerPoweredOreOperation::Comminution => ProcessExecutionFamily::Comminution,
+        PlayerPoweredOreOperation::Separation => ProcessExecutionFamily::ConstituentSeparation,
+        PlayerPoweredOreOperation::Screening => ProcessExecutionFamily::Screening,
+    };
+    let local_equipment = state
+        .available_local_equipment()
+        .map(|record| record.definition())
+        .collect::<BTreeSet<_>>();
+    let local_stores = state
+        .available_local_energy_stores()
+        .map(|record| record.definition())
+        .collect::<BTreeSet<_>>();
+    let mut missing_equipment = BTreeSet::new();
+    let mut missing_stores = BTreeSet::new();
+    for process in registries.production().definitions() {
+        let Some(topology) = registries.process_topology(process.id()) else {
+            continue;
+        };
+        if topology.execution_family() != family {
+            continue;
+        }
+        let providers = topology.nominal_providers();
+        if !providers.iter().any(|id| local_equipment.contains(id)) {
+            missing_equipment.extend(providers.iter().copied().filter(|id| {
+                registries
+                    .equipment()
+                    .get_equipment(*id)
+                    .is_some_and(|definition| {
+                        definition.assembly_profile().is_some()
+                            || definition.upgrade_profile().is_some()
+                    })
+            }));
+        }
+        let stores = topology.compatible_energy_stores();
+        if !stores.iter().any(|id| local_stores.contains(id)) {
+            missing_stores.extend(stores.iter().copied().filter(|id| {
+                registries
+                    .energy()
+                    .get_store(*id)
+                    .is_some_and(|definition| definition.assembly_profile().is_some())
+            }));
+        }
+    }
+    if !missing_equipment.is_empty() {
+        let labels = missing_equipment
+            .iter()
+            .filter_map(|id| registries.equipment().get_equipment(*id))
+            .map(|definition| infrastructure::equipment_label(registries, definition))
+            .collect::<Vec<_>>()
+            .join(" / ");
+        let _ = writeln!(
+            out,
+            "  Missing local equipment for some authored routes: {labels}"
+        );
+    }
+    if !missing_stores.is_empty() {
+        let labels = missing_stores
+            .iter()
+            .filter_map(|id| registries.energy().get_store(*id))
+            .map(infrastructure::store_label)
+            .collect::<Vec<_>>()
+            .join(" / ");
+        let _ = writeln!(
+            out,
+            "  Missing compatible local energy store for some authored routes: {labels}"
+        );
+    }
+    if !missing_equipment.is_empty() || !missing_stores.is_empty() {
+        out.push_str("  These are construction possibilities for this operation, not a promise of feed suitability or batch readiness.\n");
+    }
 }
 
 fn batch_blocker(error: PlayerPoweredOreOptionError) -> String {

@@ -87,7 +87,7 @@ fn visible_localized_target_can_be_tried_without_sampling_hardness_first() {
     assert_eq!(target.excavation_hardness(), None);
     let before = state.clone();
 
-    let _validated = super::validate_start_mining(
+    let validated = super::validate_start_mining(
         &registries,
         &state,
         MINING_METHOD_HAND_PICK,
@@ -99,6 +99,11 @@ fn visible_localized_target_can_be_tried_without_sampling_hardness_first() {
     .unwrap_or_else(|error| {
         panic!("visible target should permit a direct mining attempt: {error}")
     });
+    assert_eq!(
+        validated.projected_duration(),
+        None,
+        "a read-only duration would disclose unsampled rock resistance"
+    );
     assert_eq!(
         state, before,
         "read-only direct-attempt admission must not mutate state"

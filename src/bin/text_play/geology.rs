@@ -474,7 +474,17 @@ pub fn mining_catalog(registries: &Registries, state: &AppState) -> Result<Strin
                 .expect("carried mining tool");
             let status = choice
                 .admission
-                .map_or_else(super::errors::work_start_error, |_| "ready".to_owned());
+                .map_or_else(super::errors::work_start_error, |_| {
+                    choice.duration.map_or_else(
+                        || "ready | duration not projected without sampled hardness".to_owned(),
+                        |span| {
+                            format!(
+                                "ready | scheduled work {}",
+                                view::runway_label(Some(span.value()))
+                            )
+                        },
+                    )
+                });
             let _ = writeln!(
                 output,
                 "  mine {} {} with {} using {} | {name} | {status}",
@@ -566,14 +576,20 @@ impl MiningOrder {
         )
         .map_err(super::errors::work_start_error)?;
         let job = work.commit(state).map_err(|error| error.to_string())?;
+        let duration = state.mining().get_job(job).and_then(|record| {
+            record
+                .completes_at()
+                .checked_duration_since(record.started_at())
+        });
         Ok((
             job,
             format!(
-                "Started {} g {} extraction (job {}) with carried tool {}. Use 'wait finish'.\n",
+                "Started {} g {} extraction (job {}) with carried tool {}; scheduled work {}. Use 'wait finish'.\n",
                 view::grams(self.mass),
                 material_name(registries, self.target.material()),
                 job.value(),
                 self.equipment_index,
+                view::runway_label(duration.map(|span| span.value())),
             ),
         ))
     }

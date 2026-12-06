@@ -1,6 +1,7 @@
 //! Revision-bound mining start commitment and stale-state prechecks.
 
 use crate::core::state::AppState;
+use crate::core::time::TickSpan;
 use crate::inventory::ValidatedInboundReservation;
 use crate::labor::ValidatedPlayerWorkStart;
 use crate::mining::{MiningJobId, MiningJobRecord, MiningTargetResolution};
@@ -35,6 +36,17 @@ impl ValidatedMiningStart {
             work,
             record,
         }
+    }
+
+    /// Preview scheduled effort only when acquired hardness evidence authorizes it.
+    /// Unsampled resistance may affect admission internally, but must not become
+    /// a read-only measurement of hidden geology.
+    #[must_use]
+    pub(in crate::mining) fn projected_duration(&self) -> Option<TickSpan> {
+        self.target.excavation_hardness()?;
+        self.record
+            .completes_at()
+            .checked_duration_since(self.record.started_at())
     }
 
     fn precheck_target(&self, state: &AppState) -> Result<(), MiningStartCommitError> {
