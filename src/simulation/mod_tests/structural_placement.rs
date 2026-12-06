@@ -726,22 +726,18 @@ fn explicit_supported_timber_distinguishes_slender_and_full_footprint_occupancy(
         .unwrap();
     let before = state.clone();
     assert!(matches!(
-        crate::simulation::validate_start_player_supported_timber_at(
+        crate::simulation::validate_start_player_timber_at(
             &registries, &state, board, destination
         ),
         Err(SecondaryActionOutcome::StructuralPlacementLocationOccupied { position }) if position == destination
     ));
     assert_eq!(state, before);
     let matter = calculate_matter_accounting(&state).unwrap().total();
-    let work = crate::simulation::validate_start_player_supported_timber_at(
-        &registries,
-        &state,
-        log,
-        destination,
-    )
-    .unwrap()
-    .commit(&mut state)
-    .unwrap();
+    let work =
+        crate::simulation::validate_start_player_timber_at(&registries, &state, log, destination)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
     assert_eq!(
         state
             .structures()

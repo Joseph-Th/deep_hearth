@@ -7,9 +7,7 @@ mod primary;
 mod secondary;
 mod structural_target;
 
-pub(super) use placement::{
-    project_pointed_timber_cover_target, validate_supported_timber_at, validate_timber_roller_at,
-};
+pub(super) use placement::{project_pointed_timber_cover_target, validate_timber_at};
 
 /// Read-only standing-tree selection used by primary break admission.
 /// A selected trunk does not imply that the player can currently fell it.

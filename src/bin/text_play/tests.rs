@@ -25,8 +25,7 @@ fn snapshot(session: &Session) -> Vec<u8> {
     serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
 }
 
-#[test]
-fn natural_stone_adze_fells_reachable_tree_on_raised_ground() {
+fn natural_camp_after_felling() -> Session {
     let mut session = Session::new_natural(2937288351431155260).unwrap();
     for command in [
         "trek e 5 steady",
@@ -76,6 +75,60 @@ fn natural_stone_adze_fells_reachable_tree_on_raised_ground() {
     assert!(session.state.player_work().active().is_none());
     let report = session.command("look at -308 0 -109").unwrap().0;
     assert!(!report.contains("Break target: standing tree"), "{report}");
+    session
+}
+
+#[test]
+fn natural_stone_adze_fells_reachable_tree_on_raised_ground() {
+    let _ = natural_camp_after_felling();
+}
+
+#[test]
+fn natural_camp_builds_grounded_shelter_from_felled_timber() {
+    use deep_hearth::logistics::{PlayerOverheadCoverAssessment, assess_player_overhead_cover};
+    use deep_hearth::matter::calculate_matter_accounting;
+
+    let mut session = natural_camp_after_felling();
+    for command in [
+        "trek w 1 steady",
+        "gather 1 5000 repeat 4",
+        "begin craft 14 9 with 1",
+        "wait finish",
+    ] {
+        session
+            .command(command)
+            .unwrap_or_else(|err| panic!("{command}: {err:?}"));
+    }
+    let before = snapshot(&session);
+    assert!(session.command("plan-at 2 -309 2 -109").is_err());
+    assert_eq!(snapshot(&session), before);
+    let preview = session.command("plan-at 2 -309 0 -109").unwrap().0;
+    assert!(preview.contains("Ready: grounded timber post"), "{preview}");
+    assert_eq!(snapshot(&session), before);
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    for command in [
+        "build-at 2 -309 0 -109",
+        "build-at 2 -309 1 -109",
+        "build-at 2 -309 2 -109",
+        "build-at 5 -308 2 -109",
+    ] {
+        let report = session.command(command).unwrap().0;
+        assert!(
+            report.contains("Structural construction started"),
+            "{report}"
+        );
+        let report = session.command("wait finish").unwrap().0;
+        assert!(report.contains("now load-bearing"), "{report}");
+    }
+    assert_eq!(
+        assess_player_overhead_cover(&session.registries, &session.state),
+        Some(PlayerOverheadCoverAssessment::Covered)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    validate_persistable_state(&session.registries, &session.state).unwrap();
 }
 
 #[test]

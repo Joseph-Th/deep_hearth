@@ -30,32 +30,38 @@ pub fn validate_pointed_terrain_excavation(
     direct_actions::validate_pointed_terrain_excavation(registries, state, direction)
 }
 
-/// Validate exact destination placement of a supported timber post or roof
-/// panel using a physical carried stack and the normal visible-air reach ray.
-pub fn validate_start_player_supported_timber_at(
-    registries: &crate::registry::Registries,
-    state: &crate::core::state::AppState,
-    stack: &crate::inventory::MaterialStackProjection,
-    position: crate::spatial::VoxelCoord,
-) -> Result<
-    crate::structural::ValidatedPlayerSupportedStructuralConstructionStart,
-    SecondaryActionOutcome,
-> {
-    direct_actions::validate_supported_timber_at(registries, state, stack, position)
+/// An exact-cell timber placement admitted by the same owners as pointed use.
+#[must_use]
+pub enum ValidatedTimberPlacement {
+    Grounded(crate::structural::ValidatedPlayerGroundedStructuralConstructionStart),
+    Supported(crate::structural::ValidatedPlayerSupportedStructuralConstructionStart),
 }
 
-/// Validate exact destination placement of a grounded mechanical roller using a
-/// real carried handle and the same placement and construction owners as pointed use.
-pub fn validate_start_player_timber_roller_at(
+impl ValidatedTimberPlacement {
+    pub fn commit(
+        self,
+        state: &mut crate::core::state::AppState,
+    ) -> Result<
+        crate::labor::StructuralConstructionWork,
+        crate::structural::PlayerGroundedStructuralConstructionCommitError,
+    > {
+        match self {
+            Self::Grounded(plan) => plan.commit(state),
+            Self::Supported(plan) => plan.commit(state),
+        }
+    }
+}
+
+/// Validate exact destination placement of a grounded or supported timber post,
+/// supported roof panel, or grounded mechanical roller. All variants require a
+/// reachable visible air cell and the ordinary material, support and work checks.
+pub fn validate_start_player_timber_at(
     registries: &crate::registry::Registries,
     state: &crate::core::state::AppState,
     stack: &crate::inventory::MaterialStackProjection,
     position: crate::spatial::VoxelCoord,
-) -> Result<
-    crate::structural::ValidatedPlayerGroundedStructuralConstructionStart,
-    SecondaryActionOutcome,
-> {
-    direct_actions::validate_timber_roller_at(registries, state, stack, position)
+) -> Result<ValidatedTimberPlacement, SecondaryActionOutcome> {
+    direct_actions::validate_timber_at(registries, state, stack, position)
 }
 
 /// Preview the physical destination of a pointed timber cover panel, without

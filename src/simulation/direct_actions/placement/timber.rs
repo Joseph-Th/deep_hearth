@@ -25,6 +25,7 @@ use super::{
     SupportedTimberTarget, resolve_direct_placement_target, resolve_supported_timber_target,
     single_voxel_bounds, structural_placement_error, validate_full_footprint_placement_position,
 };
+use crate::simulation::ValidatedTimberPlacement;
 use crate::simulation::outcome::SecondaryActionOutcome;
 
 fn queue_or_commit_supported_timber(
@@ -97,24 +98,34 @@ fn commit_supported_timber(
     }
 }
 
-/// Explicit destination placement is an alternative to selecting a support's
-/// struck face, not to physical reach, occupancy, support or work admission.
-pub(in crate::simulation) fn validate_supported_timber_at(
+/// Explicit destination placement changes the selection gesture, not the
+/// physical reach, occupancy, support or work admission requirements.
+pub(in crate::simulation) fn validate_timber_at(
     registries: &Registries,
     state: &AppState,
     stack: &crate::inventory::MaterialStackProjection,
     position: crate::spatial::VoxelCoord,
-) -> Result<
-    crate::structural::ValidatedPlayerSupportedStructuralConstructionStart,
-    SecondaryActionOutcome,
-> {
+) -> Result<ValidatedTimberPlacement, SecondaryActionOutcome> {
     let bounds = exact_placement_bounds(registries, state, position)?;
-    if stack.commodity() == CommodityKey::new(MATERIAL_WOOD, FORM_BOARD) {
-        validate_full_footprint_placement_position(state, position)
-            .map_err(structural_placement_error)?;
+    let commodity = stack.commodity();
+    if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE) {
+        return validate_grounded_timber(registries, state, stack, bounds, true)
+            .map(ValidatedTimberPlacement::Grounded);
     }
     let supports = super::local_active_face_supports(state, position, bounds);
+    if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_BOARD) {
+        validate_full_footprint_placement_position(state, position)
+            .map_err(structural_placement_error)?;
+    } else if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_LOG) {
+        if supports.is_empty() {
+            return validate_grounded_timber(registries, state, stack, bounds, false)
+                .map(ValidatedTimberPlacement::Grounded);
+        }
+    } else {
+        return Err(SecondaryActionOutcome::MaterialNotContextual);
+    }
     validate_supported_timber(registries, state, stack, bounds, supports)
+        .map(ValidatedTimberPlacement::Supported)
 }
 
 fn exact_placement_bounds(
@@ -136,20 +147,6 @@ fn exact_placement_bounds(
         .map_err(structural_placement_error)?;
     single_voxel_bounds(position)
         .ok_or(SecondaryActionOutcome::StructuralPlacementCoordinateOverflow)
-}
-
-/// Exact-cell alternative to the normal pointed top-face handle placement.
-pub(in crate::simulation) fn validate_timber_roller_at(
-    registries: &Registries,
-    state: &AppState,
-    stack: &crate::inventory::MaterialStackProjection,
-    position: crate::spatial::VoxelCoord,
-) -> Result<ValidatedPlayerGroundedStructuralConstructionStart, SecondaryActionOutcome> {
-    if stack.commodity() != CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE) {
-        return Err(SecondaryActionOutcome::MaterialNotContextual);
-    }
-    let bounds = exact_placement_bounds(registries, state, position)?;
-    validate_grounded_timber(registries, state, stack, bounds, true)
 }
 
 pub(in crate::simulation::direct_actions) fn attempt_selected_timber_cover_placement(
