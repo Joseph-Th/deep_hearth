@@ -5,9 +5,9 @@ use std::fmt::Write as _;
 use deep_hearth::capability::CapabilityValue;
 use deep_hearth::core::quantity::Energy;
 use deep_hearth::energy::{
-    EnergyCarrier, EnergyStoreDefinitionId, EnergyStoreId, EnergyStoreUpgradeError,
-    validate_assemble_energy_store, validate_disassemble_energy_store,
-    validate_upgrade_energy_store,
+    EnergyCarrier, EnergyStoreDefinitionId, EnergyStoreDisassemblyError, EnergyStoreId,
+    EnergyStoreUpgradeError, passive_dissipation_ticks_until_empty, validate_assemble_energy_store,
+    validate_disassemble_energy_store, validate_upgrade_energy_store,
 };
 use deep_hearth::equipment::{EquipmentId, resolve_available_equipment_provider};
 use deep_hearth::labor::{
@@ -47,7 +47,10 @@ pub(super) fn recovery_catalog(
             record.id().value(),
             joule_label(record.stored()),
             view::grams(record.embodied_mass()),
-            readiness.map_or_else(|e| e.to_string(), |_| "ready".to_owned())
+            readiness.map_or_else(
+                |e| recovery_blocker(registries, state, e),
+                |_| "ready".to_owned()
+            )
         );
     }
     Ok(out)
@@ -81,7 +84,7 @@ pub(super) fn recover(
         _ => return Err("usage: recover-energy ID [to CONTAINER]".to_owned()),
     };
     let _ = validate_disassemble_energy_store(registries, state, id, destination)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| recovery_blocker(registries, state, e))?
         .commit(state)
         .map_err(|e| e.to_string())?;
     Ok(format!(
@@ -118,7 +121,52 @@ fn joules(text: &str) -> Result<Energy, String> {
     Ok(Energy::from_nanojoules(amount))
 }
 
-fn upgrade_blocker(registries: &Registries, error: EnergyStoreUpgradeError) -> String {
+fn empty_store_guidance(
+    registries: &Registries,
+    state: &AppState,
+    store: EnergyStoreId,
+    stored: Energy,
+) -> String {
+    let record = state
+        .energy()
+        .get_store(store)
+        .expect("known charged store");
+    let definition = registries
+        .energy()
+        .get_store(record.definition())
+        .expect("authored store");
+    match passive_dissipation_ticks_until_empty(registries, record.definition(), stored) {
+        Ok(Some(ticks)) => format!(
+            " Passive emptying in about {} without additional energy ingress or transfer.",
+            view::runway_label(Some(ticks.value()))
+        ),
+        Ok(None) if definition.carrier() == EnergyCarrier::Electrical =>
+            " No passive discharge. If a compatible batch draws at least the remaining charge, use its exact energy demand as a generation target, then run that batch. Inspect 'thermal' or other powered process catalogs and 'power'.".to_owned(),
+        Ok(None) => " No passive discharge; an authored consuming operation is required.".to_owned(),
+        Err(_) => " Passive emptying time is not projected.".to_owned(),
+    }
+}
+
+fn recovery_blocker(
+    registries: &Registries,
+    state: &AppState,
+    error: EnergyStoreDisassemblyError,
+) -> String {
+    match error {
+        EnergyStoreDisassemblyError::StoreNotEmpty { store, stored } => format!(
+            "store still holds {}; it must be empty before recovery.{}",
+            joule_label(stored),
+            empty_store_guidance(registries, state, store, stored)
+        ),
+        other => other.to_string(),
+    }
+}
+
+fn upgrade_blocker(
+    registries: &Registries,
+    state: &AppState,
+    error: EnergyStoreUpgradeError,
+) -> String {
     match error {
         EnergyStoreUpgradeError::InsufficientMaterial {
             commodity,
@@ -137,9 +185,10 @@ fn upgrade_blocker(registries: &Registries, error: EnergyStoreUpgradeError) -> S
             maximum,
             "hand assembly",
         ),
-        EnergyStoreUpgradeError::StoreNotEmpty { stored, .. } => format!(
-            "store still holds {}; it must be empty before upgrading",
-            joule_label(stored)
+        EnergyStoreUpgradeError::StoreNotEmpty { store, stored } => format!(
+            "store still holds {}; it must be empty before upgrading.{}",
+            joule_label(stored),
+            empty_store_guidance(registries, state, store, stored)
         ),
         other => other.to_string(),
     }
@@ -363,7 +412,10 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
                 index + 1,
                 target.id().value(),
                 target.name(),
-                readiness.map_or_else(|e| upgrade_blocker(registries, e), |_| "ready".to_owned())
+                readiness.map_or_else(
+                    |e| upgrade_blocker(registries, state, e),
+                    |_| "ready".to_owned()
+                )
             );
         }
     }
@@ -496,7 +548,7 @@ pub(super) fn upgrade(
         target,
         inventory.carried().stockpile(),
     )
-    .map_err(|e| upgrade_blocker(registries, e))?
+    .map_err(|e| upgrade_blocker(registries, state, e))?
     .commit(state)
     .map_err(|e| e.to_string())?;
     Ok("Upgraded local power store.\n".to_owned())

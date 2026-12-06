@@ -333,6 +333,162 @@ fn natural_wilderness_builds_first_electrical_buffer_after_tool_wear() {
     );
     deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
         .unwrap();
+
+    build_natural_electrical_foundry(&mut session);
+    verify_natural_electrical_foundry_recovery(&mut session);
+}
+
+/// Continue the natural campaign using real deposited clay, stone, timber,
+/// serviced hand tools, and additional ore. Keep the first buffer charged.
+fn build_natural_electrical_foundry(session: &mut Session) {
+    for command in [
+        "ground",
+        "stash 1 8",
+        "stash 1 8",
+        "stash 1 wood chips 3000",
+        "begin gather 1 3000",
+        "wait finish",
+        "craft 29",
+        "wait finish",
+        "trek w 14 rugged steady",
+        "trek s 5 rugged steady",
+        "begin gather 1 4000",
+        "wait finish",
+        "craft 101",
+        "wait finish",
+        "craft 105",
+        "wait finish",
+        "craft 61 2",
+        "wait finish",
+        "trek w 2 rugged steady",
+        "trek s 7 rugged steady",
+        "trek w 8 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek e 8 rugged steady",
+        "trek n 7 rugged steady",
+        "trek e 2 rugged steady",
+        "trek n 5 rugged steady",
+        "trek e 14 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "craft 7",
+        "wait finish",
+        "service carried 3",
+        "wait finish",
+        "trek n 25 rugged steady",
+        "drink 1",
+        "wait finish",
+        "trek e 19 rugged steady",
+        "trek s 3 rugged steady",
+        "begin gather 1 2500",
+        "wait finish",
+        "trek n 3 rugged steady",
+        "trek w 19 rugged steady",
+        "trek n 7 rugged steady",
+        "wait boundary",
+        "mine copper 200 with 2 repeat 5",
+        "trek s 32 rugged steady",
+        "wait boundary",
+        "dress 15 14 100 with 3 repeat 10",
+        "dress 13 14 200 repeat 5",
+        "craft 10 2",
+        "wait finish",
+        "craft 14 2",
+        "wait finish",
+        "assemble 42",
+        "assemble 61",
+        "build-heat 16",
+        "build-heat 17",
+        "feed-heat 2 2",
+        "heat 102 auto 3 2",
+        "wait finish",
+        "heat 104 auto 3 3",
+        "wait finish",
+        "place-store 13",
+        "heat 106 auto 3 2",
+        "wait finish",
+        "heat 107 auto 3 3",
+        "wait finish",
+        "assemble 62",
+    ] {
+        run(session, command);
+    }
+}
+
+fn verify_natural_electrical_foundry_recovery(session: &mut Session) {
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    for (command, receipt) in [
+        ("heat 2 auto 2 1 20 to 2", "Received 20 g molten copper"),
+        (
+            "heat 2 auto 2 1 4.395 to 2",
+            "Received 4.395 g molten copper",
+        ),
+        ("heat 3 auto 4 3 20", "Received 20 g copper ingot"),
+        ("heat 3 auto 4 3 4.395", "Received 4.395 g copper ingot"),
+    ] {
+        run(session, command);
+        let done = finish(session);
+        assert!(done.contains(receipt), "{done}");
+    }
+    let residual = snapshot(session);
+    let thermal = run(session, "thermal find melt pure copper");
+    let target = "For power store 1, target 6520.7886135 J (total charge, not additional energy)";
+    assert!(thermal.contains(target), "{thermal}");
+    let blocked = session.command("heat 2 7 2 1 to 2").unwrap_err();
+    assert!(blocked.contains(target), "{blocked}");
+    let recovery = run(session, "recover-energy");
+    assert!(recovery.contains("0.0341135 J"), "{recovery}");
+    assert!(recovery.contains("No passive discharge"), "{recovery}");
+    assert!(recovery.contains("Passive emptying in about"), "{recovery}");
+    let blocked = session.command("recover-energy 2").unwrap_err();
+    assert!(blocked.contains("No passive discharge"), "{blocked}");
+    let upgrade = session.command("upgrade-power 1 15").unwrap_err();
+    assert!(upgrade.contains("No passive discharge"), "{upgrade}");
+    assert_eq!(snapshot(session), residual);
+
+    run(session, "generate 4 1 target 6520.7886135 at 1");
+    let mut restored = replay(session);
+    let done = finish(session);
+    assert!(
+        done.contains("Manual power produced: 6520.7545 J"),
+        "{done}"
+    );
+    assert_eq!(done, finish(&mut restored));
+    assert_eq!(snapshot(session), snapshot(&restored));
+    run(session, "heat 2 7 2 1 to 2");
+    assert!(finish(session).contains("Received 10.605 g molten copper"));
+    run(session, "heat 3 auto 4 3");
+    assert!(finish(session).contains("Received 10.605 g copper ingot"));
+    let inventory = run(session, "inventory");
+    assert!(
+        inventory.contains("copper ingot | 35 g | 20 C"),
+        "{inventory}"
+    );
+    assert!(
+        inventory.contains("refractory molten metal vessel | 0 g / 80 g"),
+        "{inventory}"
+    );
+    let recovery = run(session, "recover-energy");
+    assert!(
+        recovery
+            .contains("2. copper-plate electrical buffer | 0 J stored | 1680 g embodied | ready"),
+        "{recovery}"
+    );
+    assert!(run(session, "recover-energy 2").contains("Recovered 1680 g"));
+    let inventory = run(session, "inventory");
+    assert!(
+        inventory.contains("copper reinforcement | 80 g"),
+        "{inventory}"
+    );
+    assert!(inventory.contains("timber board | 1600 g"), "{inventory}");
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    assert!(run(session, "status").contains("vitality 100%"));
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
 }
 
 #[test]

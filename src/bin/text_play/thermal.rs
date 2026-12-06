@@ -220,7 +220,13 @@ pub(super) fn catalog(
     Ok(out)
 }
 
-fn batch_blocker(error: PlayerThermalBatchError, carrier: EnergyCarrier) -> String {
+fn batch_blocker(
+    registries: &Registries,
+    state: &AppState,
+    store: EnergyStoreId,
+    error: PlayerThermalBatchError,
+) -> String {
+    let carrier = store_carrier(registries, state, store);
     match error {
         PlayerThermalBatchError::Firing(SensibleHeatingResolutionError::Energy(
             EnergySupplyError::InsufficientEnergy {
@@ -235,11 +241,37 @@ fn batch_blocker(error: PlayerThermalBatchError, carrier: EnergyCarrier) -> Stri
                 requested,
                 ..
             },
-        )) => format!(
-            "Energy store has {} available; batch requires {}.",
-            energy_label(carrier, available),
-            energy_label(carrier, requested)
-        ),
+        )) => {
+            let mut message = format!(
+                "Energy store has {} available; batch requires {}.",
+                energy_label(carrier, available),
+                energy_label(carrier, requested)
+            );
+            if carrier == EnergyCarrier::Electrical {
+                let record = state
+                    .energy()
+                    .get_store(store)
+                    .expect("local electrical store");
+                let definition = registries
+                    .energy()
+                    .get_store(record.definition())
+                    .expect("authored store");
+                if requested > definition.capacity() {
+                    message.push_str(" Demand exceeds this store's capacity; choose a smaller batch or a larger store.");
+                } else if let Some(index) = power::stores(registries, state)
+                    .iter()
+                    .position(|id| *id == store)
+                {
+                    let _ = write!(
+                        message,
+                        " For power store {}, target {} (total charge, not additional energy); inspect 'power' for a generator.",
+                        index + 1,
+                        power::joule_label(requested)
+                    );
+                }
+            }
+            message
+        }
         PlayerThermalBatchError::Start(StartPlayerProcessError::Process(
             StartProcessError::CapacityExceeded {
                 capacity,
@@ -332,7 +364,7 @@ fn describe_batch_choices(
         let carrier = store_carrier(registries, state, choice.energy);
         let status = match choice.admission {
             Ok(preview) => format!("ready{cooling}{}", preview_label(preview, carrier)),
-            Err(error) => batch_blocker(error, carrier),
+            Err(error) => batch_blocker(registries, state, choice.energy, error),
         };
         let _ = writeln!(
             out,
@@ -498,7 +530,7 @@ pub(super) fn start(
         store,
         destination,
     )
-    .map_err(|error| batch_blocker(error, store_carrier(registries, state, store)))?
+    .map_err(|error| batch_blocker(registries, state, store, error))?
     .commit(state)
     .map_err(|e| e.to_string())?;
     let record = state
