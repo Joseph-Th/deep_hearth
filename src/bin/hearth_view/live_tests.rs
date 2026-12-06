@@ -527,6 +527,61 @@ fn graphical_garden_relocates_a_natural_juvenile_without_matter_change() {
 }
 
 #[test]
+fn graphical_structure_menu_recovers_a_member_built_from_gathered_timber() {
+    use deep_hearth::content::{FORM_LOG, MATERIAL_WOOD};
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::simulation::validate_start_player_timber_at;
+    use deep_hearth::spatial::VoxelCoord;
+    let mut scene = opening_scene("structures");
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::KeyN);
+    assert_eq!(live.menu(), Some(Menu::Structures));
+    assert!(menu_labels(&live, &scene).is_empty());
+    live.close_menu();
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    choose(&mut live, &mut scene, KeyCode::KeyH, "timber log | 5000 g");
+    finish_work(&mut scene);
+    live.key(&mut scene, KeyCode::KeyN);
+    live.key(&mut scene, KeyCode::KeyB);
+    live.close_menu();
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let stack = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .find(|stack| stack.commodity() == CommodityKey::new(MATERIAL_WOOD, FORM_LOG))
+        .unwrap();
+    let before = calculate_matter_accounting(&scene.state).unwrap().total();
+    let plan = validate_start_player_timber_at(
+        &scene.registries,
+        &scene.state,
+        stack,
+        VoxelCoord::new(10, 2, 10),
+    )
+    .unwrap();
+    let _ = plan.commit(&mut scene.state).unwrap();
+    finish_work(&mut scene);
+    let id = scene.state.structures().elements().next().unwrap().id();
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyN,
+        &format!("Dismantle #{}", id.value()),
+    );
+    assert!(live.notice.contains("Dismantling member"));
+    finish_work(&mut scene);
+    assert!(scene.state.structures().get_element(id).is_none());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        before
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn graphical_ground_designation_reuses_local_custody() {
     use deep_hearth::logistics::{
         PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, player_open_ground_stockpile,

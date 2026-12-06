@@ -48,6 +48,8 @@ mod gear_menu;
 mod powered_craft_menu;
 #[path = "powered_ore_menu.rs"]
 mod powered_ore_menu;
+#[path = "structure_menu.rs"]
+mod structure_menu;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
@@ -63,6 +65,7 @@ pub enum Menu {
     Power,
     PoweredOre,
     PoweredCraft,
+    Structures,
 }
 
 impl Menu {
@@ -80,6 +83,7 @@ impl Menu {
             Self::Power => "POWER WORKSHOP",
             Self::PoweredOre => "POWERED ORE PROCESSING",
             Self::PoweredCraft => "POWERED FABRICATION",
+            Self::Structures => "LOCAL STRUCTURAL WORK",
         }
     }
 }
@@ -104,6 +108,7 @@ enum Action {
     Power(PowerAction),
     PoweredOre(deep_hearth::ore_processing::PlayerPoweredOreOption),
     PoweredCraft(powered_craft_menu::Order),
+    Member(structure_menu::MemberAction),
 }
 
 pub struct CraftRow {
@@ -481,6 +486,7 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
         Menu::Power => power_menu::rows(scene),
         Menu::PoweredOre => powered_ore_menu::rows(scene),
         Menu::PoweredCraft => powered_craft_menu::rows(scene),
+        Menu::Structures => structure_menu::rows(scene),
         Menu::Inventory => Vec::new(),
     }
 }
@@ -556,6 +562,7 @@ impl CraftRow {
             Some(Action::Thermal(action)) => action.needs_boundary(),
             Some(Action::Power(action)) => action.needs_boundary(),
             Some(Action::Gear(action)) => action.needs_boundary(),
+            Some(Action::Member(action)) => action.needs_boundary(),
             Some(Action::PoweredOre(_) | Action::PoweredCraft(_)) => true,
             Some(
                 Action::Manual { .. }
@@ -575,6 +582,7 @@ impl CraftRow {
         ) || matches!(&self.action, Some(Action::Shrub(_) | Action::Sapling(_)))
             || matches!(&self.action, Some(Action::Thermal(action)) if action.keeps_menu_open())
             || matches!(&self.action, Some(Action::Power(action)) if !action.needs_boundary())
+            || matches!(&self.action, Some(Action::Member(action)) if !action.needs_boundary())
     }
 
     pub fn execute(&self, scene: &mut Scene) -> Result<String, String> {
@@ -607,6 +615,7 @@ impl CraftRow {
             Action::Gear(action) => return action.execute(scene),
             Action::PoweredOre(option) => return powered_ore_menu::execute(scene, option),
             Action::PoweredCraft(order) => return order.execute(scene),
+            Action::Member(action) => return action.execute(scene),
             Action::Shrub(option) => {
                 validate_player_shrub_option(reg, state, *option)
                     .map_err(|e| e.to_string())?

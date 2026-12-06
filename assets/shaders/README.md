@@ -64,6 +64,10 @@ resource gathering, J opens the local garden, K opens the thermal workshop, L op
 adjacent or underfoot living shrubs and their current growth blockers; select an allowed
 move after harvesting the shrub. It also lists adjacent juvenile trees and their legal
 transplant destinations, including one-metre terraces, without creating carried saplings.
+N opens local structural work: select a reachable member by ID and relative location to
+finish interrupted materialized construction, recover an isolated member into the pack,
+or cancel an empty plan. Use B to settle for timed work; the same physical reach and
+dependency checks as pointed break still apply.
 Storage shows container capacities and reservations,
 placement, open ground designation (10 kg), ceramic temperature and conditional cooldown estimates,
 maximum-fit or exact gram transfers between the pack and containers, and separate timed dismantling

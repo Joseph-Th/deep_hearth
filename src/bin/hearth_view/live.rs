@@ -351,6 +351,7 @@ impl Live {
             KeyCode::KeyP => self.toggle_menu(Menu::Power),
             KeyCode::KeyO => self.toggle_menu(Menu::PoweredOre),
             KeyCode::KeyU => self.toggle_menu(Menu::PoweredCraft),
+            KeyCode::KeyN => self.toggle_menu(Menu::Structures),
             KeyCode::KeyQ if !self.menu_open() => self.drop = true,
             KeyCode::KeyB if self.menu_open() => self.align_boundary(scene),
             KeyCode::KeyR => {

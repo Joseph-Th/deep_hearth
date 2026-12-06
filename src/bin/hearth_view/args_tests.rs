@@ -118,6 +118,7 @@ fn live_options_require_play_and_preserve_explicit_camera_settings() {
         ("power", Menu::Power),
         ("powered-ore", Menu::PoweredOre),
         ("powered-craft", Menu::PoweredCraft),
+        ("structures", Menu::Structures),
     ] {
         let Parsed::Run(industry) =
             parse(["--play", "--menu", name].map(str::to_owned).into_iter()).unwrap()

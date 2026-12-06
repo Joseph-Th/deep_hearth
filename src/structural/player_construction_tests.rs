@@ -117,9 +117,20 @@ fn generated_wall_prevents_structural_work_through_solid_terrain() {
         validate_plan_player_grounded_structural_element(&registries, &state, plan).unwrap();
     let pending_cancel =
         validate_cancel_player_structural_plan(&registries, &state, blueprint).unwrap();
+    assert_eq!(
+        crate::structural::available_player_local_structural_members(&registries, &state)
+            .iter()
+            .map(|member| member.id())
+            .collect::<Vec<_>>(),
+        vec![blueprint]
+    );
     let expected_world = state.world().revision();
 
     set_generated_block_for_test(registries.world(), &mut state, wall, BLOCK_STATE_STONE);
+    assert!(
+        crate::structural::available_player_local_structural_members(&registries, &state)
+            .is_empty()
+    );
     let actual_world = state.world().revision();
     let before = state.clone();
     assert_eq!(
@@ -964,6 +975,50 @@ fn fatal_tick_leaves_unfinished_member_materialized_but_inert() {
             .map(|record| record.lifecycle()),
         Some(StructuralLifecycle::Planned)
     );
+    assert!(
+        crate::structural::available_player_local_structural_members(&registries, &loaded)
+            .is_empty()
+    );
+    let _ = crate::player::validate_respawn_player(&registries, &loaded)
+        .unwrap()
+        .commit(&mut loaded)
+        .unwrap();
+    assert!(
+        crate::structural::available_player_local_structural_members(&registries, &loaded)
+            .iter()
+            .any(|member| member.id() == element
+                && member.lifecycle() == StructuralLifecycle::Planned)
+    );
+    let resumed = validate_start_player_structural_construction(
+        &registries,
+        &loaded,
+        STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
+        element,
+        &[],
+    )
+    .unwrap()
+    .commit(&mut loaded)
+    .unwrap();
+    assert_eq!(
+        calculate_matter_accounting(&loaded).unwrap().total(),
+        matter_before
+    );
+    while loaded.tick() < resumed.completes_at() {
+        let _ = advance_tick(&registries, &mut loaded).unwrap();
+    }
+    assert_eq!(
+        loaded
+            .structures()
+            .get_element(element)
+            .unwrap()
+            .lifecycle(),
+        StructuralLifecycle::Active
+    );
+    assert_eq!(
+        calculate_matter_accounting(&loaded).unwrap().total(),
+        matter_before
+    );
+    assert_eq!(validate_loaded_state(&registries, &loaded), Ok(()));
 }
 
 #[test]

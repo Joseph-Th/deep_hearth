@@ -251,6 +251,57 @@ fn natural_camp_builds_grounded_shelter_from_felled_timber() {
         calculate_matter_accounting(&session.state).unwrap().total(),
         matter
     );
+    let before = snapshot(&session);
+    let catalog = session.command("structures").unwrap().0;
+    assert!(catalog.contains("Active at (-308,2,-109)"), "{catalog}");
+    assert!(catalog.contains("dismantle-member 4 | ready"), "{catalog}");
+    assert!(
+        catalog.contains("still supports dependent members"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before);
+    for command in [
+        "dismantle-member 0",
+        "dismantle-member 999999",
+        "dismantle-member 3",
+        "finish-member 4",
+        "cancel-plan 4",
+    ] {
+        assert!(session.command(command).is_err(), "{command}");
+        assert_eq!(snapshot(&session), before);
+    }
+    assert!(
+        session
+            .command("dismantle-member 4")
+            .unwrap()
+            .0
+            .contains("Started structural dismantling #4")
+    );
+    let saved = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let result = session.command("wait finish").unwrap().0;
+    assert!(
+        result.contains("Recovered 6500 g of structural materials"),
+        "{result}"
+    );
+    assert_eq!(result, replay.command("wait finish").unwrap().0);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(
+        assess_player_overhead_cover(&session.registries, &session.state),
+        Some(PlayerOverheadCoverAssessment::Open)
+    );
+    assert_eq!(session.state.structures().elements().count(), 3);
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
     validate_persistable_state(&session.registries, &session.state).unwrap();
 }
 

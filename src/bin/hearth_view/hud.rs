@@ -553,6 +553,7 @@ impl Canvas {
                         Menu::Power => "NO LOCAL POWER OPTIONS",
                         Menu::PoweredOre => "NO POWERED BATCHES; CHECK P POWER AND G GEAR",
                         Menu::PoweredCraft => "NO FABRICATION OPTIONS; CHECK P POWER / G GEAR",
+                        Menu::Structures => "NO REACHABLE STRUCTURAL MEMBERS",
                         _ => "NO RECIPES MATCH CARRIED MATERIALS",
                     }
                 },
@@ -594,6 +595,7 @@ impl Canvas {
                     | Menu::Power
                     | Menu::PoweredOre
                     | Menu::PoweredCraft
+                    | Menu::Structures
             );
             // Batch and workshop rows include exact quantities and work costs.
             // Fit longer rows within the panel rather than cutting off their costs.
@@ -618,9 +620,9 @@ impl Canvas {
             x + 24.0,
             y + 389.0,
             1.4,
-            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE P POWER O MILL U FAB",
+            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE N BUILD P PWR O MILL U FAB",
             MUTED,
-            90,
+            94,
         );
     }
     fn interaction(&mut self, hud: &Hud) {
@@ -746,9 +748,9 @@ impl Canvas {
             16.0,
             self.height - 17.0,
             1.4,
-            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE P POWER O MILL U FAB Q DROP R RESPAWN HOLD V WORK ESC",
+            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE N BUILD P POWER O MILL U FAB Q DROP R RESPAWN HOLD V WORK ESC",
             MUTED,
-            125,
+            133,
         );
         self.bytes
     }

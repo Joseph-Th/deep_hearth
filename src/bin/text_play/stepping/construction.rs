@@ -3,10 +3,126 @@
 use std::fmt::Write as _;
 
 use super::{Session, feedback, view};
+use deep_hearth::content::STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER;
 use deep_hearth::content::{FORM_BOARD, FORM_HANDLE, FORM_LOG, MATERIAL_WOOD};
 use deep_hearth::logistics::project_player_overhead_cover_footprint;
 use deep_hearth::simulation::{SecondaryActionOutcome, ValidatedTimberPlacement};
 use deep_hearth::spatial::VoxelCoord;
+use deep_hearth::structural::{
+    StructuralElementId, StructuralLifecycle, available_player_local_structural_members,
+    validate_cancel_player_structural_plan, validate_start_player_structural_construction,
+    validate_start_player_structural_dismantling,
+};
+
+const HAND_SET: deep_hearth::labor::StructuralConstructionMethodId =
+    STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER;
+
+impl Session {
+    pub(in crate::text_play) fn structural_members(&self) -> String {
+        let reg = &self.registries;
+        let state = &self.state;
+        let mut out = String::from(
+            "Reachable structural members (finish-member ID | dismantle-member ID | cancel-plan ID):\n",
+        );
+        let members = available_player_local_structural_members(reg, state);
+        if members.is_empty() {
+            out.push_str("  No reachable structural member. Approach an exposed member.\n");
+        }
+        for member in members {
+            let id = member.id();
+            let position = member.bounds().min();
+            let material = reg
+                .materials()
+                .get_material(member.material())
+                .map_or("material", |definition| definition.name());
+            let _ = writeln!(
+                out,
+                "  #{} {material} {:?} at ({},{},{}) | {} g",
+                id.value(),
+                member.lifecycle(),
+                position.x(),
+                position.y(),
+                position.z(),
+                view::grams(member.embodied_mass())
+            );
+            if member.embodied_mass().is_zero() {
+                let result = validate_cancel_player_structural_plan(reg, state, id);
+                let _ = writeln!(
+                    out,
+                    "    cancel-plan {} | {}",
+                    id.value(),
+                    result.map_or_else(|error| error.to_string(), |_| "ready".to_owned())
+                );
+                continue;
+            }
+            if member.lifecycle() == StructuralLifecycle::Planned {
+                let result =
+                    validate_start_player_structural_construction(reg, state, HAND_SET, id, &[]);
+                let _ = writeln!(
+                    out,
+                    "    finish-member {} | {}",
+                    id.value(),
+                    result.map_or_else(|error| error.to_string(), |_| "ready".to_owned())
+                );
+            }
+            let result = validate_start_player_structural_dismantling(reg, state, id, HAND_SET);
+            let _ = writeln!(
+                out,
+                "    dismantle-member {} | {}",
+                id.value(),
+                result.map_or_else(|error| error.to_string(), |_| "ready".to_owned())
+            );
+        }
+        out
+    }
+
+    pub(in crate::text_play) fn structural_action(
+        &mut self,
+        verb: &str,
+        id: StructuralElementId,
+    ) -> Result<String, String> {
+        let reg = &self.registries;
+        let state = &mut self.state;
+        if !available_player_local_structural_members(reg, state)
+            .iter()
+            .any(|member| member.id() == id)
+        {
+            return Err(
+                "no reachable structural member with that ID; inspect 'structures'".to_owned(),
+            );
+        }
+        let message = match verb {
+            "finish-member" => {
+                let _ =
+                    validate_start_player_structural_construction(reg, state, HAND_SET, id, &[])
+                        .map_err(|error| error.to_string())?
+                        .commit(state)
+                        .map_err(|error| error.to_string())?;
+                "Resumed structural construction"
+            }
+            "dismantle-member" => {
+                let _ = validate_start_player_structural_dismantling(reg, state, id, HAND_SET)
+                    .map_err(|error| error.to_string())?
+                    .commit(state)
+                    .map_err(|error| error.to_string())?;
+                "Started structural dismantling"
+            }
+            "cancel-plan" => {
+                let _ = validate_cancel_player_structural_plan(reg, state, id)
+                    .map_err(|error| error.to_string())?
+                    .commit(state)
+                    .map_err(|error| error.to_string())?;
+                "Cancelled empty structural plan"
+            }
+            _ => unreachable!("structural action is a parsed verb"),
+        };
+        Ok(format!(
+            "{message} #{}.\n{}",
+            id.value(),
+            view::status(reg, state)
+        ))
+    }
+}
 
 impl Session {
     pub(in crate::text_play) fn construction_catalog(&self) -> Result<String, String> {
