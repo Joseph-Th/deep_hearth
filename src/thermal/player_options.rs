@@ -35,6 +35,20 @@ impl PlayerThermalRecipe {
             && (!self.require_hotter || stack.temperature() > self.target)
     }
 
+    /// Whether firing output can cool passively at this destination under
+    /// the current generated-air conditions. Other thermal recipes return None.
+    pub fn firing_ambient_cooling(
+        &self,
+        registries: &Registries,
+        state: &AppState,
+        destination: StockpileId,
+    ) -> Option<bool> {
+        self.firing.then(|| {
+            crate::inventory::ambient_at_ground(registries, state, destination, state.tick())
+                .is_some_and(|air| air <= crate::material::MAX_HAND_SAFE_MATERIAL_TEMPERATURE)
+        })
+    }
+
     /// Fired ware can cool passively only in stationary open ground custody.
     /// Offer that route ahead of pack output; include other phase-compatible
     /// destinations so canonical admission can explain temperature/capacity.

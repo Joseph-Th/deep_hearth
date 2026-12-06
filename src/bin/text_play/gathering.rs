@@ -30,7 +30,15 @@ impl DefaultGatheringBatch {
         state: &AppState,
         option: PlayerSurfaceGatheringOption,
     ) -> Self {
-        let suggested = option.suggested_mass_at(state);
+        Self::assess_limit(registries, state, option, option.suggested_mass_at(state))
+    }
+
+    fn assess_limit(
+        registries: &Registries,
+        state: &AppState,
+        option: PlayerSurfaceGatheringOption,
+        suggested: Mass,
+    ) -> Self {
         let affordable = if suggested.is_zero() {
             Ok(suggested)
         } else {
@@ -57,11 +65,41 @@ struct GatheringAdmission {
     interrupted: bool,
 }
 
+#[derive(Clone, Copy)]
+enum GatheringQuantity {
+    Default,
+    Maximum,
+    Exact(Mass),
+}
+
+impl GatheringQuantity {
+    fn resolve(
+        self,
+        registries: &Registries,
+        state: &AppState,
+        option: PlayerSurfaceGatheringOption,
+    ) -> Mass {
+        match self {
+            Self::Exact(mass) => mass,
+            Self::Default => {
+                DefaultGatheringBatch::assess(registries, state, option).request_mass()
+            }
+            Self::Maximum => DefaultGatheringBatch::assess_limit(
+                registries,
+                state,
+                option,
+                option.maximum_mass_at(state),
+            )
+            .request_mass(),
+        }
+    }
+}
+
 /// Parsed player intent: bind the numbered row to its physical source and
 /// authored technique before any adapter-owned time advance.
 pub(super) struct GatheringOrder {
     option: PlayerSurfaceGatheringOption,
-    requested_mass: Option<Mass>,
+    requested_mass: GatheringQuantity,
     repetitions: Option<usize>,
 }
 
@@ -76,14 +114,16 @@ impl GatheringOrder {
             [index, grams] => (*index, Some(*grams), None),
             [index, "repeat", count] => (*index, None, Some(*count)),
             [index, grams, "repeat", count] => (*index, Some(*grams), Some(*count)),
-            _ => return Err("use gather N [grams] [repeat COUNT]".to_owned()),
+            _ => return Err("use gather N [grams|max] [repeat COUNT]".to_owned()),
         };
         let repetitions = count.map(parse_repeat_count).transpose()?;
-        let requested_mass = grams
-            .map(|grams| parse_decimal_grams(grams, "gather quantity"))
-            .transpose()?;
+        let requested_mass = match grams {
+            None => GatheringQuantity::Default,
+            Some("max") => GatheringQuantity::Maximum,
+            Some(grams) => GatheringQuantity::Exact(parse_decimal_grams(grams, "gather quantity")?),
+        };
         if repetitions.is_some() {
-            if requested_mass.is_some_and(|mass| mass.is_zero()) {
+            if matches!(requested_mass, GatheringQuantity::Exact(mass) if mass.is_zero()) {
                 return Err("gather quantity must be positive".to_owned());
             }
             if state.player_work().active().is_some() {
@@ -144,10 +184,8 @@ impl Session {
         if let Some(count) = repetitions {
             return self.gather_repeated(option, requested_mass, count);
         }
-        let mass = requested_mass.unwrap_or_else(|| {
-            DefaultGatheringBatch::assess(&self.registries, &self.state, option).request_mass()
-        });
-        if requested_mass.is_none() && mass.is_zero() {
+        let mass = requested_mass.resolve(&self.registries, &self.state, option);
+        if !matches!(requested_mass, GatheringQuantity::Exact(_)) && mass.is_zero() {
             return Err("no carrying space for the suggested gathering batch".to_owned());
         }
         let limit = option.maximum_mass_at(&self.state);
@@ -231,7 +269,7 @@ impl Session {
     fn gather_repeated(
         &mut self,
         original: PlayerSurfaceGatheringOption,
-        requested_mass: Option<Mass>,
+        requested_mass: GatheringQuantity,
         count: usize,
     ) -> Result<String, String> {
         let mut output = String::new();
@@ -247,9 +285,7 @@ impl Session {
                 );
                 break;
             };
-            let mass = requested_mass.unwrap_or_else(|| {
-                DefaultGatheringBatch::assess(&self.registries, &self.state, option).request_mass()
-            });
+            let mass = requested_mass.resolve(&self.registries, &self.state, option);
             if mass.is_zero() || mass > option.maximum_mass_at(&self.state) {
                 if completed == 0 {
                     return Err(

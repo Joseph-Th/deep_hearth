@@ -29,7 +29,7 @@ fn cooled_temperature(current: Temperature, ambient: Temperature) -> Temperature
     Temperature::from_millikelvin(current.millikelvin() - excess.div_ceil(EXCESS_DIVISOR))
 }
 
-fn ambient_at_ground(
+pub(crate) fn ambient_at_ground(
     registries: &Registries,
     state: &AppState,
     stockpile: StockpileId,

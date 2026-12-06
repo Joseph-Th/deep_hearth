@@ -66,8 +66,11 @@ fn exposed_fired_crock_cools_on_real_ground_and_becomes_provisions_storage() {
     );
     let before_catalog = snapshot(&session);
     let catalog = primitive_command(&mut session, "thermal");
-    let ground_choice = format!("{firing} | ready");
-    let pack_choice = format!("{} | ready", firing.strip_suffix(" to 1").unwrap());
+    let ground_choice = format!("{firing} | ready | ambient cooling available");
+    let pack_choice = format!(
+        "{} | ready | active cooling required",
+        firing.strip_suffix(" to 1").unwrap()
+    );
     assert!(catalog.contains(&ground_choice), "{catalog}");
     assert!(catalog.contains(&pack_choice), "{catalog}");
     assert!(
@@ -75,7 +78,11 @@ fn exposed_fired_crock_cools_on_real_ground_and_becomes_provisions_storage() {
         "ground output should precede hot pack output"
     );
     assert_eq!(snapshot(&session), before_catalog);
-    primitive_command(&mut session, &firing);
+    let started = primitive_command(&mut session, &firing);
+    assert!(
+        started.contains("Output will cool on open ground"),
+        "{started}"
+    );
     let report = finish_primitive_work(&mut session);
     assert!(
         report.contains("1600 g fired ceramic provisions crock body (local storage)"),

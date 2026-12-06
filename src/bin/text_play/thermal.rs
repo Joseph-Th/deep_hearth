@@ -193,6 +193,11 @@ fn describe_batch_choices(
     if choices.is_empty() {
         out.push_str("     Needs compatible local gear and heat store.\n");
     }
+    let cooling = match recipe.firing_ambient_cooling(registries, state, destination) {
+        Some(true) => " | ambient cooling available",
+        Some(false) => " | active cooling required",
+        None => "",
+    };
     for choice in choices {
         let k = stations
             .iter()
@@ -209,7 +214,7 @@ fn describe_batch_choices(
         };
         let _ = writeln!(
             out,
-            "     heat {} {} {} {}{mass}{suffix} | {}",
+            "     heat {} {} {} {}{mass}{suffix} | {}{cooling}",
             recipe.process.value(),
             stack_index,
             k + 1,
@@ -351,9 +356,21 @@ pub(super) fn start(
         .get_process(process)
         .expect("authored process")
         .name();
-    Ok(format!(
+    let mut report = format!(
         "Started {name} (job {}). Runs unattended; scheduled completion in {}. Use 'wait finish' or continue other work; local completion will be reported.\n",
         job.value(),
         activity::gathering_duration(duration)
-    ))
+    );
+    if let Some(passive) = player_thermal_recipes(registries)
+        .iter()
+        .find(|recipe| recipe.process == process)
+        .and_then(|recipe| recipe.firing_ambient_cooling(registries, state, destination))
+    {
+        report.push_str(if passive {
+            "Output will cool on open ground; inspect 'cooling' before handling.\n"
+        } else {
+            "Output will not cool passively at this destination under current conditions; use the active cooling process before handling.\n"
+        });
+    }
+    Ok(report)
 }

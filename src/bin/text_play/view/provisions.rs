@@ -172,7 +172,7 @@ pub fn gather_options(
     if options.is_empty() {
         return "No gatherable source at your current location.\n".to_owned();
     }
-    output.push_str("Gather here (gather N, optional grams to 0.001 g):\n");
+    output.push_str("Gather here (gather N, optional grams to 0.001 g or max):\n");
     for (index, option) in options.iter().copied().enumerate() {
         let batch = DefaultGatheringBatch::assess(registries, state, option);
         let mass = batch.request_mass();

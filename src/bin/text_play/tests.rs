@@ -191,11 +191,25 @@ fn gathering_catalog_matches_the_reserve_limited_default_command() {
         "{catalog}"
     );
     assert_eq!(snapshot(&session), before);
+    let mut maximum = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
     let report = session.command("gather 1").unwrap().0;
     let Some(PlayerWork::SurfaceGathering { work }) = session.state.player_work().active() else {
         panic!("{report}");
     };
     assert_eq!(work.gathered_mass(), expected);
+    let max_report = maximum.command("gather 1 max").unwrap().0;
+    let Some(PlayerWork::SurfaceGathering { work }) = maximum.state.player_work().active() else {
+        panic!("{max_report}");
+    };
+    assert_eq!(work.gathered_mass(), expected);
+    assert_eq!(snapshot(&maximum), snapshot(&session));
 }
 
 #[test]
@@ -390,6 +404,51 @@ fn explicit_gathering_above_default_matches_repeated_batches() {
         manual.command("wait work").unwrap();
     }
     assert_eq!(snapshot(&repeated), snapshot(&manual));
+}
+
+#[test]
+fn maximum_gathering_drains_fractional_remainder_without_switching_sources() {
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::surface::assess_affordable_player_gathering_mass;
+
+    let mut repeated = Session::new(24318).unwrap();
+    let mut manual = Session::new(24318).unwrap();
+    for command in ["e 20", "wait 10", "e 20", "wait 10"] {
+        repeated.command(command).unwrap();
+        manual.command(command).unwrap();
+    }
+    let original = player_surface_gathering_options(&manual.registries, &manual.state).unwrap()[0];
+    let conserved = calculate_matter_accounting(&manual.state).unwrap().total();
+    let (output, _) = repeated.command("gather 1 max repeat 32").unwrap();
+    assert!(
+        output.contains("Gather repeat: source depleted"),
+        "{output}"
+    );
+    let mut count = 0;
+    while let Some(option) = original.refresh(&manual.registries, &manual.state).unwrap() {
+        let mass = assess_affordable_player_gathering_mass(
+            &manual.registries,
+            &manual.state,
+            option,
+            option.maximum_mass_at(&manual.state),
+        )
+        .unwrap();
+        manual
+            .command(&format!("gather 1 {}", view::grams(mass)))
+            .unwrap();
+        manual.command("wait work").unwrap();
+        count += 1;
+        assert!(count <= 32);
+    }
+    assert!(count > 1);
+    assert_eq!(snapshot(&repeated), snapshot(&manual));
+    assert_eq!(
+        calculate_matter_accounting(&repeated.state)
+            .unwrap()
+            .total(),
+        conserved
+    );
+    validate_persistable_state(&repeated.registries, &repeated.state).unwrap();
 }
 
 #[test]
