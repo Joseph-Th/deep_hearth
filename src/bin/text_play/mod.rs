@@ -10,6 +10,7 @@ mod errors;
 mod fire;
 mod gathering;
 mod geology;
+mod infrastructure;
 mod ore;
 mod power;
 mod powered_ore;

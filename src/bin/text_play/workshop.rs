@@ -346,6 +346,7 @@ pub(super) fn catalog(
     let mut out = String::from(
         "Powered workshop (machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER]):\nStations use gear indices; stores use power indices; stack and container indices use inventory. Default output: pack. Ready larger batches are suggestions, not necessarily the maximum; each route is checked independently.\n",
     );
+    let mut matched = false;
     for variant in registries.crafting().powered_definitions() {
         let process = variant.process();
         let recipe = transform(registries, process)?;
@@ -370,6 +371,7 @@ pub(super) fn catalog(
         }) {
             continue;
         }
+        matched = true;
         let _ = writeln!(
             out,
             "  {}. {name} | {} g {input} per batch",
@@ -389,14 +391,30 @@ pub(super) fn catalog(
         }
         let pairs = compatible_pairs(registries, state, process, &stations, &stores);
         if pairs.is_empty() {
-            out.push_str("     Needs compatible local machinery and power store.\n");
+            super::infrastructure::describe_missing(registries, state, process, &mut out);
+        }
+        let stacks = storage::stacks(&inventory)
+            .filter(|(_, stack)| stack.commodity() == recipe.input())
+            .collect::<Vec<_>>();
+        let largest = stacks
+            .iter()
+            .map(|(_, stack)| stack.mass())
+            .max()
+            .unwrap_or(Mass::ZERO);
+        if largest < recipe.input_mass() {
+            let _ = writeln!(
+                out,
+                "     Needs one selected stack of {} g {input}; largest carried or local stack: {} g",
+                view::grams(recipe.input_mass()),
+                view::grams(largest)
+            );
+            continue;
         }
         for (k, station, l, store) in pairs {
-            let mut feed = false;
-            for (index, stack) in storage::stacks(&inventory)
-                .filter(|(_, s)| s.commodity() == recipe.input() && s.mass() >= recipe.input_mass())
+            for (index, stack) in stacks
+                .iter()
+                .filter(|(_, stack)| stack.mass() >= recipe.input_mass())
             {
-                feed = true;
                 let order = MachineOrder {
                     process,
                     stack,
@@ -411,12 +429,14 @@ pub(super) fn catalog(
                     registries, state, &inventory, recipe, order, &command, &mut out,
                 );
             }
-            if !feed {
-                let _ = writeln!(
-                    out,
-                    "     Gear {k}, power {l}: needs one full selected input batch"
-                );
-            }
+        }
+    }
+    if !matched {
+        if let Some(query) = query {
+            let _ = writeln!(
+                out,
+                "No powered recipes match '{query}'. Try 'recipes find NAME' for manual processes."
+            );
         }
     }
     Ok(out)

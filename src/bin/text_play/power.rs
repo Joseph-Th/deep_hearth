@@ -247,6 +247,58 @@ fn fill_preview(
     }
 }
 
+fn describe_generation_requirements(
+    registries: &Registries,
+    state: &AppState,
+    method: &deep_hearth::labor::ManualPowerDefinition,
+    local: &[EnergyStoreId],
+    has_generator: bool,
+    out: &mut String,
+) {
+    if !has_generator {
+        let choices = registries
+            .equipment()
+            .definitions()
+            .filter(|definition| {
+                !definition.requires_structural_support()
+                    && matches!(
+                        definition.capabilities().get_capability(method.power_capability()),
+                        Some(CapabilityValue::Power(power)) if !power.is_zero()
+                    )
+            })
+            .map(|definition| super::infrastructure::equipment_label(registries, definition))
+            .collect::<Vec<_>>()
+            .join(" / ");
+        let _ = writeln!(
+            out,
+            "     No usable local generator; compatible definitions: {choices}"
+        );
+    }
+    if !local.iter().any(|id| {
+        state
+            .energy()
+            .get_store(*id)
+            .and_then(|record| registries.energy().get_store(record.definition()))
+            .is_some_and(|definition| definition.carrier() == method.carrier())
+    }) {
+        let choices = registries
+            .energy()
+            .definitions()
+            .filter(|definition| {
+                definition.carrier() == method.carrier()
+                    && !definition.max_input_power().is_zero()
+                    && definition.assembly_profile().is_some()
+            })
+            .map(super::infrastructure::store_label)
+            .collect::<Vec<_>>()
+            .join(" / ");
+        let _ = writeln!(
+            out,
+            "     No local destination store; construction: {choices}"
+        );
+    }
+}
+
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let source = inventory.carried().stockpile();
@@ -342,6 +394,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
             method.id().value(),
             method.carrier()
         );
+        let mut has_generator = false;
         for (label, id) in &tools {
             let Ok(provider) = resolve_available_equipment_provider(registries, state, *id) else {
                 continue;
@@ -361,6 +414,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
                 .equipment()
                 .get_equipment(record.definition())
                 .expect("authored equipment");
+            has_generator = true;
             let _ = writeln!(out, "     {label} ({})", definition.name());
             for (i, store_id) in local.iter().enumerate() {
                 let store = state.energy().get_store(*store_id).expect("local store");
@@ -385,6 +439,14 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
                 }
             }
         }
+        describe_generation_requirements(
+            registries,
+            state,
+            method,
+            &local,
+            has_generator,
+            &mut out,
+        );
     }
     out.push_str("Generation accepts decimal joules to 0.000000001 J, or target JOULES for a minimum post-work charge. Use the energy demand from a workshop, ore or thermal batch as the target, not as an addition to current charge. A satisfied target starts no work and never drains excess charge. Use fill to target full capacity (accounting for dissipation during generation). If the release capacity prevents an exact fill, the command reports the best attainable post-work charge; insufficient labor or equipment still blocks the request. Generation spends real player labor and reserves store capacity; exact admission checks wear, headroom, survival and work boundary. Stored mechanical energy may dissipate.\n");
     out.push_str("Line shafts: build mechanical buffers at opposite ends of a level straight run. Use plan-at STACK X Y Z and build-at STACK X Y Z with a wood handle for each grounded roller cell. A completed shaft equalizes charge automatically at up to 50 W with 20% loss per roller. Inspect each endpoint with power.\n");

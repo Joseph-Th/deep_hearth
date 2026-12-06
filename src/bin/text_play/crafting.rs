@@ -300,6 +300,11 @@ pub fn catalog(
                     .to_ascii_lowercase()
                     .contains(query)
             })
+            && !definition.equipment_profile().is_some_and(|profile| {
+                capability_name(registries, profile.mass_flow_capability())
+                    .to_ascii_lowercase()
+                    .contains(query)
+            })
         {
             continue;
         }
