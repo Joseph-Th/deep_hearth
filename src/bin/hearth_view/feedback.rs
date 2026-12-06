@@ -165,7 +165,10 @@ pub fn work(scene: &Scene) -> Option<Work> {
 
 /// Only committed local receipts produce success feedback. Releasing work
 /// alone may mean cancellation; remote production is not player completion.
-pub fn completion(outcome: &deep_hearth::simulation::ControlTickOutcome) -> Option<String> {
+pub fn completion(
+    scene: &Scene,
+    outcome: &deep_hearth::simulation::ControlTickOutcome,
+) -> Option<String> {
     use deep_hearth::core::quantity::Mass;
     let mass = |label: &str, mass: Mass| {
         format!("{label} {:.2} KG", mass.milligrams() as f64 / 1_000_000.0)
@@ -204,10 +207,42 @@ pub fn completion(outcome: &deep_hearth::simulation::ControlTickOutcome) -> Opti
         {
             return Some("Crafting complete".to_owned());
         }
+        if let Some(label) = local_production_completion(scene, slow.production_completions()) {
+            return Some(label);
+        }
     }
     outcome
         .surface_drop_pickup()
         .map(|pickup| mass("Picked up", pickup.picked_mass()))
+}
+
+/// Unattended work is observable only through outputs at the current player's
+/// carried or exact-local storage custody, never remote job completions.
+fn local_production_completion(
+    scene: &Scene,
+    completions: &[deep_hearth::production::ProcessCompletion],
+) -> Option<String> {
+    if completions.is_empty()
+        || scene.state.survival().player()?.vitality() == deep_hearth::survival::Vitality::ZERO
+    {
+        return None;
+    }
+    let pack = scene.state.logistics().player()?.carried_stockpile();
+    let completion = completions.iter().find(|completion| {
+        completion.landings().iter().any(|landing| {
+            landing.destination() == pack
+                || scene
+                    .state
+                    .available_local_ground_stockpiles()
+                    .any(|pile| pile.id() == landing.destination())
+        })
+    })?;
+    let name = scene
+        .registries
+        .production()
+        .get_process(completion.process())?
+        .name();
+    Some(format!("Finished {name}"))
 }
 
 #[cfg(test)]

@@ -11,10 +11,8 @@ use deep_hearth::energy::{
 };
 use deep_hearth::equipment::{EquipmentId, resolve_available_equipment_provider};
 use deep_hearth::labor::{
-    ManualPowerDestinationTargetAssessment, ManualPowerDestinationTargetBlocker,
-    ManualPowerDestinationTargetRequest, ManualPowerEnergyEnvelopeRequest, ManualPowerMethodId,
-    ManualPowerRequest, assess_manual_power_destination_target,
-    assess_manual_power_energy_envelope, validate_start_manual_power,
+    ManualPowerDestinationTargetBlocker, ManualPowerFillAssessment, ManualPowerMethodId,
+    ManualPowerRequest, assess_manual_power_fill, validate_start_manual_power,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::{AppState, Registries};
@@ -342,53 +340,6 @@ pub(super) fn upgrade(
     Ok("Upgraded local power store.\n".to_owned())
 }
 
-/// The existing physical charge-target projection accounts for the work duration
-/// and passive loss. The exact returned charge is still admitted normally.
-fn fill_energy(
-    registries: &Registries,
-    state: &AppState,
-    method: ManualPowerMethodId,
-    equipment: EquipmentId,
-    store: EnergyStoreId,
-) -> Result<Option<(Energy, Energy)>, String> {
-    let record = state.energy().get_store(store).expect("local store");
-    let capacity = registries
-        .energy()
-        .get_store(record.definition())
-        .expect("authored store")
-        .capacity();
-    let assessment = assess_manual_power_destination_target(
-        registries,
-        state,
-        ManualPowerDestinationTargetRequest::new(method, equipment, store, capacity),
-    )
-    .map_err(super::errors::work_start_error)?;
-    match assessment {
-        ManualPowerDestinationTargetAssessment::AlreadySatisfied { .. } => Ok(None),
-        ManualPowerDestinationTargetAssessment::Feasible(projection) => Ok(Some((
-            projection.generated_energy(),
-            projection.destination_energy_after(),
-        ))),
-        ManualPowerDestinationTargetAssessment::Blocked(ManualPowerDestinationTargetBlocker::DestinationCapacity) => {
-            let envelope = assess_manual_power_energy_envelope(
-                registries, state,
-                ManualPowerEnergyEnvelopeRequest::new(method, equipment, store, capacity),
-            ).map_err(super::errors::work_start_error)?;
-            let energy = envelope.energy_for_maximum_destination();
-            if energy.is_zero() {
-                return Err("No single work order can increase this store's current charge with the selected generator.".to_owned());
-            }
-            Ok(Some((energy, envelope.maximum_destination_energy())))
-        }
-        ManualPowerDestinationTargetAssessment::Blocked(ManualPowerDestinationTargetBlocker::GenerationCapacity) => Err(
-            "Cannot fill this store in one work order with the selected generator and its current condition; choose a smaller charge or service the equipment.".to_owned()
-        ),
-        ManualPowerDestinationTargetAssessment::Blocked(ManualPowerDestinationTargetBlocker::SurvivalReserve) => Err(
-            "Insufficient survival reserves to fill this store in one work order; eat, drink, or request a smaller charge.".to_owned()
-        ),
-    }
-}
-
 pub(super) fn start(
     registries: &Registries,
     state: &mut AppState,
@@ -414,22 +365,16 @@ pub(super) fn start(
         }
     };
     let (energy, projection) = if *amount == "fill" {
-        let Some((energy, projected)) = fill_energy(registries, state, method, id, store)? else {
-            return Ok(
-                "The selected power store is already full; no generation started.\n".to_owned(),
-            );
+        let (energy, projected, capacity) = match assess_manual_power_fill(
+            registries, state, method, id, store,
+        ).map_err(super::errors::work_start_error)? {
+            ManualPowerFillAssessment::AlreadyFull => return Ok("The selected power store is already full; no generation started.\n".to_owned()),
+            ManualPowerFillAssessment::Charge { energy, projected, capacity } => (energy, projected, capacity),
+            ManualPowerFillAssessment::NoImprovement => return Err("No single work order can increase this store's current charge with the selected generator.".to_owned()),
+            ManualPowerFillAssessment::Blocked(ManualPowerDestinationTargetBlocker::GenerationCapacity) => return Err("Cannot fill this store in one work order with the selected generator and its current condition; choose a smaller charge or service the equipment.".to_owned()),
+            ManualPowerFillAssessment::Blocked(ManualPowerDestinationTargetBlocker::SurvivalReserve) => return Err("Insufficient survival reserves to fill this store in one work order; eat, drink, or request a smaller charge.".to_owned()),
+            ManualPowerFillAssessment::Blocked(ManualPowerDestinationTargetBlocker::DestinationCapacity) => return Err("Cannot fill this store within its finite input capacity.".to_owned()),
         };
-        let capacity = registries
-            .energy()
-            .get_store(
-                state
-                    .energy()
-                    .get_store(store)
-                    .expect("local store")
-                    .definition(),
-            )
-            .expect("authored store")
-            .capacity();
         (
             energy,
             format!(

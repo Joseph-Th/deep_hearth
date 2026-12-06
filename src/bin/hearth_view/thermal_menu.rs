@@ -166,7 +166,7 @@ fn destination_label(scene: &Scene, pack: StockpileId, id: StockpileId) -> Strin
     }
 }
 
-fn assembly_status(scene: &Scene, error: &EnergyStoreAssemblyError) -> String {
+pub(super) fn assembly_status(scene: &Scene, error: &EnergyStoreAssemblyError) -> String {
     match error {
         EnergyStoreAssemblyError::InsufficientMaterial {
             commodity,

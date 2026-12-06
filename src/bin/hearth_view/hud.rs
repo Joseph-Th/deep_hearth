@@ -520,7 +520,10 @@ impl Canvas {
                 "ACTIVE SLOT {}  -  UP/DOWN SELECT  ENTER BIND/TAKE",
                 active + 1
             )
-        } else if matches!(menu, Menu::Storage | Menu::Garden | Menu::Thermal) {
+        } else if matches!(
+            menu,
+            Menu::Storage | Menu::Garden | Menu::Thermal | Menu::Power
+        ) {
             "UP/DOWN SELECT  ENTER ACT  B SETTLE".to_owned()
         } else {
             "UP/DOWN SELECT  ENTER START  B SETTLE WORK CLOCK".to_owned()
@@ -544,6 +547,8 @@ impl Canvas {
                         Menu::Thermal => "NO LOCAL THERMAL WORKSHOP OPTIONS",
                         Menu::Provisions => "NO LOCAL PROVISIONS",
                         Menu::Geology => "NO VISIBLE CLUES, LOCAL SAMPLES OR CARRIED ORE",
+                        Menu::Power => "NO LOCAL POWER OPTIONS",
+                        Menu::PoweredOre => "NO POWERED BATCHES; CHECK P POWER AND G GEAR",
                         _ => "NO RECIPES MATCH CARRIED MATERIALS",
                     }
                 },
@@ -574,13 +579,21 @@ impl Canvas {
                 );
                 self.thumbnail(x + 22.0, row_y - 5.0, 24.0, icon);
             }
+            let industry = matches!(menu, Menu::Power | Menu::PoweredOre);
+            // Workshop labels include exact quantities, destination and equipment.
+            // Fit longer rows within the panel rather than cutting off their costs.
+            let scale = if industry {
+                (810.0 / (6.0 * entry.label.chars().count().max(1) as f32)).clamp(1.4, 1.8)
+            } else {
+                1.8
+            };
             self.text(
                 x + 53.0,
                 row_y,
-                1.8,
+                scale,
                 &entry.label,
                 if i == selected { GOLD } else { INK },
-                74,
+                (810.0 / (6.0 * scale)).floor() as usize,
             );
         }
         if !message.is_empty() {
@@ -589,10 +602,10 @@ impl Canvas {
         self.text(
             x + 24.0,
             y + 389.0,
-            1.6,
-            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE",
+            1.4,
+            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE P POWER O MILL",
             MUTED,
-            70,
+            82,
         );
     }
     fn interaction(&mut self, hud: &Hud) {
@@ -707,9 +720,9 @@ impl Canvas {
             16.0,
             self.height - 17.0,
             1.4,
-            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE Q DROP R RESPAWN ESC",
+            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE P POWER O MILL Q DROP R RESPAWN ESC",
             MUTED,
-            90,
+            104,
         );
         self.bytes
     }

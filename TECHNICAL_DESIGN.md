@@ -2423,7 +2423,7 @@ authoritative gameplay. Opt-in live play instead admits a player, steps the cano
 20 Hz controls, expands the owner's generated neighborhood, and follows the exact
 body eye position. Disposable meshes, lights and menus are refreshed from owner state;
 no rendering state enters persistence or collision. Menus start owner-validated work
-and equipment assembly, and the adapter shares the text client's no-replacement save
+and equipment assembly. The power menu uses the common charge-target planner for full-charge actions; the powered ore menu uses the owner's exact local route catalog and starts the admitted maximum batch into the selected combined destination. Both show local finite stores and scheduled work without remote observations. The adapter shares the text client's no-replacement save
 publication. See `assets/shaders/README.md` for controls and adapter limitations.
 
 ## Trusted load

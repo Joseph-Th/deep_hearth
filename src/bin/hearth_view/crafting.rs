@@ -36,6 +36,11 @@ use provisions_menu::ProvisionAction;
 #[path = "geology_menu.rs"]
 mod geology_menu;
 use geology_menu::{GeologyAction, OreAction};
+#[path = "power_menu.rs"]
+mod power_menu;
+use power_menu::PowerAction;
+#[path = "powered_ore_menu.rs"]
+mod powered_ore_menu;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
@@ -48,6 +53,8 @@ pub enum Menu {
     Thermal,
     Provisions,
     Geology,
+    Power,
+    PoweredOre,
 }
 
 impl Menu {
@@ -62,6 +69,8 @@ impl Menu {
             Self::Thermal => "THERMAL WORKSHOP",
             Self::Provisions => "FOOD AND WATER",
             Self::Geology => "FIELD GEOLOGY AND ORE",
+            Self::Power => "POWER WORKSHOP",
+            Self::PoweredOre => "POWERED ORE PROCESSING",
         }
     }
 }
@@ -80,6 +89,8 @@ enum Action {
     Provision(ProvisionAction),
     Geology(GeologyAction),
     Ore(OreAction),
+    Power(PowerAction),
+    PoweredOre(deep_hearth::ore_processing::PlayerPoweredOreOption),
 }
 
 pub struct CraftRow {
@@ -276,6 +287,8 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
         Menu::Thermal => thermal_menu::rows(scene),
         Menu::Provisions => provisions_menu::rows(scene),
         Menu::Geology => geology_menu::rows(scene),
+        Menu::Power => power_menu::rows(scene),
+        Menu::PoweredOre => powered_ore_menu::rows(scene),
         Menu::Inventory => Vec::new(),
     }
 }
@@ -285,6 +298,8 @@ impl CraftRow {
         match &self.action {
             Some(Action::Storage(action)) => action.needs_boundary(),
             Some(Action::Thermal(action)) => action.needs_boundary(),
+            Some(Action::Power(action)) => action.needs_boundary(),
+            Some(Action::PoweredOre(_)) => true,
             Some(
                 Action::Manual { .. }
                 | Action::Gather(..)
@@ -302,6 +317,7 @@ impl CraftRow {
             Some(Action::Storage(action)) if action.keeps_menu_open()
         ) || matches!(&self.action, Some(Action::Shrub(_)))
             || matches!(&self.action, Some(Action::Thermal(action)) if action.keeps_menu_open())
+            || matches!(&self.action, Some(Action::Power(action)) if !action.needs_boundary())
     }
 
     pub fn execute(&self, scene: &mut Scene) -> Result<String, String> {
@@ -343,6 +359,8 @@ impl CraftRow {
             Action::Provision(action) => return action.execute(scene),
             Action::Geology(action) => return action.execute(scene),
             Action::Ore(action) => return action.execute(scene),
+            Action::Power(action) => return action.execute(scene),
+            Action::PoweredOre(option) => return powered_ore_menu::execute(scene, option),
             Action::Shrub(option) => {
                 validate_player_shrub_option(reg, state, *option)
                     .map_err(|e| e.to_string())?

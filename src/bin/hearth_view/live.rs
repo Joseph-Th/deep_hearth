@@ -237,6 +237,8 @@ impl Live {
             KeyCode::KeyK => self.toggle_menu(Menu::Thermal),
             KeyCode::KeyL => self.toggle_menu(Menu::Provisions),
             KeyCode::KeyM => self.toggle_menu(Menu::Geology),
+            KeyCode::KeyP => self.toggle_menu(Menu::Power),
+            KeyCode::KeyO => self.toggle_menu(Menu::PoweredOre),
             KeyCode::KeyQ if !self.menu_open() => self.drop = true,
             KeyCode::KeyB if self.menu_open() => self.align_boundary(scene),
             KeyCode::KeyR => {
@@ -394,7 +396,7 @@ impl Live {
             surface_changed |= outcome.block_excavation().is_some()
                 || outcome.surface_drop_pickup().is_some()
                 || outcome.active_selection_drop().is_some();
-            if let Some(label) = crate::feedback::completion(&outcome) {
+            if let Some(label) = crate::feedback::completion(scene, &outcome) {
                 self.completed = Some((outcome.control_tick().value(), label));
             }
             if let Some(action) = outcome.primary_action() {

@@ -1,0 +1,276 @@
+//! Ordinary graphical industrial progression through acquired physical materials.
+
+use super::*;
+use deep_hearth::core::quantity::{Energy, Mass};
+use deep_hearth::matter::calculate_matter_accounting;
+use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+
+fn snapshot(scene: &Scene) -> Vec<u8> {
+    serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+}
+
+fn work(live: &mut Live, scene: &mut Scene, key: KeyCode, name: &str) {
+    choose(live, scene, key, name);
+    finish_work(scene);
+}
+
+fn select(live: &mut Live, scene: &mut Scene, key: KeyCode, predicate: impl Fn(&str) -> bool) {
+    live.close_menu();
+    live.key(scene, key);
+    live.key(scene, KeyCode::KeyB);
+    let labels = menu_labels(live, scene);
+    let index = labels
+        .iter()
+        .position(|row| predicate(row))
+        .unwrap_or_else(|| panic!("missing industrial choice: {labels:?}"));
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    live.key(scene, KeyCode::Enter);
+}
+
+fn finish_batch(scene: &mut Scene) -> String {
+    assert_eq!(
+        deep_hearth::production::project_player_local_production_jobs(&scene.state).len(),
+        1
+    );
+    assert!(
+        scene.state.player_work().active().is_none(),
+        "powered ore must run unattended"
+    );
+    for _ in 0..12_000 {
+        let outcome = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut scene.state,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+        if deep_hearth::production::project_player_local_production_jobs(&scene.state).is_empty() {
+            return crate::feedback::completion(scene, &outcome).expect("local completion notice");
+        }
+    }
+    panic!("powered batch did not finish");
+}
+
+fn take(live: &mut Live, scene: &mut Scene, name: &str) {
+    select(live, scene, KeyCode::KeyE, |row| {
+        row.starts_with("Nearby:") && row.contains(name)
+    });
+    assert!(live.notice.starts_with("Took"), "{}", live.notice);
+    live.close_menu();
+}
+
+#[test]
+fn graphical_industry_uses_gathered_crank_flywheel_and_ore() {
+    let mut scene = opening_scene("industry");
+    let mut live = Live::default();
+    let initial = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyP);
+    assert_eq!(live.menu(), Some(Menu::Power));
+    assert!(
+        menu_labels(&live, &scene)
+            .iter()
+            .any(|row| row.contains("Build stone flywheel accumulator") && row.contains("need"))
+    );
+    live.key(&mut scene, KeyCode::KeyO);
+    assert_eq!(live.menu(), Some(Menu::PoweredOre));
+    assert!(menu_labels(&live, &scene).is_empty());
+    assert_eq!(snapshot(&scene), initial);
+    live.close_menu();
+
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    for _ in 0..7 {
+        work(&mut live, &mut scene, KeyCode::KeyH, "stone");
+    }
+    for _ in 0..3 {
+        work(&mut live, &mut scene, KeyCode::KeyF, "knap stone tool");
+    }
+    for _ in 0..2 {
+        work(&mut live, &mut scene, KeyCode::KeyF, "shape stone flywheel");
+    }
+    work(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "knap stone crusher jaw face",
+    );
+    work(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "shape stone crusher structural block",
+    );
+
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    for _ in 0..8 {
+        work(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+        work(&mut live, &mut scene, KeyCode::KeyF, "shape wood handle");
+    }
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyG,
+        "stone geological sampling hammer",
+    );
+    take(&mut live, &mut scene, "stone geological sampling hammer");
+    choose(&mut live, &mut scene, KeyCode::KeyG, "knapped stone pick");
+    take(&mut live, &mut scene, "knapped stone pick");
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+
+    select(&mut live, &mut scene, KeyCode::KeyM, |row| {
+        row.starts_with("Survey copper 2 ") && row.ends_with("ready")
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_work(&mut scene);
+    select(&mut live, &mut scene, KeyCode::KeyM, |row| {
+        row.starts_with("Mine copper 200g") && row.ends_with("ready")
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_work(&mut scene);
+
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    choose(&mut live, &mut scene, KeyCode::KeyG, "stone hand crank");
+    choose(&mut live, &mut scene, KeyCode::KeyG, "stone toggle crusher");
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyG,
+        "stone rocking separator",
+    );
+    select(&mut live, &mut scene, KeyCode::KeyP, |row| {
+        row == "Build stone flywheel accumulator | ready"
+    });
+    assert_eq!(live.menu(), Some(Menu::Power));
+    assert!(
+        live.notice.starts_with("Built power store"),
+        "{}",
+        live.notice
+    );
+    let store = scene
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap()
+        .id();
+    let before = snapshot(&scene);
+    assert!(crafting::rows(&scene, Menu::PoweredOre).is_empty());
+    assert!(
+        crafting::rows(&scene, Menu::Power)
+            .iter()
+            .any(|row| row.label.contains("0J/500J"))
+    );
+    assert_eq!(snapshot(&scene), before);
+
+    select(&mut live, &mut scene, KeyCode::KeyP, |row| {
+        row.starts_with("Fill H") && row.contains("stone hand crank")
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_work(&mut scene);
+    assert_eq!(
+        scene.state.energy().get_store(store).unwrap().stored(),
+        Energy::from_nanojoules(500_000_000_000)
+    );
+
+    let charged = snapshot(&scene);
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Designate open ground") && row.ends_with("ready")
+    });
+    let ground = deep_hearth::logistics::player_open_ground_stockpile(&scene.state).unwrap();
+    let destination = format!(">C{} ", ground.value());
+    select(&mut live, &mut scene, KeyCode::KeyO, |row| {
+        row.contains("crush ore") && row.contains(&destination)
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    let job = deep_hearth::production::project_player_local_production_jobs(&scene.state)[0].job;
+    walk_cell(&mut scene, 0, -1_000_000);
+    assert!(deep_hearth::production::project_player_local_production_jobs(&scene.state).is_empty());
+    let mut completed_remote = false;
+    for _ in 0..12_000 {
+        let outcome = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut scene.state,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+        if outcome.simulation().is_some_and(|slow| {
+            slow.production_completions()
+                .iter()
+                .any(|receipt| receipt.job() == job)
+        }) {
+            assert!(
+                crate::feedback::completion(&scene, &outcome).is_none(),
+                "remote output must not generate a player notification"
+            );
+            completed_remote = true;
+            break;
+        }
+    }
+    assert!(completed_remote);
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&charged)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+
+    let stale = crafting::rows(&scene, Menu::PoweredOre)
+        .into_iter()
+        .find(|row| row.label.contains("crush ore"))
+        .expect("charged crusher choice");
+    select(&mut live, &mut scene, KeyCode::KeyO, |row| {
+        row.contains("crush ore") && row.contains(">P ")
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("unattended"), "{}", live.notice);
+    assert!(
+        crafting::rows(&scene, Menu::PoweredOre)
+            .iter()
+            .any(|row| row.label.starts_with("Job ") && row.label.contains("crush ore"))
+    );
+    let in_flight = snapshot(&scene);
+    assert!(stale.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), in_flight);
+    let restored = serde_json::from_slice::<LoadedSaveEnvelope>(&in_flight)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    let notice = finish_batch(&mut scene);
+    assert_eq!(notice, "Finished crush ore");
+    let completed = snapshot(&scene);
+    scene.state = restored;
+    assert_eq!(finish_batch(&mut scene), notice);
+    assert_eq!(snapshot(&scene), completed);
+
+    select(&mut live, &mut scene, KeyCode::KeyP, |row| {
+        row.starts_with("Fill H") && row.contains("stone hand crank")
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_work(&mut scene);
+    select(&mut live, &mut scene, KeyCode::KeyO, |row| {
+        row.contains("separate native copper") && row.contains(">P ")
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(finish_batch(&mut scene).contains("Finished separate native copper"));
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let native = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .filter(|stack| {
+            scene
+                .registries
+                .materials()
+                .commodity_name(stack.commodity())
+                == Some("native copper")
+        })
+        .map(|stack| stack.mass().milligrams())
+        .sum::<u64>();
+    assert_eq!(Mass::from_milligrams(native), Mass::from_milligrams(18_000));
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}

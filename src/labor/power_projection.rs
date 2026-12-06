@@ -6,8 +6,9 @@ mod errors;
 pub use current::{
     ManualPowerDestinationTargetAssessment, ManualPowerDestinationTargetBlocker,
     ManualPowerDestinationTargetProjection, ManualPowerDestinationTargetRequest,
-    ManualPowerEnergyEnvelope, ManualPowerEnergyEnvelopeRequest,
+    ManualPowerEnergyEnvelope, ManualPowerEnergyEnvelopeRequest, ManualPowerFillAssessment,
     assess_manual_power_destination_target, assess_manual_power_energy_envelope,
+    assess_manual_power_fill,
 };
 pub use errors::ManualPowerProjectionError;
 

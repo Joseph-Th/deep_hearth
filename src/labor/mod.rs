@@ -26,9 +26,9 @@ pub use power_execution::{
 pub use power_projection::{
     ManualPowerDestinationTargetAssessment, ManualPowerDestinationTargetBlocker,
     ManualPowerDestinationTargetProjection, ManualPowerDestinationTargetRequest,
-    ManualPowerEnergyEnvelope, ManualPowerEnergyEnvelopeRequest, ManualPowerProjection,
-    ManualPowerProjectionError, assess_manual_power_destination_target,
-    assess_manual_power_energy_envelope, project_manual_power,
+    ManualPowerEnergyEnvelope, ManualPowerEnergyEnvelopeRequest, ManualPowerFillAssessment,
+    ManualPowerProjection, ManualPowerProjectionError, assess_manual_power_destination_target,
+    assess_manual_power_energy_envelope, assess_manual_power_fill, project_manual_power,
 };
 pub use prospecting_projection::{
     ProspectingWorkProjection, ProspectingWorkProjectionError, project_prospecting_work,

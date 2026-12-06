@@ -17,12 +17,14 @@ use super::super::power_physics::{
 };
 
 mod envelope;
+mod fill;
 mod target;
 
 pub use envelope::{
     ManualPowerEnergyEnvelope, ManualPowerEnergyEnvelopeRequest,
     assess_manual_power_energy_envelope,
 };
+pub use fill::{ManualPowerFillAssessment, assess_manual_power_fill};
 pub use target::{
     ManualPowerDestinationTargetAssessment, ManualPowerDestinationTargetBlocker,
     ManualPowerDestinationTargetProjection, ManualPowerDestinationTargetRequest,

@@ -5,6 +5,8 @@ use crate::args::Options;
 
 #[path = "geology_menu_tests.rs"]
 mod geology_menu_tests;
+#[path = "industry_menu_tests.rs"]
+mod industry_menu_tests;
 #[path = "provisions_menu_tests.rs"]
 mod provisions_menu_tests;
 #[path = "thermal_menu_tests.rs"]
@@ -378,7 +380,7 @@ fn graphical_menus_gather_craft_assemble_and_bind_real_opening_materials() {
         )
         .unwrap();
         if scene.state.player_work().active().is_none() {
-            receipt = crate::feedback::completion(&outcome);
+            receipt = crate::feedback::completion(&scene, &outcome);
             break;
         }
     }
