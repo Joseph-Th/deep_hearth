@@ -856,7 +856,19 @@ fn natural_copper_route_previews_dressing_and_upgrades_a_real_pick() {
         ],
     );
     let coarse = snapshot(&session);
-    assert!(session.command("mine copper 200 with 2").is_err());
+    let surveys = run(&mut session, "surveys");
+    assert!(
+        surveys.contains("SurfaceExposure | aggregate | 36s"),
+        "{surveys}"
+    );
+    let mining = run(&mut session, "mine");
+    assert!(
+        mining.contains("more precise local sample may help"),
+        "{mining}"
+    );
+    let error = session.command("mine copper 200 with 2").unwrap_err();
+    assert!(error.contains("Acquired evidence for copper"), "{error}");
+    assert!(error.contains("'knowledge' and 'surveys'"), "{error}");
     assert_eq!(snapshot(&session), coarse);
     move_along(
         &mut session,
@@ -950,6 +962,109 @@ fn natural_copper_route_previews_dressing_and_upgrades_a_real_pick() {
         deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
         Ok(())
     );
+    natural_copper_workshop_continuation(&mut session);
+}
+
+/// Replay the observed natural route from the upgraded pick to the first
+/// powered batch. No provisioned opening resources or privileged mutations.
+fn natural_copper_workshop_continuation(session: &mut Session) {
+    move_along(
+        session,
+        &[
+            "trek w 8 rugged steady",
+            "begin gather 1 max",
+            "wait finish",
+            "craft 7",
+            "wait finish",
+            "craft 8",
+            "wait finish",
+            "assemble 33",
+            "take 1",
+            "dress 15 11 100 with 3 repeat 3",
+            "trek s 11 rugged steady",
+            "trek e 2 rugged steady",
+            "begin gather 1 max",
+            "wait finish",
+            "trek s 6 rugged steady",
+            "trek w 1 rugged steady",
+            "begin gather 1 max",
+            "wait finish",
+            "craft 8 4",
+            "wait finish",
+            "craft 9 2",
+            "wait finish",
+            "craft 64",
+            "wait finish",
+            "trek w 13 rugged steady",
+            "trek n 5 rugged steady",
+            "begin gather 1 1500",
+            "wait finish",
+            "craft 65",
+            "wait finish",
+            "trek s 5 rugged steady",
+            "assemble 7",
+            "take 1",
+            "build-power 5",
+            "assemble 10",
+            "trek e 20 rugged steady",
+            "trek n 10 rugged steady",
+            "drink 1",
+            "wait finish",
+            "trek n 7 rugged steady",
+            "wait boundary",
+            "mine copper 300 with 2 repeat 2",
+            "trek s 17 rugged steady",
+            "trek w 20 rugged steady",
+            "wait boundary",
+        ],
+    );
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(session);
+    let menu = run(session, "crush");
+    assert!(menu.contains("0 J / 500 J | empty"), "{menu}");
+    assert_eq!(snapshot(session), before);
+    let receipt = run(session, "generate 1 1 fill with 4");
+    assert!(receipt.contains("Projected completion charge: 500 J / 500 J"));
+    assert!(run(session, "wait finish").contains("Manual power produced: 500 J"));
+    let before = snapshot(session);
+    let menu = run(session, "crush");
+    assert!(menu.contains("stone toggle crusher"), "{menu}");
+    assert!(
+        menu.contains("max 500 g in 4m 12s | 500 J | ready"),
+        "{menu}"
+    );
+    assert_eq!(snapshot(session), before);
+    let receipt = run(session, "crush 1 500");
+    assert!(receipt.contains("Runs unattended"), "{receipt}");
+    let checkpoint = snapshot(session);
+    let mut restored = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let interrupted = run(session, "wait finish");
+    assert!(interrupted.contains("weather has shifted"), "{interrupted}");
+    assert!(
+        !interrupted.contains("Received 500 g crushed copper ore"),
+        "{interrupted}"
+    );
+    assert_eq!(interrupted, run(&mut restored, "wait finish"));
+    assert_eq!(snapshot(session), snapshot(&restored));
+    let done = run(session, "wait finish");
+    assert!(done.contains("Received 500 g crushed copper ore"), "{done}");
+    assert_eq!(done, run(&mut restored, "wait finish"));
+    assert_eq!(snapshot(session), snapshot(&restored));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
+        Ok(())
+    );
 }
 
 #[test]
@@ -998,8 +1113,15 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
         catalog.contains("stone flywheel accumulator | 0 J / 500 J"),
         "{catalog}"
     );
-    assert!(run(&mut session, "crush").contains("No currently feasible"));
-    assert!(run(&mut session, "separate").contains("No currently feasible"));
+    for command in ["crush", "separate", "screen"] {
+        let menu = run(&mut session, command);
+        assert!(menu.contains("No currently feasible"), "{menu}");
+        assert!(
+            menu.contains("Power store 1: stone flywheel accumulator | 0 J / 500 J"),
+            "{menu}"
+        );
+        assert!(menu.contains("empty; inspect 'power'"), "{menu}");
+    }
     assert!(catalog.contains("need 20 g copper reinforcement (0 g carried)"));
     assert!(
         session

@@ -13,8 +13,8 @@ use deep_hearth::logistics::{
 };
 use deep_hearth::material::MaterialId;
 use deep_hearth::mining::{
-    MiningMethodId, MiningTargetRequest, player_mining_choices, resolve_mining_target,
-    validate_start_mining,
+    MiningMethodId, MiningTargetRequest, MiningTargetResolutionError, player_mining_choices,
+    resolve_mining_target, validate_start_mining,
 };
 use deep_hearth::spatial::{VoxelBounds, VoxelCoord};
 use deep_hearth::{AppState, Registries};
@@ -115,14 +115,14 @@ pub fn catalog(registries: &Registries, state: &AppState, width: usize) -> Resul
     for option in methods {
         let _ = write!(
             output,
-            "  {}. {:?} | {} | {} slow ticks | +/- {} ppm",
+            "  {}. {:?} | {} | {} | +/- {} ppm",
             option.method().value(),
             option.evidence(),
             match option.spatial_resolution() {
                 deep_hearth::labor::ProspectingSpatialResolution::PerVoxel => "per voxel",
                 deep_hearth::labor::ProspectingSpatialResolution::AggregateRegion => "aggregate",
             },
-            option.duration().value(),
+            view::runway_label(Some(option.duration().value())),
             option.abundance_uncertainty_ppm(),
         );
         if option.requires_equipment() {
@@ -263,11 +263,11 @@ pub fn start(
         .evidence();
     validated.commit(state).map_err(|error| error.to_string())?;
     Ok(format!(
-        "Started {evidence:?} of {} across {} x {} voxels; scheduled for {} slow ticks. Use 'wait work', then 'knowledge'.\n",
+        "Started {evidence:?} of {} across {} x {} voxels; scheduled for {}. Use 'wait work', then 'knowledge'.\n",
         material_name(registries, material),
         width,
         width,
-        duration,
+        view::runway_label(Some(duration)),
     ))
 }
 
@@ -404,6 +404,35 @@ fn append_observation_details(
         );
     }
 }
+fn target_blocker(
+    registries: &Registries,
+    material: MaterialId,
+    error: MiningTargetResolutionError,
+) -> String {
+    let name = material_name(registries, material);
+    match error {
+        MiningTargetResolutionError::NoEvidence { .. } => format!(
+            "No acquired evidence for {name} here. Inspect 'surveys' and prospect a visible clue."
+        ),
+        MiningTargetResolutionError::SpatiallyIncomparableEvidence { .. } => format!(
+            "Acquired {name} evidence covers disjoint localities. Inspect 'knowledge' and survey the intended site."
+        ),
+        MiningTargetResolutionError::ConflictingEvidence {
+            highest_lower_ppm,
+            lowest_upper_ppm,
+            ..
+        } => format!(
+            "Acquired {name} measurements conflict ({highest_lower_ppm} and {lowest_upper_ppm} ppm). Inspect 'knowledge' for the recorded samples."
+        ),
+        MiningTargetResolutionError::EvidenceRulesOutMaterial { .. } => {
+            format!("Acquired evidence rules out {name} here. Look for another visible clue.")
+        }
+        MiningTargetResolutionError::EvidenceInsufficientToResolveTarget { .. } => format!(
+            "Acquired evidence for {name} does not yet resolve a unique extraction target. Inspect 'knowledge' and 'surveys'; a more precise local sample may help."
+        ),
+    }
+}
+
 /// Exact-local, read-only extraction commands from historical acquired evidence.
 pub fn mining_catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
     let region = region(state, 1)?;
@@ -422,7 +451,11 @@ pub fn mining_catalog(registries: &Registries, state: &AppState) -> Result<Strin
         {
             Ok(target) => target,
             Err(error) => {
-                let _ = writeln!(output, "  {name}: {error}");
+                let _ = writeln!(
+                    output,
+                    "  {name}: {}",
+                    target_blocker(registries, material, error)
+                );
                 continue;
             }
         };
@@ -500,7 +533,7 @@ fn mining_order(
     };
     let target =
         resolve_mining_target(state, MiningTargetRequest::new(region(state, 1)?, material))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| target_blocker(registries, material, error))?;
     let destination = state
         .logistics()
         .player()

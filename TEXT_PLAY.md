@@ -6,9 +6,11 @@ Deep Hearth has a terminal play client over the **production** world, player con
 
 `look` identifies visible placed campfires, lit or extinguished, as navigation landmarks through the same bounded physical sight ray as other world landmarks. Visibility does not grant warmth or fuel access; return to the fire's cell to inspect and fuel it. It also lists co-located and visible placed equipment, storage enclosures and occupied open ground stockpiles with `gear` or `storage` guidance. Empty open ground designations are recognizable only at their cell. Sightings reveal no remote contents, condition or interaction rights.
 
-`prospect` and `mine` accept the complete authored material name, including spaces and chemical formulas, or a numeric material ID. For example, `prospect galena (PbS) 1` is equivalent to `prospect 20 1`; this does not imply a local deposit.
+`prospect` and `mine` accept the complete authored material name, including spaces and chemical formulas, or a numeric material ID. For example, `prospect galena (PbS) 1` is equivalent to `prospect 20 1`; this does not imply a local deposit. Survey listings and work starts report elapsed time. Mining rejection distinguishes missing, conflicting, spatially incomparable, exclusionary, and insufficient acquired evidence by material name, with recovery guidance that does not disclose hidden deposits.
 
 `ore` previews a batch for each matching carried stack up to the process maximum, with hand and available tool or workstation routes. It reports the resolved work duration and current admission blocker, if any, using the same production resolution and validation as `dress`. Previewing does not reserve work, consume material, or expose unrecovered output quantities.
+
+When `crush`, `separate`, or `screen` has no feasible local batch, it lists local non-thermal stores and their current charges, pointing to `power` for construction or generation if none is present or a store is empty. A charged store alone does not establish a feasible operation; the production owner still validates feed, equipment, energy and output custody.
 
 `gear` lists authored additive upgrade routes and required additions for carried tools. Equip and drop the tool on fixed ground, then inspect the stationary upgrade catalog for its actual admission and local command. A carried route does not promise upgrade readiness.
 

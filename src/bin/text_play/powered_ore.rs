@@ -154,6 +154,29 @@ fn catalog(
     }
     if options.is_empty() {
         out.push_str("  No currently feasible local powered batch. Check ore feed, compatible assembled gear, charged power stores, and destination headroom. Use 'gear', 'power' and 'inventory'.\n");
+        if stores.is_empty() {
+            out.push_str("  No local mechanical or electrical power store; inspect 'power' for construction options.\n");
+        }
+        for (index, id) in stores.iter().enumerate() {
+            let record = state.energy().get_store(*id).expect("visible store");
+            let definition = registries
+                .energy()
+                .get_store(record.definition())
+                .expect("authored store");
+            let _ = writeln!(
+                out,
+                "  Power store {}: {} | {} / {}{}",
+                index + 1,
+                definition.name(),
+                power::joule_label(record.stored()),
+                power::joule_label(definition.capacity()),
+                if record.stored().is_zero() {
+                    " | empty; inspect 'power' for generation commands, then refresh"
+                } else {
+                    ""
+                },
+            );
+        }
     } else if matches == 0 {
         out.push_str("  No matching feasible local powered batch. Clear or change the filter.\n");
     }
