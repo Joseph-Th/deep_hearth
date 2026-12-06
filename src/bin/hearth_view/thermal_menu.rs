@@ -271,12 +271,23 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
                 "H{}: {} {}/{}",
                 store.id().value(),
                 definition.name(),
-                heat(store.stored()),
-                heat(definition.capacity())
+                if definition.carrier() == EnergyCarrier::Electrical {
+                    super::power_menu::joules(store.stored())
+                } else {
+                    heat(store.stored())
+                },
+                if definition.carrier() == EnergyCarrier::Electrical {
+                    super::power_menu::joules(definition.capacity())
+                } else {
+                    heat(definition.capacity())
+                }
             ),
             icon,
             action: None,
         });
+        if definition.carrier() == EnergyCarrier::Thermal {
+            super::power_menu::recovery_rows(scene, inventory, store.id(), icon, rows);
+        }
         for (i, stack) in inventory
             .carried()
             .stacks()

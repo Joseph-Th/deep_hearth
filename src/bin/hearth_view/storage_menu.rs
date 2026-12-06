@@ -12,7 +12,8 @@ use deep_hearth::inventory::{
 use deep_hearth::logistics::{
     GroundMaterialTransferError, PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, PlayerQuickMoveError,
     PlayerStockpileProjection, player_open_ground_stockpile, project_player_inventory,
-    validate_allocate_player_ground_stockpile, validate_quick_move_player_stack,
+    validate_allocate_player_ground_stockpile, validate_drop_stack_to_ground,
+    validate_pickup_stack_from_ground, validate_quick_move_player_stack,
 };
 
 #[path = "water_menu.rs"]
@@ -67,6 +68,58 @@ fn move_blocker(error: &PlayerQuickMoveError) -> String {
 }
 
 impl StorageAction {
+    pub(super) fn supports_exact_volume(&self) -> bool {
+        matches!(self, Self::Water(action) if action.supports_exact_volume())
+    }
+
+    pub(super) fn execute_exact_volume(
+        &self,
+        scene: &mut Scene,
+        volume: deep_hearth::core::quantity::Volume,
+    ) -> Result<String, String> {
+        match self {
+            Self::Water(action) => action.execute_exact_volume(scene, volume),
+            _ => Err("Select a pour".to_owned()),
+        }
+    }
+
+    pub(super) fn supports_exact_mass(&self) -> bool {
+        matches!(self, Self::Move { .. })
+    }
+
+    pub(super) fn execute_exact_mass(
+        &self,
+        scene: &mut Scene,
+        mass: Mass,
+    ) -> Result<String, String> {
+        let Self::Move { stack, destination } = self else {
+            return Err("Select a storage transfer".to_owned());
+        };
+        let reg = &scene.registries;
+        let state = &mut scene.state;
+        let pack = state
+            .logistics()
+            .player()
+            .ok_or("No admitted player")?
+            .carried_stockpile();
+        let transfer = if stack.stockpile() == pack {
+            validate_drop_stack_to_ground(reg, state, *destination, stack, mass)
+        } else if *destination == pack {
+            validate_pickup_stack_from_ground(reg, state, stack.stockpile(), stack, mass)
+        } else {
+            return Err("Transfer must involve the pack".to_owned());
+        }
+        .map_err(|error| error.to_string())?;
+        transfer.commit(state).map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Moved {} {}",
+            grams(mass),
+            reg.materials()
+                .commodity_name(stack.commodity())
+                .unwrap_or("material")
+        ))
+    }
+
     pub(super) fn needs_boundary(&self) -> bool {
         matches!(self, Self::Dismantle { .. })
             || matches!(self, Self::Water(action) if action.needs_boundary())
@@ -132,33 +185,28 @@ fn move_row(
     destination: StockpileId,
     verb: &str,
 ) -> CraftRow {
-    let (label, action) =
+    let label =
         match validate_quick_move_player_stack(&scene.registries, &scene.state, stack, destination)
         {
-            Ok(plan) => (
-                format!(
-                    "{verb} {} {}",
-                    grams(plan.outcome().mass()),
-                    material_name(scene, stack)
-                ),
-                Some(Action::Storage(StorageAction::Move {
-                    stack: stack.clone(),
-                    destination,
-                })),
+            Ok(plan) => format!(
+                "{verb} {} {}",
+                grams(plan.outcome().mass()),
+                material_name(scene, stack)
             ),
-            Err(error) => (
-                format!(
-                    "{verb} {} | {}",
-                    move_blocker(&error),
-                    material_name(scene, stack)
-                ),
-                None,
+            Err(error) => format!(
+                "{verb} {} | {}",
+                move_blocker(&error),
+                material_name(scene, stack)
             ),
         };
     CraftRow {
         label,
         icon: Icon::Material(stack.commodity()),
-        action,
+        // A blocked maximum may still admit a smaller exact amount.
+        action: Some(Action::Storage(StorageAction::Move {
+            stack: stack.clone(),
+            destination,
+        })),
     }
 }
 

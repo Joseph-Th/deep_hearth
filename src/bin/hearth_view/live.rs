@@ -39,6 +39,7 @@ pub struct Live {
     drop: bool,
     menu: Option<Menu>,
     cursor: usize,
+    quantity_entry: Option<(crafting::CraftRow, String)>,
     refresh: bool,
     accelerated_work: bool,
     work_speed_interrupted: bool,
@@ -144,6 +145,52 @@ fn slot_for_key(key: KeyCode) -> Option<PlayerQuickAccessSlot> {
     PlayerQuickAccessSlot::new(index)
 }
 
+fn quantity_entry_character(code: KeyCode) -> Option<char> {
+    Some(match code {
+        KeyCode::Digit0 | KeyCode::Numpad0 => '0',
+        KeyCode::Digit1 | KeyCode::Numpad1 => '1',
+        KeyCode::Digit2 | KeyCode::Numpad2 => '2',
+        KeyCode::Digit3 | KeyCode::Numpad3 => '3',
+        KeyCode::Digit4 | KeyCode::Numpad4 => '4',
+        KeyCode::Digit5 | KeyCode::Numpad5 => '5',
+        KeyCode::Digit6 | KeyCode::Numpad6 => '6',
+        KeyCode::Digit7 | KeyCode::Numpad7 => '7',
+        KeyCode::Digit8 | KeyCode::Numpad8 => '8',
+        KeyCode::Digit9 | KeyCode::Numpad9 => '9',
+        KeyCode::Period | KeyCode::NumpadDecimal => '.',
+        _ => return None,
+    })
+}
+
+fn parse_quantity_entry(entry: &str, kind: crafting::ExactQuantity) -> Result<u128, String> {
+    let (whole, fraction) = entry.split_once('.').unwrap_or((entry, ""));
+    let precision = kind.precision();
+    let invalid = || {
+        format!(
+            "Enter positive {} with at most {} decimal places",
+            kind.label(),
+            if precision == 3 { "three" } else { "nine" }
+        )
+    };
+    if whole.is_empty()
+        || fraction.len() > precision as usize
+        || !whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
+        return Err(invalid());
+    }
+    let whole = whole.parse::<u128>().map_err(|_| invalid())?;
+    let fractional =
+        fraction.parse::<u128>().unwrap_or(0) * 10_u128.pow(precision - fraction.len() as u32);
+    whole
+        .checked_mul(10_u128.pow(precision))
+        .and_then(|n| n.checked_add(fractional))
+        .filter(|n| *n != 0)
+        .ok_or_else(invalid)
+}
+
 pub(crate) fn direction(camera: &Camera) -> Result<ViewDirection, String> {
     let [x, y, z] = camera
         .forward()
@@ -224,6 +271,7 @@ impl Live {
     pub fn close_menu(&mut self) {
         self.menu = None;
         self.cursor = 0;
+        self.quantity_entry = None;
         self.release();
     }
     pub fn menu_open(&self) -> bool {
@@ -272,6 +320,10 @@ impl Live {
     }
 
     pub fn key(&mut self, scene: &mut Scene, code: KeyCode) {
+        if self.quantity_entry.is_some() {
+            self.quantity_entry_key(scene, code);
+            return;
+        }
         if let Some(slot) = slot_for_key(code) {
             if self.menu_open() {
                 let result =
@@ -352,6 +404,24 @@ impl Live {
             return;
         };
         let rows = crafting::rows(scene, menu);
+        if code == KeyCode::KeyX && matches!(menu, Menu::Storage | Menu::Power) {
+            if let Some((row, kind)) = rows
+                .into_iter()
+                .nth(self.cursor)
+                .and_then(|row| row.exact_quantity().map(|kind| (row, kind)))
+            {
+                if row.needs_boundary() && !scene.state.control_tick().is_simulation_boundary() {
+                    self.notice =
+                        "Press B to settle to a work boundary, then choose again".to_owned();
+                    return;
+                }
+                self.notice = format!("{}: type amount, Enter acts, X cancels", kind.label());
+                self.quantity_entry = Some((row, String::new()));
+            } else {
+                self.notice = "Select a transfer, pour or generation row first".to_owned();
+            }
+            return;
+        }
         match code {
             KeyCode::ArrowUp => self.cursor = self.cursor.saturating_sub(1),
             KeyCode::ArrowDown => self.cursor = (self.cursor + 1).min(rows.len().saturating_sub(1)),
@@ -379,6 +449,54 @@ impl Live {
             }
             _ => {}
         }
+    }
+
+    fn quantity_entry_key(&mut self, scene: &mut Scene, code: KeyCode) {
+        let Some((row, mut entry)) = self.quantity_entry.take() else {
+            return;
+        };
+        let kind = row.exact_quantity().expect("quantity entry row");
+        match code {
+            KeyCode::KeyX => {
+                self.notice = "Quantity entry cancelled".to_owned();
+                return;
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                match parse_quantity_entry(&entry, kind)
+                    .and_then(|value| row.execute_exact_quantity(scene, value))
+                {
+                    Ok(message) => {
+                        self.refresh = true;
+                        self.notice = message;
+                        if !row.keeps_menu_open() {
+                            self.menu = None;
+                        }
+                        self.cursor = 0;
+                        return;
+                    }
+                    Err(error) => {
+                        self.notice = format!("{error}; Backspace edits, X cancels");
+                        self.quantity_entry = Some((row, entry));
+                        return;
+                    }
+                }
+            }
+            KeyCode::Backspace => {
+                entry.pop();
+            }
+            _ => {
+                if let Some(c) = quantity_entry_character(code).filter(|_| entry.len() < 48) {
+                    if c != '.' || !entry.contains('.') {
+                        entry.push(c);
+                    }
+                }
+            }
+        }
+        self.notice = format!(
+            "{}: {entry} | Enter acts, Backspace edits, X cancels",
+            kind.label()
+        );
+        self.quantity_entry = Some((row, entry));
     }
 
     fn inventory_key(&mut self, scene: &mut Scene, code: KeyCode) {

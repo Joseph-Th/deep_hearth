@@ -189,6 +189,11 @@ fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
             .contains("too hot: 826.850 C / max 80.000 C")
     );
     assert!(stale_hot.execute(&mut scene).is_err());
+    assert!(
+        stale_hot
+            .execute_exact_mass(&mut scene, Mass::from_milligrams(1))
+            .is_err()
+    );
     select(&mut live, &mut scene, KeyCode::KeyK, |row| {
         row.starts_with("Cool #") && row.contains("> PACK") && row.ends_with("ready")
     });
@@ -237,6 +242,37 @@ fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
         .expect("local spring")
         .id();
     let pour = format!("Pour #{} > #{}", source.value(), jar.value());
+    let stale_pour = crafting::rows(&scene, Menu::Storage)
+        .into_iter()
+        .find(|row| row.label.starts_with(&pour) && row.label.ends_with("ready"))
+        .unwrap();
+    live.key(&mut scene, KeyCode::KeyT);
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| row.starts_with(&pour) && row.ends_with("ready"))
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::KeyX);
+    for key in [
+        KeyCode::Digit2,
+        KeyCode::Digit5,
+        KeyCode::Digit0,
+        KeyCode::Period,
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit5,
+        KeyCode::Enter,
+    ] {
+        live.key(&mut scene, key);
+    }
+    assert_eq!(live.notice, "Poured 250.125 mL");
+    assert!(stale_pour.execute_exact_quantity(&mut scene, 1).is_err());
+    assert_eq!(
+        scene.state.fluid().get_store(jar).unwrap().stored_volume(),
+        deep_hearth::core::quantity::Volume::from_microliters(250_125)
+    );
     select(&mut live, &mut scene, KeyCode::KeyT, |row| {
         row.starts_with(&pour) && row.ends_with("ready")
     });

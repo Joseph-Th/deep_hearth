@@ -522,10 +522,11 @@ impl Canvas {
                 "ACTIVE SLOT {}  -  UP/DOWN SELECT  ENTER BIND/TAKE",
                 active + 1
             )
-        } else if matches!(
-            menu,
-            Menu::Storage | Menu::Garden | Menu::Thermal | Menu::Power
-        ) {
+        } else if menu == Menu::Storage {
+            "UP/DOWN SELECT  ENTER MAX  X EXACT AMOUNT  B SETTLE".to_owned()
+        } else if menu == Menu::Power {
+            "UP/DOWN SELECT  ENTER ACT  X TARGET J  B SETTLE".to_owned()
+        } else if matches!(menu, Menu::Garden | Menu::Thermal) {
             "UP/DOWN SELECT  ENTER ACT  B SETTLE".to_owned()
         } else {
             "UP/DOWN SELECT  ENTER START  B SETTLE WORK CLOCK".to_owned()
@@ -586,6 +587,8 @@ impl Canvas {
                 menu,
                 Menu::Recipes
                     | Menu::Assembly
+                    | Menu::Storage
+                    | Menu::Thermal
                     | Menu::Geology
                     | Menu::Power
                     | Menu::PoweredOre

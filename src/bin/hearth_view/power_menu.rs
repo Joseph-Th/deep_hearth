@@ -5,19 +5,24 @@ use crate::{icons::Icon, scene::Scene};
 use deep_hearth::capability::CapabilityValue;
 use deep_hearth::core::quantity::Energy;
 use deep_hearth::energy::{
-    EnergyCarrier, EnergyStoreDefinitionId, EnergyStoreId, EnergyStoreUpgradeError,
-    validate_assemble_energy_store, validate_upgrade_energy_store,
+    EnergyCarrier, EnergyStoreDefinitionId, EnergyStoreDisassemblyError, EnergyStoreId,
+    EnergyStoreUpgradeError, passive_dissipation_ticks_until_empty, validate_assemble_energy_store,
+    validate_disassemble_energy_store, validate_upgrade_energy_store,
 };
 use deep_hearth::equipment::{EquipmentId, resolve_available_equipment_provider};
+use deep_hearth::inventory::StockpileId;
 use deep_hearth::labor::{
-    ManualPowerDestinationTargetBlocker, ManualPowerFillAssessment, ManualPowerMethodId,
-    ManualPowerRequest, assess_manual_power_fill, validate_start_manual_power,
+    ManualPowerDestinationTargetAssessment, ManualPowerDestinationTargetBlocker,
+    ManualPowerDestinationTargetRequest, ManualPowerFillAssessment, ManualPowerMethodId,
+    ManualPowerRequest, assess_manual_power_destination_target, assess_manual_power_fill,
+    validate_start_manual_power,
 };
-use deep_hearth::logistics::project_player_inventory;
+use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 
 pub(super) enum PowerAction {
     Build(EnergyStoreDefinitionId),
     Upgrade(EnergyStoreId, EnergyStoreDefinitionId),
+    Recover(EnergyStoreId, StockpileId),
     Generate {
         method: ManualPowerMethodId,
         gear: EquipmentId,
@@ -56,10 +61,105 @@ fn upgrade_status(scene: &Scene, error: &EnergyStoreUpgradeError) -> String {
                 super::geology_menu::grams(*available)
             )
         }
-        EnergyStoreUpgradeError::StoreNotEmpty { stored, .. } => {
-            format!("empty store first ({} stored)", joules(*stored))
+        EnergyStoreUpgradeError::StoreNotEmpty { store, stored } => {
+            empty_store_status(scene, *store, *stored)
         }
         _ => error.to_string(),
+    }
+}
+
+fn empty_store_status(scene: &Scene, id: EnergyStoreId, stored: Energy) -> String {
+    let horizon = scene.state.energy().get_store(id).and_then(|record| {
+        passive_dissipation_ticks_until_empty(&scene.registries, record.definition(), stored).ok()
+    });
+    let guidance = match horizon {
+        Some(Some(ticks)) => format!(
+            "~{} to empty without ingress",
+            super::duration_label(Some(ticks))
+        ),
+        Some(None) => "no passive loss; consume charge".to_owned(),
+        None => "emptying time unknown".to_owned(),
+    };
+    format!("{} stored; {guidance}", joules(stored))
+}
+
+fn recovery_status(scene: &Scene, error: &EnergyStoreDisassemblyError) -> String {
+    match error {
+        EnergyStoreDisassemblyError::StoreNotEmpty { store, stored } => {
+            empty_store_status(scene, *store, *stored)
+        }
+        EnergyStoreDisassemblyError::DestinationCapacityExceeded {
+            capacity,
+            committed,
+            requested,
+            ..
+        } => format!(
+            "need {}g free ({}g free)",
+            super::geology_menu::grams(*requested),
+            super::geology_menu::grams(
+                capacity
+                    .checked_sub(*committed)
+                    .unwrap_or(deep_hearth::core::quantity::Mass::ZERO)
+            )
+        ),
+        _ => error.to_string(),
+    }
+}
+
+pub(super) fn recovery_rows(
+    scene: &Scene,
+    inventory: &PlayerInventoryProjection,
+    id: EnergyStoreId,
+    icon: Icon,
+    rows: &mut Vec<CraftRow>,
+) {
+    let Some(store) = scene.state.energy().get_store(id) else {
+        return;
+    };
+    if store.embodied_mass().is_zero() {
+        return;
+    }
+    let name = scene
+        .registries
+        .energy()
+        .get_store(store.definition())
+        .expect("authored store")
+        .name();
+    for pile in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
+        let destination = pile.stockpile();
+        if !scene
+            .state
+            .inventory()
+            .get_stockpile(destination)
+            .is_some_and(|pile| {
+                pile.storage_profile()
+                    .can_store_phase(deep_hearth::material::MaterialPhase::Solid)
+            })
+        {
+            continue;
+        }
+        let tag = if destination == inventory.carried().stockpile() {
+            "pack".to_owned()
+        } else {
+            format!("#{}", destination.value())
+        };
+        let plan =
+            validate_disassemble_energy_store(&scene.registries, &scene.state, id, destination);
+        let status = plan.as_ref().map_or_else(
+            |error| recovery_status(scene, error),
+            |_| "ready".to_owned(),
+        );
+        rows.push(CraftRow {
+            label: format!(
+                "Recover H{} {name} > {tag} {}g | {status}",
+                id.value(),
+                super::geology_menu::grams(store.embodied_mass())
+            ),
+            icon,
+            action: plan
+                .ok()
+                .map(|_| Action::Power(PowerAction::Recover(id, destination))),
+        });
     }
 }
 
@@ -111,6 +211,44 @@ fn generate(
 }
 
 impl PowerAction {
+    pub(super) fn supports_target_charge(&self) -> bool {
+        matches!(self, Self::Generate { .. })
+    }
+
+    pub(super) fn execute_target_charge(
+        &self,
+        scene: &mut Scene,
+        target: Energy,
+    ) -> Result<String, String> {
+        let Self::Generate {
+            method,
+            gear,
+            store,
+            ..
+        } = *self
+        else {
+            return Err("Select a generation row".to_owned());
+        };
+        let plan = match assess_manual_power_destination_target(
+            &scene.registries,
+            &scene.state,
+            ManualPowerDestinationTargetRequest::new(method, gear, store, target),
+        )
+        .map_err(|error| error.to_string())?
+        {
+            ManualPowerDestinationTargetAssessment::AlreadySatisfied { .. } => {
+                return Ok("Target charge already satisfied".to_owned());
+            }
+            ManualPowerDestinationTargetAssessment::Feasible(plan) => plan,
+            ManualPowerDestinationTargetAssessment::Blocked(blocker) => {
+                return Err(format!("Target {} blocked: {blocker:?}", joules(target)));
+            }
+        };
+        let projected = plan.destination_energy_after();
+        let message = generate(scene, method, gear, store, Some(plan.generated_energy()))?;
+        Ok(format!("{message} -> {}", joules(projected)))
+    }
+
     pub(super) fn needs_boundary(&self) -> bool {
         matches!(self, Self::Generate { .. })
     }
@@ -146,6 +284,18 @@ impl PowerAction {
                     .commit(&mut scene.state)
                     .map_err(|error| error.to_string())?;
                 Ok(format!("Upgraded power store H{}", store.value()))
+            }
+            Self::Recover(store, destination) => {
+                let outcome =
+                    validate_disassemble_energy_store(reg, &scene.state, store, destination)
+                        .map_err(|error| recovery_status(scene, &error))?
+                        .commit(&mut scene.state)
+                        .map_err(|error| error.to_string())?;
+                Ok(format!(
+                    "Recovered power store H{} ({} lots)",
+                    store.value(),
+                    outcome.recovered_lots().len()
+                ))
             }
             Self::Generate { .. } => unreachable!("generation handled above"),
         }
@@ -220,7 +370,8 @@ fn generation_rows(
     }
 }
 
-fn local_rows(scene: &Scene, pack: deep_hearth::inventory::StockpileId, rows: &mut Vec<CraftRow>) {
+fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut Vec<CraftRow>) {
+    let pack = inventory.carried().stockpile();
     for store in scene.state.available_local_energy_stores() {
         let def = scene
             .registries
@@ -245,6 +396,13 @@ fn local_rows(scene: &Scene, pack: deep_hearth::inventory::StockpileId, rows: &m
             action: None,
         });
         generation_rows(scene, store, def.carrier(), def.capacity(), rows);
+        recovery_rows(
+            scene,
+            inventory,
+            store.id(),
+            Icon::Material(profile.inputs()[0].commodity()),
+            rows,
+        );
         for target in scene.registries.energy().definitions().filter(|target| {
             target
                 .upgrade_profile()
@@ -281,7 +439,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     };
     let pack = inventory.carried().stockpile();
     let mut rows = Vec::new();
-    local_rows(scene, pack, &mut rows);
+    local_rows(scene, &inventory, &mut rows);
     for definition in scene
         .registries
         .energy()

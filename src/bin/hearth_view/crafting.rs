@@ -446,7 +446,71 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum ExactQuantity {
+    Grams,
+    Milliliters,
+    TargetJoules,
+}
+
+impl ExactQuantity {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Grams => "Grams",
+            Self::Milliliters => "mL",
+            Self::TargetJoules => "Target J",
+        }
+    }
+    pub fn precision(self) -> u32 {
+        match self {
+            Self::TargetJoules => 9,
+            _ => 3,
+        }
+    }
+}
+
 impl CraftRow {
+    pub fn exact_quantity(&self) -> Option<ExactQuantity> {
+        match &self.action {
+            Some(Action::Storage(action)) if action.supports_exact_mass() => {
+                Some(ExactQuantity::Grams)
+            }
+            Some(Action::Storage(action)) if action.supports_exact_volume() => {
+                Some(ExactQuantity::Milliliters)
+            }
+            Some(Action::Power(action)) if action.supports_target_charge() => {
+                Some(ExactQuantity::TargetJoules)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn execute_exact_quantity(&self, scene: &mut Scene, value: u128) -> Result<String, String> {
+        use deep_hearth::core::quantity::{Energy, Volume};
+        match (&self.action, self.exact_quantity()) {
+            (_, Some(ExactQuantity::Grams)) => self.execute_exact_mass(
+                scene,
+                Mass::from_milligrams(u64::try_from(value).map_err(|_| "Mass too large")?),
+            ),
+            (Some(Action::Storage(action)), Some(ExactQuantity::Milliliters)) => action
+                .execute_exact_volume(
+                    scene,
+                    Volume::from_microliters(u64::try_from(value).map_err(|_| "Volume too large")?),
+                ),
+            (Some(Action::Power(action)), Some(ExactQuantity::TargetJoules)) => {
+                action.execute_target_charge(scene, Energy::from_nanojoules(value))
+            }
+            _ => Err("Select a quantity action".to_owned()),
+        }
+    }
+
+    pub fn execute_exact_mass(&self, scene: &mut Scene, mass: Mass) -> Result<String, String> {
+        match &self.action {
+            Some(Action::Storage(action)) => action.execute_exact_mass(scene, mass),
+            _ => Err("Select a storage transfer".to_owned()),
+        }
+    }
+
     pub fn needs_boundary(&self) -> bool {
         match &self.action {
             Some(Action::Storage(action)) => action.needs_boundary(),

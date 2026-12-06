@@ -518,6 +518,83 @@ fn graphical_storage_round_trip_and_recovery_from_gathered_materials() {
         .into_iter()
         .find(|row| row.label.starts_with("Store") && row.label.contains("wood chips"))
         .expect("chip transfer row");
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| row.starts_with("Store") && row.contains("wood chips"))
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    let before_exact = serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+        &scene.registries,
+        &scene.state,
+    ))
+    .unwrap();
+    live.key(&mut scene, KeyCode::KeyX);
+    for key in [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Period,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Enter,
+    ] {
+        live.key(&mut scene, key);
+    }
+    assert!(live.notice.contains("three decimal places"));
+    assert_eq!(
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &scene.registries,
+            &scene.state
+        ))
+        .unwrap(),
+        before_exact
+    );
+    live.key(&mut scene, KeyCode::Backspace);
+    live.key(&mut scene, KeyCode::Enter);
+    assert_eq!(live.notice, "Moved 12.345 g wood chips");
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(container)
+            .unwrap()
+            .get_mass(chips),
+        Mass::from_milligrams(12_345)
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(chips),
+        mass.checked_sub(Mass::from_milligrams(12_345)).unwrap()
+    );
+    let partial = serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+        &scene.registries,
+        &scene.state,
+    ))
+    .unwrap();
+    assert!(
+        stale
+            .execute_exact_mass(&mut scene, Mass::from_milligrams(1))
+            .is_err()
+    );
+    assert_eq!(
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &scene.registries,
+            &scene.state
+        ))
+        .unwrap(),
+        partial
+    );
+    scene.state = serde_json::from_slice::<deep_hearth::persistence::LoadedSaveEnvelope>(&partial)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
     select(&mut live, &mut scene, |row| {
         row.starts_with("Store") && row.contains("wood chips")
     });

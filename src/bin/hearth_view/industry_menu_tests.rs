@@ -369,6 +369,49 @@ fn graphical_powered_fabrication_reinvests_gathered_materials_and_routes_residue
         row == "Build stone flywheel accumulator | ready"
     });
     let empty = snapshot(&scene);
+    let recovery = crafting::rows(&scene, Menu::Power)
+        .into_iter()
+        .find(|row| {
+            row.label.starts_with("Recover H")
+                && row.label.contains("> pack")
+                && row.label.ends_with("ready")
+        })
+        .expect("empty accumulator recovery");
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyP);
+    live.key(&mut scene, KeyCode::KeyB);
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| row.starts_with("Fill H") && row.contains("stone hand crank"))
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::KeyX);
+    for key in [
+        KeyCode::Digit1,
+        KeyCode::Digit0,
+        KeyCode::Digit0,
+        KeyCode::Enter,
+    ] {
+        live.key(&mut scene, key);
+    }
+    assert!(live.notice.starts_with("Generating"), "{}", live.notice);
+    assert!(!live.menu_open());
+    finish_work(&mut scene);
+    assert!(
+        scene
+            .state
+            .available_local_energy_stores()
+            .next()
+            .unwrap()
+            .stored()
+            >= Energy::from_nanojoules(100_000_000_000)
+    );
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&empty)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
     let rows = crafting::rows(&scene, Menu::PoweredCraft);
     assert!(rows.iter().any(
         |row| row.label.contains("power-turn handles from dressed boards")
@@ -379,6 +422,14 @@ fn graphical_powered_fabrication_reinvests_gathered_materials_and_routes_residue
         row.starts_with("Fill H") && row.contains("stone hand crank")
     });
     finish_work(&mut scene);
+    let charged = snapshot(&scene);
+    assert!(recovery.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), charged);
+    assert!(crafting::rows(&scene, Menu::Power).iter().any(
+        |row| row.label.starts_with("Recover H")
+            && row.label.contains("stored;")
+            && !row.label.ends_with("ready")
+    ));
     select(&mut live, &mut scene, KeyCode::KeyT, |row| {
         row.starts_with("Designate open ground") && row.ends_with("ready")
     });
@@ -468,6 +519,41 @@ fn graphical_powered_fabrication_reinvests_gathered_materials_and_routes_residue
             .get_mass(chip)
             .milligrams(),
         100_000
+    );
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&empty)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    let store = scene
+        .state
+        .available_local_energy_stores()
+        .next()
+        .expect("accumulator");
+    let id = store.id();
+    let mass = store.embodied_mass();
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Designate open ground") && row.ends_with("ready")
+    });
+    let ground = deep_hearth::logistics::player_open_ground_stockpile(&scene.state).unwrap();
+    select(&mut live, &mut scene, KeyCode::KeyP, |row| {
+        row.starts_with(&format!("Recover H{}", id.value()))
+            && row.contains(&format!("> #{} ", ground.value()))
+            && row.ends_with("ready")
+    });
+    assert!(
+        live.notice.starts_with("Recovered power store"),
+        "{}",
+        live.notice
+    );
+    assert!(scene.state.energy().get_store(id).is_none());
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .stored_mass(),
+        mass
     );
     assert_eq!(
         calculate_matter_accounting(&scene.state).unwrap().total(),

@@ -18,7 +18,7 @@ pub(in crate::crafting) enum WaterAction {
     Pour {
         source: FluidStoreId,
         destination: FluidStoreId,
-        volume: Volume,
+        volume: Option<Volume>,
         source_before: Option<FluidContents>,
         destination_before: Option<FluidContents>,
     },
@@ -26,6 +26,47 @@ pub(in crate::crafting) enum WaterAction {
 }
 
 impl WaterAction {
+    pub(super) fn supports_exact_volume(&self) -> bool {
+        matches!(self, Self::Pour { .. })
+    }
+
+    pub(super) fn execute_exact_volume(
+        &self,
+        scene: &mut Scene,
+        volume: Volume,
+    ) -> Result<String, String> {
+        let Self::Pour {
+            source,
+            destination,
+            source_before,
+            destination_before,
+            ..
+        } = self
+        else {
+            return Err("Select a pour".to_owned());
+        };
+        let state = &mut scene.state;
+        let plan = validate_transfer_fluid_between_local_stores(
+            &scene.registries,
+            state,
+            *source,
+            *destination,
+            volume,
+        )
+        .map_err(|error| error.to_string())?;
+        if state.fluid().get_store(*source).and_then(|s| s.contents()) != *source_before
+            || state
+                .fluid()
+                .get_store(*destination)
+                .and_then(|s| s.contents())
+                != *destination_before
+        {
+            return Err("Water contents changed; inspect the current pour".to_owned());
+        }
+        let _ = plan.commit(state).map_err(|error| error.to_string())?;
+        Ok(format!("Poured {} mL", ml(volume)))
+    }
+
     pub(super) fn needs_boundary(&self) -> bool {
         matches!(self, Self::Drink(_))
     }
@@ -51,28 +92,17 @@ impl WaterAction {
                 source,
                 destination,
                 volume,
-                source_before,
-                destination_before,
+                ..
             } => {
-                let plan = validate_transfer_fluid_between_local_stores(
-                    reg,
-                    state,
-                    *source,
-                    *destination,
-                    *volume,
-                )
-                .map_err(|e| e.to_string())?;
-                if state.fluid().get_store(*source).and_then(|s| s.contents()) != *source_before
-                    || state
-                        .fluid()
-                        .get_store(*destination)
-                        .and_then(|s| s.contents())
-                        != *destination_before
-                {
-                    return Err("Water contents changed; inspect the current pour".to_owned());
-                }
-                let _ = plan.commit(state).map_err(|e| e.to_string())?;
-                Ok(format!("Poured {} mL", ml(*volume)))
+                let volume = match volume {
+                    Some(volume) => *volume,
+                    None => {
+                        validate_fill_fluid_between_local_stores(reg, state, *source, *destination)
+                            .map_err(|error| error.to_string())?
+                            .volume()
+                    }
+                };
+                self.execute_exact_volume(scene, volume)
             }
             Self::Drink(store) => {
                 let Some(plan) =
@@ -212,15 +242,13 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
                     dest.id().value()
                 ),
                 icon: icon(),
-                action: plan.ok().map(|plan| {
-                    Action::Storage(StorageAction::Water(WaterAction::Pour {
-                        source: source.id(),
-                        destination: dest.id(),
-                        volume: plan.volume(),
-                        source_before: source.contents(),
-                        destination_before: dest.contents(),
-                    }))
-                }),
+                action: Some(Action::Storage(StorageAction::Water(WaterAction::Pour {
+                    source: source.id(),
+                    destination: dest.id(),
+                    volume: plan.ok().map(|plan| plan.volume()),
+                    source_before: source.contents(),
+                    destination_before: dest.contents(),
+                }))),
             });
         }
     }
