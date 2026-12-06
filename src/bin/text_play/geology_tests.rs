@@ -829,6 +829,7 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
     let before = snapshot(&session);
     let catalog = run(&mut session, "power");
     assert!(catalog.contains("generate 1 1 JOULES at 1"), "{catalog}");
+    assert!(catalog.contains("generate 1 1 fill at 1 | generates 500 J | projected completion charge 500 J / 500 J | work "), "{catalog}");
     assert!(
         catalog.contains("stone flywheel accumulator | 0 J / 500 J"),
         "{catalog}"
@@ -915,6 +916,16 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
     .unwrap();
     let expected = envelope.maximum_destination_energy();
     assert!(expected > charged && expected < Energy::from_nanojoules(500_000_000_000));
+    let fill_snapshot = snapshot(&fill);
+    let preview = run(&mut fill, "power");
+    assert!(
+        preview.contains(&format!(
+            "projected completion charge {} / 500 J",
+            super::power::joule_label(expected)
+        )),
+        "{preview}"
+    );
+    assert_eq!(snapshot(&fill), fill_snapshot);
     let started_fill = run(&mut fill, "generate 1 1 fill at 1");
     assert!(
         started_fill.contains(&format!(
@@ -956,6 +967,8 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
         Energy::from_nanojoules(500_000_000_000)
     );
     let full_snapshot = snapshot(&full);
+    assert!(run(&mut full, "power").contains("generate 1 1 fill at 1 | already full"));
+    assert_eq!(snapshot(&full), full_snapshot);
     assert!(run(&mut full, "generate 1 1 fill at 1").contains("already full"));
     assert_eq!(snapshot(&full), full_snapshot);
     assert_eq!(snapshot(&session), before_fill);

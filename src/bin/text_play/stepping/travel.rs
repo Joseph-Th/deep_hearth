@@ -41,6 +41,7 @@ pub(in crate::text_play) enum TrekAttention {
     Steady,
     Prospecting,
     WaterSearch,
+    ForageSearch,
 }
 
 enum LegResult {
@@ -62,14 +63,7 @@ impl TravelDiscoveries {
         let (registries, state) = (&session.registries, &session.state);
         // Remember every already visible landmark, even outside the attention radius.
         // Otherwise approaching a known distant site would masquerade as discovering it.
-        let resources = AdjacentSurfaceResource::visible_in_generated_world(registries, state)
-            .map(|site| (site.position(), site.commodity()))
-            .chain(
-                available_visible_surface_landmarks(registries, state)
-                    .into_iter()
-                    .map(|site| (site.position(), site.commodity())),
-            )
-            .collect();
+        let resources = visible_resource_sites(session).collect();
         let water = visible_water_sites(session);
         Self {
             observer: state.logistics().player().map(|player| player.position()),
@@ -78,10 +72,7 @@ impl TravelDiscoveries {
             copper: visible_weathered_copper_sites(registries, state)
                 .into_iter()
                 .collect(),
-            scents: assess_player_forage_scents(registries, state)
-                .into_iter()
-                .map(|scent| scent.kind())
-                .collect(),
+            scents: visible_forage_scents(session),
         }
     }
 
@@ -135,6 +126,61 @@ impl TravelDiscoveries {
     }
 }
 
+fn visible_resource_sites(
+    session: &Session,
+) -> impl Iterator<Item = (VoxelCoord, CommodityKey)> + '_ {
+    let (registries, state) = (&session.registries, &session.state);
+    AdjacentSurfaceResource::visible_in_generated_world(registries, state)
+        .map(|site| (site.position(), site.commodity()))
+        .chain(
+            available_visible_surface_landmarks(registries, state)
+                .into_iter()
+                .map(|site| (site.position(), site.commodity())),
+        )
+}
+
+fn visible_forage_scents(session: &Session) -> BTreeSet<ForageScentKind> {
+    assess_player_forage_scents(&session.registries, &session.state)
+        .into_iter()
+        .map(|scent| scent.kind())
+        .collect()
+}
+
+/// Visible food-type material is a clue, not a freshness or intake assessment.
+fn visible_food_sites(session: &Session) -> BTreeSet<(VoxelCoord, CommodityKey)> {
+    visible_resource_sites(session)
+        .filter(|(_, commodity)| session.registries.survival().get_food(*commodity).is_some())
+        .collect()
+}
+
+struct ForageWatch {
+    sites: BTreeSet<(VoxelCoord, CommodityKey)>,
+    scents: BTreeSet<ForageScentKind>,
+}
+
+impl ForageWatch {
+    fn capture(session: &Session) -> Self {
+        Self {
+            sites: visible_food_sites(session),
+            scents: visible_forage_scents(session),
+        }
+    }
+
+    fn observe(&mut self, next: Self) -> Option<&'static str> {
+        let new_site = !next.sites.is_subset(&self.sites);
+        let new_scent = !next.scents.is_subset(&self.scents);
+        self.sites.extend(next.sites);
+        self.scents = next.scents;
+        if new_site {
+            Some("A new food source is visible.")
+        } else if new_scent {
+            Some("A new forage scent is noticeable.")
+        } else {
+            None
+        }
+    }
+}
+
 /// The sight owner excludes empty basins and does not disclose remote volume.
 fn visible_water_sites(session: &Session) -> BTreeSet<(VoxelCoord, FluidStoreId)> {
     let (registries, state) = (&session.registries, &session.state);
@@ -149,6 +195,7 @@ enum DiscoveryWatch {
     All(TravelDiscoveries),
     Copper(BTreeSet<VoxelCoord>),
     Water(BTreeSet<(VoxelCoord, FluidStoreId)>),
+    Forage(ForageWatch),
     None,
 }
 
@@ -158,6 +205,7 @@ impl DiscoveryWatch {
             TrekAttention::Discoveries => Self::All(TravelDiscoveries::capture(session)),
             TrekAttention::Steady => Self::None,
             TrekAttention::WaterSearch => Self::Water(visible_water_sites(session)),
+            TrekAttention::ForageSearch => Self::Forage(ForageWatch::capture(session)),
             TrekAttention::Prospecting => Self::Copper(
                 visible_weathered_copper_sites(&session.registries, &session.state)
                     .into_iter()
@@ -181,6 +229,7 @@ impl DiscoveryWatch {
                 known.extend(visible);
                 newly_visible.then_some("A new water source is visible.")
             }
+            Self::Forage(watch) => watch.observe(ForageWatch::capture(session)),
             Self::None => None,
         }
     }

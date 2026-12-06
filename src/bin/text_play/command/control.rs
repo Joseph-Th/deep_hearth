@@ -47,6 +47,9 @@ impl Session {
                         "water" if attention == TrekAttention::Discoveries => {
                             attention = TrekAttention::WaterSearch;
                         }
+                        "forage" if attention == TrekAttention::Discoveries => {
+                            attention = TrekAttention::ForageSearch;
+                        }
                         "rugged" if terrain == TrekTerrain::Ordinary => {
                             terrain = TrekTerrain::Rugged;
                         }
@@ -56,7 +59,8 @@ impl Session {
                 }
                 if !(1..=2).contains(&args.len()) {
                     return Err(
-                        "usage: trek DIRECTION [cells] [rugged] [steady|prospect|water]".to_owned(),
+                        "usage: trek DIRECTION [cells] [rugged] [steady|prospect|water|forage]"
+                            .to_owned(),
                     );
                 }
                 let direction = Direction::parse(args[0])?;

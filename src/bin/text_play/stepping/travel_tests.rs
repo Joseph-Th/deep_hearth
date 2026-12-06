@@ -137,6 +137,93 @@ fn water_search_trek_stops_at_first_new_visible_water_without_retargeting() {
 }
 
 #[test]
+fn forage_trek_stops_on_new_visible_food_not_other_resources_and_matches_manual_travel() {
+    let seed = 15_649_363_266_982_397_337;
+    let mut watched = Session::new_natural_in_habitat(seed, Some(HabitatKind::DampGrove)).unwrap();
+    let mut manual = Session::new_natural_in_habitat(seed, Some(HabitatKind::DampGrove)).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&watched);
+    for invalid in [
+        "trek s 8 forage water",
+        "trek s 8 steady forage",
+        "trek s 8 forage forage",
+    ] {
+        assert!(watched.command(invalid).is_err());
+        assert_eq!(snapshot(&watched), before);
+    }
+
+    let initial = ForageWatch::capture(&manual);
+    assert!(initial.sites.is_empty());
+    assert!(initial.scents.is_empty());
+    assert!(!TravelDiscoveries::capture(&manual).resources.is_empty());
+    manual.command("trek s 1 rugged steady").unwrap();
+    assert!(visible_food_sites(&manual).is_empty());
+    manual.command("trek s 1 rugged steady").unwrap();
+    let berries = (
+        VoxelCoord::new(109, -7, -249),
+        CommodityKey::new(
+            deep_hearth::content::MATERIAL_BERRIES,
+            deep_hearth::content::FORM_FOOD,
+        ),
+    );
+    assert!(visible_food_sites(&manual).contains(&berries));
+    let (report, _) = watched.command("trek s 8 rugged forage").unwrap();
+    assert!(
+        report.contains("Trek stopped: A new food source is visible."),
+        "{report}"
+    );
+    assert!(report.contains("Trekked 2 of 8 cells"), "{report}");
+    assert!(
+        report.contains("Distant visible resource: berries"),
+        "{report}"
+    );
+    assert_eq!(snapshot(&watched), snapshot(&manual));
+    deep_hearth::persistence::validate_persistable_state(&watched.registries, &watched.state)
+        .unwrap();
+}
+
+#[test]
+fn forage_watch_remembers_food_across_occlusion_and_notices_new_scent_categories() {
+    let food = (
+        VoxelCoord::new(1, 0, 0),
+        CommodityKey::new(
+            deep_hearth::content::MATERIAL_BERRIES,
+            deep_hearth::content::FORM_FOOD,
+        ),
+    );
+    let snapshot = |sites, scents| ForageWatch { sites, scents };
+    let mut watch = snapshot(BTreeSet::from([food]), BTreeSet::new());
+    assert_eq!(
+        watch.observe(snapshot(BTreeSet::new(), BTreeSet::new())),
+        None
+    );
+    assert_eq!(
+        watch.observe(snapshot(BTreeSet::from([food]), BTreeSet::new())),
+        None
+    );
+    assert_eq!(
+        watch.observe(snapshot(
+            BTreeSet::from([food]),
+            BTreeSet::from([ForageScentKind::SweetFruit])
+        )),
+        Some("A new forage scent is noticeable.")
+    );
+    assert_eq!(
+        watch.observe(snapshot(
+            BTreeSet::from([food]),
+            BTreeSet::from([ForageScentKind::SweetFruit])
+        )),
+        None
+    );
+}
+
+#[test]
 fn approaching_already_visible_stone_does_not_interrupt_trek_as_a_discovery() {
     let mut session =
         Session::new_natural_in_habitat(20, Some(HabitatKind::MixedWoodland)).unwrap();

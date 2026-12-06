@@ -154,6 +154,61 @@ pub(super) fn joule_label(energy: Energy) -> String {
     }
 }
 
+struct FillPlan {
+    energy: Energy,
+    projected: Energy,
+    capacity: Energy,
+}
+
+fn fill_plan(
+    registries: &Registries,
+    state: &AppState,
+    method: ManualPowerMethodId,
+    id: EquipmentId,
+    store: EnergyStoreId,
+) -> Result<Option<FillPlan>, String> {
+    match assess_manual_power_fill(registries, state, method, id, store)
+        .map_err(super::errors::work_start_error)?
+    {
+        ManualPowerFillAssessment::AlreadyFull => Ok(None),
+        ManualPowerFillAssessment::Charge { energy, projected, capacity } => Ok(Some(FillPlan { energy, projected, capacity })),
+        ManualPowerFillAssessment::NoImprovement => Err("No single work order can increase this store's current charge with the selected generator.".to_owned()),
+        ManualPowerFillAssessment::Blocked(ManualPowerDestinationTargetBlocker::GenerationCapacity) => Err("Cannot fill this store in one work order with the selected generator and its current condition; choose a smaller charge or service the equipment.".to_owned()),
+        ManualPowerFillAssessment::Blocked(ManualPowerDestinationTargetBlocker::SurvivalReserve) => Err("Insufficient survival reserves to fill this store in one work order; eat, drink, or request a smaller charge.".to_owned()),
+        ManualPowerFillAssessment::Blocked(ManualPowerDestinationTargetBlocker::DestinationCapacity) => Err("Cannot fill this store within its finite input capacity.".to_owned()),
+    }
+}
+
+fn fill_preview(
+    registries: &Registries,
+    state: &AppState,
+    method: ManualPowerMethodId,
+    id: EquipmentId,
+    store: EnergyStoreId,
+) -> String {
+    let plan = match fill_plan(registries, state, method, id, store) {
+        Ok(Some(plan)) => plan,
+        Ok(None) => return "already full".to_owned(),
+        Err(error) => return format!("blocked: {error}"),
+    };
+    match validate_start_manual_power(
+        registries,
+        state,
+        ManualPowerRequest::new(method, id, store, plan.energy),
+    ) {
+        Ok(validated) => format!(
+            "generates {} | projected completion charge {} / {} | work {}",
+            joule_label(plan.energy),
+            joule_label(plan.projected),
+            joule_label(plan.capacity),
+            activity::gathering_duration(
+                validated.work().completes_at().value() - state.tick().value()
+            )
+        ),
+        Err(error) => format!("blocked: {}", super::errors::work_start_error(error)),
+    }
+}
+
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let source = inventory.carried().stockpile();
@@ -282,6 +337,13 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
                         method.id().value(),
                         i + 1
                     );
+                    let _ = writeln!(
+                        out,
+                        "       generate {} {} fill {label} | {}",
+                        method.id().value(),
+                        i + 1,
+                        fill_preview(registries, state, method.id(), *id, *store_id)
+                    );
                 }
             }
         }
@@ -365,15 +427,15 @@ pub(super) fn start(
         }
     };
     let (energy, projection) = if *amount == "fill" {
-        let (energy, projected, capacity) = match assess_manual_power_fill(
-            registries, state, method, id, store,
-        ).map_err(super::errors::work_start_error)? {
-            ManualPowerFillAssessment::AlreadyFull => return Ok("The selected power store is already full; no generation started.\n".to_owned()),
-            ManualPowerFillAssessment::Charge { energy, projected, capacity } => (energy, projected, capacity),
-            ManualPowerFillAssessment::NoImprovement => return Err("No single work order can increase this store's current charge with the selected generator.".to_owned()),
-            ManualPowerFillAssessment::Blocked(ManualPowerDestinationTargetBlocker::GenerationCapacity) => return Err("Cannot fill this store in one work order with the selected generator and its current condition; choose a smaller charge or service the equipment.".to_owned()),
-            ManualPowerFillAssessment::Blocked(ManualPowerDestinationTargetBlocker::SurvivalReserve) => return Err("Insufficient survival reserves to fill this store in one work order; eat, drink, or request a smaller charge.".to_owned()),
-            ManualPowerFillAssessment::Blocked(ManualPowerDestinationTargetBlocker::DestinationCapacity) => return Err("Cannot fill this store within its finite input capacity.".to_owned()),
+        let Some(FillPlan {
+            energy,
+            projected,
+            capacity,
+        }) = fill_plan(registries, state, method, id, store)?
+        else {
+            return Ok(
+                "The selected power store is already full; no generation started.\n".to_owned(),
+            );
         };
         (
             energy,
