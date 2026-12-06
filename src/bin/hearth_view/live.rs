@@ -298,6 +298,7 @@ impl Live {
             KeyCode::KeyM => self.toggle_menu(Menu::Geology),
             KeyCode::KeyP => self.toggle_menu(Menu::Power),
             KeyCode::KeyO => self.toggle_menu(Menu::PoweredOre),
+            KeyCode::KeyU => self.toggle_menu(Menu::PoweredCraft),
             KeyCode::KeyQ if !self.menu_open() => self.drop = true,
             KeyCode::KeyB if self.menu_open() => self.align_boundary(scene),
             KeyCode::KeyR => {

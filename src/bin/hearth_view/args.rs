@@ -15,7 +15,7 @@ Usage: hearth-view [options]
   --play                live first-person control through the simulation (default preview only)
   --load <file>         read a validated JSON save without modifying it
   --save-to <file>      publish a new save on normal exit in live mode (never overwrite)
-  --menu <name>         open inventory | recipes | assembly | gather | storage | garden | thermal | provisions | geology | power | powered-ore at live startup
+  --menu <name>         open inventory | recipes | assembly | gather | storage | garden | thermal | provisions | geology | power | powered-ore | powered-craft at live startup
   --seed <u64>          world seed (default 1)
   --habitat <name>      damp-grove | mixed-woodland | dry-scrub (default any)
   --radius <chunks>     generated chunk radius around the spawn, 1-16 (preview default 6, live default 1)
@@ -160,6 +160,7 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
                 "geology" => Menu::Geology,
                 "power" => Menu::Power,
                 "powered-ore" => Menu::PoweredOre,
+                "powered-craft" => Menu::PoweredCraft,
                 _ => return Err(format!("unknown live menu {value:?}")),
             })
         }

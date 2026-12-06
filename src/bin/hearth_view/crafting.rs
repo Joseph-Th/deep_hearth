@@ -44,6 +44,8 @@ mod power_menu;
 use power_menu::PowerAction;
 #[path = "gear_menu.rs"]
 mod gear_menu;
+#[path = "powered_craft_menu.rs"]
+mod powered_craft_menu;
 #[path = "powered_ore_menu.rs"]
 mod powered_ore_menu;
 
@@ -60,6 +62,7 @@ pub enum Menu {
     Geology,
     Power,
     PoweredOre,
+    PoweredCraft,
 }
 
 impl Menu {
@@ -76,6 +79,7 @@ impl Menu {
             Self::Geology => "FIELD GEOLOGY AND ORE",
             Self::Power => "POWER WORKSHOP",
             Self::PoweredOre => "POWERED ORE PROCESSING",
+            Self::PoweredCraft => "POWERED FABRICATION",
         }
     }
 }
@@ -98,6 +102,7 @@ enum Action {
     Ore(OreAction),
     Power(PowerAction),
     PoweredOre(deep_hearth::ore_processing::PlayerPoweredOreOption),
+    PoweredCraft(powered_craft_menu::Order),
 }
 
 pub struct CraftRow {
@@ -436,6 +441,7 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
         Menu::Geology => geology_menu::rows(scene),
         Menu::Power => power_menu::rows(scene),
         Menu::PoweredOre => powered_ore_menu::rows(scene),
+        Menu::PoweredCraft => powered_craft_menu::rows(scene),
         Menu::Inventory => Vec::new(),
     }
 }
@@ -447,7 +453,7 @@ impl CraftRow {
             Some(Action::Thermal(action)) => action.needs_boundary(),
             Some(Action::Power(action)) => action.needs_boundary(),
             Some(Action::Gear(action)) => action.needs_boundary(),
-            Some(Action::PoweredOre(_)) => true,
+            Some(Action::PoweredOre(_) | Action::PoweredCraft(_)) => true,
             Some(
                 Action::Manual { .. }
                 | Action::Gather(..)
@@ -497,6 +503,7 @@ impl CraftRow {
             Action::Power(action) => return action.execute(scene),
             Action::Gear(action) => return action.execute(scene),
             Action::PoweredOre(option) => return powered_ore_menu::execute(scene, option),
+            Action::PoweredCraft(order) => return order.execute(scene),
             Action::Shrub(option) => {
                 validate_player_shrub_option(reg, state, *option)
                     .map_err(|e| e.to_string())?

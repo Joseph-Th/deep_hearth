@@ -114,7 +114,11 @@ fn live_options_require_play_and_preserve_explicit_camera_settings() {
     };
     assert!(options.play);
     assert_eq!(options.menu, Some(Menu::Gather));
-    for (name, expected) in [("power", Menu::Power), ("powered-ore", Menu::PoweredOre)] {
+    for (name, expected) in [
+        ("power", Menu::Power),
+        ("powered-ore", Menu::PoweredOre),
+        ("powered-craft", Menu::PoweredCraft),
+    ] {
         let Parsed::Run(industry) =
             parse(["--play", "--menu", name].map(str::to_owned).into_iter()).unwrap()
         else {

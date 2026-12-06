@@ -279,3 +279,199 @@ fn graphical_industry_uses_gathered_crank_flywheel_and_ore() {
     );
     deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
 }
+
+#[test]
+fn graphical_powered_fabrication_reinvests_gathered_materials_and_routes_residue() {
+    use deep_hearth::content::{FORM_BOARD, FORM_CHIP, FORM_HANDLE, MATERIAL_WOOD};
+    use deep_hearth::material::CommodityKey;
+    let mut scene = opening_scene("powered-craft");
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::KeyU);
+    assert_eq!(live.menu(), Some(Menu::PoweredCraft));
+    assert!(menu_labels(&live, &scene).is_empty());
+    live.close_menu();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    for _ in 0..6 {
+        work(&mut live, &mut scene, KeyCode::KeyH, "stone");
+    }
+    for _ in 0..3 {
+        work(&mut live, &mut scene, KeyCode::KeyF, "knap stone tool");
+    }
+    for _ in 0..3 {
+        work(&mut live, &mut scene, KeyCode::KeyF, "shape stone flywheel");
+    }
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    for _ in 0..10 {
+        work(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+        work(&mut live, &mut scene, KeyCode::KeyF, "shape timber boards");
+    }
+    for _ in 0..4 {
+        work(
+            &mut live,
+            &mut scene,
+            KeyCode::KeyF,
+            "cut handles from dressed boards",
+        );
+    }
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyG,
+        "stone geological sampling hammer",
+    );
+    take(&mut live, &mut scene, "stone geological sampling hammer");
+    choose(&mut live, &mut scene, KeyCode::KeyG, "knapped stone pick");
+    take(&mut live, &mut scene, "knapped stone pick");
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    select(&mut live, &mut scene, KeyCode::KeyM, |row| {
+        row.starts_with("Survey copper 2 ") && row.ends_with("ready")
+    });
+    finish_work(&mut scene);
+    for _ in 0..2 {
+        select(&mut live, &mut scene, KeyCode::KeyM, |row| {
+            row.starts_with("Mine copper 200g") && row.ends_with("ready")
+        });
+        finish_work(&mut scene);
+    }
+    for _ in 0..4 {
+        select(&mut live, &mut scene, KeyCode::KeyM, |row| {
+            row.contains("break ore by hand") && row.ends_with("ready")
+        });
+        finish_work(&mut scene);
+    }
+    for _ in 0..2 {
+        select(&mut live, &mut scene, KeyCode::KeyM, |row| {
+            row.contains("sort copper by hand")
+                && row.contains("13g + 187g residue")
+                && row.ends_with("ready")
+        });
+        finish_work(&mut scene);
+    }
+    work(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "cold-work native copper reinforcement",
+    );
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    choose(&mut live, &mut scene, KeyCode::KeyG, "stone hand crank");
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyG,
+        "flywheel-driven timber lathe",
+    );
+    select(&mut live, &mut scene, KeyCode::KeyP, |row| {
+        row == "Build stone flywheel accumulator | ready"
+    });
+    let empty = snapshot(&scene);
+    let rows = crafting::rows(&scene, Menu::PoweredCraft);
+    assert!(rows.iter().any(
+        |row| row.label.contains("power-turn handles from dressed boards")
+            && !row.label.ends_with("ready")
+    ));
+    assert_eq!(snapshot(&scene), empty);
+    select(&mut live, &mut scene, KeyCode::KeyP, |row| {
+        row.starts_with("Fill H") && row.contains("stone hand crank")
+    });
+    finish_work(&mut scene);
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Designate open ground") && row.ends_with("ready")
+    });
+    let ground = deep_hearth::logistics::player_open_ground_stockpile(&scene.state).unwrap();
+    let pack = scene
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    let board = CommodityKey::new(MATERIAL_WOOD, FORM_BOARD);
+    let handle = CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE);
+    let chip = CommodityKey::new(MATERIAL_WOOD, FORM_CHIP);
+    let before_boards = scene
+        .state
+        .inventory()
+        .get_stockpile(pack)
+        .unwrap()
+        .get_mass(board)
+        .milligrams();
+    let before_handles = scene
+        .state
+        .inventory()
+        .get_stockpile(pack)
+        .unwrap()
+        .get_mass(handle)
+        .milligrams();
+    let route = format!(">P WC{} 500g", ground.value());
+    let before = snapshot(&scene);
+    let stale = crafting::rows(&scene, Menu::PoweredCraft)
+        .into_iter()
+        .find(|row| {
+            row.label.contains("power-turn handles from dressed boards")
+                && row.label.contains(&route)
+                && row.label.ends_with("ready")
+        })
+        .expect("ready split fabrication route");
+    assert_eq!(snapshot(&scene), before);
+    select(&mut live, &mut scene, KeyCode::KeyU, |row| {
+        row.contains("power-turn handles from dressed boards")
+            && row.contains(&route)
+            && row.ends_with("ready")
+    });
+    assert!(live.notice.contains("unattended"), "{}", live.notice);
+    let inflight = snapshot(&scene);
+    assert!(stale.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), inflight);
+    assert!(
+        crafting::rows(&scene, Menu::PoweredCraft)
+            .iter()
+            .any(|row| row.label.starts_with("Job ") && row.label.contains("power-turn handles"))
+    );
+    assert!(finish_batch(&mut scene).contains("Finished power-turn handles"));
+    let complete = snapshot(&scene);
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&inflight)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    finish_batch(&mut scene);
+    assert_eq!(snapshot(&scene), complete);
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(board)
+            .milligrams(),
+        before_boards - 500_000
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(handle)
+            .milligrams(),
+        before_handles + 400_000
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(chip)
+            .milligrams(),
+        100_000
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
