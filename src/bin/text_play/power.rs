@@ -11,8 +11,10 @@ use deep_hearth::energy::{
 };
 use deep_hearth::equipment::{EquipmentId, resolve_available_equipment_provider};
 use deep_hearth::labor::{
-    ManualPowerDestinationTargetBlocker, ManualPowerFillAssessment, ManualPowerMethodId,
-    ManualPowerRequest, assess_manual_power_fill, validate_start_manual_power,
+    ManualPowerDestinationTargetAssessment, ManualPowerDestinationTargetBlocker,
+    ManualPowerDestinationTargetRequest, ManualPowerFillAssessment, ManualPowerMethodId,
+    ManualPowerRequest, assess_manual_power_destination_target, assess_manual_power_fill,
+    validate_start_manual_power,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::{AppState, Registries};
@@ -179,6 +181,42 @@ fn fill_plan(
     }
 }
 
+fn target_plan(
+    registries: &Registries,
+    state: &AppState,
+    method: ManualPowerMethodId,
+    id: EquipmentId,
+    store: EnergyStoreId,
+    target: Energy,
+) -> Result<Option<FillPlan>, String> {
+    let record = state
+        .energy()
+        .get_store(store)
+        .expect("selected local store");
+    let capacity = registries
+        .energy()
+        .get_store(record.definition())
+        .expect("authored store")
+        .capacity();
+    match assess_manual_power_destination_target(
+        registries,
+        state,
+        ManualPowerDestinationTargetRequest::new(method, id, store, target),
+    )
+    .map_err(super::errors::work_start_error)?
+    {
+        ManualPowerDestinationTargetAssessment::AlreadySatisfied { .. } => Ok(None),
+        ManualPowerDestinationTargetAssessment::Feasible(plan) => Ok(Some(FillPlan {
+            energy: plan.generated_energy(),
+            projected: plan.destination_energy_after(),
+            capacity,
+        })),
+        ManualPowerDestinationTargetAssessment::Blocked(ManualPowerDestinationTargetBlocker::GenerationCapacity) => Err("Cannot reach this charge in one work order with the selected generator and its current condition; choose a smaller target or service the equipment.".to_owned()),
+        ManualPowerDestinationTargetAssessment::Blocked(ManualPowerDestinationTargetBlocker::SurvivalReserve) => Err("Insufficient survival reserves to reach this charge in one work order; eat, drink, or choose a smaller target.".to_owned()),
+        ManualPowerDestinationTargetAssessment::Blocked(ManualPowerDestinationTargetBlocker::DestinationCapacity) => Err(format!("Cannot reach {} within this store's finite capacity of {} and release constraints.", joule_label(target), joule_label(capacity))),
+    }
+}
+
 fn fill_preview(
     registries: &Registries,
     state: &AppState,
@@ -292,7 +330,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
                 .map(|(i, id)| (format!("at {}", i + 1), id)),
         )
         .collect::<Vec<_>>();
-    out.push_str("Manual generation (generate METHOD STORE JOULES|fill with TOOL | at STATION):\n");
+    out.push_str("Manual generation (generate METHOD STORE JOULES|fill|target JOULES with TOOL | at STATION):\n");
     for method in registries.labor().manual_power_definitions() {
         let name = registries
             .capabilities()
@@ -348,7 +386,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
             }
         }
     }
-    out.push_str("Generation accepts decimal joules to 0.000000001 J, or fill to target a full store after the scheduled work (accounting for dissipation during generation). If the release capacity prevents an exact fill, the command reports the best attainable post-work charge; insufficient labor or equipment still blocks the request. Generation spends real player labor and reserves store capacity; exact admission checks wear, headroom, survival and work boundary. Stored mechanical energy may dissipate.\n");
+    out.push_str("Generation accepts decimal joules to 0.000000001 J, or target JOULES for a minimum post-work charge. Use the energy demand from a workshop, ore or thermal batch as the target, not as an addition to current charge. A satisfied target starts no work and never drains excess charge. Use fill to target full capacity (accounting for dissipation during generation). If the release capacity prevents an exact fill, the command reports the best attainable post-work charge; insufficient labor or equipment still blocks the request. Generation spends real player labor and reserves store capacity; exact admission checks wear, headroom, survival and work boundary. Stored mechanical energy may dissipate.\n");
     out.push_str("Line shafts: build mechanical buffers at opposite ends of a level straight run. Use plan-at STACK X Y Z and build-at STACK X Y Z with a wood handle for each grounded roller cell. A completed shaft equalizes charge automatically at up to 50 W with 20% loss per roller. Inspect each endpoint with power.\n");
     Ok(out)
 }
@@ -407,8 +445,17 @@ pub(super) fn start(
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
-    let [method, store, amount, kind, tool] = args else {
-        return Err("usage: generate METHOD STORE JOULES|fill with TOOL | at STATION".to_owned());
+    let (method, store, amount, target, kind, tool) = match args {
+        [method, store, "target", target, kind, tool] => {
+            (method, store, "target", Some(*target), kind, tool)
+        }
+        [method, store, amount, kind, tool] => (method, store, *amount, None, kind, tool),
+        _ => {
+            return Err(
+                "usage: generate METHOD STORE JOULES|fill|target JOULES with TOOL | at STATION"
+                    .to_owned(),
+            );
+        }
     };
     let method = ManualPowerMethodId::new(positive_id(method)?);
     let local = stores(registries, state);
@@ -426,16 +473,23 @@ pub(super) fn start(
             return Err("select a carried tool with 'with N' or local gear with 'at N'".to_owned());
         }
     };
-    let (energy, projection) = if *amount == "fill" {
+    let (energy, projection) = if amount == "fill" || target.is_some() {
+        let plan = match target {
+            Some(value) => target_plan(registries, state, method, id, store, joules(value)?)?,
+            None => fill_plan(registries, state, method, id, store)?,
+        };
         let Some(FillPlan {
             energy,
             projected,
             capacity,
-        }) = fill_plan(registries, state, method, id, store)?
+        }) = plan
         else {
-            return Ok(
-                "The selected power store is already full; no generation started.\n".to_owned(),
-            );
+            return Ok(if target.is_some() {
+                "The selected power store already meets the target charge; no generation started.\n"
+                    .to_owned()
+            } else {
+                "The selected power store is already full; no generation started.\n".to_owned()
+            });
         };
         (
             energy,

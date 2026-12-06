@@ -4,18 +4,21 @@ use std::fmt::Write as _;
 
 use deep_hearth::core::quantity::Mass;
 use deep_hearth::crafting::{
-    ManualCraftDefinition, PoweredCraftRequest, project_powered_craft_work,
-    validate_start_powered_craft, validate_start_powered_craft_with_residue_destination,
+    ManualCraftDefinition, PoweredCraftError, PoweredCraftRequest, PoweredCraftWorkProjection,
+    StartPoweredCraftError, project_powered_craft_work, validate_start_powered_craft,
+    validate_start_powered_craft_with_residue_destination,
 };
-use deep_hearth::energy::EnergyStoreId;
+use deep_hearth::energy::{EnergyStoreId, EnergySupplyError};
 use deep_hearth::equipment::EquipmentId;
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
-use deep_hearth::production::{ProcessId, ValidatedStartProcess};
+use deep_hearth::material::MaterialPhase;
+use deep_hearth::production::{ProcessId, StartProcessError, ValidatedStartProcess};
 use deep_hearth::{AppState, Registries};
 
 use super::{activity, command::parse_index, equipment, errors, power, storage, view};
 
+#[derive(Clone, Copy)]
 struct MachineOrder<'a> {
     process: ProcessId,
     stack: &'a MaterialStackProjection,
@@ -40,7 +43,7 @@ impl MachineOrder<'_> {
             self.station,
             self.store,
         )
-        .map_err(errors::work_start_error)?;
+        .map_err(order_error)?;
         match self.waste {
             Some(waste) => validate_start_powered_craft_with_residue_destination(
                 registries,
@@ -51,7 +54,44 @@ impl MachineOrder<'_> {
             ),
             None => validate_start_powered_craft(registries, state, request, self.destination),
         }
-        .map_err(errors::work_start_error)
+        .map_err(order_error)
+    }
+}
+
+fn order_error(error: StartPoweredCraftError) -> String {
+    match error {
+        StartPoweredCraftError::Resolution(PoweredCraftError::Energy(
+            EnergySupplyError::InsufficientEnergy {
+                available,
+                requested,
+                ..
+            },
+        )) => format!(
+            "power store has {}; batch needs {}",
+            power::joule_label(available),
+            power::joule_label(requested)
+        ),
+        StartPoweredCraftError::Resolution(PoweredCraftError::EnergyCapacityExceeded {
+            capacity,
+            requested,
+            ..
+        }) => format!(
+            "batch needs {}; store capacity is {}; choose fewer batches",
+            power::joule_label(requested),
+            power::joule_label(capacity)
+        ),
+        StartPoweredCraftError::Process(StartProcessError::CapacityExceeded {
+            capacity,
+            committed_after_consumption,
+            requested_inbound,
+            ..
+        }) => format!(
+            "output destination has {} g committed / {} g capacity; batch needs {} g inbound",
+            view::grams(committed_after_consumption),
+            view::grams(capacity),
+            view::grams(requested_inbound)
+        ),
+        other => errors::work_start_error(other),
     }
 }
 
@@ -121,16 +161,18 @@ fn describe_choice(
     order: &MachineOrder<'_>,
     command: &str,
     out: &mut String,
-) {
-    match project_powered_craft_work(
+) -> Option<PoweredCraftWorkProjection> {
+    let work = project_powered_craft_work(
         registries,
         state,
         order.process,
         order.mass,
         order.station,
         order.store,
-    ) {
-        Ok(work) => {
+    )
+    .ok();
+    match work {
+        Some(work) => {
             let _ = write!(
                 out,
                 "     {command} | {} | {} | ",
@@ -138,17 +180,126 @@ fn describe_choice(
                 activity::gathering_duration(work.duration().value())
             );
         }
-        Err(_) => {
+        None => {
             let _ = write!(out, "     {command} | ");
         }
     }
+    let admission = order.validate(registries, state);
+    let ready = admission.is_ok();
     let _ = writeln!(
         out,
         "{}",
-        order
-            .validate(registries, state)
-            .map_or_else(|e| e, |_| "ready".to_owned())
+        admission.map_or_else(|e| e, |_| "ready".to_owned())
     );
+    if ready { work } else { None }
+}
+
+/// A one-batch projection bounds larger candidates by exact selected stock and charge.
+/// Test the larger candidate and progressively smaller alternatives through full admission;
+/// this offers a useful ready batch, not a claim that it is the mathematical maximum.
+fn larger_ready_order<'a>(
+    registries: &Registries,
+    state: &AppState,
+    order: MachineOrder<'a>,
+    one: PoweredCraftWorkProjection,
+) -> Option<(u64, MachineOrder<'a>)> {
+    let per_batch = order.mass.milligrams();
+    let charge = state.energy().get_store(order.store)?.stored().nanojoules();
+    let per_batch_energy = one.required_energy().nanojoules();
+    let charge_batches = u64::try_from(charge.checked_div(per_batch_energy)?).unwrap_or(u64::MAX);
+    let mut count = (order.stack.mass().milligrams() / per_batch).min(charge_batches);
+    while count > 1 {
+        let candidate = MachineOrder {
+            mass: Mass::from_milligrams(per_batch * count),
+            ..order
+        };
+        if candidate.validate(registries, state).is_ok() {
+            return Some((count, candidate));
+        }
+        count /= 2;
+    }
+    None
+}
+
+fn describe_route(
+    registries: &Registries,
+    state: &AppState,
+    order: MachineOrder<'_>,
+    command: &str,
+    suffix: &str,
+    out: &mut String,
+) {
+    let Some(one) = describe_choice(
+        registries,
+        state,
+        &order,
+        &format!("{command}{suffix}"),
+        out,
+    ) else {
+        return;
+    };
+    if let Some((count, larger)) = larger_ready_order(registries, state, order, one) {
+        describe_choice(
+            registries,
+            state,
+            &larger,
+            &format!("{command} {count}{suffix}"),
+            out,
+        );
+    }
+}
+
+fn describe_stack_routes(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    recipe: &ManualCraftDefinition,
+    order: MachineOrder<'_>,
+    command: &str,
+    out: &mut String,
+) {
+    describe_route(registries, state, order, command, "", out);
+    let is_residue = |output: &deep_hearth::crafting::ManualCraftOutput| {
+        registries
+            .materials()
+            .is_residual_commodity(output.commodity())
+    };
+    let split = recipe.outputs().iter().any(is_residue)
+        && recipe.outputs().iter().any(|output| !is_residue(output));
+    for (i, container) in inventory.local_containers().iter().enumerate() {
+        let destination = container.stockpile();
+        if !state
+            .inventory()
+            .get_stockpile(destination)
+            .is_some_and(|pile| pile.storage_profile().can_store_phase(MaterialPhase::Solid))
+        {
+            continue;
+        }
+        describe_route(
+            registries,
+            state,
+            MachineOrder {
+                destination,
+                ..order
+            },
+            command,
+            &format!(" to {}", i + 1),
+            out,
+        );
+        if split {
+            describe_route(
+                registries,
+                state,
+                MachineOrder {
+                    waste: Some(destination),
+                    ..order
+                },
+                command,
+                &format!(" waste {}", i + 1),
+                out,
+            );
+        }
+    }
 }
 
 fn compatible_pairs(
@@ -191,8 +342,9 @@ pub(super) fn catalog(
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let stations = equipment::local_stationary(state);
     let stores = power::stores(registries, state);
+    let query = query.map(str::to_ascii_lowercase);
     let mut out = String::from(
-        "Powered workshop (machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER]):\nStations use gear indices; stores use power indices; stack and container indices use inventory. Default output: pack.\n",
+        "Powered workshop (machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER]):\nStations use gear indices; stores use power indices; stack and container indices use inventory. Default output: pack. Ready larger batches are suggestions, not necessarily the maximum; each route is checked independently.\n",
     );
     for variant in registries.crafting().powered_definitions() {
         let process = variant.process();
@@ -202,13 +354,22 @@ pub(super) fn catalog(
             .get_process(process)
             .expect("authored process")
             .name();
-        if query.is_some_and(|q| !name.to_lowercase().contains(&q.to_lowercase())) {
-            continue;
-        }
         let input = registries
             .materials()
             .commodity_name(recipe.input())
             .unwrap_or("material");
+        if query.as_ref().is_some_and(|q| {
+            !name.to_ascii_lowercase().contains(q)
+                && !input.to_ascii_lowercase().contains(q)
+                && !recipe.outputs().iter().any(|output| {
+                    registries
+                        .materials()
+                        .commodity_name(output.commodity())
+                        .is_some_and(|label| label.to_ascii_lowercase().contains(q))
+                })
+        }) {
+            continue;
+        }
         let _ = writeln!(
             out,
             "  {}. {name} | {} g {input} per batch",
@@ -246,7 +407,9 @@ pub(super) fn catalog(
                     waste: None,
                 };
                 let command = format!("machine {} {index} {k} {l}", process.value());
-                describe_choice(registries, state, &order, &command, &mut out);
+                describe_stack_routes(
+                    registries, state, &inventory, recipe, order, &command, &mut out,
+                );
             }
             if !feed {
                 let _ = writeln!(

@@ -895,6 +895,47 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
     let charged = session.state.energy().get_store(store).unwrap().stored();
     assert_eq!(charged, Energy::from_nanojoules(400_125_000_000));
     let before_fill = snapshot(&session);
+    let mut targeted = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before_fill)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for invalid in [
+        "generate 1 1 target 0 at 1",
+        "generate 1 1 target 450.0000000001 at 1",
+        "generate 1 1 target 500.000000001 at 1",
+        "generate 1 1 target at 1",
+        "generate 1 1 target 450 with 1",
+    ] {
+        assert!(targeted.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&targeted), before_fill);
+    }
+    assert!(run(&mut targeted, "generate 1 1 target 400 at 1").contains("already meets"));
+    assert_eq!(snapshot(&targeted), before_fill);
+    let start = run(&mut targeted, "generate 1 1 target 450 at 1");
+    assert!(start.contains("Started generation of 53.475 J"), "{start}");
+    assert!(
+        start.contains("Projected completion charge: 450 J / 500 J"),
+        "{start}"
+    );
+    let mut target_replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&targeted))
+            .unwrap()
+            .into_state(&targeted.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(finish_work(&mut targeted), finish_work(&mut target_replay));
+    assert_eq!(snapshot(&targeted), snapshot(&target_replay));
+    assert_eq!(
+        targeted.state.energy().get_store(store).unwrap().stored(),
+        Energy::from_nanojoules(450_000_000_000)
+    );
+
     let mut fill = Session {
         registries: build_registries(),
         state: serde_json::from_slice::<LoadedSaveEnvelope>(&before_fill)

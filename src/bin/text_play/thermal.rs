@@ -2,10 +2,10 @@
 
 use std::fmt::Write as _;
 
-use deep_hearth::core::quantity::Mass;
+use deep_hearth::core::quantity::{Energy, Mass};
 use deep_hearth::energy::{
     EnergyCarrier, EnergyStoreDefinition, EnergyStoreDefinitionId, EnergyStoreId,
-    validate_assemble_energy_store, validate_combust_stack_fuel,
+    EnergySupplyError, validate_assemble_energy_store, validate_combust_stack_fuel,
 };
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
@@ -18,7 +18,24 @@ use deep_hearth::thermal::{
 };
 use deep_hearth::{AppState, Registries};
 
-use super::{activity, command::parse_index, equipment, fire, quantity, storage, view};
+use super::{activity, command::parse_index, equipment, fire, power, quantity, storage, view};
+
+fn energy_label(carrier: EnergyCarrier, energy: Energy) -> String {
+    if carrier == EnergyCarrier::Electrical {
+        power::joule_label(energy)
+    } else {
+        fire::energy_label(energy)
+    }
+}
+
+fn store_carrier(registries: &Registries, state: &AppState, id: EnergyStoreId) -> EnergyCarrier {
+    let record = state.energy().get_store(id).expect("local energy store");
+    registries
+        .energy()
+        .get_store(record.definition())
+        .expect("authored store")
+        .carrier()
+}
 
 fn thermal_store(definition: &EnergyStoreDefinition) -> bool {
     definition.carrier() == EnergyCarrier::Thermal
@@ -80,6 +97,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
         }
     }
     let local_stores = stores(registries, state);
+    let power_stores = power::stores(registries, state);
     out.push_str("Local heat stores (feed-heat STORE STACK):\n");
     for (i, id) in local_stores.iter().enumerate() {
         let store = state.energy().get_store(*id).expect("local energy store");
@@ -92,12 +110,16 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
             "  {}. {} | {} stored / {} capacity | {}",
             i + 1,
             definition.name(),
-            fire::energy_label(store.stored()),
-            fire::energy_label(definition.capacity()),
+            energy_label(definition.carrier(), store.stored()),
+            energy_label(definition.carrier(), definition.capacity()),
             if definition.combustion_profile().is_some() {
                 fire::burn_runway_label(registries, store.definition(), store.stored())
             } else if definition.carrier() == EnergyCarrier::Electrical {
-                "electrical supply".to_owned()
+                let index = power_stores
+                    .iter()
+                    .position(|power| power == id)
+                    .expect("local electrical store also appears in power");
+                format!("electrical supply (power {})", index + 1)
             } else if definition.max_output_power().is_zero() {
                 "heat sink".to_owned()
             } else {
@@ -169,8 +191,26 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     Ok(out)
 }
 
-fn batch_blocker(error: PlayerThermalBatchError) -> String {
+fn batch_blocker(error: PlayerThermalBatchError, carrier: EnergyCarrier) -> String {
     match error {
+        PlayerThermalBatchError::Firing(SensibleHeatingResolutionError::Energy(
+            EnergySupplyError::InsufficientEnergy {
+                available,
+                requested,
+                ..
+            },
+        ))
+        | PlayerThermalBatchError::Melting(MeltingResolutionError::Energy(
+            EnergySupplyError::InsufficientEnergy {
+                available,
+                requested,
+                ..
+            },
+        )) => format!(
+            "Energy store has {} available; batch requires {}.",
+            energy_label(carrier, available),
+            energy_label(carrier, requested)
+        ),
         PlayerThermalBatchError::Firing(
             SensibleHeatingResolutionError::BatchMassExceedsEquipmentCapacity { selected, maximum },
         )
@@ -191,13 +231,13 @@ fn batch_blocker(error: PlayerThermalBatchError) -> String {
     }
 }
 
-fn preview_label(preview: PlayerThermalBatchPreview) -> String {
+fn preview_label(preview: PlayerThermalBatchPreview, carrier: EnergyCarrier) -> String {
     let mut label = format!(
         " | work {}",
         activity::gathering_duration(preview.duration.value())
     );
     if let Some(energy) = preview.consumed_energy {
-        let _ = write!(label, " | draws {}", fire::energy_label(energy));
+        let _ = write!(label, " | draws {}", energy_label(carrier, energy));
     }
     if let Some(energy) = preview.released_energy {
         let _ = write!(label, " | releases {}", fire::energy_label(energy));
@@ -250,9 +290,10 @@ fn describe_batch_choices(
         } else {
             format!(" {}", view::grams(choice.mass))
         };
+        let carrier = store_carrier(registries, state, choice.energy);
         let status = match choice.admission {
-            Ok(preview) => format!("ready{cooling}{}", preview_label(preview)),
-            Err(error) => batch_blocker(error),
+            Ok(preview) => format!("ready{cooling}{}", preview_label(preview, carrier)),
+            Err(error) => batch_blocker(error, carrier),
         };
         let _ = writeln!(
             out,
@@ -382,7 +423,7 @@ pub(super) fn start(
         store,
         destination,
     )
-    .map_err(batch_blocker)?
+    .map_err(|error| batch_blocker(error, store_carrier(registries, state, store)))?
     .commit(state)
     .map_err(|e| e.to_string())?;
     let record = state

@@ -111,6 +111,70 @@ fn build_workshop() -> Session {
 }
 
 #[test]
+fn workshop_catalog_offers_validated_larger_batches_and_explicit_local_routes() {
+    let mut session = build_workshop();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let boards = CommodityKey::new(MATERIAL_WOOD, FORM_BOARD);
+    let index = carried_index(&session, boards);
+    run(&mut session, &format!("stash 1 {index} 1000"));
+    let before = snapshot(&session);
+    let empty = run(&mut session, "workshop find timber board");
+    assert!(
+        empty.contains("74. power-turn handles from dressed boards"),
+        "{empty}"
+    );
+    assert!(empty.contains("machine 74 1:1 2 1 | 100 J"), "{empty}");
+    assert!(
+        empty.contains("power store has 0 J; batch needs 100 J"),
+        "{empty}"
+    );
+    assert!(!empty.contains("machine 74 1:1 2 1 2 "), "{empty}");
+    assert_eq!(snapshot(&session), before);
+
+    run(&mut session, "generate 1 1 fill at 1");
+    finish(&mut session);
+    let before = snapshot(&session);
+    let catalog = run(&mut session, "workshop find timber board");
+    for command in [
+        "machine 74 1:1 2 1",
+        "machine 74 1:1 2 1 2",
+        "machine 74 1:1 2 1 2 to 1",
+        "machine 74 1:1 2 1 2 waste 1",
+    ] {
+        assert!(
+            catalog
+                .lines()
+                .any(|line| line.contains(&format!("{command} |")) && line.ends_with("| ready")),
+            "{command}: {catalog}"
+        );
+    }
+    assert_eq!(snapshot(&session), before);
+    let command = "machine 74 1:1 2 1 2 waste 1";
+    let ready_row = catalog
+        .lines()
+        .find(|line| line.contains(&format!("{command} |")))
+        .unwrap();
+    run(&mut session, command);
+    let job = session.state.production().jobs().next().unwrap();
+    let expected = format!(
+        "{command} | {} | {} | ready",
+        super::super::power::joule_label(job.consumed_energy().unwrap().energy()),
+        super::super::activity::gathering_duration(job.active_duration().value())
+    );
+    assert!(ready_row.contains(&expected), "{ready_row}");
+    let mut restored = replay(&session);
+    let done = finish(&mut session);
+    assert!(done.contains("800 g wood handle"), "{done}");
+    assert!(done.contains("200 g wood chips"), "{done}");
+    assert_eq!(done, finish(&mut restored));
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+}
+
+#[test]
 fn gathered_workshop_powers_exact_local_fabrication_and_recovers_infrastructure() {
     let mut session = build_workshop();
     let conserved = calculate_matter_accounting(&session.state).unwrap().total();
