@@ -4,6 +4,25 @@ use super::*;
 use deep_hearth::world::HabitatKind;
 
 #[test]
+fn resident_interruption_does_not_recommend_steady_trek() {
+    let mut session = Session::new(24318).unwrap();
+    let (report, _) = session.command("trek e 3 steady").unwrap();
+    assert!(
+        report.contains("Trek stopped: A resident is now visible near your immediate position."),
+        "{report}"
+    );
+    assert!(report.contains("Trekked 1 of 3 cells"), "{report}");
+    assert!(
+        report.contains("'steady' cannot suppress resident interruptions"),
+        "{report}"
+    );
+    assert!(
+        !report.contains("use 'trek DIRECTION CELLS steady'"),
+        "{report}"
+    );
+}
+
+#[test]
 fn prospecting_trek_finds_natural_copper_without_stopping_for_other_resources() {
     let mut prospect = Session::new_natural(2_937_288_351_431_155_260).unwrap();
     let mut manual = Session::new_natural(2_937_288_351_431_155_260).unwrap();
@@ -120,6 +139,10 @@ fn water_search_trek_stops_at_first_new_visible_water_without_retargeting() {
     let (report, _) = watched.command("trek e 32 rugged water").unwrap();
     assert!(
         report.contains("Trek stopped: A new water source is visible."),
+        "{report}"
+    );
+    assert!(
+        report.contains("use 'trek DIRECTION CELLS steady'"),
         "{report}"
     );
     assert!(

@@ -234,6 +234,18 @@ fn mined_copper_ore_can_be_broken_and_sorted_into_finite_native_metal() {
     let catalog = run(&mut session, "ore");
     assert!(catalog.contains("15. "));
     assert!(catalog.contains("13. "));
+    assert!(
+        catalog.contains("hafted stone cobbing hammer (assemble 33)"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("timber cobbing and picking bench (assemble 34)"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("by-hand work remains available if admitted"),
+        "{catalog}"
+    );
     let projected = project_player_inventory(&session.registries, &session.state).unwrap();
     let temperature = super::view::celsius(projected.carried().stacks()[first - 1].temperature());
     assert!(

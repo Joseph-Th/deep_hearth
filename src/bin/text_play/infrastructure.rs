@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use deep_hearth::energy::{EnergyCarrier, EnergyStoreDefinition};
-use deep_hearth::equipment::EquipmentDefinition;
+use deep_hearth::equipment::{EquipmentDefinition, EquipmentDefinitionId};
 use deep_hearth::production::ProcessId;
 use deep_hearth::{AppState, Registries};
 
@@ -27,6 +27,22 @@ pub(super) fn equipment_label(registries: &Registries, definition: &EquipmentDef
     } else {
         definition.name().to_owned()
     }
+}
+
+/// Nominal provider definitions with an authored player acquisition route.
+pub(super) fn equipment_acquisition_choices(
+    registries: &Registries,
+    providers: &[EquipmentDefinitionId],
+) -> String {
+    providers
+        .iter()
+        .filter_map(|id| registries.equipment().get_equipment(*id))
+        .filter(|definition| {
+            definition.assembly_profile().is_some() || definition.upgrade_profile().is_some()
+        })
+        .map(|definition| equipment_label(registries, definition))
+        .collect::<Vec<_>>()
+        .join(" / ")
 }
 
 pub(super) fn store_label(definition: &EnergyStoreDefinition) -> String {
@@ -61,15 +77,7 @@ pub(super) fn describe_missing(
         !state.logistics().is_equipment_carried(record.id())
             && providers.contains(&record.definition())
     }) {
-        let choices = providers
-            .iter()
-            .filter_map(|id| registries.equipment().get_equipment(*id))
-            .filter(|definition| {
-                definition.assembly_profile().is_some() || definition.upgrade_profile().is_some()
-            })
-            .map(|definition| equipment_label(registries, definition))
-            .collect::<Vec<_>>()
-            .join(" / ");
+        let choices = equipment_acquisition_choices(registries, providers);
         if choices.is_empty() {
             out.push_str(
                 "     Needs compatible local station: no authored player construction route.\n",

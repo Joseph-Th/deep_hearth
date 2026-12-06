@@ -2796,6 +2796,12 @@ fn progression_catalog_search_exposes_missing_inputs_without_mutation() {
     assert!(recipes.contains("1000 g timber log | materials for 0 batches"));
     assert!(recipes.contains("Projected work per batch: by hand: 2m 24s"));
     assert!(!recipes.contains("knap stone tool"));
+    let (boards, _) = session.command("recipes find shape timber boards").unwrap();
+    assert!(boards.contains("Optional construction choices: "));
+    assert!(boards.contains("hafted stone woodworking adze (assemble 23)"));
+    assert!(boards.contains("by-hand work remains available if admitted"));
+    assert!(boards.contains("Projected work per batch: by hand: "));
+    assert!(!boards.contains("blocked: no suitable"));
     let error = session.command("craft 8").unwrap_err();
     assert!(
         error.contains("need 1000 g timber log (0 g carried)"),

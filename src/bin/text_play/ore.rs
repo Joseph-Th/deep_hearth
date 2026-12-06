@@ -96,12 +96,42 @@ fn append_candidate_stacks(
         }
     }
     if profile.equipment_profile().is_some() {
-        let label = if tools.is_empty() {
-            "no suitable local or carried equipment".to_owned()
-        } else {
-            super::crafting::tool_choices_label(&tools)
-        };
+        append_optional_tool_choices(output, registries, process, &tools);
+    }
+}
+
+fn append_optional_tool_choices(
+    output: &mut String,
+    registries: &Registries,
+    process: ProcessId,
+    tools: &[(super::crafting::CraftTool, EquipmentId, String)],
+) {
+    if tools.is_empty() {
+        output.push_str("     Optional tools: no suitable local or carried equipment\n");
+        append_optional_tool_acquisition(output, registries, process);
+    } else {
+        let label = super::crafting::tool_choices_label(tools);
         let _ = writeln!(output, "     Optional tools: {label}");
+    }
+}
+
+fn append_optional_tool_acquisition(
+    output: &mut String,
+    registries: &Registries,
+    process: ProcessId,
+) {
+    let Some(topology) = registries.process_topology(process) else {
+        return;
+    };
+    let choices = super::infrastructure::equipment_acquisition_choices(
+        registries,
+        topology.nominal_providers(),
+    );
+    if !choices.is_empty() {
+        let _ = writeln!(
+            output,
+            "     Optional construction choices: {choices}. Inspect 'gear' for requirements or service; by-hand work remains available if admitted."
+        );
     }
 }
 

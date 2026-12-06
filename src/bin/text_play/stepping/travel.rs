@@ -264,6 +264,11 @@ struct TravelObservations {
     discoveries: DiscoveryWatch,
 }
 
+enum TravelAttention {
+    Resident(&'static str),
+    Discovery(&'static str),
+}
+
 impl TravelObservations {
     fn capture(session: &Session, position: VoxelCoord, attention: TrekAttention) -> Self {
         Self {
@@ -272,15 +277,17 @@ impl TravelObservations {
         }
     }
 
-    fn attention(&mut self, session: &Session, target: VoxelCoord) -> Option<&'static str> {
+    fn attention(&mut self, session: &Session, target: VoxelCoord) -> Option<TravelAttention> {
         if let Some(description) = self.residents.observe(view::ResidentWatch::capture(
             &session.registries,
             &session.state,
             target,
         )) {
-            return Some(description);
+            return Some(TravelAttention::Resident(description));
         }
-        self.discoveries.observe(session)
+        self.discoveries
+            .observe(session)
+            .map(TravelAttention::Discovery)
     }
 }
 
@@ -296,12 +303,24 @@ fn centering_input(dx: i64, dz: i64, cap: i64) -> Result<HorizontalControlInput,
     HorizontalControlInput::new(component(dx), component(dz)).map_err(|error| error.to_string())
 }
 
-fn report_travel_attention(output: &mut String, arrived: bool, description: &str) {
+fn report_travel_attention(output: &mut String, arrived: bool, attention: TravelAttention) {
+    let description = match attention {
+        TravelAttention::Resident(description) | TravelAttention::Discovery(description) => {
+            description
+        }
+    };
     if arrived {
         let _ = writeln!(output, "Trek complete; arrival observation: {description}");
     } else {
         let _ = writeln!(output, "Trek stopped: {description}");
-        output.push_str("To continue toward a known destination, use 'trek DIRECTION CELLS steady' (still stops for physical hazards and residents).\n");
+        match attention {
+            TravelAttention::Resident(_) => output.push_str(
+                "Check nearby residents before choosing your next move. 'steady' cannot suppress resident interruptions.\n",
+            ),
+            TravelAttention::Discovery(_) => output.push_str(
+                "To continue toward a known destination, use 'trek DIRECTION CELLS steady' (still stops for physical hazards and residents).\n",
+            ),
+        }
     }
 }
 
@@ -459,8 +478,8 @@ impl Session {
                     break;
                 }
             }
-            if let Some(description) = observations.attention(self, target) {
-                report_travel_attention(&mut output, steps == cells, description);
+            if let Some(attention) = observations.attention(self, target) {
+                report_travel_attention(&mut output, steps == cells, attention);
                 break;
             }
         }

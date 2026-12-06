@@ -123,37 +123,39 @@ fn describe_recipe_tools(
         "    {}: {label}",
         capability_name(registries, capability)
     );
-    if choices.is_empty() && required {
-        describe_required_tool_acquisition(registries, process, out);
+    if choices.is_empty() {
+        describe_tool_acquisition(registries, process, required, out);
     }
     choices
 }
 
-fn describe_required_tool_acquisition(
+fn describe_tool_acquisition(
     registries: &Registries,
     process: ProcessId,
+    required: bool,
     out: &mut String,
 ) {
     let Some(topology) = registries.process_topology(process) else {
         return;
     };
-    let choices = topology
-        .nominal_providers()
-        .iter()
-        .filter_map(|id| registries.equipment().get_equipment(*id))
-        .filter(|definition| {
-            definition.assembly_profile().is_some() || definition.upgrade_profile().is_some()
-        })
-        .map(|definition| super::infrastructure::equipment_label(registries, definition))
-        .collect::<Vec<_>>();
-    if !choices.is_empty() {
+    let choices = super::infrastructure::equipment_acquisition_choices(
+        registries,
+        topology.nominal_providers(),
+    );
+    if choices.is_empty() {
+        if required {
+            out.push_str("    No authored player construction route for the required tool.\n");
+        }
+    } else if required {
         let _ = writeln!(
             out,
-            "    Compatible construction choices: {}. Inspect 'gear' for requirements or service of owned tools.",
-            choices.join(" / ")
+            "    Compatible construction choices: {choices}. Inspect 'gear' for requirements or service of owned tools."
         );
     } else {
-        out.push_str("    No authored player construction route for the required tool.\n");
+        let _ = writeln!(
+            out,
+            "    Optional construction choices: {choices}. Inspect 'gear' for requirements or service; by-hand work remains available if admitted."
+        );
     }
 }
 
