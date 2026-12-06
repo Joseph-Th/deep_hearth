@@ -1,6 +1,6 @@
 //! Typed player-visible consequences of physical and resident events.
 
-use super::{AppState, Registries, fire, view};
+use super::{AppState, Registries, view};
 
 /// Local control receipts expose physical outcomes, never inventory or surface identities.
 pub(in super::super) fn pickup(
@@ -91,7 +91,7 @@ pub(in super::super) fn maintenance(
 pub(in super::super) fn power(event: deep_hearth::labor::ManualPowerOutcome) -> String {
     format!(
         "{} of mechanical or electrical work transferred into finite storage.",
-        fire::energy_label(event.energy())
+        crate::text_play::power::joule_label(event.energy())
     )
 }
 

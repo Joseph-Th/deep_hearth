@@ -884,10 +884,81 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
             .unwrap(),
         seed: None,
     };
-    assert_eq!(finish_work(&mut session), finish_work(&mut restored));
+    let receipt = finish_work(&mut session);
+    assert!(
+        receipt.contains("Manual power produced: 400.125 J"),
+        "{receipt}"
+    );
+    assert_eq!(receipt, finish_work(&mut restored));
     assert_eq!(snapshot(&session), snapshot(&restored));
     let charged = session.state.energy().get_store(store).unwrap().stored();
     assert_eq!(charged, Energy::from_nanojoules(400_125_000_000));
+    let before_fill = snapshot(&session);
+    let mut fill = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before_fill)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let envelope = deep_hearth::labor::assess_manual_power_energy_envelope(
+        &fill.registries,
+        &fill.state,
+        deep_hearth::labor::ManualPowerEnergyEnvelopeRequest::new(
+            deep_hearth::labor::ManualPowerMethodId::new(1),
+            crank,
+            store,
+            Energy::from_nanojoules(500_000_000_000),
+        ),
+    )
+    .unwrap();
+    let expected = envelope.maximum_destination_energy();
+    assert!(expected > charged && expected < Energy::from_nanojoules(500_000_000_000));
+    let started_fill = run(&mut fill, "generate 1 1 fill at 1");
+    assert!(
+        started_fill.contains(&format!(
+            "Projected completion charge: {} / 500 J",
+            super::power::joule_label(expected)
+        )),
+        "{started_fill}"
+    );
+    assert!(
+        started_fill.contains("Started generation of"),
+        "{started_fill}"
+    );
+    let mut fill_replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&fill))
+            .unwrap()
+            .into_state(&fill.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(finish_work(&mut fill), finish_work(&mut fill_replay));
+    assert_eq!(snapshot(&fill), snapshot(&fill_replay));
+    assert_eq!(
+        fill.state.energy().get_store(store).unwrap().stored(),
+        expected
+    );
+    let mut full = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut full, "generate 1 1 fill at 1");
+    finish_work(&mut full);
+    assert_eq!(
+        full.state.energy().get_store(store).unwrap().stored(),
+        Energy::from_nanojoules(500_000_000_000)
+    );
+    let full_snapshot = snapshot(&full);
+    assert!(run(&mut full, "generate 1 1 fill at 1").contains("already full"));
+    assert_eq!(snapshot(&full), full_snapshot);
+    assert_eq!(snapshot(&session), before_fill);
     let blocked = session.command("upgrade-power 1 6").unwrap_err();
     assert!(blocked.contains("400.125 J"), "{blocked}");
     assert!(

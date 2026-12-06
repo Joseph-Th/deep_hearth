@@ -10,7 +10,12 @@ use deep_hearth::energy::{
     validate_upgrade_energy_store,
 };
 use deep_hearth::equipment::{EquipmentId, resolve_available_equipment_provider};
-use deep_hearth::labor::{ManualPowerMethodId, ManualPowerRequest, validate_start_manual_power};
+use deep_hearth::labor::{
+    ManualPowerDestinationTargetAssessment, ManualPowerDestinationTargetBlocker,
+    ManualPowerDestinationTargetRequest, ManualPowerEnergyEnvelopeRequest, ManualPowerMethodId,
+    ManualPowerRequest, assess_manual_power_destination_target,
+    assess_manual_power_energy_envelope, validate_start_manual_power,
+};
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::{AppState, Registries};
 
@@ -234,7 +239,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
                 .map(|(i, id)| (format!("at {}", i + 1), id)),
         )
         .collect::<Vec<_>>();
-    out.push_str("Manual generation (generate METHOD STORE JOULES with TOOL | at STATION):\n");
+    out.push_str("Manual generation (generate METHOD STORE JOULES|fill with TOOL | at STATION):\n");
     for method in registries.labor().manual_power_definitions() {
         let name = registries
             .capabilities()
@@ -283,7 +288,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
             }
         }
     }
-    out.push_str("Generation accepts decimal joules to 0.000000001 J. Generation spends real player labor and reserves store capacity; exact admission checks wear, headroom, survival and work boundary. Stored mechanical energy may dissipate.\n");
+    out.push_str("Generation accepts decimal joules to 0.000000001 J, or fill to target a full store after the scheduled work (accounting for dissipation during generation). If the release capacity prevents an exact fill, the command reports the best attainable post-work charge; insufficient labor or equipment still blocks the request. Generation spends real player labor and reserves store capacity; exact admission checks wear, headroom, survival and work boundary. Stored mechanical energy may dissipate.\n");
     out.push_str("Line shafts: build mechanical buffers at opposite ends of a level straight run. Use plan-at STACK X Y Z and build-at STACK X Y Z with a wood handle for each grounded roller cell. A completed shaft equalizes charge automatically at up to 50 W with 20% loss per roller. Inspect each endpoint with power.\n");
     Ok(out)
 }
@@ -337,13 +342,60 @@ pub(super) fn upgrade(
     Ok("Upgraded local power store.\n".to_owned())
 }
 
+/// The existing physical charge-target projection accounts for the work duration
+/// and passive loss. The exact returned charge is still admitted normally.
+fn fill_energy(
+    registries: &Registries,
+    state: &AppState,
+    method: ManualPowerMethodId,
+    equipment: EquipmentId,
+    store: EnergyStoreId,
+) -> Result<Option<(Energy, Energy)>, String> {
+    let record = state.energy().get_store(store).expect("local store");
+    let capacity = registries
+        .energy()
+        .get_store(record.definition())
+        .expect("authored store")
+        .capacity();
+    let assessment = assess_manual_power_destination_target(
+        registries,
+        state,
+        ManualPowerDestinationTargetRequest::new(method, equipment, store, capacity),
+    )
+    .map_err(super::errors::work_start_error)?;
+    match assessment {
+        ManualPowerDestinationTargetAssessment::AlreadySatisfied { .. } => Ok(None),
+        ManualPowerDestinationTargetAssessment::Feasible(projection) => Ok(Some((
+            projection.generated_energy(),
+            projection.destination_energy_after(),
+        ))),
+        ManualPowerDestinationTargetAssessment::Blocked(ManualPowerDestinationTargetBlocker::DestinationCapacity) => {
+            let envelope = assess_manual_power_energy_envelope(
+                registries, state,
+                ManualPowerEnergyEnvelopeRequest::new(method, equipment, store, capacity),
+            ).map_err(super::errors::work_start_error)?;
+            let energy = envelope.energy_for_maximum_destination();
+            if energy.is_zero() {
+                return Err("No single work order can increase this store's current charge with the selected generator.".to_owned());
+            }
+            Ok(Some((energy, envelope.maximum_destination_energy())))
+        }
+        ManualPowerDestinationTargetAssessment::Blocked(ManualPowerDestinationTargetBlocker::GenerationCapacity) => Err(
+            "Cannot fill this store in one work order with the selected generator and its current condition; choose a smaller charge or service the equipment.".to_owned()
+        ),
+        ManualPowerDestinationTargetAssessment::Blocked(ManualPowerDestinationTargetBlocker::SurvivalReserve) => Err(
+            "Insufficient survival reserves to fill this store in one work order; eat, drink, or request a smaller charge.".to_owned()
+        ),
+    }
+}
+
 pub(super) fn start(
     registries: &Registries,
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
     let [method, store, amount, kind, tool] = args else {
-        return Err("usage: generate METHOD STORE JOULES with TOOL | at STATION".to_owned());
+        return Err("usage: generate METHOD STORE JOULES|fill with TOOL | at STATION".to_owned());
     };
     let method = ManualPowerMethodId::new(positive_id(method)?);
     let local = stores(registries, state);
@@ -361,7 +413,34 @@ pub(super) fn start(
             return Err("select a carried tool with 'with N' or local gear with 'at N'".to_owned());
         }
     };
-    let energy = joules(amount)?;
+    let (energy, projection) = if *amount == "fill" {
+        let Some((energy, projected)) = fill_energy(registries, state, method, id, store)? else {
+            return Ok(
+                "The selected power store is already full; no generation started.\n".to_owned(),
+            );
+        };
+        let capacity = registries
+            .energy()
+            .get_store(
+                state
+                    .energy()
+                    .get_store(store)
+                    .expect("local store")
+                    .definition(),
+            )
+            .expect("authored store")
+            .capacity();
+        (
+            energy,
+            format!(
+                " Projected completion charge: {} / {}.",
+                joule_label(projected),
+                joule_label(capacity)
+            ),
+        )
+    } else {
+        (joules(amount)?, String::new())
+    };
     let work = validate_start_manual_power(
         registries,
         state,
@@ -371,7 +450,7 @@ pub(super) fn start(
     .commit(state)
     .map_err(|e| e.to_string())?;
     Ok(format!(
-        "Started generation of {}. Scheduled work: {}. Use 'wait finish'.\n",
+        "Started generation of {}. Scheduled work: {}.{projection} Use 'wait finish'.\n",
         joule_label(energy),
         activity::gathering_duration(work.completes_at().value() - state.tick().value())
     ))
