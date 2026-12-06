@@ -384,6 +384,7 @@ impl Session {
         let gathering = (verb == "gather" && remainder != 0)
             .then(|| GatheringOrder::resolve(&self.registries, &self.state, operands));
         let mut report = String::new();
+        let mut alignment_summary_start = 0;
         if remainder != 0 {
             let work_location = self.player_position()?;
             let alignment = self.advance_many_with_report(
@@ -392,6 +393,7 @@ impl Session {
                 false,
                 super::stepping::TimedWaitMode::Ordinary,
             )?;
+            alignment_summary_start = alignment.summary_start;
             report = alignment.output;
             if alignment.stop != super::stepping::TimedStop::HorizonReached {
                 report.push_str(
@@ -424,6 +426,9 @@ impl Session {
         match started {
             Ok((started, _)) => {
                 if aligned != 0 {
+                    // Preserve real alignment events, but do not print a stale
+                    // pre-work look or two competing elapsed-time summaries.
+                    report.truncate(alignment_summary_start);
                     report.push_str(&format!(
                         "Begin: advanced {aligned} control ticks to the next work boundary.\n"
                     ));

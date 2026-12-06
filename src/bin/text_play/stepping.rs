@@ -133,6 +133,8 @@ pub(super) enum TimedStop {
 pub(super) struct TimedAdvanceReport {
     pub(super) output: String,
     pub(super) stop: TimedStop,
+    /// Byte offset where the elapsed-time summary and terminal observation begin.
+    pub(super) summary_start: usize,
 }
 
 impl Session {
@@ -397,13 +399,18 @@ impl Session {
                 break;
             }
         }
+        let summary_start = output.len();
         let _ = writeln!(
             output,
             "Advanced {actual} control ticks ({} ms).",
             actual * 50
         );
         output.push_str(&view::look(&self.registries, &self.state, None));
-        Ok(TimedAdvanceReport { output, stop })
+        Ok(TimedAdvanceReport {
+            output,
+            stop,
+            summary_start,
+        })
     }
 
     fn wait_attention(

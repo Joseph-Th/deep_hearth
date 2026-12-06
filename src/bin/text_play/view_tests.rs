@@ -521,6 +521,12 @@ fn built_fire_is_reported_from_its_real_warmth_radius_without_remote_fuel_access
         "{adjacent}"
     );
     assert!(!adjacent.contains("Local warmth:"), "{adjacent}");
+    let sight = super::look(&session.registries, &session.state, None);
+    assert!(
+        sight.contains("Visible stone-ring campfire")
+            && sight.contains("at (11,2,8) | lit (stand there to inspect or fuel)"),
+        "{sight}"
+    );
     let remote_fire = super::super::fire::catalog(&session.registries, &session.state).unwrap();
     assert!(
         remote_fire.contains("(none at your current location)"),

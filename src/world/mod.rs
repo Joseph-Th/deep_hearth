@@ -1,5 +1,6 @@
 //! Persistent block-world definitions, compact chunk storage, generation, and trusted-load validation.
 
+mod campfire_sight;
 mod decomposition;
 mod definitions;
 mod excavation;
@@ -26,6 +27,7 @@ mod woodland_water;
 
 pub(crate) use sky::{has_open_sky, living_canopy_shade_at};
 
+pub use campfire_sight::{VisibleCampfire, available_visible_campfires};
 pub(crate) use decomposition::{
     DECOMPOSITION_TICKS, OrganicDecayReceipt, apply_natural_decomposition_cycle,
     is_decay_substrate, validate_decay_path_history,

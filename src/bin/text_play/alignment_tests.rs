@@ -43,6 +43,8 @@ fn begin_scheduled_work_aligns_the_real_clock_and_preserves_normal_admission() {
         "{ordinary}"
     );
     assert!(convenient.contains("Begin: advanced"), "{convenient}");
+    assert_eq!(convenient.matches("At (").count(), 1, "{convenient}");
+    assert!(!convenient.contains("Advanced "), "{convenient}");
     assert!(
         convenient.contains("Started knap flint cutting head"),
         "{convenient}"
@@ -294,6 +296,8 @@ fn begin_does_not_start_work_after_pickup_on_the_alignment_boundary() {
     let (report, _) = session.command("begin gather 1 100").unwrap();
     assert!(report.contains("Picked up:"), "{report}");
     assert!(report.contains("Begin interrupted"), "{report}");
+    assert!(report.contains("Advanced "), "{report}");
+    assert!(report.contains("At ("), "{report}");
     assert!(session.state.player_work().active().is_none());
     assert_eq!(snapshot(&session), snapshot(&reference));
 }

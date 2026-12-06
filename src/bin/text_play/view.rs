@@ -36,7 +36,7 @@ use deep_hearth::survival::{
     available_local_drink_sources,
 };
 use deep_hearth::world::{
-    assess_player_forage_scents, available_visible_generated_trees,
+    assess_player_forage_scents, available_visible_campfires, available_visible_generated_trees,
     available_visible_generated_water, available_visible_water_landmarks,
 };
 use deep_hearth::{AppState, Registries};
@@ -397,10 +397,35 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
     }
 }
 
+fn campfire_sight_report(registries: &Registries, state: &AppState, output: &mut String) {
+    let from = state.logistics().player().map(|player| player.position());
+    for fire in nearest_first(
+        available_visible_campfires(registries, state),
+        from,
+        |fire| fire.position,
+    ) {
+        let Some(definition) = registries.energy().get_store(fire.definition) else {
+            continue;
+        };
+        let _ = writeln!(
+            output,
+            "Visible {} {} at {} | {} (stand there to inspect or fuel)",
+            definition.name(),
+            from.map_or_else(
+                || "unlocated".to_owned(),
+                |from| bearing(from, fire.position)
+            ),
+            pos(fire.position),
+            if fire.burning { "lit" } else { "extinguished" },
+        );
+    }
+}
+
 pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection>) -> String {
     let mut output = status(registries, state);
     output.push_str(&adjacent_footing_report(registries, state));
     surface_sight_report(registries, state, &mut output);
+    campfire_sight_report(registries, state, &mut output);
     let from = state.logistics().player().map(|player| player.position());
     for site in nearest_first(
         deep_hearth::geology::visible_weathered_copper_sites(registries, state),
