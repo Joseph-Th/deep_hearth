@@ -4,6 +4,7 @@ use std::error::Error;
 
 use deep_hearth::core::time::SimulationBoundaryError;
 use deep_hearth::energy::{EnergySinkError, EnergySupplyError};
+use deep_hearth::inventory::StockpileStorageError;
 use deep_hearth::labor::PlayerWorkStartError;
 
 use super::{fire, view};
@@ -77,6 +78,18 @@ pub(super) fn work_start_error(error: impl Error + 'static) -> String {
                 fire::energy_label(*stored),
                 fire::energy_label(*requested),
                 fire::energy_label(*capacity),
+            );
+        }
+        if let Some(StockpileStorageError::TemperatureExceedsMaximum {
+            temperature,
+            maximum,
+            ..
+        }) = current.downcast_ref::<StockpileStorageError>()
+        {
+            return format!(
+                "Destination rejects material at {} C (maximum {} C); choose a compatible container.",
+                view::celsius(*temperature),
+                view::celsius(*maximum)
             );
         }
         if current.is::<SimulationBoundaryError>() {

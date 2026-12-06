@@ -79,6 +79,13 @@ fn exposed_fired_crock_cools_on_real_ground_and_becomes_provisions_storage() {
     );
     assert_eq!(snapshot(&session), before_catalog);
     let started = primitive_command(&mut session, &firing);
+    let job = session.state.production().jobs().next().unwrap();
+    let forecast = format!(
+        "{ground_choice} | work {} | draws {}",
+        activity::gathering_duration(job.active_duration().value()),
+        fire::energy_label(job.consumed_energy().unwrap().energy()),
+    );
+    assert!(catalog.contains(&forecast), "{catalog}");
     assert!(
         started.contains("Output will cool on open ground"),
         "{started}"

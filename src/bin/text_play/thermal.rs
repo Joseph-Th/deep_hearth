@@ -11,7 +11,9 @@ use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::production::ProcessId;
 use deep_hearth::thermal::{
-    PlayerThermalRecipe, player_thermal_batch_choices, player_thermal_recipes,
+    CastingResolutionError, MeltingResolutionError, PlayerThermalBatchError,
+    PlayerThermalBatchPreview, PlayerThermalRecipe, SensibleCoolingResolutionError,
+    SensibleHeatingResolutionError, player_thermal_batch_choices, player_thermal_recipes,
     validate_start_player_thermal_batch_from_stack,
 };
 use deep_hearth::{AppState, Registries};
@@ -167,6 +169,42 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     Ok(out)
 }
 
+fn batch_blocker(error: PlayerThermalBatchError) -> String {
+    match error {
+        PlayerThermalBatchError::Firing(
+            SensibleHeatingResolutionError::BatchMassExceedsEquipmentCapacity { selected, maximum },
+        )
+        | PlayerThermalBatchError::Cooling(
+            SensibleCoolingResolutionError::BatchMassExceedsEquipmentCapacity { selected, maximum },
+        )
+        | PlayerThermalBatchError::Melting(
+            MeltingResolutionError::BatchMassExceedsEquipmentCapacity { selected, maximum },
+        )
+        | PlayerThermalBatchError::Casting(
+            CastingResolutionError::BatchMassExceedsEquipmentCapacity { selected, maximum },
+        ) => format!(
+            "selected batch {} g exceeds equipment capacity {} g; specify a smaller mass",
+            view::grams(selected),
+            view::grams(maximum)
+        ),
+        other => super::errors::work_start_error(other),
+    }
+}
+
+fn preview_label(preview: PlayerThermalBatchPreview) -> String {
+    let mut label = format!(
+        " | work {}",
+        activity::gathering_duration(preview.duration.value())
+    );
+    if let Some(energy) = preview.consumed_energy {
+        let _ = write!(label, " | draws {}", fire::energy_label(energy));
+    }
+    if let Some(energy) = preview.released_energy {
+        let _ = write!(label, " | releases {}", fire::energy_label(energy));
+    }
+    label
+}
+
 fn describe_batch_choices(
     registries: &Registries,
     state: &AppState,
@@ -212,16 +250,17 @@ fn describe_batch_choices(
         } else {
             format!(" {}", view::grams(choice.mass))
         };
+        let status = match choice.admission {
+            Ok(preview) => format!("ready{cooling}{}", preview_label(preview)),
+            Err(error) => batch_blocker(error),
+        };
         let _ = writeln!(
             out,
-            "     heat {} {} {} {}{mass}{suffix} | {}{cooling}",
+            "     heat {} {} {} {}{mass}{suffix} | {status}",
             recipe.process.value(),
             stack_index,
             k + 1,
             l + 1,
-            choice
-                .admission
-                .map_or_else(super::errors::work_start_error, |_| "ready".to_owned())
         );
     }
 }
@@ -343,7 +382,7 @@ pub(super) fn start(
         store,
         destination,
     )
-    .map_err(super::errors::work_start_error)?
+    .map_err(batch_blocker)?
     .commit(state)
     .map_err(|e| e.to_string())?;
     let record = state

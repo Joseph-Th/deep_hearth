@@ -3,14 +3,15 @@
 //! Projection is read-only; every displayed choice is checked by the same
 //! start operation that will reserve actual input, energy and output custody.
 
-use crate::core::quantity::{Mass, Temperature};
+use crate::core::quantity::{Energy, Mass, Temperature};
 use crate::core::state::AppState;
+use crate::core::time::TickSpan;
 use crate::energy::EnergyStoreId;
 use crate::equipment::EquipmentId;
 use crate::inventory::{MaterialStackProjection, StockpileId};
 use crate::logistics::PlayerInventoryProjection;
 use crate::material::{CommodityKey, MaterialPhase};
-use crate::production::ProcessId;
+use crate::production::{ProcessId, ValidatedStartProcess};
 use crate::registry::Registries;
 
 use super::{
@@ -158,12 +159,32 @@ pub fn player_thermal_recipes(registries: &Registries) -> Vec<PlayerThermalRecip
         .collect()
 }
 
+/// Exact schedule and energy consequences of a currently admissible batch.
+/// This projection reserves nothing and does not authorize later execution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerThermalBatchPreview {
+    pub duration: TickSpan,
+    pub consumed_energy: Option<Energy>,
+    pub released_energy: Option<Energy>,
+}
+
+impl PlayerThermalBatchPreview {
+    fn from_validated(plan: ValidatedStartProcess) -> Self {
+        let job = plan.planned_job();
+        Self {
+            duration: job.active_duration(),
+            consumed_energy: job.consumed_energy().map(|trace| trace.energy()),
+            released_energy: job.released_energy().map(|trace| trace.energy()),
+        }
+    }
+}
+
 pub struct PlayerThermalBatchChoice {
     pub mass: Mass,
     pub equipment: EquipmentId,
     pub energy: EnergyStoreId,
     pub destination: StockpileId,
-    pub admission: Result<(), PlayerThermalBatchError>,
+    pub admission: Result<PlayerThermalBatchPreview, PlayerThermalBatchError>,
 }
 
 fn batch_limit(error: &PlayerThermalBatchError) -> Option<Mass> {
@@ -225,7 +246,7 @@ pub fn player_thermal_batch_choices(
                     energy.id(),
                     destination,
                 )
-                .map(|_| ()),
+                .map(PlayerThermalBatchPreview::from_validated),
             };
             let full = make(stack.mass());
             let limit = full.admission.as_ref().err().and_then(batch_limit);

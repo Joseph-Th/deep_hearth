@@ -177,7 +177,17 @@ fn primitive_foundry_from_gathered_clay_wood_stone_and_mined_copper() {
     let fired = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
     let green_mold = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_INGOT_MOLD);
     let fired_mold = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_INGOT_MOLD);
-    let firing = format!("heat 102 {} 1 1 1600", stack_index(&session, green));
+    let green_index = stack_index(&session, green);
+    let before = snapshot(&session);
+    let menu = primitive_command(&mut session, "thermal");
+    assert!(
+        menu.contains("selected batch 3200 g exceeds equipment capacity 2400 g"),
+        "{menu}"
+    );
+    let oversized = format!("heat 102 {green_index} 1 1");
+    assert!(session.command(&oversized).unwrap_err().contains("3200 g"));
+    assert_eq!(snapshot(&session), before);
+    let firing = format!("heat 102 {green_index} 1 1 1600");
     primitive_command(&mut session, &firing);
     finish_primitive_work(&mut session);
     let hot = snapshot(&session);
@@ -189,7 +199,17 @@ fn primitive_foundry_from_gathered_clay_wood_stone_and_mined_copper() {
     assert!(error.contains("826.85 C"), "{error}");
     assert_eq!(snapshot(&session), hot);
     let cooling = format!("heat 104 {} 1 2", stack_index(&session, fired));
+    let before = snapshot(&session);
+    let menu = primitive_command(&mut session, "thermal");
+    assert_eq!(snapshot(&session), before);
     primitive_command(&mut session, &cooling);
+    let job = session.state.production().jobs().next().unwrap();
+    let forecast = format!(
+        "{cooling} | ready | work {} | releases {}",
+        activity::gathering_duration(job.active_duration().value()),
+        fire::energy_label(job.released_energy().unwrap().energy())
+    );
+    assert!(menu.contains(&forecast), "{menu}");
     finish_primitive_work(&mut session);
     primitive_command(&mut session, "assemble 63");
     let fuel = format!("feed-heat 1 {}", stack_index(&session, chips));

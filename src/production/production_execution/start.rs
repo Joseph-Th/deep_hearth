@@ -84,6 +84,11 @@ pub struct ValidatedStartProcess {
 }
 
 impl ValidatedStartProcess {
+    /// Read the exact proposed job for owner-side admission projections.
+    pub(crate) const fn planned_job(&self) -> &ProductionJobRecord {
+        &self.job
+    }
+
     fn bind_player_attention(mut self, attention: ValidatedPlayerAttention) -> Self {
         debug_assert!(
             self.player_attention.is_none(),

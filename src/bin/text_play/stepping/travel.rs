@@ -35,13 +35,14 @@ pub(in crate::text_play) enum TrekTerrain {
     Descent,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(in crate::text_play) enum TrekAttention {
     Discoveries,
     Steady,
     Prospecting,
     WaterSearch,
     ForageSearch,
+    ResourceSearch(BTreeSet<CommodityKey>),
 }
 
 enum LegResult {
@@ -139,6 +140,15 @@ fn visible_resource_sites(
         )
 }
 
+fn matching_resource_sites(
+    session: &Session,
+    commodities: &BTreeSet<CommodityKey>,
+) -> BTreeSet<(VoxelCoord, CommodityKey)> {
+    visible_resource_sites(session)
+        .filter(|(_, commodity)| commodities.contains(commodity))
+        .collect()
+}
+
 fn visible_forage_scents(session: &Session) -> BTreeSet<ForageScentKind> {
     assess_player_forage_scents(&session.registries, &session.state)
         .into_iter()
@@ -196,6 +206,10 @@ enum DiscoveryWatch {
     Copper(BTreeSet<VoxelCoord>),
     Water(BTreeSet<(VoxelCoord, FluidStoreId)>),
     Forage(ForageWatch),
+    Resource {
+        commodities: BTreeSet<CommodityKey>,
+        known: BTreeSet<(VoxelCoord, CommodityKey)>,
+    },
     None,
 }
 
@@ -206,6 +220,10 @@ impl DiscoveryWatch {
             TrekAttention::Steady => Self::None,
             TrekAttention::WaterSearch => Self::Water(visible_water_sites(session)),
             TrekAttention::ForageSearch => Self::Forage(ForageWatch::capture(session)),
+            TrekAttention::ResourceSearch(commodities) => {
+                let known = matching_resource_sites(session, &commodities);
+                Self::Resource { commodities, known }
+            }
             TrekAttention::Prospecting => Self::Copper(
                 visible_weathered_copper_sites(&session.registries, &session.state)
                     .into_iter()
@@ -230,6 +248,12 @@ impl DiscoveryWatch {
                 newly_visible.then_some("A new water source is visible.")
             }
             Self::Forage(watch) => watch.observe(ForageWatch::capture(session)),
+            Self::Resource { commodities, known } => {
+                let visible = matching_resource_sites(session, commodities);
+                let newly_visible = !visible.is_subset(known);
+                known.extend(visible);
+                newly_visible.then_some("A new matching resource is visible.")
+            }
             Self::None => None,
         }
     }

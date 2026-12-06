@@ -14,6 +14,34 @@ use deep_hearth::simulation::{
 
 const MAX_MOVEMENT_TICKS: u64 = 240;
 
+/// Resolve public commodity names once; the trek itself observes only visible
+/// physical sites. The name is a suffix so multiword commodity names work.
+fn parse_trek_search<'a>(
+    registries: &deep_hearth::Registries,
+    args: &'a [&'a str],
+) -> Result<(&'a [&'a str], TrekAttention), String> {
+    let Some(index) = args.iter().position(|arg| *arg == "find") else {
+        return Ok((args, TrekAttention::Discoveries));
+    };
+    let name = args[index + 1..].join(" ").to_ascii_lowercase();
+    if name.is_empty() {
+        return Err("trek find requires a resource name".to_owned());
+    }
+    let materials = registries.materials();
+    let commodities: std::collections::BTreeSet<_> = materials
+        .commodities()
+        .filter(|commodity| {
+            materials
+                .commodity_name(*commodity)
+                .is_some_and(|label| label.to_ascii_lowercase().contains(&name))
+        })
+        .collect();
+    if commodities.is_empty() {
+        return Err(format!("no authored resource name matches '{name}'"));
+    }
+    Ok((&args[..index], TrekAttention::ResourceSearch(commodities)))
+}
+
 impl Session {
     /// Only recognized valid-shape verbs are executed here; other command shapes
     /// retain the main dispatcher's unchanged error and do not advance the clock.
@@ -33,8 +61,7 @@ impl Session {
                 )?
             }
             "trek" => {
-                let mut args = args;
-                let mut attention = TrekAttention::Discoveries;
+                let (mut args, mut attention) = parse_trek_search(&self.registries, args)?;
                 let mut terrain = TrekTerrain::Ordinary;
                 while let Some((&last, rest)) = args.split_last() {
                     match last {
@@ -59,7 +86,7 @@ impl Session {
                 }
                 if !(1..=2).contains(&args.len()) {
                     return Err(
-                        "usage: trek DIRECTION [cells] [rugged] [steady|prospect|water|forage]"
+                        "usage: trek DIRECTION [cells] [rugged] [steady|prospect|water|forage|find NAME]"
                             .to_owned(),
                     );
                 }

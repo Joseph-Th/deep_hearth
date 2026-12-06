@@ -30,8 +30,8 @@ pub use planning::{
 };
 pub use player_batch::{PlayerThermalBatchError, validate_start_player_thermal_batch_from_stack};
 pub use player_options::{
-    PlayerThermalBatchChoice, PlayerThermalRecipe, player_thermal_batch_choices,
-    player_thermal_recipes,
+    PlayerThermalBatchChoice, PlayerThermalBatchPreview, PlayerThermalRecipe,
+    player_thermal_batch_choices, player_thermal_recipes,
 };
 pub use processes::{
     CastingPhaseChange, CastingProcessDefinition, FiringConversion, MeltingProcessDefinition,

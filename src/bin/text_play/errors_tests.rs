@@ -43,6 +43,27 @@ fn finite_thermal_capacity_errors_use_exact_player_facing_energy_units() {
 }
 
 #[test]
+fn nested_hot_output_rejection_uses_destination_temperature_in_celsius() {
+    use deep_hearth::core::quantity::Temperature;
+    use deep_hearth::inventory::{StockpileId, StockpileStorageError};
+    use deep_hearth::production::StartPlayerProcessError;
+    use deep_hearth::thermal::PlayerThermalBatchError;
+
+    assert_eq!(
+        work_start_error(PlayerThermalBatchError::Start(
+            StartPlayerProcessError::Process(StartProcessError::DestinationStorage(
+                StockpileStorageError::TemperatureExceedsMaximum {
+                    stockpile: StockpileId::new(2),
+                    temperature: Temperature::from_millikelvin(1_100_000),
+                    maximum: Temperature::from_millikelvin(333_150),
+                }
+            ))
+        )),
+        "Destination rejects material at 826.85 C (maximum 60 C); choose a compatible container."
+    );
+}
+
+#[test]
 fn nested_typed_boundaries_receive_boundary_instruction_without_false_positives() {
     let boundary = require_simulation_boundary(ControlTick::new(1)).unwrap_err();
     let desired = "This task must start on a simulation boundary. Run 'wait boundary', then retry.";

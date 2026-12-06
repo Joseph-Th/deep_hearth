@@ -189,6 +189,49 @@ fn forage_trek_stops_on_new_visible_food_not_other_resources_and_matches_manual_
 }
 
 #[test]
+fn resource_search_ignores_other_sightings_and_stops_at_new_matching_site() {
+    let seed = 15_649_363_266_982_397_337;
+    let mut watched = Session::new_natural_in_habitat(seed, Some(HabitatKind::DampGrove)).unwrap();
+    let mut manual = Session::new_natural_in_habitat(seed, Some(HabitatKind::DampGrove)).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&watched);
+    for invalid in [
+        "trek s 8 find",
+        "trek s 8 find nonexistent-material",
+        "trek s 8 steady find timber",
+        "trek s 8 forage find timber",
+        "trek s 8 find timber find stone",
+    ] {
+        assert!(watched.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&watched), before);
+    }
+    let (report, _) = watched
+        .command("trek s 8 rugged find WOODLAND FUNGI")
+        .unwrap();
+    assert!(
+        report.contains("Trek stopped: A new matching resource is visible."),
+        "{report}"
+    );
+    assert!(report.contains("Trekked 3 of 8 cells"), "{report}");
+    assert!(
+        report.contains("Distant visible resource: edible woodland fungi"),
+        "{report}"
+    );
+    for _ in 0..3 {
+        manual.command("trek s 1 rugged steady").unwrap();
+    }
+    assert_eq!(snapshot(&watched), snapshot(&manual));
+    deep_hearth::persistence::validate_persistable_state(&watched.registries, &watched.state)
+        .unwrap();
+}
+
+#[test]
 fn forage_watch_remembers_food_across_occlusion_and_notices_new_scent_categories() {
     let food = (
         VoxelCoord::new(1, 0, 0),
