@@ -92,6 +92,71 @@ pub(super) fn tool_choices_label(choices: &[(CraftTool, EquipmentId, String)]) -
         .join(", ")
 }
 
+fn describe_recipe_tools(
+    registries: &Registries,
+    state: &AppState,
+    carried: &[EquipmentId],
+    process: ProcessId,
+    out: &mut String,
+) -> Vec<(CraftTool, EquipmentId, String)> {
+    let Some(profile) = registries
+        .crafting()
+        .get_manual(process)
+        .and_then(|definition| definition.equipment_profile())
+    else {
+        return Vec::new();
+    };
+    let capability = profile.mass_flow_capability();
+    let choices = craft_tools(registries, state, carried, capability);
+    let required = profile.requires_equipment();
+    let label = if choices.is_empty() {
+        if required {
+            "blocked: no suitable local or carried equipment".to_owned()
+        } else {
+            "no suitable local or carried equipment".to_owned()
+        }
+    } else {
+        tool_choices_label(&choices)
+    };
+    let _ = writeln!(
+        out,
+        "    {}: {label}",
+        capability_name(registries, capability)
+    );
+    if choices.is_empty() && required {
+        describe_required_tool_acquisition(registries, process, out);
+    }
+    choices
+}
+
+fn describe_required_tool_acquisition(
+    registries: &Registries,
+    process: ProcessId,
+    out: &mut String,
+) {
+    let Some(topology) = registries.process_topology(process) else {
+        return;
+    };
+    let choices = topology
+        .nominal_providers()
+        .iter()
+        .filter_map(|id| registries.equipment().get_equipment(*id))
+        .filter(|definition| {
+            definition.assembly_profile().is_some() || definition.upgrade_profile().is_some()
+        })
+        .map(|definition| super::infrastructure::equipment_label(registries, definition))
+        .collect::<Vec<_>>();
+    if !choices.is_empty() {
+        let _ = writeln!(
+            out,
+            "    Compatible construction choices: {}. Inspect 'gear' for requirements or service of owned tools.",
+            choices.join(" / ")
+        );
+    } else {
+        out.push_str("    No authored player construction route for the required tool.\n");
+    }
+}
+
 fn craft_error(registries: &Registries, state: &AppState, error: PlayerManualCraftError) -> String {
     match &error {
         PlayerManualCraftError::InputPlan(ManualCraftInputPlanError::InsufficientInput {
@@ -336,25 +401,8 @@ pub fn catalog(
             );
         }
         let _ = writeln!(out, "    Produces: {products}");
-        let choices = if let Some(profile) = definition.equipment_profile() {
-            let capability = profile.mass_flow_capability();
-            let choices = craft_tools(registries, state, &carried, capability);
-            let _ = writeln!(
-                out,
-                "    {}: {}",
-                capability_name(registries, capability),
-                if choices.is_empty() && option.equipment_role() == ProcessEquipmentRole::Required {
-                    "blocked: no suitable local or carried equipment".to_owned()
-                } else if choices.is_empty() {
-                    "no suitable local or carried equipment".to_owned()
-                } else {
-                    tool_choices_label(&choices)
-                }
-            );
-            choices
-        } else {
-            Vec::new()
-        };
+        let choices =
+            describe_recipe_tools(registries, state, &carried, option.process(), &mut out);
         append_recipe_work_times(&mut out, registries, state, option.process(), &choices);
     }
     if out.is_empty() {

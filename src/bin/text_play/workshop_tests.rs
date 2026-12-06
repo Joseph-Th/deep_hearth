@@ -336,6 +336,8 @@ fn natural_wilderness_builds_first_electrical_buffer_after_tool_wear() {
 
     build_natural_electrical_foundry(&mut session);
     verify_natural_electrical_foundry_recovery(&mut session);
+    build_natural_cast_screen(&mut session);
+    verify_natural_screening(&mut session);
 }
 
 /// Continue the natural campaign using real deposited clay, stone, timber,
@@ -482,6 +484,191 @@ fn verify_natural_electrical_foundry_recovery(session: &mut Session) {
         "{inventory}"
     );
     assert!(inventory.contains("timber board | 1600 g"), "{inventory}");
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    assert!(run(session, "status").contains("vitality 100%"));
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+/// Reinvest the naturally cast copper into a powered drill and screen, using
+/// recovered electrical-buffer parts and additional gathered wood and stone.
+fn build_natural_cast_screen(session: &mut Session) {
+    for command in [
+        "trek n 25 rugged steady",
+        "drink 1",
+        "wait finish",
+        "trek e 12 rugged steady",
+        "trek n 3 rugged steady",
+        "begin gather 1 2000",
+        "wait finish",
+        "trek e 7 rugged steady",
+        "trek s 6 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek n 3 rugged steady",
+        "trek w 19 rugged steady",
+        "trek s 25 rugged steady",
+        "wait boundary",
+        "craft 14 2",
+        "wait finish",
+        "craft 73 3",
+        "wait finish",
+        "craft 9 2",
+        "wait finish",
+        "craft 46",
+        "wait finish",
+        "assemble 36",
+        "build-power 5",
+    ] {
+        run(session, command);
+    }
+    let before = snapshot(session);
+    let catalog = run(session, "workshop find cast copper screen plate");
+    assert!(
+        catalog.contains("machine 72 11 5 1 | 50 J | 15s | power store has 0 J; batch needs 50 J"),
+        "{catalog}"
+    );
+    let recipe = run(session, "recipes find timber riddle panel");
+    assert!(
+        recipe.contains("blocked: no suitable local or carried equipment"),
+        "{recipe}"
+    );
+    assert!(
+        recipe.contains("hafted stone woodworking adze (assemble 23)"),
+        "{recipe}"
+    );
+    assert_eq!(snapshot(session), before);
+
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    run(session, "generate 2 1 target 50 at 1");
+    assert!(finish(session).contains("Manual power produced: 50 J"));
+    run(session, "machine 72 11 5 1 waste 1");
+    let mut restored = replay(session);
+    let done = finish(session);
+    assert!(
+        done.contains("Received 18 g copper sizing screen plate (carried)"),
+        "{done}"
+    );
+    assert!(
+        done.contains("Received 2 g copper scrap (local storage)"),
+        "{done}"
+    );
+    assert_eq!(done, finish(&mut restored));
+    assert_eq!(snapshot(session), snapshot(&restored));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+
+    for command in [
+        "trek n 25 rugged steady",
+        "trek e 12 rugged steady",
+        "trek n 3 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek e 17 rugged steady",
+        "trek s 7 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "craft 7",
+        "wait finish",
+        "assemble 23",
+        "take 1",
+        "equip 4",
+        "trek w 1 rugged steady",
+        "break w",
+        "wait finish",
+        "trek w 1 rugged steady",
+        "begin gather 1 5000",
+        "wait finish",
+        "trek e 2 rugged steady",
+        "trek n 7 rugged steady",
+        "trek w 17 rugged steady",
+        "trek s 3 rugged steady",
+        "trek w 12 rugged steady",
+        "trek s 25 rugged steady",
+        "wait boundary",
+        "craft 14 3 with 4",
+        "wait finish",
+        "craft 73",
+        "wait finish",
+        "craft 34 with 4",
+        "wait finish",
+        "assemble 20",
+        "generate 2 1 fill at 1",
+        "wait finish",
+    ] {
+        run(session, command);
+    }
+}
+
+fn verify_natural_screening(session: &mut Session) {
+    let before = snapshot(session);
+    let screen = run(session, "screen");
+    assert!(screen.contains("No currently feasible"), "{screen}");
+    assert!(
+        screen.contains("screen crushed ore: 2000 µm aperture"),
+        "{screen}"
+    );
+    assert!(screen.contains("Stack 10: crushed stone | 790 g | grain sizes 2000-10000 µm | screen aperture 2000 um intersects unresolved particle class 2000..=10000 um"), "{screen}");
+    assert!(
+        screen.contains("Possible feed preparation: 'crush find grind crushed ore'"),
+        "{screen}"
+    );
+    assert!(
+        !screen.contains("Possible feed preparation: 'crush find fine"),
+        "{screen}"
+    );
+    assert_eq!(snapshot(session), before);
+    for command in [
+        "craft 7 2",
+        "wait finish",
+        "assemble 18",
+        "generate 2 1 fill at 1",
+        "wait finish",
+    ] {
+        run(session, command);
+    }
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let crush = run(session, "crush find grind crushed ore");
+    assert!(
+        crush.contains("3. grind crushed ore | carried stack 10: crushed stone"),
+        "{crush}"
+    );
+    run(session, "crush 3 100");
+    assert!(finish(session).contains("Received 100 g crushed stone"));
+    let before = snapshot(session);
+    let screen = run(session, "screen");
+    assert!(
+        screen.contains("grain sizes 500-2000 µm (weight 1), 2001-4000 µm (weight 1)"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(
+            "timber-framed copper shaker screen), power store 1 | max 100 g in 44s | 10 J | ready"
+        ),
+        "{screen}"
+    );
+    assert_eq!(snapshot(session), before);
+    run(session, "screen 1 100 coarse 1");
+    let mut restored = replay(session);
+    let completed = finish(session);
+    assert_eq!(completed, finish(&mut restored));
+    assert_eq!(snapshot(session), snapshot(&restored));
+    let inventory = run(session, "inventory");
+    assert!(
+        inventory.contains("14. crushed stone | 50 g | 20 C | grain sizes 500-2000 µm"),
+        "{inventory}"
+    );
+    assert!(
+        inventory.contains("5. crushed stone | 50 g | 20 C | grain sizes 2001-4000 µm"),
+        "{inventory}"
+    );
+    assert!(inventory.contains("copper ingot | 15 g"), "{inventory}");
+    assert!(inventory.contains("copper scrap | 2 g"), "{inventory}");
     assert_eq!(
         calculate_matter_accounting(&session.state).unwrap().total(),
         matter

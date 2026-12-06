@@ -3,12 +3,13 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
+use deep_hearth::core::quantity::Mass;
 use deep_hearth::inventory::StockpileId;
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::ore_processing::{
     PlayerPoweredOreOperation, PlayerPoweredOreOptionError, ScreeningBatchError,
     ScreeningResolutionError, player_local_powered_ore_options,
-    validate_start_player_powered_ore_option_routed,
+    resolve_representable_screening_mass, validate_start_player_powered_ore_option_routed,
 };
 use deep_hearth::registry::ProcessExecutionFamily;
 use deep_hearth::{AppState, Registries};
@@ -159,6 +160,9 @@ fn catalog(
     if options.is_empty() {
         out.push_str("  No currently feasible local powered batch. Check ore feed, compatible assembled gear, charged power stores, and destination headroom. Use 'gear', 'power' and 'inventory'.\n");
         describe_missing_powered_infrastructure(registries, state, operation, &mut out);
+        if operation == PlayerPoweredOreOperation::Screening {
+            describe_screen_feed(registries, &inventory, &mut out);
+        }
         if stores.is_empty() {
             out.push_str("  No local mechanical or electrical power store; inspect 'power' for construction options.\n");
         }
@@ -186,6 +190,81 @@ fn catalog(
         out.push_str("  No matching feasible local powered batch. Clear or change the filter.\n");
     }
     Ok(out)
+}
+
+/// Explain observable feed shape even when equipment, charge or custody
+/// prevents the owner from returning a feasible operation.
+fn describe_screen_feed(
+    registries: &Registries,
+    inventory: &PlayerInventoryProjection,
+    out: &mut String,
+) {
+    for definition in registries.ore_processing().screening_definitions() {
+        let name = registries
+            .production()
+            .get_process(definition.process())
+            .expect("authored process")
+            .name();
+        let _ = writeln!(
+            out,
+            "  {name}: {} µm aperture",
+            definition.aperture().micrometers()
+        );
+        for (index, stack) in storage::stacks(inventory)
+            .filter(|(_, stack)| stack.commodity().form() == definition.input_form())
+        {
+            let result = stack
+                .particle_size_distribution()
+                .ok_or(ScreeningBatchError::MissingParticleSize)
+                .and_then(|distribution| {
+                    resolve_representable_screening_mass(definition, distribution, stack.mass())
+                });
+            let status = match result {
+                Ok(mass) if mass.is_zero() => {
+                    "no positive exactly representable partition at this mass".to_owned()
+                }
+                Ok(_) => "size partition compatible; other admission checks still apply".to_owned(),
+                Err(error) => error.to_string(),
+            };
+            let name = registries
+                .materials()
+                .commodity_name(stack.commodity())
+                .unwrap_or("material");
+            let _ = writeln!(
+                out,
+                "     Stack {index}: {name} | {} g{} | {status}",
+                view::grams(stack.mass()),
+                view::particle_size_hint(stack)
+            );
+        }
+        for preparation in registries
+            .ore_processing()
+            .comminution_definitions()
+            .filter(|process| process.output_form() == definition.input_form())
+        {
+            let distribution = preparation.output_particle_size_distribution();
+            // One milligram per weight unit represents the authored output exactly.
+            // This only tests the nominal particle partition, not runtime admission.
+            if !resolve_representable_screening_mass(
+                definition,
+                distribution,
+                Mass::from_milligrams(distribution.total_weight()),
+            )
+            .is_ok_and(|mass| !mass.is_zero())
+            {
+                continue;
+            }
+            let preparation_name = registries
+                .production()
+                .get_process(preparation.process())
+                .expect("authored process")
+                .name();
+            let _ = writeln!(
+                out,
+                "     Possible feed preparation: 'crush find {preparation_name}' (authored output partitions at this aperture; check current admission)."
+            );
+        }
+    }
 }
 
 /// Nominal topology for missing routes is useful before the player has the
