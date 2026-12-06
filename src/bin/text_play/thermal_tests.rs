@@ -141,6 +141,23 @@ fn thermal_search_exposes_early_infrastructure_without_requiring_feed() {
         "{search}"
     );
     assert!(!search.contains("111. melt recovered copper"), "{search}");
+    let electric = primitive_command(&mut session, "thermal find melt pure copper");
+    assert!(
+        electric.contains("stone arc crucible furnace (assemble 42)"),
+        "{electric}"
+    );
+    assert!(
+        electric.contains("copper-plate electrical buffer (build-power 10)"),
+        "{electric}"
+    );
+    assert!(
+        !electric.contains("workshop electric furnace"),
+        "{electric}"
+    );
+    assert!(
+        !electric.contains("workshop electrical buffer /"),
+        "{electric}"
+    );
     let missing = primitive_command(&mut session, "thermal find nonexistent");
     assert!(
         missing.contains("No thermal recipes match 'nonexistent'"),
@@ -243,6 +260,166 @@ fn check_foundry_infrastructure_guidance(session: &mut Session) {
     primitive_command(session, "build-heat 16");
     let installed = firing_section(session);
     assert!(!installed.contains("Needs compatible local"), "{installed}");
+}
+
+#[test]
+fn natural_wilderness_reaches_cast_copper_reinforcement() {
+    use deep_hearth::content::{FORM_INGOT, FORM_REINFORCEMENT, MATERIAL_COPPER};
+    let mut session = Session::new_natural_in_habitat(
+        13_997_539_925_028_657_662,
+        Some(deep_hearth::world::HabitatKind::MixedWoodland),
+    )
+    .unwrap();
+    // Two natural clay deposits fund the foundry. All material, including
+    // the copper, comes from the actual wilderness and ordinary commands.
+    for command in [
+        "trek w 2 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek e 4 rugged steady",
+        "trek n 5 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "craft 14",
+        "wait finish",
+        "trek e 6 rugged steady",
+        "trek s 20 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "craft 101 2",
+        "wait finish",
+        "craft 105",
+        "wait finish",
+        "trek e 8 rugged steady",
+        "trek s 5 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek e 6 rugged steady",
+        "trek n 10 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek n 25 rugged steady",
+        "drink 1",
+        "wait finish",
+        "trek e 15 rugged steady",
+        "trek s 17 rugged steady",
+        "begin gather 1 1500",
+        "wait finish",
+        "craft 61 3",
+        "wait finish",
+        "assemble 61",
+        "build-heat 16",
+        "build-heat 17",
+        "feed-heat 1 2",
+        "heat 102 auto 1 1 1600",
+        "wait finish",
+        "heat 104 auto 1 2",
+        "wait finish",
+        "assemble 63",
+        "heat 102 auto 1 1",
+        "wait finish",
+        "heat 104 auto 1 2",
+        "wait finish",
+        "place-store 13",
+        "heat 106 auto 1 1",
+        "wait finish",
+        "heat 107 auto 1 2",
+        "wait finish",
+        "assemble 62",
+        "trek n 17 rugged steady",
+        "trek w 15 rugged steady",
+        "trek w 8 rugged steady",
+        "trek n 7 rugged steady",
+        "begin gather 1 1000",
+        "wait finish",
+        "craft 7 2",
+        "wait finish",
+        "craft 8 2",
+        "wait finish",
+        "assemble 21",
+        "take 1",
+        "assemble 6",
+        "take 1",
+        "trek e 8 rugged steady",
+        "begin prospect copper 2 with 1",
+        "wait finish",
+        "mine copper 200 with 2 repeat 2",
+        "dress 15 8 100 repeat 4",
+        "dress 13 8 200 repeat 2",
+        "trek s 7 rugged steady",
+        "drink 1",
+        "wait finish",
+        "trek e 15 rugged steady",
+        "trek s 17 rugged steady",
+        "wait boundary",
+        "feed-heat 1 2",
+        "heat 111 auto 2 1 20 to 1",
+        "wait finish",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let before = snapshot(&session);
+    let storage = primitive_command(&mut session, "storage");
+    assert!(
+        storage.contains("1:1 | molten copper | 20 g | 1084.62 C"),
+        "{storage}"
+    );
+    assert!(
+        storage.contains("Cast molten metal using 'thermal'"),
+        "{storage}"
+    );
+    let thermal = primitive_command(&mut session, "thermal find cast pure copper");
+    assert!(
+        thermal.contains("Stack 1:1: molten copper | 20 g | 1084.62 C"),
+        "{thermal}"
+    );
+    assert!(thermal.contains("heat 3 1:1 3 2 | ready"), "{thermal}");
+    assert!(
+        session
+            .command("dismantle-store 1")
+            .unwrap_err()
+            .contains("Cast molten metal using 'thermal'")
+    );
+    assert_eq!(snapshot(&session), before);
+    let conserved = deep_hearth::matter::calculate_matter_accounting(&session.state)
+        .unwrap()
+        .total();
+    primitive_command(&mut session, "heat 3 auto 3 2");
+    let interrupted = primitive_command(&mut session, "wait finish");
+    assert!(interrupted.contains("weather has shifted"), "{interrupted}");
+    assert!(
+        interrupted.contains("Local production: cast pure copper"),
+        "{interrupted}"
+    );
+    let completed = finish_primitive_work(&mut session);
+    assert!(
+        completed.contains("Received 20 g copper ingot"),
+        "{completed}"
+    );
+    let ingot = CommodityKey::new(MATERIAL_COPPER, FORM_INGOT);
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(
+        inv.carried().stacks()[stack_index(&session, ingot) - 1].mass(),
+        Mass::from_milligrams(20_000)
+    );
+    assert!(inv.local_containers()[0].stacks().is_empty());
+    primitive_command(&mut session, "craft 55");
+    finish_primitive_work(&mut session);
+    let reinforcement = CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT);
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(
+        inv.carried().stacks()[stack_index(&session, reinforcement) - 1].mass(),
+        Mass::from_milligrams(20_000)
+    );
+    assert_eq!(
+        deep_hearth::matter::calculate_matter_accounting(&session.state)
+            .unwrap()
+            .total(),
+        conserved
+    );
+    assert!(primitive_command(&mut session, "status").contains("vitality 100%"));
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
 }
 
 #[test]
@@ -1208,7 +1385,7 @@ fn ceramic_workshop_fires_and_cools_the_gathered_player_stack() {
     let (catalog, _) = session.command("thermal").unwrap();
     assert!(
         catalog.contains(&format!(
-            "Stack {}: 1600 g | 826.85 C",
+            "Stack {}: fired ceramic provisions crock body | 1600 g | 826.85 C",
             stack_index(&session, fired)
         )),
         "{catalog}"

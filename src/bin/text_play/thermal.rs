@@ -190,7 +190,11 @@ pub(super) fn catalog(
         for (index, stack) in stacks {
             let _ = writeln!(
                 out,
-                "     Stack {index}: {} g | {} C",
+                "     Stack {index}: {} | {} g | {} C",
+                registries
+                    .materials()
+                    .commodity_name(stack.commodity())
+                    .unwrap_or("unidentified material"),
                 view::grams(stack.mass()),
                 view::celsius(stack.temperature())
             );

@@ -7,9 +7,9 @@ use super::quantity::parse_decimal_grams;
 use super::view;
 use deep_hearth::core::quantity::Mass;
 use deep_hearth::inventory::{
-    MaterialStackProjection, PlayerStoragePlacementError, StockpileId, StorageDefinitionId,
-    StorageEnclosureConstructionError, validate_place_player_storage,
-    validate_start_storage_enclosure_dismantling,
+    MaterialStackProjection, PlayerStoragePlacementError, StockpileId, StockpileStorageError,
+    StorageDefinitionId, StorageEnclosureConstructionError, StorageEnclosureDismantlingError,
+    validate_place_player_storage, validate_start_storage_enclosure_dismantling,
 };
 use deep_hearth::logistics::{
     GroundMaterialTransferError, PlayerInventoryProjection, project_player_inventory,
@@ -119,6 +119,18 @@ pub(super) fn ground(registries: &Registries, state: &mut AppState) -> Result<St
     Ok("Designated a 10000 g open ground stockpile. It holds solids, including hot fired ceramics, without an enclosure or preservation bonus. Use storage for its local container index.\n".to_owned())
 }
 
+fn dismantling_blocker(error: StorageEnclosureDismantlingError) -> String {
+    match error {
+        StorageEnclosureDismantlingError::TargetContentsIncompatible {
+            error: StockpileStorageError::PhaseNotAccepted {
+                phase: deep_hearth::material::MaterialPhase::Liquid, ..
+            },
+            ..
+        } => "Liquid contents cannot remain in open ground storage. Cast molten metal using 'thermal' before dismantling the vessel.".to_owned(),
+        other => super::errors::work_start_error(other),
+    }
+}
+
 pub(super) fn dismantle(
     registries: &Registries,
     state: &mut AppState,
@@ -133,7 +145,7 @@ pub(super) fn dismantle(
         _ => return Err("usage: dismantle-store CONTAINER [to CONTAINER]".to_owned()),
     };
     let _ = validate_start_storage_enclosure_dismantling(registries, state, target, recovery)
-        .map_err(super::errors::work_start_error)?
+        .map_err(dismantling_blocker)?
         .commit(state)
         .map_err(|e| e.to_string())?;
     Ok(
@@ -235,6 +247,15 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
             local_storage_name(registries, local.storage_definition()),
             view::stockpile_capacity_label(local),
         );
+        for (stack_index, stack) in local.stacks().iter().enumerate() {
+            let _ = writeln!(
+                output,
+                "     {}:{} | {}",
+                index + 1,
+                stack_index + 1,
+                view::stack_description(registries, state, stack)?,
+            );
+        }
         if local.storage_definition().is_some() {
             let readiness = validate_start_storage_enclosure_dismantling(
                 registries,
@@ -246,7 +267,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
                 output,
                 "     dismantle-store {} | {}",
                 index + 1,
-                readiness.map_or_else(super::errors::work_start_error, |_| "ready".to_owned())
+                readiness.map_or_else(dismantling_blocker, |_| "ready".to_owned())
             );
         }
     }

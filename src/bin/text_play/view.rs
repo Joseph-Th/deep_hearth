@@ -9,6 +9,7 @@ mod provisions;
 mod sensory;
 mod targeting;
 
+pub(super) use actor_inventory::stack_description;
 pub use actor_inventory::{hand_label, inventory};
 pub use attention::{LocalCues, ResidentWatch, Urgency, local_cues, urgency};
 pub use condition::status;

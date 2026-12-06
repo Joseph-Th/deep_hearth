@@ -36,6 +36,23 @@ fn food_freshness_hint(
     Ok(format!(" | {}", freshness_label(freshness)))
 }
 
+/// A shared description for inventory, storage and process feed projections.
+pub(in crate::text_play) fn stack_description(
+    registries: &Registries,
+    state: &AppState,
+    stack: &MaterialStackProjection,
+) -> Result<String, String> {
+    Ok(format!(
+        "{} | {} g | {} C{}{}{}",
+        name(registries, stack.commodity()),
+        grams(stack.mass()),
+        celsius(stack.temperature()),
+        super::particle_size_hint(stack),
+        composition_hint(stack),
+        food_freshness_hint(registries, state, stack)?,
+    ))
+}
+
 /// Resolve both the hand label and whether its selected material is carried.
 /// The status readout uses the same physical inventory projection for its food hint.
 pub(super) fn hand_status(
@@ -145,14 +162,9 @@ pub fn inventory(registries: &Registries, state: &AppState) -> Result<String, St
     for (index, stack) in carried.stacks().iter().enumerate() {
         let _ = writeln!(
             output,
-            "  {}. {} | {} g | {} C{}{}{}",
+            "  {}. {}",
             index + 1,
-            name(registries, stack.commodity()),
-            grams(stack.mass()),
-            celsius(stack.temperature()),
-            super::particle_size_hint(stack),
-            composition_hint(stack),
-            food_freshness_hint(registries, state, stack)?,
+            stack_description(registries, state, stack)?,
         );
     }
     for (index, equipment) in projection.equipment().iter().enumerate() {
@@ -196,14 +208,9 @@ pub fn inventory(registries: &Registries, state: &AppState) -> Result<String, St
         for (stack_index, stack) in local.stacks().iter().enumerate() {
             let _ = writeln!(
                 output,
-                "    {}. {} | {} g | {} C{}{}{}",
+                "    {}. {}",
                 stack_index + 1,
-                name(registries, stack.commodity()),
-                grams(stack.mass()),
-                celsius(stack.temperature()),
-                super::particle_size_hint(stack),
-                composition_hint(stack),
-                food_freshness_hint(registries, state, stack)?,
+                stack_description(registries, state, stack)?,
             );
         }
     }

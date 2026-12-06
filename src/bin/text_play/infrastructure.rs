@@ -64,10 +64,19 @@ pub(super) fn describe_missing(
         let choices = providers
             .iter()
             .filter_map(|id| registries.equipment().get_equipment(*id))
+            .filter(|definition| {
+                definition.assembly_profile().is_some() || definition.upgrade_profile().is_some()
+            })
             .map(|definition| equipment_label(registries, definition))
             .collect::<Vec<_>>()
             .join(" / ");
-        let _ = writeln!(out, "     Needs compatible local station: {choices}");
+        if choices.is_empty() {
+            out.push_str(
+                "     Needs compatible local station: no authored player construction route.\n",
+            );
+        } else {
+            let _ = writeln!(out, "     Needs compatible local station: {choices}");
+        }
     }
     let stores = topology.compatible_energy_stores();
     if !state
@@ -77,9 +86,14 @@ pub(super) fn describe_missing(
         let choices = stores
             .iter()
             .filter_map(|id| registries.energy().get_store(*id))
+            .filter(|definition| definition.assembly_profile().is_some())
             .map(store_label)
             .collect::<Vec<_>>()
             .join(" / ");
-        let _ = writeln!(out, "     Needs compatible local energy store: {choices}");
+        if choices.is_empty() {
+            out.push_str("     Needs compatible local energy store: no authored player construction route.\n");
+        } else {
+            let _ = writeln!(out, "     Needs compatible local energy store: {choices}");
+        }
     }
 }
