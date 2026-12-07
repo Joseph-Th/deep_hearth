@@ -194,7 +194,8 @@ impl Session {
         let limit = option.maximum_mass_at(&self.state);
         if mass.is_zero() || mass > limit {
             return Err(format!(
-                "gather quantity must be positive and at most {} g",
+                "requested {} g; gather quantity must be positive and at most {} g. Refresh 'gather' for the current row, then use 'gather N max' for the largest affordable batch",
+                view::grams(mass),
                 view::grams(limit)
             ));
         }
@@ -289,16 +290,18 @@ impl Session {
                 break;
             };
             let mass = requested_mass.resolve(&self.registries, &self.state, option);
-            if mass.is_zero() || mass > option.maximum_mass_at(&self.state) {
+            let limit = option.maximum_mass_at(&self.state);
+            if mass.is_zero() || mass > limit {
                 if completed == 0 {
-                    return Err(
-                        "gather quantity exceeds the available source, method, or carrying space"
-                            .to_owned(),
-                    );
+                    return Err(format!(
+                        "requested {} g; gather quantity must be positive and at most {} g. Refresh 'gather' for the current row, then use 'gather N max' for the largest affordable batch",
+                        view::grams(mass),
+                        view::grams(limit)
+                    ));
                 }
                 let _ = writeln!(
                     output,
-                    "Gather repeat: insufficient remaining source or carrying space after {completed} batches."
+                    "Gather repeat: insufficient remaining source or carrying space after {completed} batches. Refresh 'gather' and use 'gather N max' to collect an affordable remainder, if available."
                 );
                 break;
             }

@@ -481,6 +481,8 @@ fn append_observation_details(
 }
 fn target_blocker(
     registries: &Registries,
+    state: &AppState,
+    region: VoxelBounds,
     material: MaterialId,
     error: MiningTargetResolutionError,
 ) -> String {
@@ -502,10 +504,62 @@ fn target_blocker(
         MiningTargetResolutionError::EvidenceRulesOutMaterial { .. } => {
             format!("Acquired evidence rules out {name} here. Look for another visible clue.")
         }
-        MiningTargetResolutionError::EvidenceInsufficientToResolveTarget { .. } => format!(
-            "Acquired evidence for {name} does not yet resolve a unique extraction target. Inspect 'knowledge' and 'surveys'; mining needs a positive lower abundance bound localized to one voxel. Try a width-1 survey with smaller abundance uncertainty; this may still yield no target."
-        ),
+        MiningTargetResolutionError::EvidenceInsufficientToResolveTarget { .. } => {
+            let mut report = format!(
+                "Acquired evidence for {name} does not yet resolve a unique extraction target. Inspect 'knowledge' and 'surveys'; mining needs a positive lower abundance bound localized to one voxel. Try a width-1 survey with smaller abundance uncertainty; this may still yield no target."
+            );
+            append_refinement_guidance(&mut report, registries, state, region, material);
+            report
+        }
     }
+}
+
+/// Nominal exact-local alternatives from the same public survey projection as
+/// the surveys catalog. Never sample the deposit to choose a recommendation.
+fn append_refinement_guidance(
+    output: &mut String,
+    registries: &Registries,
+    state: &AppState,
+    region: VoxelBounds,
+    material: MaterialId,
+) {
+    let Ok(options) = player_prospecting_options(registries, state, region) else {
+        return;
+    };
+    let precision = |option: &&deep_hearth::geology::PlayerProspectingOption| {
+        (
+            option.abundance_uncertainty_ppm(),
+            option.duration().value(),
+        )
+    };
+    let name = material_name(registries, material);
+    if let Some(hand) = options
+        .iter()
+        .filter(|option| !option.requires_equipment())
+        .min_by_key(precision)
+    {
+        let _ = write!(
+            output,
+            " Finest nominal hand survey: 'begin prospect {name} {}' (+/- {} ppm, {}).",
+            hand.method().value(),
+            hand.abundance_uncertainty_ppm(),
+            view::runway_label(Some(hand.duration().value())),
+        );
+    }
+    let Some(instrumented) = options
+        .iter()
+        .filter(|option| option.requires_equipment() && !option.instruments().is_empty())
+        .min_by_key(precision)
+    else {
+        return;
+    };
+    let _ = write!(
+        output,
+        " Finest nominal survey with usable equipment: method {} (+/- {} ppm, {}); see 'surveys' for its current tool or station index.",
+        instrumented.method().value(),
+        instrumented.abundance_uncertainty_ppm(),
+        view::runway_label(Some(instrumented.duration().value())),
+    );
 }
 
 /// Nominal tool pickup and construction routes, not a prediction of extraction admission.
@@ -613,7 +667,7 @@ pub fn mining_catalog(registries: &Registries, state: &AppState) -> Result<Strin
                 let _ = writeln!(
                     output,
                     "  {name}: {}",
-                    target_blocker(registries, material, error)
+                    target_blocker(registries, state, region, material, error)
                 );
                 continue;
             }
@@ -701,9 +755,9 @@ fn mining_order(
     } else {
         deep_hearth::content::MINING_METHOD_HAND_PICK
     };
-    let target =
-        resolve_mining_target(state, MiningTargetRequest::new(region(state, 1)?, material))
-            .map_err(|error| target_blocker(registries, material, error))?;
+    let region = region(state, 1)?;
+    let target = resolve_mining_target(state, MiningTargetRequest::new(region, material))
+        .map_err(|error| target_blocker(registries, state, region, material, error))?;
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let destination = super::storage::destination(&inventory, destination_arg)?;
     Ok(MiningOrder {

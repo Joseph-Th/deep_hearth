@@ -1153,6 +1153,13 @@ fn natural_copper_route_previews_dressing_and_upgrades_a_real_pick() {
     let error = session.command("mine copper 200 with 2").unwrap_err();
     assert!(error.contains("Acquired evidence for copper"), "{error}");
     assert!(error.contains("'knowledge' and 'surveys'"), "{error}");
+    for report in [&mining, &error] {
+        assert!(
+            report.contains("'begin prospect copper 4' (+/- 75000 ppm"),
+            "{report}"
+        );
+        assert!(report.contains("method 2 (+/- 25000 ppm"), "{report}");
+    }
     assert_eq!(snapshot(&session), coarse);
     move_along(
         &mut session,

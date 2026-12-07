@@ -2228,8 +2228,17 @@ fn fractional_gathering_conserves_the_actual_requested_milligrams() {
     // Out-of-range and nonrepresentable input cannot spend control time or
     // mutate the physical source, even after an earlier legal collection.
     let saved = snapshot(&session);
-    for input in ["gather 1 0.0001", "gather 1 -1", "gather 1 99999999"] {
+    for input in ["gather 1 0.0001", "gather 1 -1"] {
         assert!(session.command(input).is_err(), "{input}");
+    }
+    for input in ["gather 1 99999999", "gather 1 99999999 repeat 2"] {
+        let error = session.command(input).unwrap_err();
+        assert!(
+            error.contains("requested 99999999 g")
+                && error.contains("at most ")
+                && error.contains("'gather N max'"),
+            "{error}"
+        );
     }
     assert_eq!(snapshot(&session), saved);
 }
