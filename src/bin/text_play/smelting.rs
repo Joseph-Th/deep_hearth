@@ -1,6 +1,8 @@
 //! Player-facing exact-local chemical workshop.
 use super::{activity, command::parse_index, equipment, power, storage, view};
-use deep_hearth::content::{PROCESS_PRECIPITATE_LEAD_FROM_GALENA, PROCESS_REDUCE_CASSITERITE};
+use deep_hearth::content::{
+    PROCESS_PRECIPITATE_LEAD_FROM_GALENA, PROCESS_REDUCE_CASSITERITE, PROCESS_REDUCE_HEMATITE,
+};
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::ore_processing::{
     ChemicalReactionKind, PlayerReactionRequest, chemical_reaction_energy,
@@ -16,6 +18,7 @@ pub(super) fn command(
     args: &[&str],
 ) -> Result<String, String> {
     let (process, operands) = match args {
+        ["iron", rest @ ..] => (PROCESS_REDUCE_HEMATITE, rest),
         ["tin", rest @ ..] => (PROCESS_REDUCE_CASSITERITE, rest),
         ["lead", rest @ ..] => (PROCESS_PRECIPITATE_LEAD_FROM_GALENA, rest),
         _ => (PROCESS_PRECIPITATE_LEAD_FROM_GALENA, args),
@@ -23,7 +26,7 @@ pub(super) fn command(
     match operands {
         [] => catalog(registries, state, process),
         [_, _, _, _, _, _] => start(registries, state, process, operands),
-        _ => Err("Use 'smelt [lead|tin]' or 'smelt [lead|tin] ORE REDUCTANT STATION POWER VESSEL RESIDUE'".to_owned()),
+        _ => Err("Use 'smelt [lead|tin|iron]' or 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE'".to_owned()),
     }
 }
 
@@ -49,8 +52,13 @@ fn catalog(
     let (title, reductant, guidance) = match definition.kind() {
         ChemicalReactionKind::LeadPrecipitation => (
             "Lead precipitation",
-            "iron scrap or chips",
-            "Build a four-pot arc furnace (assemble 46), double-rack electrical buffer (build-power 18), refractory vessel (place-store 13), and designate ground for hot solid matte. Cast via 'thermal find lead'. See 'smelt tin' for the separate sealed oxide reaction.",
+            "iron scrap, chips or reduced bloom",
+            "Build a four-pot arc furnace (assemble 46), double-rack electrical buffer (build-power 18), refractory vessel (place-store 13), and designate ground for hot solid matte. Cast via 'thermal find lead'. See 'smelt iron' for a route from hematite and 'smelt tin' for tin oxide.",
+        ),
+        ChemicalReactionKind::HematiteReduction => (
+            "Iron reduction",
+            "crushed graphite",
+            "Build a sealed oxide reduction furnace (assemble 65), quad-rack electrical buffer (build-power 19), and sealed refractory exhaust receiver (place-store 14). Designate open ground for hot solid iron bloom. Cool using 'wait cool CONTAINER' or 'thermal find bloom'; cooled bloom supplies 'smelt lead'. Further iron melting requires high-temperature equipment.",
         ),
         ChemicalReactionKind::TinReduction => (
             "Tin reduction",
@@ -59,7 +67,7 @@ fn catalog(
         ),
     };
     let mut out = format!(
-        "{title}: {} g pure {} + {} g pure {reductant} -> {} g {} + {} g {}. Requires {} electrical energy.\nUse 'smelt [lead|tin] ORE REDUCTANT STATION POWER VESSEL RESIDUE'. Both inputs must share one source (pack or local container). Station indices: 'gear'; power indices: 'power'; output indices: 'storage'.\n{guidance}\nLocal reactant stacks:\n",
+        "{title}: {} g pure {} + {} g pure {reductant} -> {} g {} + {} g {}. Requires {} electrical energy.\nUse 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE'. Both inputs must share one source (pack or local container). Station indices: 'gear'; power indices: 'power'; output indices: 'storage'.\n{guidance}\nLocal reactant stacks:\n",
         view::grams(charge.ore_mass),
         name(charge.ore),
         view::grams(charge.reductant_mass),

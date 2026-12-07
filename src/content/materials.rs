@@ -99,6 +99,7 @@ pub const FORM_FIRED_INGOT_MOLD: FormId = FormId::new(40);
 /// Hand-selected staples held for winter use, distinct from fresh forage.
 pub const FORM_WINTER_PROVISIONS: FormId = FormId::new(41);
 pub const FORM_CAPTURED_GAS: FormId = FormId::new(42);
+pub const FORM_REDUCED_BLOOM: FormId = FormId::new(43);
 
 fn consolidated_form(id: FormId, name: &'static str) -> FormDefinition {
     FormDefinition::new(
@@ -218,6 +219,12 @@ fn register_forms(registry: &mut MaterialRegistry) {
             ParticleSizeStatePolicy::Untracked,
         )
         .as_residual(),
+        loose_form(
+            FORM_REDUCED_BLOOM,
+            "reduced bloom",
+            MaterialPhase::Solid,
+            ParticleSizeStatePolicy::Untracked,
+        ),
         loose_form(
             FORM_CAPTURED_GAS,
             "captured gas",
@@ -593,6 +600,10 @@ fn register_commodities(registry: &mut MaterialRegistry) {
         (
             CommodityKey::new(MATERIAL_COPPER, FORM_CHIP),
             "copper chips",
+        ),
+        (
+            CommodityKey::new(MATERIAL_IRON, FORM_REDUCED_BLOOM),
+            "direct-reduced iron bloom",
         ),
         (CommodityKey::new(MATERIAL_IRON, FORM_INGOT), "iron ingot"),
         (

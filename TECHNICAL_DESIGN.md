@@ -1325,12 +1325,12 @@ crushing and grinding preserve that composition until selective separation
 produces concentrate and physical tailings.
 The reaction-reference table encodes ten atom-balanced
 equations using integer atomic masses, positive molar coefficients and per-element
-conservation; tests reject a missing CO/SO2 exhaust term. Cassiterite reduction and lead precipitation are executable. Eight other reactions remain reference equations.
+conservation; tests reject a missing CO/SO2 exhaust term. Cassiterite and hematite reduction and lead precipitation are executable. Seven other reactions remain reference equations.
 
 One no-offgas equation is executable: PbS + Fe → Pb + FeS. The ore-processing
 registry owns a shared chemical reaction process family and the production
 registry owns its capability requirements. Input selection binds exact pure
-crushed-galena matter and iron scrap/chips, in exact one-fifth-mole charge
+crushed-galena matter and iron scrap/chips or direct-reduced bloom, in exact one-fifth-mole charge
 units (47,852 mg PbS + 11,169 mg Fe). Five units equal the balanced full
 mole (239,260 mg PbS + 55,845 mg Fe). This exact integer subdivision
 fits the physically constructible four-pot arc furnace's 80 g batch bound. Both clients expose a one-unit local stack-selected charge with distinct output destinations. The constructible 120 kJ double-rack buffer consumes twice the components of the 60 kJ copper-rack buffer (640 g reinforcement, 108 g winding, 9.6 kg boards); it retains 150 W ingress and 300 W egress limits. It can be assembled directly or upgraded from an empty copper-rack buffer. One reaction consumes 106237.8 J, generated through ordinary finite manual power. A 100 g mined
@@ -1370,7 +1370,7 @@ larger foundry equipment or multiple legitimate batches are required.
 Player-authorized local melting, exact conserved input/output masses, finite
 electrical work, and resumed in-flight melting and casting are covered by
 canonical process and trusted-save tests.
-Sealed cassiterite reduction uses an exact half-mole charge: 75,354 mg pure crushed SnO2 and 12,011 mg pure crushed graphite yield 59,355 mg molten tin and 28,010 mg captured CO at 1,325 K. Its 120 g material-backed oxide furnace and 240 kJ quad-rack buffer admit the 235885.5 J batch. The molten product occupies a refractory liquid vessel; exhaust occupies a dedicated 60 g gas-only enclosure rated to 1,450 K. Gas mass and temperature are conserved in inventory and output reservations; an enclosure is mandatory, ordinary transfers and loaded dismantling reject gas, and trusted load validates the containment and replayed reaction. This is a bounded gas custody model, not a pressure, atmosphere, emission or gas-flow simulator. Other reduction/roasting, fuel enthalpy, ambient heat, alloying, heat treatment and survey discoverability still require runtime systems. The ore lens placement is not a registered
+Sealed cassiterite reduction uses an exact half-mole charge: 75,354 mg pure crushed SnO2 and 12,011 mg pure crushed graphite yield 59,355 mg molten tin and 28,010 mg captured CO at 1,325 K. Its 120 g material-backed oxide furnace and 240 kJ quad-rack buffer admit the 235885.5 J batch. The molten product occupies a refractory liquid vessel; exhaust occupies a dedicated 60 g gas-only enclosure rated to 1,450 K. Gas mass and temperature are conserved in inventory and output reservations; an enclosure is mandatory, ordinary transfers and loaded dismantling reject gas, and trusted load validates the containment and replayed reaction. This is a bounded gas custody model, not a pressure, atmosphere, emission or gas-flow simulator. Hematite reduction uses an exact third-mole charge: 53,229 mg pure crushed Fe2O3 and 12,011 mg pure crushed graphite yield 37,230 mg solid iron bloom and 28,010 mg captured CO at 1,325 K, for 176148 J. The product remains a separate non-cast commodity, so neither ingot nor tool is silently granted. Cool process 116 transfers sensible heat to a finite sink using the existing mold's cooling capability; the exposed-ground cooling owner also admits iron bloom and iron sulfide matte, preserving lot identity, mass and provenance. Molten metal and captured gas remain outside this bounded passive model. Cooled bloom is admissible as a pure iron reductant and as an industrial iron melting input. Other reduction/roasting, fuel enthalpy, ambient heat, alloying, heat treatment and survey discoverability still require runtime systems. The ore lens placement is not a registered
 finite geology deposit and is not automatically discoverable via survey evidence.
 
 The archive shell, motive-drive shell and external threshold use copper.

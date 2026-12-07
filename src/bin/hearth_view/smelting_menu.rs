@@ -5,7 +5,6 @@ use deep_hearth::energy::EnergyStoreId;
 use deep_hearth::equipment::EquipmentId;
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::PlayerInventoryProjection;
-use deep_hearth::material::MaterialPhase;
 use deep_hearth::ore_processing::{
     ChemicalReactionDefinition, ChemicalReactionKind, PlayerReactionRequest,
     chemical_reaction_energy, validate_start_player_reaction,
@@ -14,12 +13,12 @@ use deep_hearth::production::ProcessId;
 
 pub(in crate::crafting) struct SmeltAction {
     process: ProcessId,
-    galena: MaterialStackProjection,
-    iron: MaterialStackProjection,
+    ore: MaterialStackProjection,
+    reductant: MaterialStackProjection,
     station: EquipmentId,
     energy: EnergyStoreId,
-    lead: StockpileId,
-    matte: StockpileId,
+    primary: StockpileId,
+    residue: StockpileId,
 }
 
 impl SmeltAction {
@@ -29,12 +28,12 @@ impl SmeltAction {
             &scene.state,
             PlayerReactionRequest {
                 process: self.process,
-                ore: &self.galena,
-                reductant: &self.iron,
+                ore: &self.ore,
+                reductant: &self.reductant,
                 equipment: self.station,
                 energy_store: self.energy,
-                primary_destination: self.lead,
-                residue_destination: self.matte,
+                primary_destination: self.primary,
+                residue_destination: self.residue,
             },
         )
         .map_err(|e| e.to_string())?;
@@ -61,7 +60,7 @@ struct SmeltRoutes {
     pack: StockpileId,
     stations: Vec<EquipmentId>,
     stores: Vec<EnergyStoreId>,
-    vessels: Vec<StockpileId>,
+    products: Vec<StockpileId>,
     residues: Vec<StockpileId>,
 }
 
@@ -69,22 +68,27 @@ fn pair_rows(
     scene: &Scene,
     routes: &SmeltRoutes,
     feed_label: &str,
-    galena: &MaterialStackProjection,
-    iron: &MaterialStackProjection,
+    ore: &MaterialStackProjection,
+    reductant: &MaterialStackProjection,
     rows: &mut Vec<CraftRow>,
 ) {
+    let name = scene
+        .registries
+        .materials()
+        .commodity_name(ore.commodity())
+        .unwrap_or("ore");
     for &station in &routes.stations {
         for &energy in &routes.stores {
-            for &lead in &routes.vessels {
-                for &matte in &routes.residues {
+            for &primary in &routes.products {
+                for &residue in &routes.residues {
                     let request = PlayerReactionRequest {
                         process: routes.process,
-                        ore: galena,
-                        reductant: iron,
+                        ore,
+                        reductant,
                         equipment: station,
                         energy_store: energy,
-                        primary_destination: lead,
-                        residue_destination: matte,
+                        primary_destination: primary,
+                        residue_destination: residue,
                     };
                     let result =
                         validate_start_player_reaction(&scene.registries, &scene.state, request);
@@ -93,22 +97,22 @@ fn pair_rows(
                         .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
                     rows.push(CraftRow {
                         label: format!(
-                            "Smelt {feed_label} E{} H{} > {} / {} | {status}",
+                            "Smelt {name} {feed_label} E{} H{} > {} / {} | {status}",
                             station.value(),
                             energy.value(),
-                            destination_label(scene, routes.pack, lead),
-                            destination_label(scene, routes.pack, matte)
+                            destination_label(scene, routes.pack, primary),
+                            destination_label(scene, routes.pack, residue)
                         ),
-                        icon: Icon::Material(galena.commodity()),
+                        icon: Icon::Material(ore.commodity()),
                         action: result.ok().map(|_| {
                             Action::Thermal(ThermalAction::Smelt(Box::new(SmeltAction {
                                 process: routes.process,
-                                galena: galena.clone(),
-                                iron: iron.clone(),
+                                ore: ore.clone(),
+                                reductant: reductant.clone(),
                                 station,
                                 energy,
-                                lead,
-                                matte,
+                                primary,
+                                residue,
                             })))
                         }),
                     });
@@ -182,7 +186,12 @@ fn reaction_rows(
             })
             .map(|r| r.id())
             .collect(),
-        vessels: destinations(MaterialPhase::Liquid),
+        products: destinations(
+            reg.materials()
+                .get_form(charge.primary.form())
+                .expect("authored product")
+                .phase(),
+        ),
         residues: destinations(
             reg.materials()
                 .get_form(charge.residue.form())
@@ -198,12 +207,12 @@ fn reaction_rows(
                 format!("#{}:{}", source.stockpile().value(), index + 1)
             }
         };
-        for (gi, galena) in source.stacks().iter().enumerate().filter(|(_, s)| {
+        for (gi, ore) in source.stacks().iter().enumerate().filter(|(_, s)| {
             s.commodity() == charge.ore
                 && pure(s, charge.ore.material())
                 && s.mass() >= charge.ore_mass
         }) {
-            for (ii, iron) in source.stacks().iter().enumerate().filter(|(_, s)| {
+            for (ii, reductant) in source.stacks().iter().enumerate().filter(|(_, s)| {
                 charge.matches_reductant(s.commodity())
                     && pure(s, charge.reductant.material())
                     && s.mass() >= charge.reductant_mass
@@ -212,22 +221,34 @@ fn reaction_rows(
                     scene,
                     &routes,
                     &format!("{}+{}", label(gi), label(ii)),
-                    galena,
-                    iron,
+                    ore,
+                    reductant,
                     rows,
                 );
             }
         }
     }
     if rows.len() == before {
-        let (metal, reductant, gear, residue) = match definition.kind() {
-            ChemicalReactionKind::LeadPrecipitation => {
-                ("lead", "iron", "four-pot furnace", "hot-solid ground")
-            }
+        let (metal, reductant, gear, product, residue) = match definition.kind() {
+            ChemicalReactionKind::LeadPrecipitation => (
+                "lead",
+                "iron",
+                "four-pot furnace",
+                "vessel",
+                "hot-solid ground",
+            ),
+            ChemicalReactionKind::HematiteReduction => (
+                "iron",
+                "crushed graphite",
+                "sealed oxide furnace",
+                "hot-solid ground",
+                "sealed exhaust receiver",
+            ),
             ChemicalReactionKind::TinReduction => (
                 "tin",
                 "crushed graphite",
                 "sealed oxide furnace",
+                "vessel",
                 "sealed exhaust receiver",
             ),
         };
@@ -245,7 +266,7 @@ fn reaction_rows(
         });
         rows.push(CraftRow {
             label: format!(
-                "Need {gear}, {} electrical, vessel + {residue}",
+                "Need {gear}, {} electrical, {product} + {residue}",
                 super::super::power_menu::joules(required)
             ),
             icon,

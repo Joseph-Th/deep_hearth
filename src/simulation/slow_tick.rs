@@ -406,7 +406,7 @@ fn advance_simulation_tick_unstaged(
         let _ = crate::logistics::take_player_pending_primary_break(state);
         let _ = crate::logistics::take_player_pending_secondary_use(state);
     }
-    crate::inventory::apply_ambient_ceramic_cooling(registries, state, next_tick);
+    crate::inventory::apply_ambient_solid_cooling(registries, state, next_tick);
     apply_clock_advance(state, next_tick);
 
     // Residents can inflict nonlethal contact injury after basal survival settles.

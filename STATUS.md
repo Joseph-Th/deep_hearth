@@ -18,7 +18,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Prospecting and mining | Survey, mine and dress weathered copper (10%); local storage routes. Visible mineral faces. Reserves private. |
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste); proportional 100 g batches also available. Fresh food only; routed waste, flint/copper tools, kiln, molds, maintenance. |
 | Power | Crank, treadle, flywheels, buffers (up to 240 kJ) and straight timber shafts (50 W; 20% loss/roller). No gears or electric networks. |
-| Processing | Ore dressing, powered fabrication and crushing; fuel-fired pure copper remelting (20/80 g), casting, electric remelting, PbS+Fe smelting, sealed tin reduction, kiln firing and finite cooling. No general reduction; ambient ceramic cooldown. |
+| Processing | Ore dressing, powered fabrication and crushing; fuel-fired pure copper remelting (20/80 g), casting, electric remelting, PbS+Fe smelting, sealed tin/hematite reduction, kiln firing and solid cooling. |
 | Opening wilderness acquisition | Scouts forage, drink, steal and warn; thirst limits raids. Firelight/boxes deter theft; loot is recoverable. Tracks, sounds and staggers; injuries scenario-only. |
 | Natural starts | Seeded hills, ore, raw matter, species/site-dependent trees, soil horizons, four wild foods and seasonal fungi; local tree/shrub transplanting; no guaranteed supplies. |
 | Structures | Timed posts, framing, 195 g grounded shaft rollers and a 6.5 kg cover panel from carried or exact-local unmounted storage; activation on completion. |
@@ -48,7 +48,7 @@ Owners may lack ordinary acquisition.
 | --- | --- |
 | Core | Persisted 20 Hz `ControlTick` + exact 72:1 `SimulationTick`; slow-step only when no control-rate consequence can occur. |
 | Persistence | Trusted load rebuilds derived indexes, validates state; adapters own byte storage. |
-| Production | Conserved timed work, routed outputs, both clients' local crushing/separation/screening choices, metal remelting/casting and iron upkeep. PbS+Fe yields lead and FeS matte; SnO2+C yields tin and captured CO. |
+| Production | Conserved timed work, routed outputs, both clients' local crushing/separation/screening choices, metal remelting/casting and iron upkeep. PbS+Fe yields lead and FeS matte; SnO2/Fe2O3 reduction yields tin/iron bloom and CO. |
 | Crafting | Exact-lot crafting, assembly, service and upgrades from pack or local storage; iron head finishing. |
 | Logistics | 20 Hz body collision, carrying/load exertion, falling injury, equipment and inventory access, nine-slot hotbar, buffered actions. |
 | Loose surface matter | Finite gathering/drops; emergency fresh forage can spend vitality. Pickup respects capacity, heat, delay and work; timber loads deliberately. Deep residue obstructs storage footing. |

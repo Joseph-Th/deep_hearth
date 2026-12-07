@@ -36,7 +36,7 @@ use super::processes::{
     PROCESS_GRIND_CRUSHED_ORE, PROCESS_HAND_BREAK_ORE, PROCESS_HAND_GRIND_CRUSHED_ORE,
     PROCESS_HAND_PICK_CASSITERITE, PROCESS_HAND_PICK_GALENA, PROCESS_HAND_PICK_HEMATITE,
     PROCESS_HAND_SORT_NATIVE_COPPER, PROCESS_MAGNETIC_CONCENTRATE_MAGNETITE,
-    PROCESS_PRECIPITATE_LEAD_FROM_GALENA, PROCESS_REDUCE_CASSITERITE,
+    PROCESS_PRECIPITATE_LEAD_FROM_GALENA, PROCESS_REDUCE_CASSITERITE, PROCESS_REDUCE_HEMATITE,
     PROCESS_REGRIND_CASSITERITE_PICKING_TAILINGS, PROCESS_REGRIND_COPPER_TAILINGS,
     PROCESS_REGRIND_GALENA_PICKING_TAILINGS, PROCESS_REGRIND_HEMATITE_PICKING_TAILINGS,
     PROCESS_SCAVENGE_CASSITERITE_TAILINGS, PROCESS_SCAVENGE_COPPER_TAILINGS,
@@ -525,6 +525,19 @@ pub(crate) fn build_ore_processing_registry() -> OreProcessingRegistry {
                 // conservative powered budget; ambient heat/offgas remains a
                 // separate future physics layer.
                 MassSpecificEnergy::from_nanojoules_per_milligram(1_800_000_000),
+                40,
+            ),
+            crate::core::quantity::Temperature::from_millikelvin(1_325_000),
+        ),
+        ChemicalReactionDefinition::new(
+            PROCESS_REDUCE_HEMATITE,
+            ChemicalReactionKind::HematiteReduction,
+            PoweredOreProcessProfile::new(
+                CAPABILITY_OXIDE_REDUCTION_FLOW,
+                CAPABILITY_THERMAL_BATCH,
+                EnergyCarrier::Electrical,
+                // Authored game budget including charge heating and reduction work.
+                MassSpecificEnergy::from_nanojoules_per_milligram(2_700_000_000),
                 40,
             ),
             crate::core::quantity::Temperature::from_millikelvin(1_325_000),

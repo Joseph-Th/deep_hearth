@@ -1,10 +1,11 @@
-//! A sealed oxide charge conserves both molten product and finite captured exhaust.
+//! Material-backed sealed oxide reactions and their downstream solid-metal use.
 use super::*;
 use crate::content::{
-    ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER, EQUIPMENT_DOUBLE_WOUND_TREADLE_DYNAMO,
-    EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE, MANUAL_POWER_TREADLE_DYNAMO,
-    PROCESS_REDUCE_CASSITERITE, STORAGE_REFRACTORY_COPPER_VESSEL,
-    STORAGE_REFRACTORY_EXHAUST_RECEIVER,
+    ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER, ENERGY_STONE_CERAMIC_COOLING_BED,
+    EQUIPMENT_DOUBLE_WOUND_TREADLE_DYNAMO, EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD,
+    EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE, EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE,
+    MANUAL_POWER_TREADLE_DYNAMO, PROCESS_COOL_IRON_BLOOM, PROCESS_REDUCE_CASSITERITE,
+    PROCESS_REDUCE_HEMATITE, STORAGE_REFRACTORY_COPPER_VESSEL, STORAGE_REFRACTORY_EXHAUST_RECEIVER,
 };
 use crate::energy::validate_assemble_energy_store;
 use crate::equipment::validate_assemble_equipment;
@@ -19,25 +20,52 @@ use crate::ore_processing::{
     validate_start_player_reaction,
 };
 use crate::player::validate_admit_player;
+use crate::thermal::validate_start_player_thermal_batch_from_stack;
 
-#[test]
-fn sealed_tin_reduction_conserves_gas_and_metal_across_save() {
+struct Workshop {
+    reg: Registries,
+    state: AppState,
+    parts: StockpileId,
+    feed: StockpileId,
+    liquid: StockpileId,
+    exhaust: StockpileId,
+    furnace: EquipmentId,
+    lead_furnace: EquipmentId,
+    cooling_mold: EquipmentId,
+    dynamo: EquipmentId,
+    store: EnergyStoreId,
+    cooling_bed: EnergyStoreId,
+}
+
+fn deposit_feed(
+    reg: &Registries,
+    state: &mut AppState,
+    feed: StockpileId,
+    commodity: CommodityKey,
+    mass: Mass,
+) {
+    let spec = MaterialLotSpec::with_composition_and_particle_size(
+        commodity,
+        mass,
+        Temperature::from_millikelvin(293_150),
+        MaterialComposition::pure(commodity.material()),
+        ParticleSizeRange::new(
+            Length::from_micrometers(500),
+            Length::from_micrometers(2_000),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    deposit_lot_spec_for_test(reg, state, feed, spec).unwrap();
+}
+
+fn workshop(kind: ChemicalReactionKind) -> Workshop {
     let reg = build_registries();
     let mut state = AppState::new();
-    let charge = ChemicalReactionKind::TinReduction.charge();
-    let equation = crate::content::reactions::REACTIONS[2];
-    assert!(equation.is_balanced());
-    assert_eq!(
-        equation.mass_milligrams(true),
-        2 * (charge.ore_mass.milligrams() + charge.reductant_mass.milligrams())
-    );
-    assert_eq!(
-        equation.mass_milligrams(false),
-        2 * (charge.primary_mass.milligrams() + charge.residue_mass.milligrams())
-    );
+    let charge = kind.charge();
     let position = VoxelCoord::new(0, 0, 0);
     let parts =
-        add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(100_000_000)).unwrap();
+        add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(150_000_000)).unwrap();
     let feed = add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(1_000_000)).unwrap();
     for pile in [parts, feed] {
         validate_place_ground_stockpile(&state, pile, position)
@@ -49,32 +77,42 @@ fn sealed_tin_reduction_conserves_gas_and_metal_across_save() {
         .unwrap()
         .commit(&mut state)
         .unwrap();
-    let temperature = Temperature::from_millikelvin(293_150);
-    for profile in [
-        reg.equipment()
-            .get_equipment(EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE)
-            .unwrap()
-            .assembly_profile()
-            .unwrap(),
-        reg.equipment()
-            .get_equipment(EQUIPMENT_DOUBLE_WOUND_TREADLE_DYNAMO)
-            .unwrap()
-            .assembly_profile()
-            .unwrap(),
-        reg.energy()
-            .get_store(ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER)
-            .unwrap()
-            .assembly_profile()
-            .unwrap(),
-        reg.storage()
-            .get(STORAGE_REFRACTORY_COPPER_VESSEL)
-            .unwrap()
-            .assembly_profile(),
-        reg.storage()
-            .get(STORAGE_REFRACTORY_EXHAUST_RECEIVER)
-            .unwrap()
-            .assembly_profile(),
-    ] {
+    let stations = [
+        EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE,
+        EQUIPMENT_DOUBLE_WOUND_TREADLE_DYNAMO,
+        EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE,
+        EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD,
+    ];
+    let stores = [
+        ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER,
+        ENERGY_STONE_CERAMIC_COOLING_BED,
+    ];
+    let enclosures = [
+        STORAGE_REFRACTORY_COPPER_VESSEL,
+        STORAGE_REFRACTORY_EXHAUST_RECEIVER,
+    ];
+    let profiles = stations
+        .iter()
+        .map(|id| {
+            reg.equipment()
+                .get_equipment(*id)
+                .unwrap()
+                .assembly_profile()
+                .unwrap()
+        })
+        .chain(stores.iter().map(|id| {
+            reg.energy()
+                .get_store(*id)
+                .unwrap()
+                .assembly_profile()
+                .unwrap()
+        }))
+        .chain(
+            enclosures
+                .iter()
+                .map(|id| reg.storage().get(*id).unwrap().assembly_profile()),
+        );
+    for profile in profiles {
         for input in profile.inputs() {
             deposit_lot_for_test(
                 &reg,
@@ -82,141 +120,296 @@ fn sealed_tin_reduction_conserves_gas_and_metal_across_save() {
                 parts,
                 input.commodity(),
                 input.mass(),
-                temperature,
+                Temperature::from_millikelvin(293_150),
             )
             .unwrap();
         }
     }
-    for (commodity, mass) in [
-        (charge.ore, charge.ore_mass),
-        (charge.reductant, charge.reductant_mass),
-    ] {
-        let spec = MaterialLotSpec::with_composition_and_particle_size(
-            commodity,
-            mass,
-            temperature,
-            MaterialComposition::pure(commodity.material()),
-            ParticleSizeRange::new(
-                Length::from_micrometers(500),
-                Length::from_micrometers(2_000),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-        deposit_lot_spec_for_test(&reg, &mut state, feed, spec).unwrap();
+    deposit_feed(&reg, &mut state, feed, charge.ore, charge.ore_mass);
+    deposit_feed(
+        &reg,
+        &mut state,
+        feed,
+        charge.reductant,
+        charge.reductant_mass,
+    );
+    if kind == ChemicalReactionKind::HematiteReduction {
+        let lead_charge = ChemicalReactionKind::LeadPrecipitation.charge();
+        deposit_feed(
+            &reg,
+            &mut state,
+            parts,
+            lead_charge.ore,
+            lead_charge.ore_mass,
+        );
     }
     let matter = calculate_matter_accounting(&state).unwrap().total();
-    let furnace = validate_assemble_equipment(
-        &reg,
-        &state,
-        EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE,
-        parts,
-    )
-    .unwrap()
-    .commit(&mut state)
-    .unwrap();
-    let dynamo =
-        validate_assemble_equipment(&reg, &state, EQUIPMENT_DOUBLE_WOUND_TREADLE_DYNAMO, parts)
+    let [furnace, dynamo, lead_furnace, cooling_mold] = stations.map(|id| {
+        validate_assemble_equipment(&reg, &state, id, parts)
             .unwrap()
             .commit(&mut state)
-            .unwrap();
-    let store = validate_assemble_energy_store(
-        &reg,
-        &state,
-        ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER,
-        parts,
-    )
-    .unwrap()
-    .commit(&mut state)
-    .unwrap();
-    let metal =
-        validate_place_player_storage_from(&reg, &state, STORAGE_REFRACTORY_COPPER_VESSEL, parts)
+            .unwrap()
+    });
+    let [store, cooling_bed] = stores.map(|id| {
+        validate_assemble_energy_store(&reg, &state, id, parts)
             .unwrap()
             .commit(&mut state)
-            .unwrap();
-    let exhaust = validate_place_player_storage_from(
-        &reg,
-        &state,
-        STORAGE_REFRACTORY_EXHAUST_RECEIVER,
+            .unwrap()
+    });
+    let [liquid, exhaust] = enclosures.map(|id| {
+        validate_place_player_storage_from(&reg, &state, id, parts)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap()
+    });
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    Workshop {
+        reg,
+        state,
         parts,
-    )
-    .unwrap()
-    .commit(&mut state)
-    .unwrap();
-    let energy = chemical_reaction_energy(&reg, PROCESS_REDUCE_CASSITERITE).unwrap();
-    assert_eq!(energy, Energy::from_nanojoules(235_885_500_000_000));
-    let charging = validate_start_manual_power(
-        &reg,
-        &state,
-        ManualPowerRequest::new(MANUAL_POWER_TREADLE_DYNAMO, dynamo, store, energy),
-    )
-    .unwrap();
-    let duration = charging.work().completes_at().value() - state.tick().value();
-    charging.commit(&mut state).unwrap();
-    for _ in 0..duration {
-        let _ = advance_tick(&reg, &mut state).unwrap();
+        feed,
+        liquid,
+        exhaust,
+        furnace,
+        lead_furnace,
+        cooling_mold,
+        dynamo,
+        store,
+        cooling_bed,
     }
-    let stacks = project_material_stacks(&reg, &state, feed).unwrap();
+}
+
+fn charge_electricity(w: &mut Workshop, energy: Energy) {
+    let charging = validate_start_manual_power(
+        &w.reg,
+        &w.state,
+        ManualPowerRequest::new(MANUAL_POWER_TREADLE_DYNAMO, w.dynamo, w.store, energy),
+    )
+    .unwrap();
+    let duration = charging.work().completes_at().value() - w.state.tick().value();
+    charging.commit(&mut w.state).unwrap();
+    for _ in 0..duration {
+        let _ = advance_tick(&w.reg, &mut w.state).unwrap();
+    }
+}
+
+fn run_oxide_charge(
+    w: &mut Workshop,
+    kind: ChemicalReactionKind,
+    process: ProcessId,
+    product: StockpileId,
+    wrong_product: StockpileId,
+) {
+    let charge = kind.charge();
+    let energy = chemical_reaction_energy(&w.reg, process).unwrap();
+    charge_electricity(w, energy);
+    let stacks = project_material_stacks(&w.reg, &w.state, w.feed).unwrap();
     let ore = stacks.iter().find(|s| s.commodity() == charge.ore).unwrap();
     let reductant = stacks
         .iter()
         .find(|s| s.commodity() == charge.reductant)
         .unwrap();
     let request = PlayerReactionRequest {
-        process: PROCESS_REDUCE_CASSITERITE,
+        process,
         ore,
         reductant,
-        equipment: furnace,
-        energy_store: store,
-        primary_destination: metal,
-        residue_destination: exhaust,
+        equipment: w.furnace,
+        energy_store: w.store,
+        primary_destination: product,
+        residue_destination: w.exhaust,
     };
-    let before = state.clone();
-    assert!(
-        validate_start_player_reaction(
-            &reg,
-            &state,
-            PlayerReactionRequest {
-                residue_destination: parts,
-                ..request
-            }
-        )
-        .is_err()
-    );
-    let (preview, start) = validate_start_player_reaction(&reg, &state, request).unwrap();
-    assert_eq!(state, before);
-    start.commit(&mut state).unwrap();
-    let save = serde_json::to_vec(&SaveEnvelope::new(&reg, &state)).unwrap();
+    let before = w.state.clone();
+    for invalid in [
+        PlayerReactionRequest {
+            residue_destination: w.parts,
+            ..request
+        },
+        PlayerReactionRequest {
+            primary_destination: wrong_product,
+            ..request
+        },
+    ] {
+        assert!(validate_start_player_reaction(&w.reg, &w.state, invalid).is_err());
+    }
+    let (preview, start) = validate_start_player_reaction(&w.reg, &w.state, request).unwrap();
+    assert_eq!(w.state, before);
+    assert_eq!(preview.required_energy, energy);
+    start.commit(&mut w.state).unwrap();
+    let save = serde_json::to_vec(&SaveEnvelope::new(&w.reg, &w.state)).unwrap();
     let mut resumed = serde_json::from_slice::<LoadedSaveEnvelope>(&save)
         .unwrap()
-        .into_state(&reg)
+        .into_state(&w.reg)
         .unwrap();
     for _ in 0..preview.duration.value() {
-        let _ = advance_tick(&reg, &mut state).unwrap();
-        let _ = advance_tick(&reg, &mut resumed).unwrap();
+        let _ = advance_tick(&w.reg, &mut w.state).unwrap();
+        let _ = advance_tick(&w.reg, &mut resumed).unwrap();
     }
-    assert_eq!(state, resumed);
+    assert_eq!(w.state, resumed);
     assert_eq!(
-        state
+        w.state
             .inventory()
-            .get_stockpile(metal)
+            .get_stockpile(product)
             .unwrap()
             .get_mass(charge.primary),
         charge.primary_mass
     );
     assert_eq!(
-        state
+        w.state
             .inventory()
-            .get_stockpile(exhaust)
+            .get_stockpile(w.exhaust)
             .unwrap()
             .get_mass(charge.residue),
         charge.residue_mass
     );
-    let gas = project_material_stacks(&reg, &state, exhaust).unwrap();
+    let gas = project_material_stacks(&w.reg, &w.state, w.exhaust).unwrap();
     assert!(
-        validate_transfer_local_stack(&reg, &state, &gas[0], parts, charge.residue_mass).is_err()
+        validate_transfer_local_stack(&w.reg, &w.state, &gas[0], w.parts, charge.residue_mass)
+            .is_err()
     );
-    assert!(validate_start_storage_enclosure_dismantling(&reg, &state, exhaust, parts).is_err());
-    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
-    assert_eq!(validate_loaded_state(&reg, &state), Ok(()));
+    assert!(
+        validate_start_storage_enclosure_dismantling(&w.reg, &w.state, w.exhaust, w.parts).is_err()
+    );
+    assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+}
+
+#[test]
+fn sealed_tin_reduction_conserves_gas_and_metal_across_save() {
+    let kind = ChemicalReactionKind::TinReduction;
+    let charge = kind.charge();
+    let equation = crate::content::reactions::REACTIONS[2];
+    assert!(equation.is_balanced());
+    assert_eq!(
+        equation.mass_milligrams(true),
+        2 * (charge.ore_mass.milligrams() + charge.reductant_mass.milligrams())
+    );
+    assert_eq!(
+        equation.mass_milligrams(false),
+        2 * (charge.primary_mass.milligrams() + charge.residue_mass.milligrams())
+    );
+    let mut w = workshop(kind);
+    let matter = calculate_matter_accounting(&w.state).unwrap().total();
+    assert_eq!(
+        chemical_reaction_energy(&w.reg, PROCESS_REDUCE_CASSITERITE).unwrap(),
+        Energy::from_nanojoules(235_885_500_000_000)
+    );
+    let (liquid, ground) = (w.liquid, w.parts);
+    run_oxide_charge(&mut w, kind, PROCESS_REDUCE_CASSITERITE, liquid, ground);
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        matter
+    );
+}
+
+#[test]
+fn hematite_bloom_cools_and_supplies_lead_without_reclaimed_iron() {
+    let kind = ChemicalReactionKind::HematiteReduction;
+    let charge = kind.charge();
+    let equation = crate::content::reactions::REACTIONS[0];
+    assert!(equation.is_balanced());
+    assert_eq!(
+        equation.mass_milligrams(true),
+        3 * (charge.ore_mass.milligrams() + charge.reductant_mass.milligrams())
+    );
+    assert_eq!(
+        equation.mass_milligrams(false),
+        3 * (charge.primary_mass.milligrams() + charge.residue_mass.milligrams())
+    );
+    let mut w = workshop(kind);
+    let matter = calculate_matter_accounting(&w.state).unwrap().total();
+    assert_eq!(
+        chemical_reaction_energy(&w.reg, PROCESS_REDUCE_HEMATITE).unwrap(),
+        Energy::from_nanojoules(176_148_000_000_000)
+    );
+    let (ground, liquid) = (w.parts, w.liquid);
+    run_oxide_charge(&mut w, kind, PROCESS_REDUCE_HEMATITE, ground, liquid);
+    cool_bloom(&mut w, charge);
+    precipitate_with_bloom(&mut w, charge);
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        matter
+    );
+    assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+}
+
+fn cool_bloom(w: &mut Workshop, charge: crate::ore_processing::ChemicalCharge) {
+    let stacks = project_material_stacks(&w.reg, &w.state, w.parts).unwrap();
+    let bloom = stacks
+        .iter()
+        .find(|s| s.commodity() == charge.primary)
+        .unwrap();
+    assert_eq!(
+        bloom.temperature(),
+        Temperature::from_millikelvin(1_325_000)
+    );
+    assert!(
+        validate_transfer_local_stack(&w.reg, &w.state, bloom, w.feed, charge.primary_mass)
+            .is_err()
+    );
+    let plan = validate_start_player_thermal_batch_from_stack(
+        &w.reg,
+        &w.state,
+        PROCESS_COOL_IRON_BLOOM,
+        bloom,
+        charge.primary_mass,
+        w.cooling_mold,
+        w.cooling_bed,
+        w.parts,
+    )
+    .unwrap();
+    plan.commit(&mut w.state).unwrap();
+    while w.state.production().jobs().next().is_some() {
+        let _ = advance_tick(&w.reg, &mut w.state).unwrap();
+    }
+    assert!(w.state.energy().get_store(w.cooling_bed).unwrap().stored() > Energy::ZERO);
+    let stacks = project_material_stacks(&w.reg, &w.state, w.parts).unwrap();
+    let bloom = stacks
+        .iter()
+        .find(|s| s.commodity() == charge.primary)
+        .unwrap();
+    assert_eq!(bloom.mass(), charge.primary_mass);
+    assert_eq!(bloom.temperature(), Temperature::from_millikelvin(293_150));
+    assert!(
+        validate_transfer_local_stack(&w.reg, &w.state, bloom, w.feed, charge.primary_mass).is_ok()
+    );
+}
+
+fn precipitate_with_bloom(w: &mut Workshop, iron_charge: crate::ore_processing::ChemicalCharge) {
+    let process = PROCESS_PRECIPITATE_LEAD_FROM_GALENA;
+    let charge = ChemicalReactionKind::LeadPrecipitation.charge();
+    let energy = chemical_reaction_energy(&w.reg, process).unwrap();
+    charge_electricity(w, energy);
+    let stacks = project_material_stacks(&w.reg, &w.state, w.parts).unwrap();
+    let ore = stacks.iter().find(|s| s.commodity() == charge.ore).unwrap();
+    let reductant = stacks
+        .iter()
+        .find(|s| s.commodity() == iron_charge.primary)
+        .unwrap();
+    let request = PlayerReactionRequest {
+        process,
+        ore,
+        reductant,
+        equipment: w.lead_furnace,
+        energy_store: w.store,
+        primary_destination: w.liquid,
+        residue_destination: w.parts,
+    };
+    let (preview, start) = validate_start_player_reaction(&w.reg, &w.state, request).unwrap();
+    start.commit(&mut w.state).unwrap();
+    for _ in 0..preview.duration.value() {
+        let _ = advance_tick(&w.reg, &mut w.state).unwrap();
+    }
+    let ground = w.state.inventory().get_stockpile(w.parts).unwrap();
+    assert_eq!(
+        ground.get_mass(iron_charge.primary),
+        Mass::from_milligrams(26_061)
+    );
+    assert_eq!(ground.get_mass(charge.residue), charge.residue_mass);
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(w.liquid)
+            .unwrap()
+            .get_mass(charge.primary),
+        charge.primary_mass
+    );
 }

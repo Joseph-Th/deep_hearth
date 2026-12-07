@@ -240,8 +240,8 @@ impl ReactionEquation {
     }
 }
 
-/// Ten atom-balanced reactions. Galena/iron precipitation and sealed
-/// cassiterite reduction are executable; the other eight equations remain
+/// Ten atom-balanced reactions. Galena/iron precipitation, hematite and sealed
+/// cassiterite reduction are executable; the other seven equations remain
 /// reference data until their specific feed, product and containment systems exist.
 pub const REACTIONS: [ReactionEquation; 10] = [
     ReactionEquation {

@@ -2,7 +2,7 @@
 
 use super::*;
 use deep_hearth::energy::calculate_explicit_energy_accounting;
-use deep_hearth::inventory::project_player_ambient_ceramic_cooling;
+use deep_hearth::inventory::project_player_ambient_solid_cooling;
 use deep_hearth::matter::calculate_matter_accounting;
 use deep_hearth::thermal::calculate_material_thermal_energy;
 
@@ -50,7 +50,9 @@ fn exposed_fired_crock_cools_on_real_ground_and_becomes_provisions_storage() {
         .unwrap()
         .local_containers()[0]
         .stockpile();
-    assert!(primitive_command(&mut session, "cooling").contains("No fired ware"));
+    assert!(
+        primitive_command(&mut session, "cooling").contains("No fired ware, iron bloom or matte")
+    );
     assert!(session.command("wait cool 1").is_err());
     let fuel = format!(
         "feed-heat 1 {}",
@@ -147,7 +149,7 @@ fn exposed_fired_crock_cools_on_real_ground_and_becomes_provisions_storage() {
     };
     let mut previous = lot.temperature();
     let mut attempts = 0;
-    while project_player_ambient_ceramic_cooling(&session.registries, &session.state, stockpile)
+    while project_player_ambient_solid_cooling(&session.registries, &session.state, stockpile)
         .unwrap()
         .handling_horizon()
         .unwrap()

@@ -219,10 +219,10 @@ lumps; crushing and particle-size operations prepare these materials without
 magically releasing elemental metals. Carbon-rich graphite, sulfur-bearing
 sulfides and multiple iron oxide sources make different industrial feedstocks.
 Reduction and roasting account for reductants, oxygen supply, energy,
-carbon monoxide, sulfur dioxide and material yields. Eight balanced reactions remain reference equations, not free metal-conversion shortcuts. Sealed cassiterite reduction consumes pure crushed tin oxide and graphite in a material-backed oxide furnace and routes molten tin and carbon monoxide to separate rated vessels.
+carbon monoxide, sulfur dioxide and material yields. Seven balanced reactions remain reference equations, not free metal-conversion shortcuts. Sealed cassiterite reduction consumes pure crushed tin oxide and graphite in a material-backed oxide furnace and routes molten tin and carbon monoxide to separate rated vessels. Hematite reduction in the same furnace produces a hot solid direct-reduced iron bloom, not molten iron, plus captured CO. Cool the bloom on ground or against a finite sink; it can replace reclaimed iron in lead precipitation or feed high-temperature iron melting. Consolidation and ordinary iron-scale foundry acquisition remain incomplete.
 A separate closed-mass iron precipitation reaction (PbS + Fe → Pb + FeS)
 executes in a supported high-temperature electric furnace. Crushed galena and
-reclaimed iron must be separately selected in an exact molar ratio; the process
+pure iron scrap, chips or reduced bloom must be separately selected in an exact molar ratio; the process
 consumes finite electricity, occupies the furnace for time, degrades equipment,
 and reserves distinct hot-liquid lead and solid iron-sulfide matte destinations.
 Molten lead can then enter a real cooled-mold ingot casting operation. The first

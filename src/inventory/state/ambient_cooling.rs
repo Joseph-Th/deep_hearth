@@ -1,10 +1,13 @@
-//! Slow passive cooling of fired ceramic in exposed, stationary inventory custody.
+//! Slow passive cooling of fired ware and selected solid reaction products in exposed stationary custody.
 //!
 //! This is a bounded lumped-temperature model, not a heat diffusion solver. The
 //! environment is an unmodeled energy sink, like passive energy-store dissipation.
 //! No energy is credited to stores or to the player.
 
-use crate::content::{FORM_FIRED_CROCK, FORM_FIRED_INGOT_MOLD, MATERIAL_CLAY};
+use crate::content::{
+    FORM_FIRED_CROCK, FORM_FIRED_INGOT_MOLD, FORM_MATTE, FORM_REDUCED_BLOOM, MATERIAL_CLAY,
+    MATERIAL_IRON, MATERIAL_IRON_SULFIDE,
+};
 use crate::core::quantity::Temperature;
 use crate::core::state::AppState;
 use crate::core::time::{SimulationTick, TickSpan};
@@ -19,9 +22,13 @@ use super::{MaterialLotId, StockpileId};
 const INTERVAL: u64 = 20;
 const EXCESS_DIVISOR: u32 = 30;
 
-fn is_ceramic(commodity: CommodityKey) -> bool {
-    commodity.material() == MATERIAL_CLAY
-        && matches!(commodity.form(), FORM_FIRED_CROCK | FORM_FIRED_INGOT_MOLD)
+fn passively_cools(commodity: CommodityKey) -> bool {
+    matches!(
+        (commodity.material(), commodity.form()),
+        (MATERIAL_CLAY, FORM_FIRED_CROCK | FORM_FIRED_INGOT_MOLD)
+            | (MATERIAL_IRON, FORM_REDUCED_BLOOM)
+            | (MATERIAL_IRON_SULFIDE, FORM_MATTE)
+    )
 }
 
 fn cooled_temperature(current: Temperature, ambient: Temperature) -> Temperature {
@@ -43,17 +50,17 @@ pub(crate) fn ambient_at_ground(
     Some(crate::world::generated_air_at(registries, state, position, at)?.ambient_temperature())
 }
 
-/// Exact-local hottest ceramic temperature and a conditional handling horizon.
+/// Exact-local hottest passively cooling solid temperature and a conditional handling horizon.
 /// The horizon assumes unchanged ambient air and uninterrupted cooling pulses;
 /// it is a projection, never an authorization to transfer hot matter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AmbientCeramicCoolingProjection {
+pub struct AmbientSolidCoolingProjection {
     hottest: Temperature,
     ambient: Temperature,
     handling_horizon: Option<TickSpan>,
 }
 
-impl AmbientCeramicCoolingProjection {
+impl AmbientSolidCoolingProjection {
     #[must_use]
     pub const fn hottest(self) -> Temperature {
         self.hottest
@@ -87,12 +94,12 @@ fn handling_horizon(
     Some(TickSpan::new(pulses * INTERVAL - at.value() % INTERVAL))
 }
 
-/// Observe fired ware only in the standing player's own open ground stockpile.
-pub fn project_player_ambient_ceramic_cooling(
+/// Observe supported passive-cooling commodities only in the standing player's open ground stockpile.
+pub fn project_player_ambient_solid_cooling(
     registries: &Registries,
     state: &AppState,
     stockpile: StockpileId,
-) -> Option<AmbientCeramicCoolingProjection> {
+) -> Option<AmbientSolidCoolingProjection> {
     let position = state.player_observation_position()?;
     if state.logistics().stationary_stockpile_position(stockpile) != Some(position) {
         return None;
@@ -102,10 +109,10 @@ pub fn project_player_ambient_ceramic_cooling(
         .inventory()
         .lot_ids(stockpile)
         .filter_map(|id| state.inventory().get_lot(id))
-        .filter(|lot| is_ceramic(lot.commodity()))
+        .filter(|lot| passively_cools(lot.commodity()))
         .map(|lot| lot.temperature())
         .max()?;
-    Some(AmbientCeramicCoolingProjection {
+    Some(AmbientSolidCoolingProjection {
         hottest,
         ambient,
         handling_horizon: handling_horizon(hottest, ambient, state.tick()),
@@ -121,7 +128,7 @@ fn changes(
         .inventory()
         .lots()
         .filter_map(|lot| {
-            if !is_ceramic(lot.commodity()) || lot.latest_created_at() >= at {
+            if !passively_cools(lot.commodity()) || lot.latest_created_at() >= at {
                 return None;
             }
             let ambient = ambient_at_ground(registries, state, lot.stockpile(), at)?;
@@ -132,9 +139,9 @@ fn changes(
 }
 
 /// Run only after other inventory writers have settled, before committing the
-/// clock. Incoming ware does not cool on its creation tick; admitted work's
+/// clock. Incoming products do not cool on its creation tick; admitted work's
 /// future revisions remain reserved. No lot identity, mass, form or history changes.
-pub(crate) fn apply_ambient_ceramic_cooling(
+pub(crate) fn apply_ambient_solid_cooling(
     registries: &Registries,
     state: &mut AppState,
     at: SimulationTick,

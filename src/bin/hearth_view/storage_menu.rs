@@ -6,7 +6,7 @@ use crate::scene::Scene;
 use deep_hearth::core::quantity::Mass;
 use deep_hearth::inventory::{
     MaterialStackProjection, StockpileId, StorageDefinitionId,
-    project_player_ambient_ceramic_cooling, validate_build_storage_enclosure,
+    project_player_ambient_solid_cooling, validate_build_storage_enclosure,
     validate_place_player_storage_from, validate_start_storage_enclosure_dismantling,
 };
 use deep_hearth::logistics::{
@@ -332,11 +332,9 @@ fn local_rows(
             action: None,
         });
         enclosure_rows(scene, carried, local, containers, rows);
-        if let Some(cooling) = project_player_ambient_ceramic_cooling(
-            &scene.registries,
-            &scene.state,
-            local.stockpile(),
-        ) {
+        if let Some(cooling) =
+            project_player_ambient_solid_cooling(&scene.registries, &scene.state, local.stockpile())
+        {
             let temperature = f64::from(cooling.hottest().millikelvin()) / 1000.0 - 273.15;
             let status = match cooling.handling_horizon() {
                 Some(span) if span.is_zero() => "hand-safe".to_owned(),
@@ -347,7 +345,7 @@ fn local_rows(
                 None => "air too hot".to_owned(),
             };
             rows.push(CraftRow {
-                label: format!("{tag} ceramic {temperature:.1} C | {status}"),
+                label: format!("{tag} cooling solid {temperature:.1} C | {status}"),
                 icon: ground_icon(),
                 action: None,
             });

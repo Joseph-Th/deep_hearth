@@ -58,3 +58,82 @@ fn handling_horizon_matches_discrete_pulses_at_every_boundary_offset() {
         None
     );
 }
+
+#[test]
+fn generated_ground_cools_reaction_solids_without_cooling_molten_or_gas() {
+    use crate::content::{
+        FORM_CAPTURED_GAS, FORM_MOLTEN, MATERIAL_CARBON_MONOXIDE, MATERIAL_TIN, build_registries,
+    };
+    use crate::core::quantity::Mass;
+    use crate::inventory::{deposit_lot_for_test, project_material_stacks};
+    use crate::logistics::validate_allocate_player_ground_stockpile;
+    use crate::matter::calculate_matter_accounting;
+    use crate::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use crate::player::validate_admit_player;
+    use crate::simulation::advance_neutral_control_span;
+    use crate::world::{WorldGenerationSeed, generate_natural_world_start};
+    let reg = build_registries();
+    let (mut state, spawn) =
+        generate_natural_world_start(&reg, WorldGenerationSeed::new(12646958650778695116), None)
+            .unwrap();
+    validate_admit_player(&reg, &state, spawn)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let ground =
+        validate_allocate_player_ground_stockpile(&reg, &state, Mass::from_milligrams(100_000))
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+    let bloom = CommodityKey::new(MATERIAL_IRON, FORM_REDUCED_BLOOM);
+    let matte = CommodityKey::new(MATERIAL_IRON_SULFIDE, FORM_MATTE);
+    let hot = Temperature::from_millikelvin(1_325_000);
+    for commodity in [bloom, matte] {
+        deposit_lot_for_test(
+            &reg,
+            &mut state,
+            ground,
+            commodity,
+            Mass::from_milligrams(10_000),
+            hot,
+        )
+        .unwrap();
+    }
+    assert!(!passively_cools(CommodityKey::new(
+        MATERIAL_TIN,
+        FORM_MOLTEN
+    )));
+    assert!(!passively_cools(CommodityKey::new(
+        MATERIAL_CARBON_MONOXIDE,
+        FORM_CAPTURED_GAS
+    )));
+    let before = project_player_ambient_solid_cooling(&reg, &state, ground).unwrap();
+    assert_eq!(before.hottest(), hot);
+    assert!(before.handling_horizon().unwrap().value() > INTERVAL);
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&reg, &state)).unwrap();
+    let mut resumed = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&reg)
+        .unwrap();
+    let target = state.tick().value() + INTERVAL;
+    let limit =
+        std::num::NonZeroU64::new(crate::core::time::CONTROL_TICKS_PER_SIMULATION_TICK).unwrap();
+    while state.tick().value() < target {
+        let _ = advance_neutral_control_span(&reg, &mut state, limit).unwrap();
+        let _ = advance_neutral_control_span(&reg, &mut resumed, limit).unwrap();
+    }
+    assert_eq!(state, resumed);
+    let air = ambient_at_ground(&reg, &state, ground, state.tick()).unwrap();
+    let stacks = project_material_stacks(&reg, &state, ground).unwrap();
+    for commodity in [bloom, matte] {
+        let stack = stacks.iter().find(|s| s.commodity() == commodity).unwrap();
+        assert_eq!(stack.temperature(), cooled_temperature(hot, air));
+        assert_eq!(stack.mass(), Mass::from_milligrams(10_000));
+    }
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(
+        crate::core::state::validate_loaded_state(&reg, &state),
+        Ok(())
+    );
+}

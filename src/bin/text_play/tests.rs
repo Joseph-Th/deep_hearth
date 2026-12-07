@@ -43,6 +43,12 @@ fn smelting_catalog_exposes_requirements_without_mutating_world() {
     assert!(tin.contains("build-power 19"), "{tin}");
     assert!(tin.contains("place-store 14"), "{tin}");
     assert!(session.command("smelt tin 1 2 1 1 1 2").is_err());
+    let iron = session.command("smelt iron").unwrap().0;
+    assert!(iron.contains("53.229 g pure crushed hematite"), "{iron}");
+    assert!(iron.contains("37.23 g direct-reduced iron bloom"), "{iron}");
+    assert!(iron.contains("176148"), "{iron}");
+    assert!(iron.contains("open ground"), "{iron}");
+    assert!(session.command("smelt iron 1 2 1 1 1 2").is_err());
     assert_eq!(snapshot(&session), before);
 }
 

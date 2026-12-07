@@ -128,6 +128,8 @@ pub const PROCESS_MELT_FUELED_COPPER: ProcessId = ProcessId::new(111);
 pub const PROCESS_SORT_SMALL_NUT_PORTION: ProcessId = ProcessId::new(112);
 pub const PROCESS_CURE_SMALL_TUBER_PORTION: ProcessId = ProcessId::new(113);
 pub const PROCESS_REDUCE_CASSITERITE: ProcessId = ProcessId::new(114);
+pub const PROCESS_REDUCE_HEMATITE: ProcessId = ProcessId::new(115);
+pub const PROCESS_COOL_IRON_BLOOM: ProcessId = ProcessId::new(116);
 
 mod chemical;
 mod fabrication;

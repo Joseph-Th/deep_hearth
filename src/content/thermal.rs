@@ -16,17 +16,17 @@ use super::capabilities::{
 };
 use super::materials::{
     FORM_BLOCK, FORM_CHIP, FORM_FIRED_CROCK, FORM_FIRED_INGOT_MOLD, FORM_GREENWARE_CROCK,
-    FORM_GREENWARE_INGOT_MOLD, FORM_INGOT, FORM_MOLTEN, FORM_NATIVE_METAL, FORM_REINFORCEMENT,
-    FORM_SCRAP, MATERIAL_CLAY, MATERIAL_COPPER, MATERIAL_IRON, MATERIAL_LEAD, MATERIAL_TIN,
-    MATERIAL_ZINC,
+    FORM_GREENWARE_INGOT_MOLD, FORM_INGOT, FORM_MOLTEN, FORM_NATIVE_METAL, FORM_REDUCED_BLOOM,
+    FORM_REINFORCEMENT, FORM_SCRAP, MATERIAL_CLAY, MATERIAL_COPPER, MATERIAL_IRON, MATERIAL_LEAD,
+    MATERIAL_TIN, MATERIAL_ZINC,
 };
 use super::processes::{
     PROCESS_CAST_IRON_INGOT, PROCESS_CAST_LEAD_INGOT, PROCESS_CAST_PURE_COPPER,
     PROCESS_CAST_TIN_INGOT, PROCESS_CAST_ZINC_INGOT, PROCESS_COOL_FIRED_CLAY_CROCK,
-    PROCESS_COOL_FIRED_CLAY_INGOT_MOLD, PROCESS_FIRE_CLAY_CROCK, PROCESS_FIRE_CLAY_INGOT_MOLD,
-    PROCESS_HEAT_MATERIAL_BATCH, PROCESS_MELT_FUELED_COPPER, PROCESS_MELT_PURE_COPPER,
-    PROCESS_MELT_RECYCLED_IRON, PROCESS_MELT_RECYCLED_LEAD, PROCESS_MELT_RECYCLED_TIN,
-    PROCESS_MELT_RECYCLED_ZINC,
+    PROCESS_COOL_FIRED_CLAY_INGOT_MOLD, PROCESS_COOL_IRON_BLOOM, PROCESS_FIRE_CLAY_CROCK,
+    PROCESS_FIRE_CLAY_INGOT_MOLD, PROCESS_HEAT_MATERIAL_BATCH, PROCESS_MELT_FUELED_COPPER,
+    PROCESS_MELT_PURE_COPPER, PROCESS_MELT_RECYCLED_IRON, PROCESS_MELT_RECYCLED_LEAD,
+    PROCESS_MELT_RECYCLED_TIN, PROCESS_MELT_RECYCLED_ZINC,
 };
 
 pub(crate) fn build_thermal_registry() -> ThermalRegistry {
@@ -125,7 +125,13 @@ pub(crate) fn build_thermal_registry() -> ThermalRegistry {
                 PROCESS_MELT_RECYCLED_IRON,
                 melting_profile(),
                 MATERIAL_IRON,
-                vec![FORM_INGOT, FORM_CHIP, FORM_SCRAP, FORM_BLOCK],
+                vec![
+                    FORM_INGOT,
+                    FORM_CHIP,
+                    FORM_SCRAP,
+                    FORM_BLOCK,
+                    FORM_REDUCED_BLOOM,
+                ],
                 FORM_MOLTEN,
             ),
             MeltingProcessDefinition::new(
@@ -205,6 +211,12 @@ pub(crate) fn build_thermal_registry() -> ThermalRegistry {
         ],
     )
     .with_sensible_cooling([
+        SensibleCoolingProcessDefinition::new(
+            PROCESS_COOL_IRON_BLOOM,
+            CommodityKey::new(MATERIAL_IRON, FORM_REDUCED_BLOOM),
+            Temperature::from_millikelvin(293_150),
+            casting_profile(),
+        ),
         SensibleCoolingProcessDefinition::new(
             PROCESS_COOL_FIRED_CLAY_CROCK,
             CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),

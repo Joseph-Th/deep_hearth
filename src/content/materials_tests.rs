@@ -93,10 +93,11 @@ fn all_three_metal_scrap_streams_have_remelting_and_ingot_casting_processes() {
     ] {
         let process = registries.thermal().get_melting(remelt).unwrap();
         assert_eq!(process.material(), material);
-        assert_eq!(
-            process.solid_forms(),
-            &[FORM_INGOT, FORM_CHIP, FORM_SCRAP, FORM_BLOCK]
-        );
+        let mut expected = vec![FORM_INGOT, FORM_CHIP, FORM_SCRAP, FORM_BLOCK];
+        if material == MATERIAL_IRON {
+            expected.push(crate::content::FORM_REDUCED_BLOOM);
+        }
+        assert_eq!(process.solid_forms(), expected);
         assert_eq!(process.liquid_form(), FORM_MOLTEN);
         assert!(registries.production().get_process(remelt).is_some());
         assert!(registries.production().get_process(cast).is_some());

@@ -421,7 +421,8 @@ impl OreProcessingRegistry {
             for commodity in [
                 Some(charge.ore),
                 Some(charge.reductant),
-                charge.alternative_reductant,
+                charge.alternative_reductants[0],
+                charge.alternative_reductants[1],
                 Some(charge.primary),
                 Some(charge.residue),
             ]

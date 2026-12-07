@@ -364,6 +364,18 @@ pub fn commodity(
         | FORM_FIRED_CROCK
         | FORM_FIRED_INGOT_MOLD
         | FORM_GREENWARE_INGOT_MOLD => container_body(&mut m, key, a, b),
+        FORM_REDUCED_BLOOM => {
+            // Irregular porous reduced metal, not the shaped ingot or angular scrap.
+            m.oval([0.0, 0.13, 0.0], [0.23, 0.13, 0.17], a.tint(0.72));
+            for (x, z, h) in [
+                (-0.14, -0.05, 0.13),
+                (0.08, -0.11, 0.17),
+                (0.11, 0.10, 0.10),
+                (-0.07, 0.09, 0.16),
+            ] {
+                m.oval([x, h, z], [0.10, 0.08, 0.08], b.tint(0.65));
+            }
+        }
         FORM_CAPTURED_GAS => {
             // Inventory symbol for captured custody, not a visible volume of gas.
             m.box_part([0.0, 0.24, 0.0], [0.18, 0.22, 0.18], a);

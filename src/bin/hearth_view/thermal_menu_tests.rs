@@ -46,8 +46,16 @@ fn finish_thermal(scene: &mut Scene) {
 }
 
 #[test]
-fn graphical_thermal_menu_exposes_blocked_lead_charge() {
-    let scene = opening_scene("smelting");
+fn graphical_thermal_menu_exposes_blocked_chemical_charges() {
+    let mut scene = opening_scene("smelting");
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &scene.registries,
+            &scene.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&scene);
     let rows = crafting::rows(&scene, Menu::Thermal);
     assert!(
         rows.iter()
@@ -65,6 +73,16 @@ fn graphical_thermal_menu_exposes_blocked_lead_charge() {
         rows.iter()
             .any(|row| row.label.contains("235885.5J electrical"))
     );
+    let blocked = rows
+        .iter()
+        .find(|row| row.label.contains("Smelt iron: 53.229g"))
+        .unwrap();
+    assert!(blocked.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), before);
+    assert!(rows.iter().any(|row| {
+        row.label
+            .contains("176148J electrical, hot-solid ground + sealed exhaust receiver")
+    }));
 }
 
 #[test]
