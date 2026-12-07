@@ -378,7 +378,10 @@ fn sealed_reduction_furnace(m: &mut Model, p: Parts) {
 
 fn furnace(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
     let four = id == EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE;
-    let electric = id == EQUIPMENT_ELECTRIC_FURNACE;
+    let electric = matches!(
+        id,
+        EQUIPMENT_ELECTRIC_FURNACE | EQUIPMENT_GRAPHITE_ARC_FURNACE
+    );
     let width = if four { 0.78 } else { 0.47 };
     m.box_part([0.0, 0.20, 0.0], [width, 0.20, width], p.a);
     if id == EQUIPMENT_FUELED_COPPER_CRUCIBLE {
@@ -393,7 +396,12 @@ fn furnace(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
         m.box_part([0.0, 1.31, 0.32], [0.10, 0.012, 0.085], DARK);
     } else if electric {
         m.box_part([0.0, 0.61, 0.0], [width, 0.24, width], p.a);
-        m.box_part([0.0, 0.61, -width - 0.02], [0.31, 0.20, 0.04], p.b);
+        let face = if id == EQUIPMENT_GRAPHITE_ARC_FURNACE {
+            p.b.tint(0.48)
+        } else {
+            p.b
+        };
+        m.box_part([0.0, 0.61, -width - 0.02], [0.31, 0.20, 0.04], face);
         m.box_part([0.0, 0.62, -width - 0.07], [0.24, 0.14, 0.014], DARK);
         m.box_part([0.0, 0.79, -width - 0.10], [0.23, 0.025, 0.025], p.a);
     } else {
@@ -444,6 +452,8 @@ fn mold(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
     let half = if count == 4 { 0.64 } else { 0.24 };
     let face = if id == EQUIPMENT_CLAY_FACED_STONE_CASTING_BED {
         p.c
+    } else if id == EQUIPMENT_GRAPHITE_INGOT_MOLD {
+        p.a.tint(0.35)
     } else {
         p.a
     };
@@ -570,6 +580,7 @@ fn shape(m: &mut Model, p: Parts, id: EquipmentDefinitionId) -> Option<()> {
             grindstone(m, p, id == EQUIPMENT_TIMBER_FLYWHEEL_GRINDING_BENCH)
         }
         EQUIPMENT_ELECTRIC_FURNACE
+        | EQUIPMENT_GRAPHITE_ARC_FURNACE
         | EQUIPMENT_STONE_ARC_CRUCIBLE_FURNACE
         | EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE
         | EQUIPMENT_STONE_PIT_KILN
@@ -577,6 +588,7 @@ fn shape(m: &mut Model, p: Parts, id: EquipmentDefinitionId) -> Option<()> {
         EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE => expanded_fueled_furnace(m, p),
         EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE => sealed_reduction_furnace(m, p),
         EQUIPMENT_CASTING_MOLD
+        | EQUIPMENT_GRAPHITE_INGOT_MOLD
         | EQUIPMENT_STONE_INGOT_MOLD
         | EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD
         | EQUIPMENT_CLAY_FACED_STONE_CASTING_BED

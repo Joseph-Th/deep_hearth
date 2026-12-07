@@ -271,7 +271,7 @@ impl ModelGallery {
                 usize::from(page) * MATERIAL_PAGE_SIZE
                     < registries.materials().commodities().count()
             }
-            Self::Machines(page) => page < 6,
+            Self::Machines(page) => page < 7,
             _ => true,
         }
     }

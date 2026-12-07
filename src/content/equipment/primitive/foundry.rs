@@ -13,9 +13,10 @@ use crate::content::crafted_parts::{
     COPPER_ELECTRICAL_WINDING_MASS, TIMBER_FLYWHEEL_MASS,
 };
 use crate::content::materials::{
-    FORM_BOARD, FORM_ELECTRICAL_WINDING, FORM_FIRED_CROCK, FORM_FIRED_INGOT_MOLD, FORM_FLYWHEEL,
-    FORM_HANDLE, FORM_INGOT, FORM_LUMP, FORM_PACKED_CLAY_BINDER, FORM_REINFORCEMENT, FORM_SCRAP,
-    FORM_STONE_CROCK_BODY, MATERIAL_CLAY, MATERIAL_COPPER, MATERIAL_STONE, MATERIAL_WOOD,
+    FORM_BLOCK, FORM_BOARD, FORM_CHIP, FORM_ELECTRICAL_WINDING, FORM_FIRED_CROCK,
+    FORM_FIRED_INGOT_MOLD, FORM_FLYWHEEL, FORM_HANDLE, FORM_INGOT, FORM_LUMP,
+    FORM_PACKED_CLAY_BINDER, FORM_REINFORCEMENT, FORM_SCRAP, FORM_STONE_CROCK_BODY, MATERIAL_CLAY,
+    MATERIAL_COPPER, MATERIAL_GRAPHITE, MATERIAL_STONE, MATERIAL_WOOD,
 };
 use crate::core::quantity::{Energy, Mass, Power, Temperature, Volume};
 use crate::core::time::TickSpan;
@@ -32,7 +33,8 @@ use super::super::{
     EQUIPMENT_CLAY_FACED_STONE_CASTING_BED, EQUIPMENT_DOUBLE_WOUND_TREADLE_DYNAMO,
     EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE, EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD,
     EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD, EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE,
-    EQUIPMENT_FUELED_COPPER_CRUCIBLE, EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE,
+    EQUIPMENT_FUELED_COPPER_CRUCIBLE, EQUIPMENT_GRAPHITE_ARC_FURNACE,
+    EQUIPMENT_GRAPHITE_INGOT_MOLD, EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE,
     EQUIPMENT_STONE_ARC_CRUCIBLE_FURNACE, EQUIPMENT_STONE_INGOT_MOLD, EQUIPMENT_STONE_PIT_KILN,
     EQUIPMENT_TIMBER_TREADLE_DRIVE, EQUIPMENT_TIMBER_TREADLE_DYNAMO,
 };
@@ -529,6 +531,108 @@ pub(super) fn sealed_oxide_reduction_furnace() -> EquipmentDefinition {
     .with_maintenance_profile(component_maintenance(
         CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
         Mass::from_milligrams(160_000),
+    ))
+}
+
+/// Insulated, graphite-refractory electric chamber for small high-temperature
+/// melts. The ceramic is the outer shell, not the iron-contact surface.
+/// The authored temperature envelope abstracts protected liner operation;
+/// atmospheric chemistry and liner contamination are not simulated here.
+pub(super) fn graphite_arc_furnace() -> EquipmentDefinition {
+    assembled_definition_with_condition_curves(
+        EQUIPMENT_GRAPHITE_ARC_FURNACE,
+        "graphite refractory arc furnace",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK),
+                Mass::from_milligrams(800_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+                Mass::from_milligrams(3_200_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY),
+                Mass::from_milligrams(4_800_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                Mass::from_milligrams(160_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
+                Mass::from_milligrams(216_000),
+            ),
+        ]),
+        profile([
+            (
+                CAPABILITY_HEATING_POWER,
+                CapabilityValue::Power(Power::from_microwatts(300_000_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_MAX_TEMPERATURE,
+                CapabilityValue::Temperature(Temperature::from_millikelvin(1_950_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_BATCH,
+                CapabilityValue::Mass(SETTLEMENT_FOUNDRY_BATCH),
+            ),
+        ]),
+        thresholds(),
+        vec![power_condition_curve(
+            CAPABILITY_HEATING_POWER,
+            500_000,
+            Power::from_microwatts(150_000_000),
+        )],
+    )
+    .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT))
+}
+
+/// A separate graphite casting cavity and supporting stone bed. Replacing
+/// the lining returns its exact mass as graphite chips, not invented iron.
+pub(super) fn graphite_ingot_mold() -> EquipmentDefinition {
+    let liner = Mass::from_milligrams(400_000);
+    assembled_definition_with_condition_curves(
+        EQUIPMENT_GRAPHITE_INGOT_MOLD,
+        "graphite refractory ingot mold",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK), liner),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY),
+                Mass::from_milligrams(2_400_000),
+            ),
+        ]),
+        profile([
+            (
+                CAPABILITY_COOLING_POWER,
+                CapabilityValue::Power(Power::from_microwatts(300_000_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_MAX_TEMPERATURE,
+                CapabilityValue::Temperature(Temperature::from_millikelvin(1_950_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_BATCH,
+                CapabilityValue::Mass(SETTLEMENT_FOUNDRY_BATCH),
+            ),
+        ]),
+        thresholds(),
+        vec![power_condition_curve(
+            CAPABILITY_COOLING_POWER,
+            500_000,
+            Power::from_microwatts(150_000_000),
+        )],
+    )
+    .with_maintenance_profile(EquipmentMaintenanceProfile::new_component_replacement(
+        CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK),
+        liner,
+        CommodityKey::new(MATERIAL_GRAPHITE, FORM_CHIP),
+        Condition::PRISTINE,
+        TickSpan::new(20),
+        SurvivalExertion::new(
+            Energy::from_nanojoules(1_000_000_000_000),
+            Volume::from_microliters(250),
+        ),
     ))
 }
 

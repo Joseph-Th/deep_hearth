@@ -15,9 +15,10 @@ use super::crafted_parts::{
     TIMBER_PROVISIONS_CHEST_BODY_MASS,
 };
 use super::{
-    FORM_BULK_CRATE_BODY, FORM_CHEST_BODY, FORM_DOUBLE_WALL_CHEST_BODY, FORM_FIRED_CROCK,
-    FORM_INSULATED_PANTRY_BODY, FORM_PACKED_CLAY_BINDER, FORM_REINFORCEMENT, FORM_ROUGH_BOX_BODY,
-    FORM_STONE_CROCK_BODY, MATERIAL_CLAY, MATERIAL_COPPER, MATERIAL_STONE, MATERIAL_WOOD,
+    FORM_BLOCK, FORM_BULK_CRATE_BODY, FORM_CHEST_BODY, FORM_DOUBLE_WALL_CHEST_BODY,
+    FORM_FIRED_CROCK, FORM_INSULATED_PANTRY_BODY, FORM_PACKED_CLAY_BINDER, FORM_REINFORCEMENT,
+    FORM_ROUGH_BOX_BODY, FORM_STONE_CROCK_BODY, MATERIAL_CLAY, MATERIAL_COPPER, MATERIAL_GRAPHITE,
+    MATERIAL_STONE, MATERIAL_WOOD,
 };
 
 pub const STORAGE_TIMBER_PROVISIONS_CHEST: StorageDefinitionId = StorageDefinitionId::new(1);
@@ -39,6 +40,7 @@ pub const STORAGE_STONE_AND_TIMBER_WINTER_CACHE: StorageDefinitionId = StorageDe
 pub const STORAGE_PRIMITIVE_FUELWOOD_RACK: StorageDefinitionId = StorageDefinitionId::new(12);
 pub const STORAGE_REFRACTORY_COPPER_VESSEL: StorageDefinitionId = StorageDefinitionId::new(13);
 pub const STORAGE_REFRACTORY_EXHAUST_RECEIVER: StorageDefinitionId = StorageDefinitionId::new(14);
+pub const STORAGE_GRAPHITE_REFRACTORY_VESSEL: StorageDefinitionId = StorageDefinitionId::new(15);
 const PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE: Temperature = Temperature::from_millikelvin(333_150);
 const STORAGE_DISMANTLE_MILLIGRAMS_PER_TICK: u64 = 100_000;
 
@@ -159,6 +161,25 @@ pub(crate) fn build_storage_registry() -> StorageRegistry {
         StockpileStorageProfile::new(true, false, PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE)
             .unwrap_or_else(|error| panic!("fuelwood rack storage profile failed: {error}"));
     StorageRegistry::new([
+        // Graphite refractory inner wall, with the fired crock as an outer
+        // insulating shell. No increase in liquid capacity over the copper vessel.
+        storage_definition(
+            STORAGE_GRAPHITE_REFRACTORY_VESSEL,
+            "graphite refractory molten metal vessel",
+            Mass::from_milligrams(80_000),
+            StockpileStorageProfile::new(false, true, Temperature::from_millikelvin(1_950_000))
+                .expect("graphite refractory vessel storage profile"),
+            MaterialAssemblyProfile::new(vec![
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+                    CLAY_CERAMIC_CROCK_BODY_MASS,
+                ),
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK),
+                    Mass::from_milligrams(400_000),
+                ),
+            ]),
+        ),
         // A dedicated, bounded chemical exhaust sink. No ordinary handling,
         // open venting or pressure network is modeled by this storage edge.
         storage_definition(

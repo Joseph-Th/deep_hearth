@@ -59,7 +59,7 @@ fn catalog(
         ChemicalReactionKind::HematiteReduction => (
             "Iron reduction",
             "crushed graphite",
-            "Build a sealed oxide reduction furnace (assemble 65), quad-rack electrical buffer (build-power 19), and sealed refractory exhaust receiver (place-store 14). Designate open ground for hot solid iron bloom. Cool using 'wait cool CONTAINER' or 'thermal find bloom'; cooled bloom supplies 'smelt lead'. Further iron melting requires high-temperature equipment.",
+            "Build a sealed oxide reduction furnace (assemble 65), quad-rack electrical buffer (build-power 19), and sealed refractory exhaust receiver (place-store 14). Designate open ground for hot solid iron bloom. Cool using 'wait cool CONTAINER' or 'thermal find bloom'; cooled bloom supplies 'smelt lead'. Use 'thermal find remelt iron' for the graphite refractory furnace and vessel, then 'thermal find cast iron ingot' for the graphite mold.",
         ),
         ChemicalReactionKind::TinReduction => (
             "Tin reduction",

@@ -130,6 +130,8 @@ pub const PROCESS_CURE_SMALL_TUBER_PORTION: ProcessId = ProcessId::new(113);
 pub const PROCESS_REDUCE_CASSITERITE: ProcessId = ProcessId::new(114);
 pub const PROCESS_REDUCE_HEMATITE: ProcessId = ProcessId::new(115);
 pub const PROCESS_COOL_IRON_BLOOM: ProcessId = ProcessId::new(116);
+pub const PROCESS_SHAPE_GRAPHITE_REFRACTORY_BLOCK: ProcessId = ProcessId::new(117);
+pub const PROCESS_SALVAGE_GRAPHITE_REFRACTORY_BLOCK: ProcessId = ProcessId::new(118);
 
 mod chemical;
 mod fabrication;

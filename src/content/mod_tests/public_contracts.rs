@@ -601,8 +601,10 @@ fn every_declared_post_wilderness_primitive_infrastructure_component_has_a_trans
     // generated clay spur, along with finite iron salvage from
     // the generated temple bearing housing. The iron housing has real world
     // custody, copper-pick-reachable excavation hardness and fragmented iron
-    // scrap output; this does not claim hematite can already be reduced.
+    // scrap output. Graphite ore is excavatable from the generated graphite
+    // mineral lenses; unlike the opening resources, these require exploration.
     let roots = BTreeSet::from([
+        CommodityKey::new(crate::content::MATERIAL_GRAPHITE, crate::content::FORM_ORE),
         CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
         CommodityKey::new(MATERIAL_CLAY, FORM_LUMP),
         CommodityKey::new(MATERIAL_WOOD, FORM_LOG),

@@ -100,6 +100,9 @@ pub const EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE: EquipmentDefinitionId =
 pub const EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE: EquipmentDefinitionId =
     EquipmentDefinitionId::new(65);
 
+pub const EQUIPMENT_GRAPHITE_ARC_FURNACE: EquipmentDefinitionId = EquipmentDefinitionId::new(66);
+pub const EQUIPMENT_GRAPHITE_INGOT_MOLD: EquipmentDefinitionId = EquipmentDefinitionId::new(67);
+
 pub(crate) fn build_equipment_registry() -> EquipmentRegistry {
     EquipmentRegistry::new(
         industrial::definitions()

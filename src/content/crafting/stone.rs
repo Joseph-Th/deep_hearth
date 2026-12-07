@@ -15,22 +15,23 @@ use crate::content::crafted_parts::{
     STONE_PROVISIONS_CROCK_BODY_MASS,
 };
 use crate::content::materials::{
-    FORM_CHIP, FORM_CRUSHER_BLOCK, FORM_CRUSHER_JAW_FACE, FORM_DRAWPLATE, FORM_DRILL_BIT,
-    FORM_FLYWHEEL, FORM_GRINDSTONE_WHEEL, FORM_LUMP, FORM_SCRAP, FORM_STONE_CROCK_BODY, FORM_TOOL,
-    MATERIAL_FLINT, MATERIAL_STONE,
+    FORM_BLOCK, FORM_CHIP, FORM_CRUSHER_BLOCK, FORM_CRUSHER_JAW_FACE, FORM_DRAWPLATE,
+    FORM_DRILL_BIT, FORM_FLYWHEEL, FORM_GRINDSTONE_WHEEL, FORM_LUMP, FORM_ORE, FORM_SCRAP,
+    FORM_STONE_CROCK_BODY, FORM_TOOL, MATERIAL_FLINT, MATERIAL_GRAPHITE, MATERIAL_STONE,
 };
 use crate::content::processes::{
     PROCESS_CHISEL_STONE_PROVISIONS_CROCK, PROCESS_DRESS_STONE_CHIP_DRILL_BIT,
     PROCESS_GRIND_STONE_SCRAP_DRILL_BIT, PROCESS_GRIND_STONE_SCRAP_TOOL,
     PROCESS_KNAP_FLINT_CUTTING_HEAD, PROCESS_KNAP_STONE_CRUSHER_JAW_FACE,
     PROCESS_KNAP_STONE_DRILL_BIT, PROCESS_KNAP_STONE_TOOL, PROCESS_REKNAP_STONE_SCRAP_TOOL,
-    PROCESS_SALVAGE_STONE_PROVISIONS_CROCK_BODY, PROCESS_SHAPE_STONE_CRUSHER_BLOCK,
+    PROCESS_SALVAGE_GRAPHITE_REFRACTORY_BLOCK, PROCESS_SALVAGE_STONE_PROVISIONS_CROCK_BODY,
+    PROCESS_SHAPE_GRAPHITE_REFRACTORY_BLOCK, PROCESS_SHAPE_STONE_CRUSHER_BLOCK,
     PROCESS_SHAPE_STONE_DRAWPLATE, PROCESS_SHAPE_STONE_FLYWHEEL,
     PROCESS_SHAPE_STONE_GRINDSTONE_WHEEL, PROCESS_SHAPE_STONE_PROVISIONS_CROCK,
     PROCESS_SORT_AND_KNAP_STONE_CHIP_TOOL,
 };
 
-pub(super) fn definitions() -> [ManualCraftDefinition; 16] {
+pub(super) fn definitions() -> [ManualCraftDefinition; 18] {
     [
         knap_stone_tool(),
         sort_and_knap_stone_chip_tool(),
@@ -48,7 +49,45 @@ pub(super) fn definitions() -> [ManualCraftDefinition; 16] {
         salvage_stone_provisions_crock_body(),
         knap_flint_cutting_head(),
         chisel_stone_provisions_crock(),
+        shape_graphite_refractory_block(),
+        salvage_graphite_refractory_block(),
     ]
+}
+
+/// Shape selected pure graphite ore into consolidated refractory stock.
+fn shape_graphite_refractory_block() -> ManualCraftDefinition {
+    ManualCraftDefinition::new(
+        PROCESS_SHAPE_GRAPHITE_REFRACTORY_BLOCK,
+        CommodityKey::new(MATERIAL_GRAPHITE, FORM_ORE),
+        Mass::from_milligrams(500_000),
+        TickSpan::new(60),
+        stone_exertion(),
+        vec![
+            ManualCraftOutput::new(
+                CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK),
+                Mass::from_milligrams(400_000),
+            ),
+            ManualCraftOutput::new(
+                CommodityKey::new(MATERIAL_GRAPHITE, FORM_CHIP),
+                Mass::from_milligrams(100_000),
+            ),
+        ],
+    )
+}
+
+/// Return damaged refractory stock as chips, not fresh unshaped ore.
+fn salvage_graphite_refractory_block() -> ManualCraftDefinition {
+    ManualCraftDefinition::new(
+        PROCESS_SALVAGE_GRAPHITE_REFRACTORY_BLOCK,
+        CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK),
+        Mass::from_milligrams(400_000),
+        TickSpan::new(30),
+        stone_exertion(),
+        vec![ManualCraftOutput::new(
+            CommodityKey::new(MATERIAL_GRAPHITE, FORM_CHIP),
+            Mass::from_milligrams(400_000),
+        )],
+    )
 }
 
 /// Produces a compact working edge and real flake residue from a finite nodule.

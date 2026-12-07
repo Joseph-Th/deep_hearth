@@ -352,6 +352,245 @@ fn hematite_bloom_cools_and_supplies_lead_without_reclaimed_iron() {
     assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
 }
 
+#[test]
+fn assembled_graphite_foundry_remelts_and_casts_reduced_iron() {
+    use crate::content::{
+        EQUIPMENT_GRAPHITE_ARC_FURNACE, EQUIPMENT_GRAPHITE_INGOT_MOLD, FORM_BLOCK, FORM_CHIP,
+        FORM_MOLTEN, FORM_ORE, MATERIAL_GRAPHITE, MATERIAL_IRON, PROCESS_CAST_IRON_INGOT,
+        PROCESS_MELT_RECYCLED_IRON, PROCESS_SHAPE_GRAPHITE_REFRACTORY_BLOCK,
+        STORAGE_GRAPHITE_REFRACTORY_VESSEL,
+    };
+    let kind = ChemicalReactionKind::HematiteReduction;
+    let charge = kind.charge();
+    let mut w = workshop(kind);
+    let profiles = [
+        w.reg
+            .equipment()
+            .get_equipment(EQUIPMENT_GRAPHITE_ARC_FURNACE)
+            .unwrap()
+            .assembly_profile()
+            .unwrap(),
+        w.reg
+            .equipment()
+            .get_equipment(EQUIPMENT_GRAPHITE_INGOT_MOLD)
+            .unwrap()
+            .assembly_profile()
+            .unwrap(),
+        w.reg
+            .storage()
+            .get(STORAGE_GRAPHITE_REFRACTORY_VESSEL)
+            .unwrap()
+            .assembly_profile(),
+    ];
+    // Controlled component provision only: equipment and all subsequent matter
+    // transformations still enter through the ordinary player validators.
+    for profile in profiles {
+        for input in profile.inputs() {
+            if input.commodity() == CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK) {
+                continue;
+            }
+            deposit_lot_for_test(
+                &w.reg,
+                &mut w.state,
+                w.parts,
+                input.commodity(),
+                input.mass(),
+                Temperature::from_millikelvin(293_150),
+            )
+            .unwrap();
+        }
+    }
+    let ore = CommodityKey::new(MATERIAL_GRAPHITE, FORM_ORE);
+    deposit_lot_for_test(
+        &w.reg,
+        &mut w.state,
+        w.parts,
+        ore,
+        Mass::from_milligrams(2_000_000),
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let matter = calculate_matter_accounting(&w.state).unwrap().total();
+    let graphite = project_material_stacks(&w.reg, &w.state, w.parts)
+        .unwrap()
+        .into_iter()
+        .find(|s| s.commodity() == ore)
+        .unwrap();
+    crate::crafting::validate_start_player_local_manual_craft_from_stack(
+        &w.reg,
+        &w.state,
+        PROCESS_SHAPE_GRAPHITE_REFRACTORY_BLOCK,
+        std::num::NonZeroU64::new(4).unwrap(),
+        &graphite,
+        None,
+        None,
+    )
+    .unwrap()
+    .commit(&mut w.state)
+    .unwrap();
+    while w.state.production().jobs().next().is_some() {
+        let _ = advance_tick(&w.reg, &mut w.state).unwrap();
+    }
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(w.parts)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_GRAPHITE, FORM_CHIP)),
+        Mass::from_milligrams(400_000)
+    );
+    let [arc, mold] = [
+        EQUIPMENT_GRAPHITE_ARC_FURNACE,
+        EQUIPMENT_GRAPHITE_INGOT_MOLD,
+    ]
+    .map(|id| {
+        validate_assemble_equipment(&w.reg, &w.state, id, w.parts)
+            .unwrap()
+            .commit(&mut w.state)
+            .unwrap()
+    });
+    let vessel = validate_place_player_storage_from(
+        &w.reg,
+        &w.state,
+        STORAGE_GRAPHITE_REFRACTORY_VESSEL,
+        w.parts,
+    )
+    .unwrap()
+    .commit(&mut w.state)
+    .unwrap();
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        matter
+    );
+    let (ground, liquid) = (w.parts, w.liquid);
+    run_oxide_charge(&mut w, kind, PROCESS_REDUCE_HEMATITE, ground, liquid);
+    cool_bloom(&mut w, charge);
+    charge_electricity(&mut w, Energy::from_nanojoules(60_000_000_000_000));
+    let stacks = project_material_stacks(&w.reg, &w.state, w.parts).unwrap();
+    let bloom = stacks
+        .iter()
+        .find(|s| s.commodity() == charge.primary)
+        .unwrap();
+    let before = w.state.clone();
+    for (station, output) in [(w.lead_furnace, vessel), (arc, w.liquid), (arc, w.parts)] {
+        assert!(
+            validate_start_player_thermal_batch_from_stack(
+                &w.reg,
+                &w.state,
+                PROCESS_MELT_RECYCLED_IRON,
+                bloom,
+                charge.primary_mass,
+                station,
+                w.store,
+                output
+            )
+            .is_err()
+        );
+    }
+    let plan = validate_start_player_thermal_batch_from_stack(
+        &w.reg,
+        &w.state,
+        PROCESS_MELT_RECYCLED_IRON,
+        bloom,
+        charge.primary_mass,
+        arc,
+        w.store,
+        vessel,
+    )
+    .unwrap();
+    assert_eq!(w.state, before);
+    let consumed = plan.planned_job().consumed_energy().unwrap().energy();
+    assert!(consumed > Energy::ZERO);
+    let stored = w.state.energy().get_store(w.store).unwrap().stored();
+    let job = plan.commit(&mut w.state).unwrap();
+    let save = serde_json::to_vec(&SaveEnvelope::new(&w.reg, &w.state)).unwrap();
+    let mut resumed = serde_json::from_slice::<LoadedSaveEnvelope>(&save)
+        .unwrap()
+        .into_state(&w.reg)
+        .unwrap();
+    while w.state.production().get_job(job).is_some() {
+        let _ = advance_tick(&w.reg, &mut w.state).unwrap();
+        let _ = advance_tick(&w.reg, &mut resumed).unwrap();
+    }
+    assert_eq!(w.state, resumed);
+    assert_eq!(
+        w.state.energy().get_store(w.store).unwrap().stored(),
+        stored.checked_sub(consumed).unwrap()
+    );
+    let liquid = project_material_stacks(&w.reg, &w.state, vessel).unwrap();
+    let molten = &liquid[0];
+    assert_eq!(
+        molten.commodity(),
+        CommodityKey::new(MATERIAL_IRON, FORM_MOLTEN)
+    );
+    assert_eq!(molten.mass(), charge.primary_mass);
+    assert_eq!(
+        molten.temperature(),
+        Temperature::from_millikelvin(1_811_000)
+    );
+    assert!(
+        validate_transfer_local_stack(&w.reg, &w.state, molten, w.liquid, charge.primary_mass)
+            .is_err()
+    );
+    let before = w.state.clone();
+    assert!(
+        validate_start_player_thermal_batch_from_stack(
+            &w.reg,
+            &w.state,
+            PROCESS_CAST_IRON_INGOT,
+            molten,
+            charge.primary_mass,
+            w.cooling_mold,
+            w.cooling_bed,
+            w.parts
+        )
+        .is_err()
+    );
+    let plan = validate_start_player_thermal_batch_from_stack(
+        &w.reg,
+        &w.state,
+        PROCESS_CAST_IRON_INGOT,
+        molten,
+        charge.primary_mass,
+        mold,
+        w.cooling_bed,
+        w.parts,
+    )
+    .unwrap();
+    assert_eq!(w.state, before);
+    assert!(plan.planned_job().released_energy().unwrap().energy() > Energy::ZERO);
+    let job = plan.commit(&mut w.state).unwrap();
+    let save = serde_json::to_vec(&SaveEnvelope::new(&w.reg, &w.state)).unwrap();
+    let mut resumed = serde_json::from_slice::<LoadedSaveEnvelope>(&save)
+        .unwrap()
+        .into_state(&w.reg)
+        .unwrap();
+    while w.state.production().get_job(job).is_some() {
+        let _ = advance_tick(&w.reg, &mut w.state).unwrap();
+        let _ = advance_tick(&w.reg, &mut resumed).unwrap();
+    }
+    assert_eq!(w.state, resumed);
+    let ground = w.state.inventory().get_stockpile(w.parts).unwrap();
+    assert_eq!(ground.get_mass(charge.primary), Mass::ZERO);
+    assert_eq!(
+        ground.get_mass(CommodityKey::new(MATERIAL_IRON, FORM_INGOT)),
+        charge.primary_mass
+    );
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(vessel)
+            .unwrap()
+            .stored_mass(),
+        Mass::ZERO
+    );
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        matter
+    );
+    assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+}
+
 fn cool_bloom(w: &mut Workshop, charge: crate::ore_processing::ChemicalCharge) {
     let stacks = project_material_stacks(&w.reg, &w.state, w.parts).unwrap();
     let bloom = stacks

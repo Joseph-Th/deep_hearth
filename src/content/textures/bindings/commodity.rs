@@ -151,6 +151,16 @@ pub(in crate::content::textures) fn build_commodity_bindings() -> Vec<CommodityA
             Some(OBJECT_GRAPHITE_ORE),
         ),
         CommodityAppearanceBinding::new(
+            CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK),
+            None,
+            Some(OBJECT_GRAPHITE_ORE),
+        ),
+        CommodityAppearanceBinding::new(
+            CommodityKey::new(MATERIAL_GRAPHITE, FORM_CHIP),
+            None,
+            Some(OBJECT_CRUSHED_GRAPHITE),
+        ),
+        CommodityAppearanceBinding::new(
             CommodityKey::new(MATERIAL_GRAPHITE, FORM_CRUSHED),
             None,
             Some(OBJECT_CRUSHED_GRAPHITE),

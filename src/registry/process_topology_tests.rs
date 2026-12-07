@@ -14,6 +14,7 @@ use crate::content::{
     EQUIPMENT_ELECTRIC_FURNACE, EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD,
     EQUIPMENT_FLINT_WOODWORKING_KNIFE, EQUIPMENT_FLYWHEEL_WIRE_DRAWBENCH,
     EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD, EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE,
+    EQUIPMENT_GRAPHITE_ARC_FURNACE, EQUIPMENT_GRAPHITE_INGOT_MOLD,
     EQUIPMENT_STONE_ARC_CRUCIBLE_FURNACE, EQUIPMENT_STONE_COBBING_HAMMER,
     EQUIPMENT_STONE_FLYWHEEL_PUMP_DRILL, EQUIPMENT_STONE_INGOT_MOLD,
     EQUIPMENT_STONE_MORTAR_AND_PESTLE, EQUIPMENT_STONE_PIT_KILN, EQUIPMENT_STONE_WOODWORKING_ADZE,
@@ -48,14 +49,14 @@ fn phase_change_topology_excludes_stations_below_fusion_temperature() {
             .process_topology(PROCESS_MELT_RECYCLED_IRON)
             .unwrap()
             .nominal_providers(),
-        &[EQUIPMENT_ELECTRIC_FURNACE]
+        &[EQUIPMENT_ELECTRIC_FURNACE, EQUIPMENT_GRAPHITE_ARC_FURNACE]
     );
     assert_eq!(
         registries
             .process_topology(PROCESS_CAST_IRON_INGOT)
             .unwrap()
             .nominal_providers(),
-        &[EQUIPMENT_CASTING_MOLD]
+        &[EQUIPMENT_CASTING_MOLD, EQUIPMENT_GRAPHITE_INGOT_MOLD]
     );
     assert!(
         registries
@@ -491,6 +492,7 @@ fn process_topology_preserves_manual_machine_and_energy_direction_semantics() {
             EQUIPMENT_ELECTRIC_FURNACE,
             EQUIPMENT_STONE_ARC_CRUCIBLE_FURNACE,
             EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE,
+            EQUIPMENT_GRAPHITE_ARC_FURNACE,
         ]
     );
     assert_eq!(
@@ -521,6 +523,7 @@ fn process_topology_preserves_manual_machine_and_energy_direction_semantics() {
             EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD,
             EQUIPMENT_CLAY_FACED_STONE_CASTING_BED,
             EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD,
+            EQUIPMENT_GRAPHITE_INGOT_MOLD,
         ]
     );
     assert_eq!(

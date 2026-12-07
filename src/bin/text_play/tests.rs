@@ -34,16 +34,16 @@ fn thermal_search_does_not_advertise_below_fusion_infrastructure() {
     let report = session.command("thermal find remelt iron").unwrap().0;
     assert!(report.contains("1537.85 C"), "{report}");
     assert!(
-        report.contains("Needs compatible local station: no authored player construction route."),
+        report.contains("graphite refractory arc furnace (assemble 66)"),
         "{report}"
     );
-    assert!(report.contains("Needs a local liquid vessel rated at least 1537.85 C: no authored player construction route."), "{report}");
+    assert!(report.contains("Needs a local liquid vessel rated at least 1537.85 C: graphite refractory molten metal vessel (place-store 15)"), "{report}");
     for invalid in ["assemble 42", "assemble 46", "place-store 13"] {
         assert!(!report.contains(invalid), "{report}");
     }
     let casting = session.command("thermal find cast iron ingot").unwrap().0;
     assert!(
-        casting.contains("Needs compatible local station: no authored player construction route."),
+        casting.contains("graphite refractory ingot mold (assemble 67)"),
         "{casting}"
     );
     let copper = session.command("thermal find melt pure copper").unwrap().0;

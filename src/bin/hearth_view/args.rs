@@ -28,7 +28,7 @@ Usage: hearth-view [options]
   --offset-z <blocks>   initial camera offset south from spawn (default 0)
   --screenshot <file>   render one frame to a PNG file and exit
   --animation-time <s> fixed visual animation time for a screenshot (default 0)
-  --gallery <name>    isolated asset review: kobolds | tools | variants | machines-1..6 | storage-N | energy-N | materials-N | structures | utilities\n  --size <W>x<H>        screenshot size (default 1600x900)
+  --gallery <name>    isolated asset review: kobolds | tools | variants | machines-1..7 | storage-N | energy-N | materials-N | structures | utilities\n  --size <W>x<H>        screenshot size (default 1600x900)
   --benchmark-frames <N>  measure N synchronized frames before a screenshot (0-120)
 
 Window controls: click to capture the mouse, Esc to release, WASD to move, Space/C to rise
@@ -205,6 +205,7 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
                 "machines-4" => ModelGallery::Machines(3),
                 "machines-5" => ModelGallery::Machines(4),
                 "machines-6" => ModelGallery::Machines(5),
+                "machines-7" => ModelGallery::Machines(6),
                 "structures" => ModelGallery::Structures,
                 "utilities" => ModelGallery::Utilities,
                 _ => paged_gallery(value)?,

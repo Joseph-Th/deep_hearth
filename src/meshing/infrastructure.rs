@@ -219,6 +219,7 @@ pub(super) fn storage(
         STORAGE_COPPER_BANDED_STONE_PROVISIONS_CROCK => crock(&mut m, stone, Some(copper)),
         STORAGE_FIRED_CERAMIC_PROVISIONS_CROCK => crock(&mut m, clay.tint(0.78), None),
         STORAGE_REFRACTORY_COPPER_VESSEL => crock(&mut m, clay.tint(0.48), None),
+        STORAGE_GRAPHITE_REFRACTORY_VESSEL => crock(&mut m, clay.tint(0.25), None),
         STORAGE_REFRACTORY_EXHAUST_RECEIVER => {
             // Closed vessel with a banded shell and a capped inlet, not an open crock.
             cylinder(

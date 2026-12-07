@@ -219,7 +219,7 @@ lumps; crushing and particle-size operations prepare these materials without
 magically releasing elemental metals. Carbon-rich graphite, sulfur-bearing
 sulfides and multiple iron oxide sources make different industrial feedstocks.
 Reduction and roasting account for reductants, oxygen supply, energy,
-carbon monoxide, sulfur dioxide and material yields. Seven balanced reactions remain reference equations, not free metal-conversion shortcuts. Sealed cassiterite reduction consumes pure crushed tin oxide and graphite in a material-backed oxide furnace and routes molten tin and carbon monoxide to separate rated vessels. Hematite reduction in the same furnace produces a hot solid direct-reduced iron bloom, not molten iron, plus captured CO. Cool the bloom on ground or against a finite sink; it can replace reclaimed iron in lead precipitation or feed high-temperature iron melting. Consolidation and ordinary iron-scale foundry acquisition remain incomplete.
+carbon monoxide, sulfur dioxide and material yields. Seven balanced reactions remain reference equations, not free metal-conversion shortcuts. Sealed cassiterite reduction consumes pure crushed tin oxide and graphite in a material-backed oxide furnace and routes molten tin and carbon monoxide to separate rated vessels. Hematite reduction in the same furnace produces a hot solid direct-reduced iron bloom, not molten iron, plus captured CO. Cool the bloom on ground or against a finite sink; it can replace reclaimed iron in lead precipitation or feed high-temperature iron melting. The settlement-scale graphite refractory furnace, vessel and mold now permit finite small iron melts and casts, while bulk industrial acquisition and direct bloom forging remain incomplete.
 A separate closed-mass iron precipitation reaction (PbS + Fe → Pb + FeS)
 executes in a supported high-temperature electric furnace. Crushed galena and
 pure iron scrap, chips or reduced bloom must be separately selected in an exact molar ratio; the process
@@ -229,9 +229,7 @@ Molten lead can then enter a real cooled-mold ingot casting operation. The first
 chemical processes model authored electrical work budgets rather than detailed
 reaction enthalpy or ambient heat transport. Captured gas occupies a finite mass-rated sealed receiver; gas pressure, pumping, venting and atmosphere are not simulated. Separately,
 existing iron, tin and zinc stock or reclaimed scrap can be remelted with finite
-powered equipment and cast into new ingots. The industrial electrical furnace
-and casting mold operate above iron's fusion temperature; small stone crucibles
-remain limited to lower-temperature metals. Reclaimed iron scrap or cast ingots
+powered equipment and cast into new ingots. The graphite refractory tier and industrial electrical furnace and casting mold operate above iron's fusion temperature; ordinary stone crucibles remain limited to lower-temperature metals. Reclaimed iron scrap or cast ingots
 can be ground into a 0.8 kg mining head with 0.2 kg of recoverable chips using
 an abrasive toolroom machine. A replaceable timber handle makes a serviceable
 iron mining pick with a higher hardness and throughput range than stone tools.

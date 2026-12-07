@@ -712,6 +712,14 @@ fn register_commodities(registry: &mut MaterialRegistry) {
             "graphite ore",
         ),
         (
+            CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK),
+            "graphite refractory block",
+        ),
+        (
+            CommodityKey::new(MATERIAL_GRAPHITE, FORM_CHIP),
+            "graphite chips",
+        ),
+        (
             CommodityKey::new(MATERIAL_GRAPHITE, FORM_CRUSHED),
             "crushed graphite",
         ),

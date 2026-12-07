@@ -211,13 +211,13 @@ fn every_equipment_definition_has_a_distinct_material_bound_model() {
         machines.push(mesh);
     }
     assert_eq!(tool_count, 18);
-    let gallery_count: usize = (0..6)
+    let gallery_count: usize = (0..7)
         .map(|page| {
             mesh_model_gallery(&registries, &textures, ModelGallery::Machines(page)).len() - 1
         })
         .sum();
     assert_eq!(gallery_count, machines.len());
-    assert_eq!(machines.len(), 47);
+    assert_eq!(machines.len(), 49);
 }
 
 #[test]
@@ -238,7 +238,7 @@ fn infrastructure_and_material_catalogs_have_complete_geometry() {
         );
         storage_meshes.push(mesh);
     }
-    assert_eq!(storage_meshes.len(), 14);
+    assert_eq!(storage_meshes.len(), 15);
     let mut energy_meshes = Vec::new();
     for definition in registries.energy().definitions() {
         let mesh = energy(&textures, definition.id(), [0.0; 3], 0.0, 1.0, false, 0.0).unwrap();

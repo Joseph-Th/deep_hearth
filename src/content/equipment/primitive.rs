@@ -73,6 +73,8 @@ pub(super) fn definitions() -> Vec<EquipmentDefinition> {
         foundry::stone_arc_crucible_furnace(),
         foundry::four_pot_arc_crucible_furnace(),
         foundry::sealed_oxide_reduction_furnace(),
+        foundry::graphite_arc_furnace(),
+        foundry::graphite_ingot_mold(),
         foundry::stone_ingot_mold(),
         foundry::fired_ceramic_ingot_mold(),
         foundry::stone_pit_kiln(),

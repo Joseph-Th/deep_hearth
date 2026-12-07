@@ -1282,11 +1282,18 @@ Inputs are iron/tin/zinc ingots, stock blocks, chips and scrap. The output is
 molten elemental metal, which can be cooled to ingots. No furnace operation is
 unlocked without an equipment provider with sufficient heating power and maximum
 temperature; iron requires 1,811 K, zinc 692.68 K, and tin 505.08 K.
-The industrial furnace and cooled mold each have a 1,950 K operating limit,
-so ordinary pure iron remelting/casting is a valid high-temperature process
-when such structurally supported machinery and finite power are present. Small
-arc-crucible toolroom furnaces remain limited to 1,450 K, which prevents an
-early iron shortcut. Six heavy industrial machine classes require mass-scaled
+The industrial furnace and cooled mold each have a 1,950 K operating limit.
+The player-assembled graphite refractory arc furnace (66) and separate ingot
+mold (67) also reach 1,950 K but handle at most 80 g with nominal 300 W heat
+transfer each. The graphite refractory liquid vessel (15) holds at most 80 g
+at up to 1,950 K; all three embody shaped graphite refractory blocks and prepared
+construction parts. Manual process 117 shapes 500 g of pure graphite ore into
+400 g consolidated refractory stock and 100 g chips. The ordinary arc crucibles, stone molds and original
+refractory liquid vessel retain the 1,450 K limit, so they cannot handle
+molten iron. The graphite tier abstracts protected refractory operation:
+oxidation, carbon pickup and liner heat distribution are not modeled.
+All melting and casting uses the existing finite energy and sink, exact
+composition, phase, condition, and output reservation validators. Six heavy industrial machine classes require mass-scaled
 service stock: iron on the crusher, casting mold, dry screen, grinder and
 separator, copper on the furnace's electrical servicing. Service returns
 corresponding scrap and preserves existing time, condition and matter accounting.
@@ -1370,11 +1377,11 @@ larger foundry equipment or multiple legitimate batches are required.
 Player-authorized local melting, exact conserved input/output masses, finite
 electrical work, and resumed in-flight melting and casting are covered by
 canonical process and trusted-save tests.
-Sealed cassiterite reduction uses an exact half-mole charge: 75,354 mg pure crushed SnO2 and 12,011 mg pure crushed graphite yield 59,355 mg molten tin and 28,010 mg captured CO at 1,325 K. Its 120 g material-backed oxide furnace and 240 kJ quad-rack buffer admit the 235885.5 J batch. The molten product occupies a refractory liquid vessel; exhaust occupies a dedicated 60 g gas-only enclosure rated to 1,450 K. Gas mass and temperature are conserved in inventory and output reservations; an enclosure is mandatory, ordinary transfers and loaded dismantling reject gas, and trusted load validates the containment and replayed reaction. This is a bounded gas custody model, not a pressure, atmosphere, emission or gas-flow simulator. Hematite reduction uses an exact third-mole charge: 53,229 mg pure crushed Fe2O3 and 12,011 mg pure crushed graphite yield 37,230 mg solid iron bloom and 28,010 mg captured CO at 1,325 K, for 176148 J. The product remains a separate non-cast commodity, so neither ingot nor tool is silently granted. Cool process 116 transfers sensible heat to a finite sink using the existing mold's cooling capability; the exposed-ground cooling owner also admits iron bloom and iron sulfide matte, preserving lot identity, mass and provenance. Molten metal and captured gas remain outside this bounded passive model. Cooled bloom is admissible as a pure iron reductant and as an industrial iron melting input. Other reduction/roasting, fuel enthalpy, ambient heat, alloying, heat treatment and survey discoverability still require runtime systems. The ore lens placement is not a registered
+Sealed cassiterite reduction uses an exact half-mole charge: 75,354 mg pure crushed SnO2 and 12,011 mg pure crushed graphite yield 59,355 mg molten tin and 28,010 mg captured CO at 1,325 K. Its 120 g material-backed oxide furnace and 240 kJ quad-rack buffer admit the 235885.5 J batch. The molten product occupies a refractory liquid vessel; exhaust occupies a dedicated 60 g gas-only enclosure rated to 1,450 K. Gas mass and temperature are conserved in inventory and output reservations; an enclosure is mandatory, ordinary transfers and loaded dismantling reject gas, and trusted load validates the containment and replayed reaction. This is a bounded gas custody model, not a pressure, atmosphere, emission or gas-flow simulator. Hematite reduction uses an exact third-mole charge: 53,229 mg pure crushed Fe2O3 and 12,011 mg pure crushed graphite yield 37,230 mg solid iron bloom and 28,010 mg captured CO at 1,325 K, for 176148 J. The product remains a separate non-cast commodity, so neither ingot nor tool is silently granted. Cool process 116 transfers sensible heat to a finite sink using the existing mold's cooling capability; the exposed-ground cooling owner also admits iron bloom and iron sulfide matte, preserving lot identity, mass and provenance. Molten metal and captured gas remain outside this bounded passive model. Cooled bloom is admissible as a pure iron reductant and as an iron melting input for either the graphite refractory or industrial furnace. Other reduction/roasting, fuel enthalpy, ambient heat, alloying, heat treatment and survey discoverability still require runtime systems. The ore lens placement is not a registered
 finite geology deposit and is not automatically discoverable via survey evidence.
 
 The archive shell, motive-drive shell and external threshold use copper.
-The active built-in registry schema is 160; saves with another registry schema
+The active built-in registry schema is 177; saves with another registry schema
 are rejected before material mass and identity validation. No older content
 schema migration is available in this build. All seven devices are finite and inactive
 until an explicit operation exists.
