@@ -2,6 +2,8 @@
 
 **Role:** Headless player interface and agent-operated gameplay review.
 
+`recipes find NAME` also identifies matching directly assemblable equipment by authored name and redirects to `gear find NAME` for requirements and live readiness. Filtered `gear` catalogs identify the direct authored manual recipes producing each required commodity, when such recipes exist; these are acquisition possibilities, not evidence that their inputs or equipment are currently available. Invalid numbered gathering and drinking selections direct the player to the corresponding local catalog and visible landmarks.
+
 When no exact-local gathering or drinking choice is available, `gather` and `drink` repeat the corresponding visible landmarks from `look` and identify the relevant `trek` search modes. A `fire` catalog with no local fire shows visible campfire landmarks, not remote fuel choices or charge. A newly built fire's receipt identifies its current local fuel-selection number, not its persistent store identity; refresh `fire` after moving. Nearby resource sightings are sorted nearest-first as well as distant ones; sight is not interaction admission. Mining admission reports batch and destination mass limits in grams and finite destination temperature limits in Celsius, with recovery guidance that does not expose unacquired geology.
 
 Before a campfire exists locally, `fire` lists its authored fuel types and nominal charge sizes alongside construction requirements. Construction shortfalls refer to the selected material source, not necessarily the pack. Nearby mature trees advertise coordinate-based aiming for a felling preview, and trek discovery recovery guidance retains the optional rugged terrain mode.

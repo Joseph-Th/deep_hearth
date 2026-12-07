@@ -72,6 +72,53 @@ fn append_nominal_mining_limits(
     }
 }
 
+/// Equipment is assembled rather than produced by a manual material recipe.
+pub(super) fn append_assembly_search_matches(
+    registries: &Registries,
+    query: &str,
+    output: &mut String,
+) {
+    let choices = registries
+        .equipment()
+        .definitions()
+        .filter(|definition| {
+            definition.assembly_profile().is_some()
+                && definition.name().to_ascii_lowercase().contains(query)
+        })
+        .map(|definition| super::infrastructure::equipment_label(registries, definition))
+        .collect::<Vec<_>>();
+    if !choices.is_empty() {
+        let _ = writeln!(
+            output,
+            "Matching equipment assembly: {}. Inspect 'gear find {query}' for requirements and current readiness.",
+            choices.join(" / ")
+        );
+    }
+}
+
+fn append_material_recipe_routes(
+    registries: &Registries,
+    commodity: deep_hearth::material::CommodityKey,
+    name: &str,
+    output: &mut String,
+) {
+    let producers = registries
+        .crafting()
+        .manual_producers(commodity)
+        .filter_map(|recipe| {
+            let process = registries.production().get_process(recipe.process())?;
+            Some(format!("{} ({})", process.name(), recipe.process().value()))
+        })
+        .collect::<Vec<_>>();
+    if !producers.is_empty() {
+        let _ = writeln!(
+            output,
+            "       Manual recipe routes: {}. Inspect 'recipes find {name}' for inputs and admission guidance.",
+            producers.join(" / ")
+        );
+    }
+}
+
 fn assembly_catalog(
     registries: &Registries,
     state: &AppState,
@@ -160,6 +207,9 @@ fn assembly_catalog(
                     "     Requires {} g {name}",
                     view::grams(material.mass())
                 );
+                if query.is_some() {
+                    append_material_recipe_routes(registries, material.commodity(), name, output);
+                }
             }
         }
     }
@@ -202,7 +252,10 @@ pub fn catalog(
     }
     if count == 0 {
         if let Some(query) = query {
-            let _ = writeln!(output, "  No assembly definitions match '{query}'.");
+            let _ = writeln!(
+                output,
+                "  No assembly definitions match '{query}'. For crafted materials, inspect 'recipes find {query}'."
+            );
         } else {
             output.push_str("  None available from carried or local stored materials. Use 'gear find NAME' or 'gear all' to inspect requirements.\n");
         }

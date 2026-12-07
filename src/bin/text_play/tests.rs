@@ -3209,7 +3209,19 @@ fn progression_catalog_search_exposes_missing_inputs_without_mutation() {
     let (gear, _) = session.command("gear find woodworking adze").unwrap();
     assert!(gear.contains("23. hafted stone woodworking adze"));
     assert!(gear.contains("Requires 200 g wood handle"));
+    assert!(gear.contains("shape wood handle (8)"), "{gear}");
+    assert!(gear.contains("knap stone tool (7)"), "{gear}");
+    assert!(gear.contains("recipes find wood handle"), "{gear}");
     assert!(!gear.contains("knapped stone pick"));
+    let (assembly_search, _) = session.command("recipes find ADZE").unwrap();
+    assert!(
+        assembly_search.contains("hafted stone woodworking adze (assemble 23)"),
+        "{assembly_search}"
+    );
+    assert!(
+        assembly_search.contains("gear find adze"),
+        "{assembly_search}"
+    );
     let error = session.command("assemble 23").unwrap_err();
     assert!(
         error.contains("need 200 g wood handle (0 g available in selected source)"),
@@ -3235,6 +3247,11 @@ fn progression_catalog_search_exposes_missing_inputs_without_mutation() {
     assert!(missing.contains("No manual recipes match"));
     let (missing, _) = session.command("gear find nonexistent").unwrap();
     assert!(missing.contains("No assembly definitions match"));
+    assert!(missing.contains("recipes find nonexistent"), "{missing}");
+    for (command, catalog) in [("gather 1", "'gather'"), ("drink 1", "'drink'")] {
+        let error = session.command(command).unwrap_err();
+        assert!(error.contains(catalog), "{error}");
+    }
     assert_eq!(snapshot(&session), before);
 }
 

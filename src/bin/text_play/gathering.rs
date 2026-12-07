@@ -132,7 +132,10 @@ impl GatheringOrder {
         }
         let options = player_surface_gathering_options(registries, state)
             .map_err(|error| error.to_string())?;
-        let option = options[parse_index(index, options.len())? - 1];
+        let index = parse_index(index, options.len()).map_err(|error| {
+            format!("{error}; inspect 'gather' for local choices and visible resources")
+        })?;
+        let option = options[index - 1];
         Ok(Self {
             option,
             requested_mass,

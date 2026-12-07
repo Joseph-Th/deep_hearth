@@ -444,7 +444,7 @@ pub fn catalog(
         append_recipe_work_times(&mut out, registries, state, option.process(), &choices);
     }
     if out.is_empty() {
-        if let Some(query) = query {
+        if let Some(query) = &query {
             let _ = writeln!(out, "No manual recipes match '{query}'.");
         } else {
             out.push_str("No recipes have enough carried or local stored input. Use 'recipes find NAME' or 'recipes all' for the authored recipe book.\n");
@@ -453,6 +453,9 @@ pub fn catalog(
         out.push_str(
             "Material counts and one-batch time projections do not guarantee admission. Use 'craft PROCESS_ID [batches] [from STACK|C:STACK] [with TOOL | at STATION] [waste CONTAINER]' to attempt a recipe. A selected local stack receives the useful output in place.\n",
         );
+    }
+    if let Some(query) = &query {
+        super::equipment::append_assembly_search_matches(registries, query, &mut out);
     }
     Ok(out)
 }

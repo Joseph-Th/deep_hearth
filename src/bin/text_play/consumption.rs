@@ -96,7 +96,9 @@ impl Session {
         let sources =
             deep_hearth::survival::available_local_drink_sources(&self.registries, &self.state)
                 .collect::<Vec<_>>();
-        let index = parse_index(index, sources.len())?;
+        let index = parse_index(index, sources.len()).map_err(|error| {
+            format!("{error}; inspect 'drink' for local choices and visible water")
+        })?;
         self.advance_one(PlayerDirectControlInput::NEUTRAL.with_secondary(
             SecondaryControlIntent::drink_source(sources[index - 1].store()),
         ))
