@@ -228,6 +228,22 @@ fn thermal_wrong_feed_reports_material_names_without_mutation() {
 }
 
 #[test]
+fn thermal_fuel_accepts_exact_partial_charge() {
+    let mut session = workshop();
+    let log = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    let index = stack_index(&session, log);
+    let report = primitive_command(&mut session, &format!("feed-heat 1 {index} 0.125"));
+    assert!(
+        report.contains("Charged heat store with 0.125 g fuel"),
+        "{report}"
+    );
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
+        Ok(())
+    );
+}
+
+#[test]
 fn thermal_auto_feed_resolves_current_stack_and_refuses_ambiguous_custody() {
     let mut session = workshop();
     let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);

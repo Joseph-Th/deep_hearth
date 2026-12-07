@@ -355,9 +355,15 @@ impl Session {
                 let report = fire::build(&self.registries, &mut self.state, args)?;
                 report + &fire::catalog(&self.registries, &self.state)?
             }
-            "feed-fire" if args.len() == 2 => {
+            "feed-fire" if (2..=3).contains(&args.len()) => {
                 let store = parse_index(args[0], usize::MAX)?;
-                let report = fire::fuel(&self.registries, &mut self.state, store, args[1])?;
+                let report = fire::fuel(
+                    &self.registries,
+                    &mut self.state,
+                    store,
+                    args[1],
+                    args.get(2).copied(),
+                )?;
                 report + &fire::catalog(&self.registries, &self.state)?
             }
             "recover-energy" if args.is_empty() => {
@@ -401,7 +407,7 @@ impl Session {
                 args[0],
                 args.get(2).copied(),
             )?,
-            "feed-heat" if args.len() == 2 => {
+            "feed-heat" if (2..=3).contains(&args.len()) => {
                 thermal::fuel(&self.registries, &mut self.state, args)?
             }
             "heat" if (4..=7).contains(&args.len()) => {

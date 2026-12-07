@@ -53,6 +53,10 @@ pub enum CombustionError {
     FractionalChargeTooSmall {
         available: Mass,
     },
+    ChargeMassExceedsMaximum {
+        requested: Mass,
+        maximum: Mass,
+    },
     SourceMassOverflow {
         source: StockpileId,
     },
@@ -147,6 +151,12 @@ impl Display for CombustionError {
                 "fuel fragment of {} mg cannot release representable heat",
                 available.milligrams()
             ),
+            Self::ChargeMassExceedsMaximum { requested, maximum } => write!(
+                formatter,
+                "fuel charge of {} mg exceeds the maximum of {} mg",
+                requested.milligrams(),
+                maximum.milligrams()
+            ),
             Self::SourceMassOverflow { source } => write!(
                 formatter,
                 "fuel source {} stored mass overflowed",
@@ -206,6 +216,7 @@ impl Error for CombustionError {
             | Self::StoreBusy { .. }
             | Self::InsufficientFuel { .. }
             | Self::FractionalChargeTooSmall { .. }
+            | Self::ChargeMassExceedsMaximum { .. }
             | Self::SourceMassOverflow { .. }
             | Self::StaleInventorySelection { .. }
             | Self::InventoryRevisionExhausted

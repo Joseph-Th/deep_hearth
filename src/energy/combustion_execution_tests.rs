@@ -470,6 +470,75 @@ fn campfire_fixture() -> (
 }
 
 #[test]
+fn explicit_charge_is_exact_bounded_and_conserved() {
+    use super::validate_combust_stack_fuel_mass;
+    use crate::core::quantity::Energy;
+
+    let (registries, mut state, carried, fire) = campfire_fixture();
+    let log = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    let total = calculate_matter_accounting(&state).unwrap().total();
+    let stack = project_material_stacks(&registries, &state, carried)
+        .unwrap()
+        .remove(0);
+    let before = state.clone();
+    for mass in [Mass::ZERO, Mass::from_milligrams(1_000_001)] {
+        assert!(
+            validate_combust_stack_fuel_mass(&registries, &state, fire, carried, &stack, mass)
+                .is_err()
+        );
+        assert_eq!(state, before);
+    }
+    let charge = validate_combust_stack_fuel_mass(
+        &registries,
+        &state,
+        fire,
+        carried,
+        &stack,
+        Mass::from_milligrams(250_123),
+    )
+    .unwrap();
+    assert_eq!(charge.consumed_mass(), Mass::from_milligrams(250_123));
+    assert_eq!(
+        charge.commit(&mut state).unwrap(),
+        Energy::from_nanojoules(3_001_476_000_000_000)
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(carried)
+            .unwrap()
+            .get_mass(log),
+        Mass::from_milligrams(749_877)
+    );
+    let stack = project_material_stacks(&registries, &state, carried)
+        .unwrap()
+        .remove(0);
+    let before = state.clone();
+    assert!(matches!(
+        validate_combust_stack_fuel_mass(
+            &registries,
+            &state,
+            fire,
+            carried,
+            &stack,
+            Mass::from_milligrams(750_000)
+        ),
+        Err(CombustionError::InsufficientFuel { .. })
+    ));
+    assert_eq!(state, before);
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    let checkpoint = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap(),
+        state
+    );
+}
+
+#[test]
 fn hand_fed_combustion_rejects_hot_fuel_without_substituting_selected_stack() {
     use crate::core::quantity::Temperature;
     use crate::inventory::add_solid_stockpile_for_test;

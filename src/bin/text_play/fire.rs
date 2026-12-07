@@ -2,12 +2,14 @@
 
 use std::fmt::Write as _;
 
-use super::{storage, view};
+use super::{quantity, storage, view};
 use deep_hearth::content::ENERGY_STONE_RING_CAMPFIRE;
 use deep_hearth::energy::{
     CombustionError, EnergyStoreAssemblyError, EnergyStoreDefinition, EnergyStoreId,
-    validate_assemble_energy_store, validate_combust_stack_fuel,
+    ValidatedCombustion, validate_assemble_energy_store, validate_combust_stack_fuel,
+    validate_combust_stack_fuel_mass,
 };
+use deep_hearth::inventory::MaterialStackProjection;
 use deep_hearth::logistics::{PlayerStockpileProjection, project_player_inventory};
 use deep_hearth::{AppState, Registries};
 
@@ -85,7 +87,7 @@ pub(super) fn fuel_blocker(registries: &Registries, error: CombustionError) -> S
             capacity,
             ..
         } => format!(
-            "fire has {} stored / {} capacity; this charge adds {}. Let it burn down before adding fuel",
+            "fire has {} stored / {} capacity; this charge adds {}. Specify a smaller charge in grams or let it burn down before adding fuel",
             energy_label(stored),
             energy_label(capacity),
             energy_label(released),
@@ -99,6 +101,14 @@ pub(super) fn fuel_blocker(registries: &Registries, error: CombustionError) -> S
             view::grams(available),
             view::grams(required),
         ),
+        CombustionError::ChargeMassExceedsMaximum { requested, maximum } => format!(
+            "requested {} g exceeds the maximum charge of {} g",
+            view::grams(requested),
+            view::grams(maximum)
+        ),
+        CombustionError::FractionalChargeTooSmall { available } if available.is_zero() => {
+            "fuel charge must be greater than zero grams".to_owned()
+        }
         CombustionError::ImpureFuel { fuel } => format!(
             "selected {} stack contains impurities; this fire needs pure fuel",
             registries
@@ -227,7 +237,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             view::grams(input.mass()),
         );
     }
-    output.push_str("Local fires (feed-fire FIRE STACK|C:STACK):\n");
+    output.push_str("Local fires (feed-fire FIRE STACK|C:STACK [grams]):\n");
     let mut count = 0;
     for id in campfires(state, registries) {
         count += 1;
@@ -322,6 +332,7 @@ pub fn fuel(
     state: &mut AppState,
     fire_index: usize,
     stack_index: &str,
+    grams: Option<&str>,
 ) -> Result<String, String> {
     let store = *campfires(state, registries)
         .get(fire_index.checked_sub(1).ok_or("fire indices start at 1")?)
@@ -329,7 +340,6 @@ pub fn fuel(
     let inventory =
         project_player_inventory(registries, state).map_err(|error| error.to_string())?;
     let stack = storage::stack(&inventory, stack_index)?;
-    let source = stack.stockpile();
     let commodity = stack.commodity();
     let definition = state
         .energy()
@@ -350,8 +360,7 @@ pub fn fuel(
         .commodity_name(commodity)
         .unwrap_or("unidentified material")
         .to_owned();
-    let charge = validate_combust_stack_fuel(registries, state, store, source, stack)
-        .map_err(|error| fuel_blocker(registries, error))?;
+    let charge = validate_fuel_charge(registries, state, store, stack, grams)?;
     let mass = view::grams(charge.consumed_mass());
     charge.commit(state).map_err(|error| error.to_string())?;
     let energy = state
@@ -363,6 +372,27 @@ pub fn fuel(
         "Burned {mass} g {material} in the campfire; thermal store now has {}.\n",
         energy_label(energy),
     ))
+}
+
+pub(super) fn validate_fuel_charge(
+    registries: &Registries,
+    state: &AppState,
+    store: EnergyStoreId,
+    stack: &MaterialStackProjection,
+    grams: Option<&str>,
+) -> Result<ValidatedCombustion, String> {
+    let charge = match grams {
+        Some(grams) => validate_combust_stack_fuel_mass(
+            registries,
+            state,
+            store,
+            stack.stockpile(),
+            stack,
+            quantity::parse_decimal_grams(grams, "fuel charge")?,
+        ),
+        None => validate_combust_stack_fuel(registries, state, store, stack.stockpile(), stack),
+    };
+    charge.map_err(|error| fuel_blocker(registries, error))
 }
 
 #[cfg(test)]

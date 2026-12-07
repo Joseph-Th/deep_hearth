@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use deep_hearth::core::quantity::{Energy, Mass};
 use deep_hearth::energy::{
     EnergyCarrier, EnergyStoreDefinition, EnergyStoreDefinitionId, EnergyStoreId,
-    EnergySupplyError, validate_assemble_energy_store, validate_combust_stack_fuel,
+    EnergySupplyError, validate_assemble_energy_store,
 };
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
@@ -166,7 +166,7 @@ pub(super) fn catalog(
     append_heat_build_catalog(registries, state, &inventory, &mut out);
     let local_stores = stores(registries, state);
     let power_stores = power::stores(registries, state);
-    out.push_str("Local heat stores (feed-heat STORE STACK|C:STACK):\n");
+    out.push_str("Local heat stores (feed-heat STORE STACK|C:STACK [grams]):\n");
     for (i, id) in local_stores.iter().enumerate() {
         let store = state.energy().get_store(*id).expect("local energy store");
         let definition = registries
@@ -521,8 +521,7 @@ pub(super) fn fuel(
     let store = local[parse_index(args[0], local.len())? - 1];
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let stack = storage::stack(&inventory, args[1])?;
-    let charge = validate_combust_stack_fuel(registries, state, store, stack.stockpile(), stack)
-        .map_err(|e| fire::fuel_blocker(registries, e))?;
+    let charge = fire::validate_fuel_charge(registries, state, store, stack, args.get(2).copied())?;
     let report = format!(
         "Charged heat store with {} g fuel, releasing {}. Refresh 'thermal' before using numbered stack choices; fuel consumption may have changed them.\n",
         view::grams(charge.consumed_mass()),

@@ -155,14 +155,33 @@ pub fn validate_combust_stack_fuel(
         state,
         store,
         source,
-        FuelSelection::Stack(stack),
+        FuelSelection::Stack(stack, None),
+    )
+}
+
+/// Burns an exact requested mass from the selected physical stack, bounded by
+/// the authored charge. Uses the same admission and commit as default fueling.
+pub fn validate_combust_stack_fuel_mass(
+    registries: &Registries,
+    state: &AppState,
+    store: EnergyStoreId,
+    source: StockpileId,
+    stack: &MaterialStackProjection,
+    mass: Mass,
+) -> Result<ValidatedCombustion, CombustionError> {
+    validate_combust_fuel_selected(
+        registries,
+        state,
+        store,
+        source,
+        FuelSelection::Stack(stack, Some(mass)),
     )
 }
 
 enum FuelSelection<'a> {
     Default,
     Commodity(CommodityKey),
-    Stack(&'a MaterialStackProjection),
+    Stack(&'a MaterialStackProjection, Option<Mass>),
 }
 
 fn validate_combust_fuel_selected(
@@ -197,7 +216,7 @@ fn validate_combust_fuel_selected(
     let fuel = match selected_fuel {
         FuelSelection::Default => None,
         FuelSelection::Commodity(fuel) => Some(fuel),
-        FuelSelection::Stack(stack) => Some(stack.commodity()),
+        FuelSelection::Stack(stack, _) => Some(stack.commodity()),
     };
     let profile = if let Some(fuel) = fuel {
         definition
@@ -213,7 +232,14 @@ fn validate_combust_fuel_selected(
     // unusable fuel after the last whole charge. Commodity/default admission still
     // selects one full authored charge, so those paths never silently change size.
     let fuel_mass = match selected_fuel {
-        FuelSelection::Stack(stack) => stack.mass().min(profile.fuel_mass()),
+        FuelSelection::Stack(_, Some(mass)) if mass > profile.fuel_mass() => {
+            return Err(CombustionError::ChargeMassExceedsMaximum {
+                requested: mass,
+                maximum: profile.fuel_mass(),
+            });
+        }
+        FuelSelection::Stack(_, Some(mass)) => mass,
+        FuelSelection::Stack(stack, None) => stack.mass().min(profile.fuel_mass()),
         FuelSelection::Default | FuelSelection::Commodity(_) => profile.fuel_mass(),
     };
     let full_mass = u128::from(profile.fuel_mass().milligrams());
@@ -311,7 +337,7 @@ fn select_fuel(
 ) -> Result<ConsumptionSelection, CombustionError> {
     let input = [MaterialInputSpec::pure(fuel, fuel_mass)];
     match selected_fuel {
-        FuelSelection::Stack(stack) => {
+        FuelSelection::Stack(stack, _) => {
             let slices = stack
                 .selections_for_mass(state, source, fuel_mass)
                 .map_err(|error| match error {

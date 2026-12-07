@@ -98,6 +98,26 @@ fn campfire_build_and_fuel_consume_local_stock_without_pack_round_trips() {
         store.stored(),
         Energy::from_nanojoules(12_000_000_000_000_000)
     );
+    let partial = format!("{fuel} 750.125");
+    let report = run(&mut session, &partial);
+    assert!(report.contains("Burned 750.125 g timber log"), "{report}");
+    assert_eq!(run(&mut replay, &partial), report);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    let before = snapshot(&session);
+    let error = session.command(&fuel).unwrap_err();
+    assert!(error.contains("smaller charge"), "{error}");
+    assert_eq!(snapshot(&session), before);
+    let report = run(&mut session, &format!("{fuel} 249.875"));
+    assert!(report.contains("24.000 MJ"), "{report}");
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(log),
+        Mass::from_milligrams(1_000_000)
+    );
     assert_eq!(
         deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
         Ok(())
@@ -123,7 +143,7 @@ fn thermal_capacity_blocker_reports_charge_and_store_in_megajoules() {
     );
     assert_eq!(
         message,
-        "fire has 20.000 MJ stored / 24.000 MJ capacity; this charge adds 12.000 MJ. Let it burn down before adding fuel"
+        "fire has 20.000 MJ stored / 24.000 MJ capacity; this charge adds 12.000 MJ. Specify a smaller charge in grams or let it burn down before adding fuel"
     );
     assert!(!message.contains(" nJ"));
 }
