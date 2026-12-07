@@ -1,7 +1,7 @@
 //! Small adapter-owned first-person HUD. It displays canonical actor projections, not inventory copies.
 
 use crate::camera::Camera;
-use crate::crafting::{self, Menu};
+use crate::crafting::Menu;
 use crate::feedback::{self, Target, Work};
 use crate::icons::{Icon, SIDE, Thumbnail};
 use crate::live::{Live, inventory_rows, selection_available, selection_name};
@@ -93,9 +93,17 @@ impl Hud {
                     .map(|row| Entry::new(scene, row.label, Icon::selection(scene, row.selection)))
                     .collect()
             } else {
-                crafting::rows(scene, menu)
+                live.craft_rows(scene, menu)
                     .into_iter()
-                    .map(|row| Entry::new(scene, row.label, Some(row.icon)))
+                    .enumerate()
+                    .map(|(index, row)| {
+                        // Only visible catalog rows need thumbnails; the full definition
+                        // list can be considerably larger than the local action list.
+                        let start = live.cursor().saturating_sub(8);
+                        let icon = (menu != Menu::Catalog || (start..start + 10).contains(&index))
+                            .then_some(row.icon);
+                        Entry::new(scene, row.label, icon)
+                    })
                     .collect()
             };
             (menu, live.cursor(), rows)
@@ -544,6 +552,7 @@ impl Canvas {
                 active + 1
             ),
             Menu::Storage => "UP/DOWN SELECT  ENTER MAX  X EXACT AMOUNT  B SETTLE".to_owned(),
+            Menu::Catalog => "UP/DOWN PGUP/PGDN  / FIND  BACKSPACE CLEAR".to_owned(),
             Menu::Power => "UP/DOWN SELECT  ENTER ACT  X TARGET J  B SETTLE".to_owned(),
             Menu::Thermal => "UP/DOWN SELECT  ENTER ACT  X FUEL GRAMS  B SETTLE".to_owned(),
             Menu::PoweredOre => "UP/DOWN SELECT  ENTER MAX  X GRAMS  B SETTLE".to_owned(),
@@ -564,6 +573,7 @@ impl Canvas {
                 } else {
                     match menu {
                         Menu::Gather => "NO LOCAL GATHERING OPTIONS",
+                        Menu::Catalog => "NO AUTHORED RECIPE OR EQUIPMENT MATCHES",
                         Menu::Storage => "NO LOCAL STORAGE OR MATCHING BODY MATERIAL",
                         Menu::Garden => "NO LOCAL SHRUBS OR JUVENILE TREES",
                         Menu::Thermal => "NO LOCAL THERMAL WORKSHOP OPTIONS",
@@ -606,6 +616,7 @@ impl Canvas {
             let detailed = matches!(
                 menu,
                 Menu::Recipes
+                    | Menu::Catalog
                     | Menu::Assembly
                     | Menu::Storage
                     | Menu::Garden
@@ -639,9 +650,9 @@ impl Canvas {
             x + 24.0,
             y + 389.0,
             1.4,
-            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE N BUILD P PWR O MILL U FAB",
+            "E PACK F CRAFT G GEAR I BOOK H GET T STORE J GARDEN K HEAT L FOOD M ORE N BUILD P PWR O MILL U FAB",
             MUTED,
-            94,
+            98,
         );
     }
     fn interaction(&mut self, hud: &Hud) {
@@ -768,9 +779,9 @@ impl Canvas {
             16.0,
             self.height - 17.0,
             1.4,
-            "E PACK F CRAFT G GEAR H GATHER T STORE J GARDEN K HEAT L FOOD M ORE N BUILD P POWER O MILL U FAB Q DROP R RESPAWN HOLD V WORK ESC",
+            "E PACK F CRAFT G GEAR I BOOK H GATHER T STORE J GARDEN K HEAT L FOOD M ORE N BUILD P POWER O MILL U FAB Q DROP R RESPAWN HOLD V WORK ESC",
             MUTED,
-            133,
+            140,
         );
         self.bytes
     }

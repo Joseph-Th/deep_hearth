@@ -156,6 +156,11 @@ impl App {
                 if !self.mouse_captured && !live.menu_open() && crate::live::is_combat_key(code) {
                     return;
                 }
+                if live.catalog_editing()
+                    && let Some(text) = &event.text
+                {
+                    live.catalog_text(text);
+                }
                 live.key(&mut self.scene, code);
                 if live.menu_open() {
                     self.set_mouse_capture(false);

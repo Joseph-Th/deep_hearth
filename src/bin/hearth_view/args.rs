@@ -15,7 +15,7 @@ Usage: hearth-view [options]
   --play                live first-person control through the simulation (default preview only)
   --load <file>         read a validated JSON save without modifying it
   --save-to <file>      publish a new save on normal exit in live mode (never overwrite)
-  --menu <name>         open inventory | recipes | assembly | gather | storage | garden | thermal | provisions | geology | power | powered-ore | powered-craft | structures at live startup
+  --menu <name>         open inventory | recipes | catalog | assembly | gather | storage | garden | thermal | provisions | geology | power | powered-ore | powered-craft | structures at live startup
   --seed <u64>          world seed (default 1)
   --habitat <name>      damp-grove | mixed-woodland | dry-scrub (default any)
   --radius <chunks>     generated chunk radius around the spawn, 1-16 (preview default 6, live default 1)
@@ -36,6 +36,7 @@ and sink, Shift to move faster, [ and ] to change the hour, T to let time run.\n
 Live --play: WASD walk, Space jump, C crouch, Shift sprint, Ctrl climb; mouse break/use,\n\
 1-9 slots, Q drop, E inventory, F recipes, G assembly, H gather, T storage, J garden, K thermal, L provisions, M geology, P power, O powered ore, U powered craft, N structures, R respawn. Hold V to accelerate scheduled work while stationary.\n\
 Menus: arrows select, Enter act, B settle to a work boundary, Escape close.\n\
+I opens the read-only recipe book; / searches, Enter confirms, Backspace clears, PageUp/PageDown scroll.\n\
 Combat outside menus: Z shove (empty hand), X strike, Y prepare, B release, Backspace cancel.\n\
 Escape releases mouse and pauses outside menus; click to resume.";
 
@@ -152,6 +153,7 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
             options.menu = Some(match value {
                 "inventory" => Menu::Inventory,
                 "recipes" => Menu::Recipes,
+                "catalog" => Menu::Catalog,
                 "assembly" => Menu::Assembly,
                 "gather" => Menu::Gather,
                 "storage" => Menu::Storage,

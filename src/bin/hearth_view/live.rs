@@ -77,6 +77,8 @@ pub struct Live {
     menu: Option<Menu>,
     cursor: usize,
     quantity_entry: Option<(crafting::CraftRow, String)>,
+    catalog_query: String,
+    catalog_editing: bool,
     refresh: bool,
     accelerated_work: bool,
     work_speed_interrupted: bool,
@@ -300,15 +302,21 @@ fn work_speed_blocker(scene: &Scene) -> Option<&'static str> {
 
 impl Live {
     pub fn with_menu(menu: Option<Menu>) -> Self {
-        Self {
+        let mut live = Self {
             menu,
             ..Self::default()
+        };
+        if menu == Some(Menu::Catalog) {
+            live.catalog_notice();
         }
+        live
     }
     pub fn close_menu(&mut self) {
         self.menu = None;
         self.cursor = 0;
         self.quantity_entry = None;
+        self.catalog_query.clear();
+        self.catalog_editing = false;
         self.release();
     }
     pub fn menu_open(&self) -> bool {
@@ -326,6 +334,87 @@ impl Live {
     }
     pub fn cursor(&self) -> usize {
         self.cursor
+    }
+    pub fn catalog_editing(&self) -> bool {
+        self.catalog_editing
+    }
+    pub fn catalog_text(&mut self, text: &str) {
+        if self.catalog_editing {
+            self.catalog_query.extend(
+                text.chars()
+                    .filter(|c| c.is_ascii_graphic() || *c == ' ')
+                    .take(48_usize.saturating_sub(self.catalog_query.len())),
+            );
+            self.cursor = 0;
+            self.catalog_notice();
+        }
+    }
+    fn catalog_notice(&mut self) {
+        self.notice = format!(
+            "{}: {}{}",
+            if self.catalog_editing {
+                "Find (Enter confirms)"
+            } else {
+                "Filter"
+            },
+            if self.catalog_query.is_empty() {
+                "all"
+            } else {
+                &self.catalog_query
+            },
+            if self.catalog_editing { "_" } else { "" }
+        );
+    }
+    pub fn craft_rows(&self, scene: &Scene, menu: Menu) -> Vec<crafting::CraftRow> {
+        if menu == Menu::Catalog {
+            crafting::catalog_rows(scene, &self.catalog_query)
+        } else {
+            crafting::rows(scene, menu)
+        }
+    }
+    fn catalog_key(&mut self, scene: &Scene, code: KeyCode) -> bool {
+        if self.catalog_editing {
+            match code {
+                KeyCode::Enter | KeyCode::NumpadEnter => self.catalog_editing = false,
+                KeyCode::Backspace => {
+                    self.catalog_query.pop();
+                    self.cursor = 0;
+                }
+                _ => return true,
+            }
+            self.catalog_notice();
+            return true;
+        }
+        match code {
+            KeyCode::KeyI | KeyCode::KeyF | KeyCode::KeyG | KeyCode::KeyU | KeyCode::KeyP => {
+                return false;
+            }
+            KeyCode::Slash => {
+                self.catalog_editing = true;
+                self.catalog_notice();
+            }
+            KeyCode::Backspace => {
+                self.catalog_query.clear();
+                self.cursor = 0;
+                self.catalog_notice();
+            }
+            KeyCode::ArrowUp => self.cursor = self.cursor.saturating_sub(1),
+            KeyCode::PageUp => self.cursor = self.cursor.saturating_sub(10),
+            KeyCode::Home => self.cursor = 0,
+            KeyCode::ArrowDown | KeyCode::PageDown | KeyCode::End => {
+                let last = self
+                    .craft_rows(scene, Menu::Catalog)
+                    .len()
+                    .saturating_sub(1);
+                self.cursor = match code {
+                    KeyCode::ArrowDown => (self.cursor + 1).min(last),
+                    KeyCode::PageDown => (self.cursor + 10).min(last),
+                    _ => last,
+                };
+            }
+            _ => {}
+        }
+        true
     }
     pub fn accelerated_work(&self) -> bool {
         self.accelerated_work
@@ -358,6 +447,9 @@ impl Live {
     }
 
     pub fn key(&mut self, scene: &mut Scene, code: KeyCode) {
+        if self.menu == Some(Menu::Catalog) && self.catalog_key(scene, code) {
+            return;
+        }
         if self.quantity_entry.is_some() {
             self.quantity_entry_key(scene, code);
             return;
@@ -385,6 +477,7 @@ impl Live {
         match code {
             KeyCode::KeyE => self.toggle_menu(Menu::Inventory),
             KeyCode::KeyF => self.toggle_menu(Menu::Recipes),
+            KeyCode::KeyI => self.toggle_menu(Menu::Catalog),
             KeyCode::KeyG => self.toggle_menu(Menu::Assembly),
             KeyCode::KeyH => self.toggle_menu(Menu::Gather),
             KeyCode::KeyT => self.toggle_menu(Menu::Storage),
@@ -418,12 +511,20 @@ impl Live {
     }
 
     fn toggle_menu(&mut self, menu: Menu) {
+        if self.menu == Some(Menu::Catalog) {
+            self.notice.clear();
+        }
         self.menu = if self.menu == Some(menu) {
             None
         } else {
             Some(menu)
         };
         self.cursor = 0;
+        self.catalog_query.clear();
+        self.catalog_editing = false;
+        if self.menu == Some(Menu::Catalog) {
+            self.catalog_notice();
+        }
         self.release();
     }
 

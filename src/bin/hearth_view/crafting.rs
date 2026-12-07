@@ -42,6 +42,8 @@ use geology_menu::{GeologyAction, OreAction};
 #[path = "power_menu.rs"]
 mod power_menu;
 use power_menu::PowerAction;
+#[path = "catalog_menu.rs"]
+mod catalog_menu;
 #[path = "gear_menu.rs"]
 mod gear_menu;
 #[path = "powered_craft_menu.rs"]
@@ -55,6 +57,7 @@ mod structure_menu;
 pub enum Menu {
     Inventory,
     Recipes,
+    Catalog,
     Assembly,
     Gather,
     Storage,
@@ -73,6 +76,7 @@ impl Menu {
         match self {
             Self::Inventory => "CARRIED INVENTORY",
             Self::Recipes => "MANUAL CRAFTING",
+            Self::Catalog => "AUTHORED RECIPE BOOK",
             Self::Assembly => "EQUIPMENT AND SERVICE",
             Self::Gather => "LOCAL GATHERING",
             Self::Storage => "LOCAL STORAGE",
@@ -472,6 +476,7 @@ fn larger_gather_mass(
 pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
     match menu {
         Menu::Recipes => recipe_rows(scene),
+        Menu::Catalog => catalog_rows(scene, ""),
         Menu::Assembly => {
             let mut rows = assembly_rows(scene);
             gear_menu::append_rows(scene, &mut rows);
@@ -489,6 +494,10 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
         Menu::Structures => structure_menu::rows(scene),
         Menu::Inventory => Vec::new(),
     }
+}
+
+pub fn catalog_rows(scene: &Scene, query: &str) -> Vec<CraftRow> {
+    catalog_menu::rows(&scene.registries, query)
 }
 
 #[derive(Clone, Copy)]

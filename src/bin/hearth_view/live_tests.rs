@@ -3,6 +3,8 @@
 use super::*;
 use crate::args::Options;
 
+#[path = "catalog_menu_tests.rs"]
+mod catalog_menu_tests;
 #[path = "combat_control_tests.rs"]
 mod combat_control_tests;
 #[path = "geology_menu_tests.rs"]
@@ -17,7 +19,8 @@ mod thermal_menu_tests;
 fn menu_labels(live: &Live, scene: &Scene) -> Vec<String> {
     match live.menu() {
         Some(Menu::Inventory) => inventory_rows(scene).into_iter().map(|r| r.label).collect(),
-        Some(menu) => crafting::rows(scene, menu)
+        Some(menu) => live
+            .craft_rows(scene, menu)
             .into_iter()
             .map(|r| r.label)
             .collect(),
