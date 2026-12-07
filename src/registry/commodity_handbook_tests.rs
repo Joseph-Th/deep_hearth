@@ -222,6 +222,45 @@ fn handbook_exposes_every_authored_chemical_input_and_product() {
 }
 
 #[test]
+fn handbook_terrain_sources_and_food_uses_match_authored_definitions() {
+    let registries = build_registries();
+    for commodity in registries.materials().commodities() {
+        let entry = registries.commodity_handbook_entry(commodity).unwrap();
+        let blocks: Vec<_> = entry
+            .sources()
+            .iter()
+            .filter_map(|source| match source {
+                CommoditySource::TerrainExcavation { block } => Some(*block),
+                _ => None,
+            })
+            .collect();
+        let expected: Vec<_> = registries
+            .world()
+            .blocks()
+            .filter_map(|block| {
+                (block.excavation()?.fragmented_commodity() == commodity).then_some(block.id())
+            })
+            .collect();
+        assert_eq!(blocks, expected, "{}", entry.name());
+        let food: Vec<_> = entry
+            .uses()
+            .iter()
+            .filter_map(|usage| match usage {
+                CommodityUse::FoodConsumption { shelf_life } => Some(*shelf_life),
+                _ => None,
+            })
+            .collect();
+        let expected: Vec<_> = registries
+            .survival()
+            .get_food(commodity)
+            .map(|food| food.shelf_life())
+            .into_iter()
+            .collect();
+        assert_eq!(food, expected, "{}", entry.name());
+    }
+}
+
+#[test]
 fn handbook_exposes_every_authored_combustion_profile() {
     let registries = build_registries();
     for store in registries.energy().definitions() {

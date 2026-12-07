@@ -1,12 +1,14 @@
 //! Derived definition-level commodity sources and uses for player-facing handbook views.
 
 use crate::core::quantity::Mass;
+use crate::core::time::TickSpan;
 use crate::energy::EnergyStoreDefinitionId;
 use crate::equipment::EquipmentDefinitionId;
 use crate::inventory::StorageDefinitionId;
 use crate::labor::SurfaceGatheringMethodId;
 use crate::material::{CommodityKey, FormDefinition, MaterialDefinition};
 use crate::production::ProcessId;
+use crate::world::BlockDefinitionId;
 
 use super::Registries;
 
@@ -40,6 +42,9 @@ pub enum CommoditySource {
     SurfaceGathering {
         method: SurfaceGatheringMethodId,
         maximum_batch_mass: Mass,
+    },
+    TerrainExcavation {
+        block: BlockDefinitionId,
     },
     ManualCraft {
         process: ProcessId,
@@ -77,6 +82,9 @@ pub enum CommoditySource {
 /// One authored definition-level sink for a commodity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommodityUse {
+    FoodConsumption {
+        shelf_life: TickSpan,
+    },
     ManualCraft {
         process: ProcessId,
         required_mass: Mass,
@@ -206,6 +214,15 @@ impl Registries {
                     maximum_batch_mass: definition.maximum_batch_mass(),
                 }),
         );
+        sources.extend(self.world().blocks().filter_map(|block| {
+            (block.excavation()?.fragmented_commodity() == commodity)
+                .then_some(CommoditySource::TerrainExcavation { block: block.id() })
+        }));
+        if let Some(food) = self.survival().get_food(commodity) {
+            uses.push(CommodityUse::FoodConsumption {
+                shelf_life: food.shelf_life(),
+            });
+        }
         collect_crafting_relationships(self, commodity, &mut sources, &mut uses);
         collect_ore_processing_relationships(self, commodity, &mut sources, &mut uses);
         collect_separation_relationships(self, commodity, &mut sources, &mut uses);

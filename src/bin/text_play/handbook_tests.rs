@@ -47,6 +47,38 @@ fn handbook_search_is_player_accessible_and_does_not_reveal_world_state() {
 }
 
 #[test]
+fn handbook_exposes_excavation_and_edibility_without_world_access() {
+    let registries = deep_hearth::build_registries();
+    for block in registries.world().blocks() {
+        let Some(excavation) = block.excavation() else {
+            continue;
+        };
+        let name = registries
+            .materials()
+            .commodity_name(excavation.fragmented_commodity())
+            .unwrap();
+        let output = search(&registries, name);
+        assert!(
+            output.contains(&format!("Excavate {} with a suitable tool", block.name())),
+            "{output}"
+        );
+        assert!(output.contains("'break DIRECTION'"), "{output}");
+    }
+    for food in registries.survival().foods() {
+        let name = registries
+            .materials()
+            .commodity_name(food.commodity())
+            .unwrap();
+        let output = search(&registries, name);
+        assert!(
+            output.contains("Eat as food; nominal shelf life"),
+            "{output}"
+        );
+        assert!(output.contains("inspect 'eat'"), "{output}");
+    }
+}
+
+#[test]
 fn every_authored_commodity_has_a_renderable_exact_handbook_entry() {
     let registries = deep_hearth::build_registries();
     for commodity in registries.materials().commodities() {

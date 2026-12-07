@@ -56,16 +56,14 @@ pub(super) fn search(registries: &Registries, query: &str) -> String {
         let _ = writeln!(out, "  {}", source_label(registries, *source, name));
     }
     if entry.sources().is_empty() {
-        out.push_str("  No source in the handbook. World excavation and geological discovery are separate; inspect 'look', 'mine' and 'surveys'.\n");
+        out.push_str("  No source in the handbook. Survey-bound deposits require acquired geological evidence; inspect 'look', 'mine' and 'surveys'.\n");
     }
     out.push_str("Uses:\n");
     for usage in entry.uses() {
         let _ = writeln!(out, "  {}", use_label(registries, *usage));
     }
     if entry.uses().is_empty() {
-        out.push_str(
-            "  No use in the handbook. Direct survival and world interactions are separate.\n",
-        );
+        out.push_str("  No use in the handbook. Other direct world interactions are separate.\n");
     }
     out
 }
@@ -161,6 +159,14 @@ fn source_label(registries: &Registries, source: CommoditySource, name: &str) ->
             "Gather up to {} per batch; inspect 'gather' or search 'trek DIRECTION CELLS [rugged] find {name}'",
             grams(maximum_batch_mass)
         ),
+        CommoditySource::TerrainExcavation { block } => format!(
+            "Excavate {} with a suitable tool; inspect 'look DIRECTION', 'gear' and 'break DIRECTION'",
+            registries
+                .world()
+                .get_block(block)
+                .expect("authored block")
+                .name()
+        ),
         CommoditySource::ManualCraft {
             process,
             output_mass,
@@ -212,6 +218,10 @@ fn source_label(registries: &Registries, source: CommoditySource, name: &str) ->
 
 fn use_label(registries: &Registries, usage: CommodityUse) -> String {
     match usage {
+        CommodityUse::FoodConsumption { shelf_life } => format!(
+            "Eat as food; nominal shelf life {}; inspect 'eat' for current freshness, portion and admission",
+            view::runway_label(Some(shelf_life.value()))
+        ),
         CommodityUse::ManualCraft {
             process,
             required_mass,
