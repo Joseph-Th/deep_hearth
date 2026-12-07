@@ -365,6 +365,17 @@ fn expanded_fueled_furnace(m: &mut Model, p: Parts) {
     m.box_part([0.0, 1.37, 0.33], [0.16, 0.012, 0.085], DARK);
 }
 
+fn sealed_reduction_furnace(m: &mut Model, p: Parts) {
+    m.box_part([0.0, 0.18, 0.0], [0.65, 0.18, 0.55], p.a);
+    cylinder(m, [0.0, 0.35, 0.0], [0.0, 1.0, 0.0], 0.43, p.b);
+    cylinder(m, [0.0, 1.0, 0.0], [0.0, 1.1, 0.0], 0.46, p.c);
+    cylinder(m, [0.0, 1.1, 0.0], [0.0, 1.28, 0.0], 0.12, p.c);
+    m.box_part([0.0, 0.58, -0.45], [0.2, 0.18, 0.08], DARK);
+    for y in [0.43, 0.87] {
+        cylinder(m, [0.0, y, 0.0], [0.0, y + 0.045, 0.0], 0.45, p.c);
+    }
+}
+
 fn furnace(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
     let four = id == EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE;
     let electric = id == EQUIPMENT_ELECTRIC_FURNACE;
@@ -564,6 +575,7 @@ fn shape(m: &mut Model, p: Parts, id: EquipmentDefinitionId) -> Option<()> {
         | EQUIPMENT_STONE_PIT_KILN
         | EQUIPMENT_FUELED_COPPER_CRUCIBLE => furnace(m, p, id),
         EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE => expanded_fueled_furnace(m, p),
+        EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE => sealed_reduction_furnace(m, p),
         EQUIPMENT_CASTING_MOLD
         | EQUIPMENT_STONE_INGOT_MOLD
         | EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD

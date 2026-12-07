@@ -219,6 +219,21 @@ pub(super) fn storage(
         STORAGE_COPPER_BANDED_STONE_PROVISIONS_CROCK => crock(&mut m, stone, Some(copper)),
         STORAGE_FIRED_CERAMIC_PROVISIONS_CROCK => crock(&mut m, clay.tint(0.78), None),
         STORAGE_REFRACTORY_COPPER_VESSEL => crock(&mut m, clay.tint(0.48), None),
+        STORAGE_REFRACTORY_EXHAUST_RECEIVER => {
+            // Closed vessel with a banded shell and a capped inlet, not an open crock.
+            cylinder(
+                &mut m,
+                [0.0, 0.05, 0.0],
+                [0.0, 0.58, 0.0],
+                0.32,
+                clay.tint(0.48),
+            );
+            for y in [0.12, 0.49] {
+                cylinder(&mut m, [0.0, y, 0.0], [0.0, y + 0.04, 0.0], 0.33, copper);
+            }
+            cylinder(&mut m, [0.0, 0.58, 0.0], [0.0, 0.68, 0.0], 0.11, clay);
+            cylinder(&mut m, [0.0, 0.68, 0.0], [0.0, 0.72, 0.0], 0.13, copper);
+        }
         STORAGE_PRIMITIVE_FUELWOOD_RACK => rack(&mut m, wood, end),
         STORAGE_TIMBER_PROVISIONS_CHEST
         | STORAGE_DOUBLE_WALL_TIMBER_PROVISIONS_CHEST
@@ -306,13 +321,16 @@ fn electrical(
 ) {
     let industrial = id == ENERGY_ELECTRICAL_BUFFER;
     let double = id == ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER;
-    let count = if id == ENERGY_COPPER_RACK_ELECTRICAL_BUFFER || double {
+    let quad = id == ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER;
+    let count = if id == ENERGY_COPPER_RACK_ELECTRICAL_BUFFER || double || quad {
         8
     } else {
         4
     };
     let x = if count == 8 { 0.63 } else { 0.35 };
-    let y = if double {
+    let y = if quad {
+        1.60
+    } else if double {
         0.80
     } else if industrial {
         0.65
@@ -342,11 +360,16 @@ fn electrical(
         ENERGY_COPPER_WOUND_ELECTRICAL_BUFFER
             | ENERGY_COPPER_RACK_ELECTRICAL_BUFFER
             | ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER
+            | ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER
             | ENERGY_ELECTRICAL_BUFFER
     ) {
         electrical_winding(m, 0.27, wood, copper, metal);
-        if double {
+        if double || quad {
             electrical_winding(m, 0.67, wood, copper, metal);
+        }
+        if quad {
+            electrical_winding(m, 1.07, wood, copper, metal);
+            electrical_winding(m, 1.47, wood, copper, metal);
         }
     }
 }
@@ -509,6 +532,7 @@ pub(super) fn energy(
         | ENERGY_COPPER_PLATE_ELECTRICAL_BUFFER
         | ENERGY_COPPER_RACK_ELECTRICAL_BUFFER
         | ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER
+        | ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER
         | ENERGY_COPPER_WOUND_ELECTRICAL_BUFFER => electrical(&mut m, id, wood, copper, metal),
         ENERGY_STONE_RING_CAMPFIRE | ENERGY_STONE_PIT_KILN_HEARTH => hearth(
             &mut m,

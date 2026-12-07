@@ -12,10 +12,10 @@ fn actual_precipitation_denials_have_actionable_messages_and_error_causes() {
     let galena = MaterialLotSelection::new(fixture.galena, Mass::from_milligrams(GALENA_MG));
     let iron = MaterialLotSelection::new(fixture.iron, Mass::from_milligrams(IRON_MG));
     let single = [galena];
-    let missing = resolve_precipitation_process(
+    let missing = resolve_chemical_reaction(
         &fixture.registries,
         &fixture.state,
-        PrecipitationRequest::new(
+        ChemicalReactionRequest::new(
             PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
             fixture.source,
             &single,
@@ -24,10 +24,10 @@ fn actual_precipitation_denials_have_actionable_messages_and_error_causes() {
         ),
     )
     .unwrap_err();
-    let underlying = "precipitation charge requires both crushed galena and iron scrap or chips";
+    let underlying = "chemical charge requires both authored reactants";
     assert_eq!(
         missing.to_string(),
-        format!("precipitation batch rejected: {underlying}")
+        format!("chemical reaction batch rejected: {underlying}")
     );
     assert_eq!(
         missing.source().map(ToString::to_string),
@@ -38,10 +38,10 @@ fn actual_precipitation_denials_have_actionable_messages_and_error_causes() {
         galena,
         MaterialLotSelection::new(fixture.iron, Mass::from_milligrams(IRON_MG - 1)),
     ];
-    let imbalance = resolve_precipitation_process(
+    let imbalance = resolve_chemical_reaction(
         &fixture.registries,
         &fixture.state,
-        PrecipitationRequest::new(
+        ChemicalReactionRequest::new(
             PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
             fixture.source,
             &wrong_charge,
@@ -53,16 +53,16 @@ fn actual_precipitation_denials_have_actionable_messages_and_error_causes() {
     assert_eq!(
         imbalance.to_string(),
         format!(
-            "precipitation batch rejected: precipitation charge has {GALENA_MG} mg galena and {} mg iron; whole charge units require {GALENA_MG}:{IRON_MG} mg",
+            "chemical reaction batch rejected: chemical charge has {GALENA_MG} mg ore and {} mg reductant; whole charge units require {GALENA_MG}:{IRON_MG} mg",
             IRON_MG - 1
         )
     );
 
     let selected = [galena, iron];
-    let unknown = resolve_precipitation_process(
+    let unknown = resolve_chemical_reaction(
         &fixture.registries,
         &fixture.state,
-        PrecipitationRequest::new(
+        ChemicalReactionRequest::new(
             PROCESS_MELT_PURE_COPPER,
             fixture.source,
             &selected,
@@ -74,7 +74,7 @@ fn actual_precipitation_denials_have_actionable_messages_and_error_causes() {
     assert_eq!(
         unknown.to_string(),
         format!(
-            "precipitation process {} is not registered",
+            "chemical reaction process {} is not registered",
             PROCESS_MELT_PURE_COPPER.value()
         )
     );
@@ -87,10 +87,10 @@ fn actual_precipitation_denials_have_actionable_messages_and_error_causes() {
     );
 
     let job_error =
-        PrecipitationJobValidationError::Powered(PoweredOreJobValidationError::MissingEnergy);
+        ChemicalReactionJobValidationError::Powered(PoweredOreJobValidationError::MissingEnergy);
     assert_eq!(
         job_error.to_string(),
-        "persisted precipitation job violates powered ore physics: missing consumed work-energy trace"
+        "persisted chemical reaction job violates powered ore physics: missing consumed work-energy trace"
     );
     assert_eq!(
         job_error.source().map(ToString::to_string),

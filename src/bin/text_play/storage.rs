@@ -128,6 +128,9 @@ fn dismantling_blocker(error: StorageEnclosureDismantlingError) -> String {
             },
             ..
         } => "Liquid contents cannot remain in open ground storage. Cast molten metal using 'thermal' before dismantling the vessel.".to_owned(),
+        StorageEnclosureDismantlingError::TargetContentsIncompatible {
+            error: StockpileStorageError::PhaseNotAccepted { phase: deep_hearth::material::MaterialPhase::Gas, .. }, ..
+        } => "Captured exhaust cannot be vented or hand-transferred. A loaded sealed receiver cannot be dismantled.".to_owned(),
         other => super::errors::work_start_error(other),
     }
 }

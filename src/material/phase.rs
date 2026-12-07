@@ -81,6 +81,7 @@ pub enum MaterialPhaseStateError {
         temperature: Temperature,
         melting_point: Temperature,
     },
+    GasRequiresPureHostComposition,
     LiquidRequiresPureComposition,
     LiquidHostMismatch {
         host: MaterialId,
@@ -122,6 +123,9 @@ impl Display for MaterialPhaseStateError {
                 temperature.millikelvin(),
                 melting_point.millikelvin()
             ),
+            Self::GasRequiresPureHostComposition => {
+                formatter.write_str("captured gas requires its pure authored host material")
+            }
             Self::LiquidRequiresPureComposition => formatter.write_str(
                 "liquid material requires a pure composition until mixture phase diagrams exist",
             ),
@@ -225,6 +229,12 @@ pub fn validate_material_phase_state(
     };
     match form.phase() {
         MaterialPhase::Solid => validate_solid_phase_state(materials, composition, temperature),
+        MaterialPhase::Gas => {
+            if composition.pure_material() != Some(commodity.material()) {
+                return Err(MaterialPhaseStateError::GasRequiresPureHostComposition);
+            }
+            validate_solid_phase_state(materials, composition, temperature)
+        }
         MaterialPhase::Liquid => {
             validate_liquid_phase_state(materials, commodity, composition, temperature)
         }

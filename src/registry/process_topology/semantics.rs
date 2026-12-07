@@ -79,10 +79,10 @@ pub(super) fn process_execution_semantics(
             }),
         domains
             .ore_processing
-            .get_precipitation(process)
+            .get_chemical_reaction(process)
             .map(|definition| {
                 (
-                    ProcessExecutionFamily::Precipitation,
+                    ProcessExecutionFamily::ChemicalReaction,
                     ProcessEnergyRole::Supply(definition.energy_carrier()),
                 )
             }),

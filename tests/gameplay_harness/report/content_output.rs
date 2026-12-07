@@ -17,7 +17,7 @@ fn process_execution_family_label(family: ProcessExecutionFamily) -> &'static st
         ProcessExecutionFamily::Comminution => "comminution",
         ProcessExecutionFamily::Screening => "screening",
         ProcessExecutionFamily::ConstituentSeparation => "constituent-separation",
-        ProcessExecutionFamily::Precipitation => "precipitation",
+        ProcessExecutionFamily::ChemicalReaction => "chemical reaction",
         ProcessExecutionFamily::SensibleHeating => "sensible-heating",
         ProcessExecutionFamily::SensibleCooling => "sensible-cooling",
         ProcessExecutionFamily::Melting => "melting",

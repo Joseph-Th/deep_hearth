@@ -219,17 +219,15 @@ lumps; crushing and particle-size operations prepare these materials without
 magically releasing elemental metals. Carbon-rich graphite, sulfur-bearing
 sulfides and multiple iron oxide sources make different industrial feedstocks.
 Reduction and roasting account for reductants, oxygen supply, energy,
-carbon monoxide, sulfur dioxide and material yields. Nine balanced gas-forming
-reactions remain reference equations, not free metal-conversion shortcuts.
+carbon monoxide, sulfur dioxide and material yields. Eight balanced reactions remain reference equations, not free metal-conversion shortcuts. Sealed cassiterite reduction consumes pure crushed tin oxide and graphite in a material-backed oxide furnace and routes molten tin and carbon monoxide to separate rated vessels.
 A separate closed-mass iron precipitation reaction (PbS + Fe → Pb + FeS)
 executes in a supported high-temperature electric furnace. Crushed galena and
 reclaimed iron must be separately selected in an exact molar ratio; the process
 consumes finite electricity, occupies the furnace for time, degrades equipment,
 and reserves distinct hot-liquid lead and solid iron-sulfide matte destinations.
 Molten lead can then enter a real cooled-mold ingot casting operation. The first
-chemical process models an authored electrical work budget rather than detailed
-reaction enthalpy or ambient heat transport; gas-forming operations await their
-own custody physics. Separately,
+chemical processes model authored electrical work budgets rather than detailed
+reaction enthalpy or ambient heat transport. Captured gas occupies a finite mass-rated sealed receiver; gas pressure, pumping, venting and atmosphere are not simulated. Separately,
 existing iron, tin and zinc stock or reclaimed scrap can be remelted with finite
 powered equipment and cast into new ingots. The industrial electrical furnace
 and casting mold operate above iron's fusion temperature; small stone crucibles

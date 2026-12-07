@@ -111,7 +111,7 @@ pub fn calculate_material_thermal_energy(
         });
     };
     match form.phase() {
-        MaterialPhase::Solid => {
+        MaterialPhase::Solid | MaterialPhase::Gas => {
             composition
                 .validate()
                 .map_err(SensibleHeatError::InvalidComposition)

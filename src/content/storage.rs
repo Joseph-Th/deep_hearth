@@ -38,6 +38,7 @@ pub const STORAGE_FIRED_CERAMIC_PROVISIONS_CROCK: StorageDefinitionId =
 pub const STORAGE_STONE_AND_TIMBER_WINTER_CACHE: StorageDefinitionId = StorageDefinitionId::new(11);
 pub const STORAGE_PRIMITIVE_FUELWOOD_RACK: StorageDefinitionId = StorageDefinitionId::new(12);
 pub const STORAGE_REFRACTORY_COPPER_VESSEL: StorageDefinitionId = StorageDefinitionId::new(13);
+pub const STORAGE_REFRACTORY_EXHAUST_RECEIVER: StorageDefinitionId = StorageDefinitionId::new(14);
 const PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE: Temperature = Temperature::from_millikelvin(333_150);
 const STORAGE_DISMANTLE_MILLIGRAMS_PER_TICK: u64 = 100_000;
 
@@ -158,6 +159,25 @@ pub(crate) fn build_storage_registry() -> StorageRegistry {
         StockpileStorageProfile::new(true, false, PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE)
             .unwrap_or_else(|error| panic!("fuelwood rack storage profile failed: {error}"));
     StorageRegistry::new([
+        // A dedicated, bounded chemical exhaust sink. No ordinary handling,
+        // open venting or pressure network is modeled by this storage edge.
+        storage_definition(
+            STORAGE_REFRACTORY_EXHAUST_RECEIVER,
+            "sealed refractory exhaust receiver",
+            Mass::from_milligrams(60_000),
+            StockpileStorageProfile::gas_only(Temperature::from_millikelvin(1_450_000))
+                .expect("exhaust containment"),
+            MaterialAssemblyProfile::new(vec![
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+                    Mass::from_milligrams(6_400_000),
+                ),
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                    Mass::from_milligrams(160_000),
+                ),
+            ]),
+        ),
         // Stationary liquid-only custody: a fired vessel is not a backpack,
         // a provisions crock, or an unbounded source of heat.
         storage_definition(

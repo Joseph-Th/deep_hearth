@@ -48,7 +48,7 @@ pub(super) fn process_equipment_role(
         | ProcessExecutionFamily::Comminution
         | ProcessExecutionFamily::Screening
         | ProcessExecutionFamily::ConstituentSeparation
-        | ProcessExecutionFamily::Precipitation
+        | ProcessExecutionFamily::ChemicalReaction
         | ProcessExecutionFamily::SensibleHeating
         | ProcessExecutionFamily::SensibleCooling
         | ProcessExecutionFamily::Melting
@@ -72,7 +72,7 @@ pub(super) fn nominal_providers(
         | ProcessExecutionFamily::Comminution
         | ProcessExecutionFamily::Screening
         | ProcessExecutionFamily::ConstituentSeparation
-        | ProcessExecutionFamily::Precipitation
+        | ProcessExecutionFamily::ChemicalReaction
         | ProcessExecutionFamily::SensibleHeating
         | ProcessExecutionFamily::SensibleCooling
         | ProcessExecutionFamily::Melting
@@ -124,7 +124,7 @@ fn nominal_manual_ore_providers(
         | ProcessExecutionFamily::Comminution
         | ProcessExecutionFamily::Screening
         | ProcessExecutionFamily::ConstituentSeparation
-        | ProcessExecutionFamily::Precipitation
+        | ProcessExecutionFamily::ChemicalReaction
         | ProcessExecutionFamily::SensibleHeating
         | ProcessExecutionFamily::SensibleCooling
         | ProcessExecutionFamily::Melting

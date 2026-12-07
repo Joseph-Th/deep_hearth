@@ -44,6 +44,8 @@ pub const ENERGY_STONE_CERAMIC_COOLING_BED: EnergyStoreDefinitionId =
     EnergyStoreDefinitionId::new(17);
 pub const ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER: EnergyStoreDefinitionId =
     EnergyStoreDefinitionId::new(18);
+pub const ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER: EnergyStoreDefinitionId =
+    EnergyStoreDefinitionId::new(19);
 
 pub const CAMPFIRE_FUEL_MASS: Mass = Mass::from_milligrams(1_000_000);
 /// Usable thermal energy from one kilogram-scale primitive wood charge.
@@ -466,6 +468,46 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
                 MaterialInputSpec::pure(
                     CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
                     Mass::from_milligrams(4_800_000),
+                ),
+            ]),
+        )),
+        // Four material-backed racks, same transfer port: capacity rather than free power.
+        EnergyStoreDefinition::new_with_transfer_limits(
+            ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER,
+            "quad-rack electrical buffer",
+            EnergyCarrier::Electrical,
+            Energy::from_nanojoules(240_000_000_000_000),
+            Power::from_microwatts(150_000_000),
+            Power::from_microwatts(300_000_000),
+        )
+        .with_assembly_profile(MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                Mass::from_milligrams(1_280_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
+                Mass::from_milligrams(4 * COPPER_ELECTRICAL_WINDING_MASS.milligrams()),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                Mass::from_milligrams(19_200_000),
+            ),
+        ]))
+        .with_upgrade_profile(EnergyStoreUpgradeProfile::new(
+            ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER,
+            MaterialAssemblyProfile::new(vec![
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                    Mass::from_milligrams(640_000),
+                ),
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
+                    Mass::from_milligrams(2 * COPPER_ELECTRICAL_WINDING_MASS.milligrams()),
+                ),
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                    Mass::from_milligrams(9_600_000),
                 ),
             ]),
         )),

@@ -17,8 +17,8 @@ use crate::maintenance::Condition;
 use crate::material::{CommodityKey, MaterialId, MaterialPhaseStateError, ParticleSizeStateError};
 use crate::mining::{MiningJobValidationError, MiningValidationError};
 use crate::ore_processing::{
-    ComminutionJobValidationError, ConstituentSeparationJobValidationError,
-    PrecipitationJobValidationError, ScreeningJobValidationError,
+    ChemicalReactionJobValidationError, ComminutionJobValidationError,
+    ConstituentSeparationJobValidationError, ScreeningJobValidationError,
 };
 use crate::production::{
     ProcessId, ProductionJobId, ProductionSiteEndpoint, ProductionValidationError,
@@ -245,7 +245,7 @@ pub enum StateValidationError {
     },
     FluidStructuralLoad(FluidStructuralLoadError),
     ComminutionJob(ComminutionJobValidationError),
-    PrecipitationJob(PrecipitationJobValidationError),
+    ChemicalReactionJob(ChemicalReactionJobValidationError),
     ConstituentSeparationJob(ConstituentSeparationJobValidationError),
     ScreeningJob(ScreeningJobValidationError),
     ThermalJob(ThermalJobValidationError),

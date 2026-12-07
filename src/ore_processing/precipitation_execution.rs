@@ -1,15 +1,15 @@
-//! Finite-energy, two-reactant chemical precipitation in an industrial furnace.
-//!
-//! PbS + Fe -> Pb + FeS. The closed reaction has no gas stream, unlike the
-//! carbon-reduction/roasting equations. It is the first executable chemistry,
-//! not a generic license to turn sulfide ore into elemental metal.
+//! Finite-energy, atom-balanced two-reactant chemistry with separate product custody.
 
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
+use super::ChemicalReactionDefinition;
+#[cfg(test)]
+use super::ChemicalReactionKind;
 use crate::capability::CapabilityEvaluationError;
+#[cfg(test)]
 use crate::content::{
-    FORM_CHIP, FORM_CRUSHED, FORM_MATTE, FORM_MOLTEN, FORM_SCRAP, MATERIAL_GALENA, MATERIAL_IRON,
+    FORM_CRUSHED, FORM_MATTE, FORM_MOLTEN, FORM_SCRAP, MATERIAL_GALENA, MATERIAL_IRON,
     MATERIAL_IRON_SULFIDE, MATERIAL_LEAD,
 };
 use crate::core::quantity::{Energy, Mass, Temperature};
@@ -37,13 +37,29 @@ use super::powered_physics::{
 // Exactly one-fifth of the balanced PbS + Fe -> Pb + FeS molar charge.
 // All four terms are whole milligrams; the 59.021 g unit fits the physically
 // constructible four-pot 80 g arc furnace without inventing finer precision.
-pub(super) const GALENA_MG: u64 = 47_852;
-pub(super) const IRON_MG: u64 = 11_169;
-pub(super) const LEAD_MG: u64 = 41_440;
-pub(super) const MATTE_MG: u64 = 17_581;
+#[cfg(test)]
+pub(super) const GALENA_MG: u64 = ChemicalReactionKind::LeadPrecipitation
+    .charge()
+    .ore_mass
+    .milligrams();
+#[cfg(test)]
+pub(super) const IRON_MG: u64 = ChemicalReactionKind::LeadPrecipitation
+    .charge()
+    .reductant_mass
+    .milligrams();
+#[cfg(test)]
+pub(super) const LEAD_MG: u64 = ChemicalReactionKind::LeadPrecipitation
+    .charge()
+    .primary_mass
+    .milligrams();
+#[cfg(test)]
+pub(super) const MATTE_MG: u64 = ChemicalReactionKind::LeadPrecipitation
+    .charge()
+    .residue_mass
+    .milligrams();
 
 #[derive(Clone, Copy, Debug)]
-pub struct PrecipitationRequest<'a> {
+pub struct ChemicalReactionRequest<'a> {
     process: ProcessId,
     source: StockpileId,
     selections: &'a [MaterialLotSelection],
@@ -51,7 +67,7 @@ pub struct PrecipitationRequest<'a> {
     energy_store: EnergyStoreId,
 }
 
-impl<'a> PrecipitationRequest<'a> {
+impl<'a> ChemicalReactionRequest<'a> {
     #[must_use]
     pub const fn new(
         process: ProcessId,
@@ -71,7 +87,7 @@ impl<'a> PrecipitationRequest<'a> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PrecipitationBatchError {
+pub enum ChemicalReactionBatchError {
     UnrecognizedInput {
         commodity: CommodityKey,
     },
@@ -84,62 +100,73 @@ pub enum PrecipitationBatchError {
     },
     MissingReactant,
     InvalidMolarCharge {
-        galena: Mass,
-        iron: Mass,
+        ore: Mass,
+        reductant: Mass,
+        required_ore: Mass,
+        required_reductant: Mass,
     },
     MassOverflow,
 }
 
-impl Display for PrecipitationBatchError {
+impl Display for ChemicalReactionBatchError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnrecognizedInput { commodity } => write!(
                 formatter,
-                "precipitation input material {} form {} is not a supported reactant",
+                "chemical reaction input material {} form {} is not a supported reactant",
                 commodity.material().value(),
                 commodity.form().value()
             ),
             Self::ImpureInput { commodity } => write!(
                 formatter,
-                "precipitation input material {} form {} is not chemically pure",
+                "chemical reaction input material {} form {} is not chemically pure",
                 commodity.material().value(),
                 commodity.form().value()
             ),
             Self::InputTooHot { current, maximum } => write!(
                 formatter,
-                "precipitation input is {} mK; maximum is {} mK",
+                "chemical reaction input is {} mK; maximum is {} mK",
                 current.millikelvin(),
                 maximum.millikelvin()
             ),
-            Self::MissingReactant => formatter.write_str(
-                "precipitation charge requires both crushed galena and iron scrap or chips",
-            ),
-            Self::InvalidMolarCharge { galena, iron } => write!(
+            Self::MissingReactant => {
+                formatter.write_str("chemical charge requires both authored reactants")
+            }
+            Self::InvalidMolarCharge {
+                ore,
+                reductant,
+                required_ore,
+                required_reductant,
+            } => write!(
                 formatter,
-                "precipitation charge has {} mg galena and {} mg iron; whole charge units require {GALENA_MG}:{IRON_MG} mg",
-                galena.milligrams(),
-                iron.milligrams()
+                "chemical charge has {} mg ore and {} mg reductant; whole charge units require {}:{} mg",
+                ore.milligrams(),
+                reductant.milligrams(),
+                required_ore.milligrams(),
+                required_reductant.milligrams()
             ),
             Self::MassOverflow => formatter.write_str(
-                "precipitation reactant or product mass exceeds the representable range",
+                "chemical reaction reactant or product mass exceeds the representable range",
             ),
         }
     }
 }
-impl Error for PrecipitationBatchError {}
+impl Error for ChemicalReactionBatchError {}
 
 /// Deterministic reaction outputs reconstructed from immutable consumed traces.
-fn resolve_precipitation_batch(
+fn resolve_reaction_batch(
     traces: &[ConsumedMaterialTrace],
-    temperature: Temperature,
-) -> Result<[MaterialLotSpec; 2], PrecipitationBatchError> {
-    let mut galena = 0_u64;
-    let mut iron = 0_u64;
+    definition: ChemicalReactionDefinition,
+) -> Result<[MaterialLotSpec; 2], ChemicalReactionBatchError> {
+    let charge = definition.charge();
+    let temperature = definition.operating_temperature();
+    let mut ore = 0_u64;
+    let mut reductant = 0_u64;
     for trace in traces {
         let profile = trace.profile();
         let commodity = profile.commodity();
         if profile.temperature() > temperature {
-            return Err(PrecipitationBatchError::InputTooHot {
+            return Err(ChemicalReactionBatchError::InputTooHot {
                 current: profile.temperature(),
                 maximum: temperature,
             });
@@ -149,60 +176,59 @@ fn resolve_precipitation_batch(
             .parts_per_million(commodity.material())
             != 1_000_000
         {
-            return Err(PrecipitationBatchError::ImpureInput { commodity });
+            return Err(ChemicalReactionBatchError::ImpureInput { commodity });
         }
-        let target = match (commodity.material(), commodity.form()) {
-            (MATERIAL_GALENA, FORM_CRUSHED) => &mut galena,
-            (MATERIAL_IRON, FORM_SCRAP | FORM_CHIP) => &mut iron,
-            _ => return Err(PrecipitationBatchError::UnrecognizedInput { commodity }),
+        let target = if commodity == charge.ore {
+            &mut ore
+        } else if charge.matches_reductant(commodity) {
+            &mut reductant
+        } else {
+            return Err(ChemicalReactionBatchError::UnrecognizedInput { commodity });
         };
         *target = target
             .checked_add(trace.mass().milligrams())
-            .ok_or(PrecipitationBatchError::MassOverflow)?;
+            .ok_or(ChemicalReactionBatchError::MassOverflow)?;
     }
-    if galena == 0 || iron == 0 {
-        return Err(PrecipitationBatchError::MissingReactant);
+    if ore == 0 || reductant == 0 {
+        return Err(ChemicalReactionBatchError::MissingReactant);
     }
-    let charge_units = galena / GALENA_MG;
-    if !galena.is_multiple_of(GALENA_MG)
-        || iron
-            != charge_units
-                .checked_mul(IRON_MG)
-                .ok_or(PrecipitationBatchError::MassOverflow)?
+    let units = ore / charge.ore_mass.milligrams();
+    if !ore.is_multiple_of(charge.ore_mass.milligrams())
+        || reductant
+            != units
+                .checked_mul(charge.reductant_mass.milligrams())
+                .ok_or(ChemicalReactionBatchError::MassOverflow)?
     {
-        return Err(PrecipitationBatchError::InvalidMolarCharge {
-            galena: Mass::from_milligrams(galena),
-            iron: Mass::from_milligrams(iron),
+        return Err(ChemicalReactionBatchError::InvalidMolarCharge {
+            ore: Mass::from_milligrams(ore),
+            reductant: Mass::from_milligrams(reductant),
+            required_ore: charge.ore_mass,
+            required_reductant: charge.reductant_mass,
         });
     }
-    let lead_mass = charge_units
-        .checked_mul(LEAD_MG)
-        .ok_or(PrecipitationBatchError::MassOverflow)?;
-    let matte_mass = charge_units
-        .checked_mul(MATTE_MG)
-        .ok_or(PrecipitationBatchError::MassOverflow)?;
-    debug_assert_eq!(galena + iron, lead_mass + matte_mass);
+    let product = |commodity, mass: Mass| -> Result<_, ChemicalReactionBatchError> {
+        let mass = units
+            .checked_mul(mass.milligrams())
+            .ok_or(ChemicalReactionBatchError::MassOverflow)?;
+        Ok(MaterialLotSpec::new(
+            commodity,
+            Mass::from_milligrams(mass),
+            temperature,
+        ))
+    };
     Ok([
-        MaterialLotSpec::new(
-            CommodityKey::new(MATERIAL_LEAD, FORM_MOLTEN),
-            Mass::from_milligrams(lead_mass),
-            temperature,
-        ),
-        MaterialLotSpec::new(
-            CommodityKey::new(MATERIAL_IRON_SULFIDE, FORM_MATTE),
-            Mass::from_milligrams(matte_mass),
-            temperature,
-        ),
+        product(charge.primary, charge.primary_mass)?,
+        product(charge.residue, charge.residue_mass)?,
     ])
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PrecipitationResolutionError {
+pub enum ChemicalReactionResolutionError {
     UnknownProcess {
         process: ProcessId,
     },
     Input(ProcessInputError),
-    Batch(PrecipitationBatchError),
+    Batch(ChemicalReactionBatchError),
     Equipment(EquipmentProviderError),
     Capability(CapabilityEvaluationError),
     MissingMassFlowCapability,
@@ -222,66 +248,71 @@ pub enum PrecipitationResolutionError {
     Resolution(ProcessResolutionError),
 }
 
-impl Display for PrecipitationResolutionError {
+impl Display for ChemicalReactionResolutionError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnknownProcess { process } => {
                 write!(
                     formatter,
-                    "precipitation process {} is not registered",
+                    "chemical reaction process {} is not registered",
                     process.value()
                 )
             }
             Self::Input(error) => {
-                write!(formatter, "precipitation input selection failed: {error}")
+                write!(
+                    formatter,
+                    "chemical reaction input selection failed: {error}"
+                )
             }
-            Self::Batch(error) => write!(formatter, "precipitation batch rejected: {error}"),
+            Self::Batch(error) => write!(formatter, "chemical reaction batch rejected: {error}"),
             Self::Equipment(error) => {
-                write!(formatter, "precipitation furnace unavailable: {error}")
+                write!(formatter, "chemical reaction furnace unavailable: {error}")
             }
             Self::Capability(error) => write!(
                 formatter,
-                "precipitation furnace capability failed: {error}"
+                "chemical reaction furnace capability failed: {error}"
             ),
-            Self::MissingMassFlowCapability => {
-                formatter.write_str("precipitation furnace lacks the authored mass-flow capability")
-            }
+            Self::MissingMassFlowCapability => formatter
+                .write_str("chemical reaction furnace lacks the authored mass-flow capability"),
             Self::MissingMaximumBatchMassCapability => formatter.write_str(
-                "precipitation furnace lacks the authored maximum-batch-mass capability",
+                "chemical reaction furnace lacks the authored maximum-batch-mass capability",
             ),
             Self::BatchMassExceeded { selected, maximum } => write!(
                 formatter,
-                "precipitation charge is {} mg but furnace maximum is {} mg",
+                "chemical reaction charge is {} mg but furnace maximum is {} mg",
                 selected.milligrams(),
                 maximum.milligrams()
             ),
             Self::Energy(error) => write!(
                 formatter,
-                "precipitation electrical supply unavailable: {error}"
+                "chemical reaction electrical supply unavailable: {error}"
             ),
             Self::WrongEnergyCarrier { required, provided } => write!(
                 formatter,
-                "precipitation requires {required:?} energy but supply carries {provided:?}"
+                "chemical reaction requires {required:?} energy but supply carries {provided:?}"
             ),
             Self::ThroughputDuration(error) => write!(
                 formatter,
-                "precipitation throughput cannot be scheduled: {error}"
+                "chemical reaction throughput cannot be scheduled: {error}"
             ),
             Self::EnergyDuration(error) => write!(
                 formatter,
-                "precipitation energy delivery cannot be scheduled: {error}"
+                "chemical reaction energy delivery cannot be scheduled: {error}"
             ),
             Self::ConditionDuration(error) => write!(
                 formatter,
-                "precipitation furnace condition cannot sustain the batch: {error}"
+                "chemical reaction furnace condition cannot sustain the batch: {error}"
             ),
             Self::Resolution(error) => {
-                write!(formatter, "precipitation output resolution failed: {error}")
+                write!(
+                    formatter,
+                    "chemical reaction output resolution failed: {error}"
+                )
             }
         }
     }
 }
-impl Error for PrecipitationResolutionError {
+impl Error for ChemicalReactionResolutionError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Input(error) => Some(error),
@@ -302,7 +333,7 @@ impl Error for PrecipitationResolutionError {
     }
 }
 
-impl From<PoweredOreProviderError> for PrecipitationResolutionError {
+impl From<PoweredOreProviderError> for ChemicalReactionResolutionError {
     fn from(error: PoweredOreProviderError) -> Self {
         match error {
             PoweredOreProviderError::Provider(error) => Self::Equipment(error),
@@ -321,7 +352,7 @@ impl From<PoweredOreProviderError> for PrecipitationResolutionError {
         }
     }
 }
-impl From<PoweredOreSupplyError> for PrecipitationResolutionError {
+impl From<PoweredOreSupplyError> for ChemicalReactionResolutionError {
     fn from(error: PoweredOreSupplyError) -> Self {
         match error {
             PoweredOreSupplyError::Supply(error) => Self::Energy(error),
@@ -339,13 +370,13 @@ impl From<PoweredOreSupplyError> for PrecipitationResolutionError {
 
 #[must_use]
 #[derive(Debug)]
-pub struct ResolvedPrecipitation {
+pub struct ResolvedChemicalReaction {
     resolution: ProcessResolution,
     required_energy: Energy,
     equipment: EquipmentId,
 }
 
-impl ResolvedPrecipitation {
+impl ResolvedChemicalReaction {
     pub const fn process_resolution(&self) -> &ProcessResolution {
         &self.resolution
     }
@@ -359,21 +390,21 @@ impl ResolvedPrecipitation {
 
 /// Validates two **physically selected** reactants, their integer mole charge,
 /// installed furnace throughput/temperature, finite electrical supply and
-/// separate molten-lead versus sulfide-matte custody streams.
-pub fn resolve_precipitation_process(
+/// separate metal and residue or captured-gas custody streams.
+pub fn resolve_chemical_reaction(
     registries: &Registries,
     state: &AppState,
-    request: PrecipitationRequest<'_>,
-) -> Result<ResolvedPrecipitation, PrecipitationResolutionError> {
+    request: ChemicalReactionRequest<'_>,
+) -> Result<ResolvedChemicalReaction, ChemicalReactionResolutionError> {
     let definition = registries
         .ore_processing()
-        .get_precipitation(request.process)
-        .ok_or(PrecipitationResolutionError::UnknownProcess {
+        .get_chemical_reaction(request.process)
+        .ok_or(ChemicalReactionResolutionError::UnknownProcess {
             process: request.process,
         })?;
     let inputs =
         validate_process_inputs(state, request.process, request.source, request.selections)
-            .map_err(PrecipitationResolutionError::Input)?;
+            .map_err(ChemicalReactionResolutionError::Input)?;
     let mass = inputs.input_mass();
     let provider = resolve_powered_ore_provider(
         registries,
@@ -383,10 +414,9 @@ pub fn resolve_precipitation_process(
         definition.operating_profile(),
         mass,
     )
-    .map_err(PrecipitationResolutionError::from)?;
-    let [lead, matte] =
-        resolve_precipitation_batch(inputs.consumed_inputs(), definition.operating_temperature())
-            .map_err(PrecipitationResolutionError::Batch)?;
+    .map_err(ChemicalReactionResolutionError::from)?;
+    let [metal, residue_product] = resolve_reaction_batch(inputs.consumed_inputs(), definition)
+        .map_err(ChemicalReactionResolutionError::Batch)?;
     let supply = resolve_powered_ore_supply(
         registries,
         state,
@@ -396,20 +426,20 @@ pub fn resolve_precipitation_process(
         provider.processing_rate(),
         provider.condition_before(),
     )
-    .map_err(PrecipitationResolutionError::from)?;
+    .map_err(ChemicalReactionResolutionError::from)?;
     let resolution = inputs
         .resolve_with_energy_and_equipment(
             supply.duration(),
             vec![
-                ProcessOutputStream::new(ProcessOutputStreamId::PRIMARY, vec![lead]),
-                ProcessOutputStream::new(ProcessOutputStreamId::RESIDUE, vec![matte]),
+                ProcessOutputStream::new(ProcessOutputStreamId::PRIMARY, vec![metal]),
+                ProcessOutputStream::new(ProcessOutputStreamId::RESIDUE, vec![residue_product]),
             ],
             supply.energy_supply(),
             provider.validated_use(),
             supply.condition_after(),
         )
-        .map_err(PrecipitationResolutionError::Resolution)?;
-    Ok(ResolvedPrecipitation {
+        .map_err(ChemicalReactionResolutionError::Resolution)?;
+    Ok(ResolvedChemicalReaction {
         resolution,
         required_energy: supply.required_energy(),
         equipment: provider.id(),
@@ -417,32 +447,32 @@ pub fn resolve_precipitation_process(
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PrecipitationJobValidationError {
+pub enum ChemicalReactionJobValidationError {
     Powered(PoweredOreJobValidationError),
-    Batch(PrecipitationBatchError),
+    Batch(ChemicalReactionBatchError),
     OutputMismatch { job: ProductionJobId },
 }
 
-impl Display for PrecipitationJobValidationError {
+impl Display for ChemicalReactionJobValidationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Powered(error) => write!(
                 formatter,
-                "persisted precipitation job violates powered ore physics: {error}"
+                "persisted chemical reaction job violates powered ore physics: {error}"
             ),
             Self::Batch(error) => write!(
                 formatter,
-                "persisted precipitation job has an invalid reactant charge: {error}"
+                "persisted chemical reaction job has an invalid reactant charge: {error}"
             ),
             Self::OutputMismatch { job } => write!(
                 formatter,
-                "persisted precipitation job {} has noncanonical lead/matte outputs",
+                "persisted chemical reaction job {} has noncanonical chemical product outputs",
                 job.value()
             ),
         }
     }
 }
-impl Error for PrecipitationJobValidationError {
+impl Error for ChemicalReactionJobValidationError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Powered(error) => Some(error),
@@ -452,32 +482,34 @@ impl Error for PrecipitationJobValidationError {
     }
 }
 
-pub(crate) fn validate_loaded_precipitation_job(
+pub(crate) fn validate_loaded_chemical_reaction_job(
     registries: &Registries,
     job: &ProductionJobRecord,
-) -> Result<(), PrecipitationJobValidationError> {
-    let Some(definition) = registries.ore_processing().get_precipitation(job.process()) else {
+) -> Result<(), ChemicalReactionJobValidationError> {
+    let Some(definition) = registries
+        .ore_processing()
+        .get_chemical_reaction(job.process())
+    else {
         return Ok(());
     };
     let replay = resolve_powered_ore_job_replay(registries, job, definition.operating_profile())
-        .map_err(PrecipitationJobValidationError::Powered)?;
-    let [lead, matte] =
-        resolve_precipitation_batch(job.consumed_inputs(), definition.operating_temperature())
-            .map_err(PrecipitationJobValidationError::Batch)?;
+        .map_err(ChemicalReactionJobValidationError::Powered)?;
+    let [metal, residue_product] = resolve_reaction_batch(job.consumed_inputs(), definition)
+        .map_err(ChemicalReactionJobValidationError::Batch)?;
     let matches = match job.output_streams() {
         [primary, residue] => {
             primary.id() == ProcessOutputStreamId::PRIMARY
                 && residue.id() == ProcessOutputStreamId::RESIDUE
-                && primary.outputs() == [lead]
-                && residue.outputs() == [matte]
+                && primary.outputs() == [metal]
+                && residue.outputs() == [residue_product]
         }
         _ => false,
     };
     if !matches {
-        return Err(PrecipitationJobValidationError::OutputMismatch { job: job.id() });
+        return Err(ChemicalReactionJobValidationError::OutputMismatch { job: job.id() });
     }
     validate_powered_ore_job_replay(registries, job, replay)
-        .map_err(PrecipitationJobValidationError::Powered)
+        .map_err(ChemicalReactionJobValidationError::Powered)
 }
 
 #[cfg(test)]

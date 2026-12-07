@@ -210,6 +210,16 @@ pub(crate) fn validate_loaded_storage_enclosures(
 ) -> Result<(), StorageEnclosureValidationError> {
     for stockpile in state.inventory().stockpiles() {
         let Some(enclosure) = stockpile.enclosure() else {
+            if stockpile
+                .storage_profile()
+                .can_store_phase(crate::material::MaterialPhase::Gas)
+            {
+                return Err(
+                    StorageEnclosureValidationError::GasStorageMissingEnclosure {
+                        stockpile: stockpile.id(),
+                    },
+                );
+            }
             continue;
         };
         validate_loaded_storage_enclosure(registries, state, stockpile, enclosure)?;

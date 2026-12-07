@@ -47,6 +47,8 @@ pub const MATERIAL_SOIL: MaterialId = MaterialId::new(29);
 pub const MATERIAL_HUMUS: MaterialId = MaterialId::new(30);
 /// Organic residue after its modeled available mineral fraction is removed.
 pub const MATERIAL_SPENT_HUMUS: MaterialId = MaterialId::new(31);
+/// Carbon monoxide retained as chemical exhaust, never as breathable air.
+pub const MATERIAL_CARBON_MONOXIDE: MaterialId = MaterialId::new(32);
 pub(crate) const COPPER_MELTING_POINT: Temperature = Temperature::from_millikelvin(1_357_770);
 pub(crate) const IRON_MELTING_POINT: Temperature = Temperature::from_millikelvin(1_811_000);
 pub(crate) const TIN_MELTING_POINT: Temperature = Temperature::from_millikelvin(505_080);
@@ -96,6 +98,7 @@ pub const FORM_GREENWARE_INGOT_MOLD: FormId = FormId::new(39);
 pub const FORM_FIRED_INGOT_MOLD: FormId = FormId::new(40);
 /// Hand-selected staples held for winter use, distinct from fresh forage.
 pub const FORM_WINTER_PROVISIONS: FormId = FormId::new(41);
+pub const FORM_CAPTURED_GAS: FormId = FormId::new(42);
 
 fn consolidated_form(id: FormId, name: &'static str) -> FormDefinition {
     FormDefinition::new(
@@ -215,6 +218,12 @@ fn register_forms(registry: &mut MaterialRegistry) {
             ParticleSizeStatePolicy::Untracked,
         )
         .as_residual(),
+        loose_form(
+            FORM_CAPTURED_GAS,
+            "captured gas",
+            MaterialPhase::Gas,
+            ParticleSizeStatePolicy::Untracked,
+        ),
         loose_form(
             FORM_MOLTEN,
             "molten",
@@ -397,6 +406,13 @@ fn register_materials(registry: &mut MaterialRegistry) {
                 ThermalProperties::new(570, None),
                 Some(StructuralProperties::new(65_000, 7_000)),
             ),
+        )
+        .as_residual(),
+        // Nominal reference density only; no gas volume or pressure solver uses it.
+        MaterialDefinition::new(
+            MATERIAL_CARBON_MONOXIDE,
+            "carbon monoxide (CO)",
+            MaterialProperties::new(1, ThermalProperties::new(1_040, None), None),
         )
         .as_residual(),
         MaterialDefinition::new(
@@ -694,6 +710,10 @@ fn register_commodities(registry: &mut MaterialRegistry) {
         (
             CommodityKey::new(MATERIAL_IRON_SULFIDE, FORM_MATTE),
             "iron sulfide matte",
+        ),
+        (
+            CommodityKey::new(MATERIAL_CARBON_MONOXIDE, FORM_CAPTURED_GAS),
+            "captured carbon monoxide",
         ),
         (CommodityKey::new(MATERIAL_QUARTZ, FORM_ORE), "quartz ore"),
         (

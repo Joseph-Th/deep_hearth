@@ -1325,11 +1325,10 @@ crushing and grinding preserve that composition until selective separation
 produces concentrate and physical tailings.
 The reaction-reference table encodes ten atom-balanced
 equations using integer atomic masses, positive molar coefficients and per-element
-conservation; tests reject a missing CO/SO2 exhaust term. Nine gas-forming
-reduction/roasting reactions are **not executable** without physical gas custody.
+conservation; tests reject a missing CO/SO2 exhaust term. Cassiterite reduction and lead precipitation are executable. Eight other reactions remain reference equations.
 
 One no-offgas equation is executable: PbS + Fe → Pb + FeS. The ore-processing
-registry owns a dedicated precipitation process family and the production
+registry owns a shared chemical reaction process family and the production
 registry owns its capability requirements. Input selection binds exact pure
 crushed-galena matter and iron scrap/chips, in exact one-fifth-mole charge
 units (47,852 mg PbS + 11,169 mg Fe). Five units equal the balanced full
@@ -1371,8 +1370,7 @@ larger foundry equipment or multiple legitimate batches are required.
 Player-authorized local melting, exact conserved input/output masses, finite
 electrical work, and resumed in-flight melting and casting are covered by
 canonical process and trusted-save tests.
-Oxidation gas flows, fuel enthalpy, ambient heat, exhausted gas vessel custody,
-alloying, heat treatment and survey discoverability still require runtime systems. The ore lens placement is not a registered
+Sealed cassiterite reduction uses an exact half-mole charge: 75,354 mg pure crushed SnO2 and 12,011 mg pure crushed graphite yield 59,355 mg molten tin and 28,010 mg captured CO at 1,325 K. Its 120 g material-backed oxide furnace and 240 kJ quad-rack buffer admit the 235885.5 J batch. The molten product occupies a refractory liquid vessel; exhaust occupies a dedicated 60 g gas-only enclosure rated to 1,450 K. Gas mass and temperature are conserved in inventory and output reservations; an enclosure is mandatory, ordinary transfers and loaded dismantling reject gas, and trusted load validates the containment and replayed reaction. This is a bounded gas custody model, not a pressure, atmosphere, emission or gas-flow simulator. Other reduction/roasting, fuel enthalpy, ambient heat, alloying, heat treatment and survey discoverability still require runtime systems. The ore lens placement is not a registered
 finite geology deposit and is not automatically discoverable via survey evidence.
 
 The archive shell, motive-drive shell and external threshold use copper.

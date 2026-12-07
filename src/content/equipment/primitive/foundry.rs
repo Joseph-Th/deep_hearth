@@ -3,7 +3,7 @@
 use crate::capability::CapabilityValue;
 use crate::content::capabilities::{
     CAPABILITY_COOLING_POWER, CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER, CAPABILITY_HEATING_POWER,
-    CAPABILITY_KILN_COOLING_POWER, CAPABILITY_KILN_HEATING_POWER,
+    CAPABILITY_KILN_COOLING_POWER, CAPABILITY_KILN_HEATING_POWER, CAPABILITY_OXIDE_REDUCTION_FLOW,
     CAPABILITY_SULFIDE_PRECIPITATION_FLOW, CAPABILITY_THERMAL_BATCH,
     CAPABILITY_THERMAL_MAX_TEMPERATURE, CAPABILITY_TREADLE_DYNAMO_OUTPUT,
     CAPABILITY_TREADLE_POWER_OUTPUT,
@@ -32,9 +32,9 @@ use super::super::{
     EQUIPMENT_CLAY_FACED_STONE_CASTING_BED, EQUIPMENT_DOUBLE_WOUND_TREADLE_DYNAMO,
     EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE, EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD,
     EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD, EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE,
-    EQUIPMENT_FUELED_COPPER_CRUCIBLE, EQUIPMENT_STONE_ARC_CRUCIBLE_FURNACE,
-    EQUIPMENT_STONE_INGOT_MOLD, EQUIPMENT_STONE_PIT_KILN, EQUIPMENT_TIMBER_TREADLE_DRIVE,
-    EQUIPMENT_TIMBER_TREADLE_DYNAMO,
+    EQUIPMENT_FUELED_COPPER_CRUCIBLE, EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE,
+    EQUIPMENT_STONE_ARC_CRUCIBLE_FURNACE, EQUIPMENT_STONE_INGOT_MOLD, EQUIPMENT_STONE_PIT_KILN,
+    EQUIPMENT_TIMBER_TREADLE_DRIVE, EQUIPMENT_TIMBER_TREADLE_DYNAMO,
 };
 
 /// Primitive pit-kiln firing chamber. A fired-ceramic process must still bind
@@ -477,6 +477,58 @@ pub(super) fn four_pot_arc_crucible_furnace() -> EquipmentDefinition {
                 Mass::from_milligrams(120_000),
             ),
         ]),
+    ))
+}
+
+/// Closed, material-backed reaction chamber, not an open crucible.
+pub(super) fn sealed_oxide_reduction_furnace() -> EquipmentDefinition {
+    assembled_definition_with_condition_curves(
+        EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE,
+        "sealed oxide reduction furnace",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+                Mass::from_milligrams(6_400_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY),
+                Mass::from_milligrams(4_800_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                Mass::from_milligrams(3_200_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                Mass::from_milligrams(160_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
+                Mass::from_milligrams(216_000),
+            ),
+        ]),
+        profile([
+            (
+                CAPABILITY_OXIDE_REDUCTION_FLOW,
+                CapabilityValue::MassFlow(
+                    crate::core::quantity::MassFlow::from_milligrams_per_second(8_000),
+                ),
+            ),
+            (
+                CAPABILITY_THERMAL_MAX_TEMPERATURE,
+                CapabilityValue::Temperature(Temperature::from_millikelvin(1_400_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_BATCH,
+                CapabilityValue::Mass(Mass::from_milligrams(120_000)),
+            ),
+        ]),
+        thresholds(),
+        vec![],
+    )
+    .with_maintenance_profile(component_maintenance(
+        CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+        Mass::from_milligrams(160_000),
     ))
 }
 

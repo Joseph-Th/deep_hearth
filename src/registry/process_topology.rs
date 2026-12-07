@@ -21,7 +21,7 @@ pub enum ProcessExecutionFamily {
     Comminution,
     Screening,
     ConstituentSeparation,
-    Precipitation,
+    ChemicalReaction,
     SensibleHeating,
     SensibleCooling,
     Melting,

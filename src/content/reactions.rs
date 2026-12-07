@@ -240,9 +240,9 @@ impl ReactionEquation {
     }
 }
 
-/// Ten atom-balanced reactions. The galena/iron precipitation is the first
-/// executable no-offgas chemistry; the nine gas-forming equations remain
-/// reference data until finite atmosphere and exhaust handling exist.
+/// Ten atom-balanced reactions. Galena/iron precipitation and sealed
+/// cassiterite reduction are executable; the other eight equations remain
+/// reference data until their specific feed, product and containment systems exist.
 pub const REACTIONS: [ReactionEquation; 10] = [
     ReactionEquation {
         description: "hematite carbon reduction",

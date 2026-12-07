@@ -8,7 +8,7 @@ mod separation;
 
 pub use comminution::{ComminutionProcessDefinition, ManualComminutionProcessDefinition};
 pub use operating::{ManualOreEquipmentProfile, ManualOreProcessProfile, PoweredOreProcessProfile};
-pub use precipitation::PrecipitationProcessDefinition;
+pub use precipitation::{ChemicalCharge, ChemicalReactionDefinition, ChemicalReactionKind};
 pub use screening::ScreeningProcessDefinition;
 pub(in crate::ore_processing) use separation::ConstituentSeparationPhysics;
 pub use separation::{

@@ -9,20 +9,20 @@ use crate::material::{
 const POWERED_NATIVE_COPPER_SORTING_RECOVERY_PPM: u32 = 900_000;
 const MANUAL_NATIVE_COPPER_SORTING_RECOVERY_PPM: u32 = 650_000;
 use crate::ore_processing::{
-    ComminutionProcessDefinition, ConstituentRecoveryProfile,
-    ConstituentSeparationProcessDefinition, ManualComminutionProcessDefinition,
-    ManualConstituentSeparationProcessDefinition, ManualOreEquipmentProfile,
-    ManualOreProcessProfile, OreProcessingRegistry, PoweredOreProcessProfile,
-    PrecipitationProcessDefinition, ScreeningProcessDefinition,
+    ChemicalReactionDefinition, ChemicalReactionKind, ComminutionProcessDefinition,
+    ConstituentRecoveryProfile, ConstituentSeparationProcessDefinition,
+    ManualComminutionProcessDefinition, ManualConstituentSeparationProcessDefinition,
+    ManualOreEquipmentProfile, ManualOreProcessProfile, OreProcessingRegistry,
+    PoweredOreProcessProfile, ScreeningProcessDefinition,
 };
 
 use super::capabilities::{
     CAPABILITY_COBBING_FLOW, CAPABILITY_CRUSHER_BATCH, CAPABILITY_CRUSHER_FLOW,
     CAPABILITY_GRINDER_BATCH, CAPABILITY_GRINDER_FLOW, CAPABILITY_MAGNETIC_SEPARATOR_BATCH,
     CAPABILITY_MAGNETIC_SEPARATOR_FLOW, CAPABILITY_MORTAR_GRINDING_FLOW,
-    CAPABILITY_ORE_PICKING_FLOW, CAPABILITY_SCREEN_BATCH, CAPABILITY_SCREEN_FLOW,
-    CAPABILITY_SEPARATOR_BATCH, CAPABILITY_SEPARATOR_FLOW, CAPABILITY_SULFIDE_PRECIPITATION_FLOW,
-    CAPABILITY_THERMAL_BATCH,
+    CAPABILITY_ORE_PICKING_FLOW, CAPABILITY_OXIDE_REDUCTION_FLOW, CAPABILITY_SCREEN_BATCH,
+    CAPABILITY_SCREEN_FLOW, CAPABILITY_SEPARATOR_BATCH, CAPABILITY_SEPARATOR_FLOW,
+    CAPABILITY_SULFIDE_PRECIPITATION_FLOW, CAPABILITY_THERMAL_BATCH,
 };
 use super::materials::{
     FORM_CONCENTRATE, FORM_CRUSHED, FORM_EXHAUSTED_TAILINGS, FORM_NATIVE_METAL, FORM_ORE,
@@ -36,11 +36,12 @@ use super::processes::{
     PROCESS_GRIND_CRUSHED_ORE, PROCESS_HAND_BREAK_ORE, PROCESS_HAND_GRIND_CRUSHED_ORE,
     PROCESS_HAND_PICK_CASSITERITE, PROCESS_HAND_PICK_GALENA, PROCESS_HAND_PICK_HEMATITE,
     PROCESS_HAND_SORT_NATIVE_COPPER, PROCESS_MAGNETIC_CONCENTRATE_MAGNETITE,
-    PROCESS_PRECIPITATE_LEAD_FROM_GALENA, PROCESS_REGRIND_CASSITERITE_PICKING_TAILINGS,
-    PROCESS_REGRIND_COPPER_TAILINGS, PROCESS_REGRIND_GALENA_PICKING_TAILINGS,
-    PROCESS_REGRIND_HEMATITE_PICKING_TAILINGS, PROCESS_SCAVENGE_CASSITERITE_TAILINGS,
-    PROCESS_SCAVENGE_COPPER_TAILINGS, PROCESS_SCAVENGE_GALENA_TAILINGS,
-    PROCESS_SCAVENGE_HEMATITE_TAILINGS, PROCESS_SCREEN_CRUSHED_ORE, PROCESS_SEPARATE_NATIVE_COPPER,
+    PROCESS_PRECIPITATE_LEAD_FROM_GALENA, PROCESS_REDUCE_CASSITERITE,
+    PROCESS_REGRIND_CASSITERITE_PICKING_TAILINGS, PROCESS_REGRIND_COPPER_TAILINGS,
+    PROCESS_REGRIND_GALENA_PICKING_TAILINGS, PROCESS_REGRIND_HEMATITE_PICKING_TAILINGS,
+    PROCESS_SCAVENGE_CASSITERITE_TAILINGS, PROCESS_SCAVENGE_COPPER_TAILINGS,
+    PROCESS_SCAVENGE_GALENA_TAILINGS, PROCESS_SCAVENGE_HEMATITE_TAILINGS,
+    PROCESS_SCREEN_CRUSHED_ORE, PROCESS_SEPARATE_NATIVE_COPPER,
 };
 use crate::survival::SurvivalExertion;
 
@@ -512,18 +513,34 @@ pub(crate) fn build_ore_processing_registry() -> OreProcessingRegistry {
             ),
         ],
     )
-    .with_precipitation([PrecipitationProcessDefinition::new(
-        PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
-        PoweredOreProcessProfile::new(
-            CAPABILITY_SULFIDE_PRECIPITATION_FLOW,
-            CAPABILITY_THERMAL_BATCH,
-            EnergyCarrier::Electrical,
-            // Input charge heating and reaction work are currently one
-            // conservative powered budget; ambient heat/offgas remains a
-            // separate future physics layer.
-            MassSpecificEnergy::from_nanojoules_per_milligram(1_800_000_000),
-            40,
+    .with_chemical_reactions([
+        ChemicalReactionDefinition::new(
+            PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
+            ChemicalReactionKind::LeadPrecipitation,
+            PoweredOreProcessProfile::new(
+                CAPABILITY_SULFIDE_PRECIPITATION_FLOW,
+                CAPABILITY_THERMAL_BATCH,
+                EnergyCarrier::Electrical,
+                // Input charge heating and reaction work are currently one
+                // conservative powered budget; ambient heat/offgas remains a
+                // separate future physics layer.
+                MassSpecificEnergy::from_nanojoules_per_milligram(1_800_000_000),
+                40,
+            ),
+            crate::core::quantity::Temperature::from_millikelvin(1_325_000),
         ),
-        crate::core::quantity::Temperature::from_millikelvin(1_325_000),
-    )])
+        ChemicalReactionDefinition::new(
+            PROCESS_REDUCE_CASSITERITE,
+            ChemicalReactionKind::TinReduction,
+            PoweredOreProcessProfile::new(
+                CAPABILITY_OXIDE_REDUCTION_FLOW,
+                CAPABILITY_THERMAL_BATCH,
+                EnergyCarrier::Electrical,
+                // Conservative game work budget including charge heating and reaction work.
+                MassSpecificEnergy::from_nanojoules_per_milligram(2_700_000_000),
+                40,
+            ),
+            crate::core::quantity::Temperature::from_millikelvin(1_325_000),
+        ),
+    ])
 }

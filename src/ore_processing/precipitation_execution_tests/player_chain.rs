@@ -11,7 +11,7 @@ use crate::inventory::project_material_stacks;
 use crate::labor::{ManualPowerRequest, validate_start_manual_power};
 use crate::logistics::validate_place_ground_stockpile;
 use crate::ore_processing::{
-    PlayerPrecipitationRequest, galena_precipitation_energy, validate_start_player_precipitation,
+    PlayerReactionRequest, chemical_reaction_energy, validate_start_player_reaction,
 };
 use crate::player::validate_admit_player;
 
@@ -41,7 +41,8 @@ fn assembled_double_rack_powers_player_lead_precipitation() {
         .energy()
         .get_store(ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER)
         .unwrap();
-    let energy = galena_precipitation_energy(&f.registries).unwrap();
+    let energy =
+        chemical_reaction_energy(&f.registries, PROCESS_PRECIPITATE_LEAD_FROM_GALENA).unwrap();
     assert_eq!(energy, Energy::from_nanojoules(106_237_800_000_000));
     assert!(rack.capacity() < energy && double.capacity() >= energy);
     assert_eq!(rack.max_output_power(), double.max_output_power());
@@ -148,32 +149,33 @@ fn assembled_double_rack_powers_player_lead_precipitation() {
         .iter()
         .find(|s| s.commodity().material() == MATERIAL_IRON)
         .unwrap();
-    let request = PlayerPrecipitationRequest {
-        galena,
-        iron,
+    let request = PlayerReactionRequest {
+        process: PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
+        ore: galena,
+        reductant: iron,
         equipment: furnace,
         energy_store: store,
-        lead_destination: f.lead_destination,
-        matte_destination: f.matte_destination,
+        primary_destination: f.lead_destination,
+        residue_destination: f.matte_destination,
     };
     let before = f.state.clone();
     assert!(
-        validate_start_player_precipitation(
+        validate_start_player_reaction(
             &f.registries,
             &f.state,
-            PlayerPrecipitationRequest {
-                lead_destination: f.matte_destination,
+            PlayerReactionRequest {
+                primary_destination: f.matte_destination,
                 ..request
             }
         )
         .is_err()
     );
     assert!(
-        validate_start_player_precipitation(
+        validate_start_player_reaction(
             &f.registries,
             &f.state,
-            PlayerPrecipitationRequest {
-                galena: iron,
+            PlayerReactionRequest {
+                ore: iron,
                 ..request
             }
         )
@@ -181,7 +183,7 @@ fn assembled_double_rack_powers_player_lead_precipitation() {
     );
     assert_eq!(before, f.state);
     let (preview, start) =
-        validate_start_player_precipitation(&f.registries, &f.state, request).unwrap();
+        validate_start_player_reaction(&f.registries, &f.state, request).unwrap();
     assert_eq!(preview.required_energy, energy);
     assert_eq!(before, f.state);
     start.commit(&mut f.state).unwrap();

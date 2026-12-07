@@ -137,9 +137,9 @@ pub(super) fn powered_profile(
                 })
                 .operating_profile(),
         ),
-        ProcessExecutionFamily::Precipitation => registries
+        ProcessExecutionFamily::ChemicalReaction => registries
             .ore_processing()
-            .get_precipitation(process)
+            .get_chemical_reaction(process)
             .map(|definition| definition.operating_profile()),
         ProcessExecutionFamily::ConstituentSeparation => Some(
             registries

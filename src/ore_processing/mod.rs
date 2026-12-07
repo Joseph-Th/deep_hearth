@@ -29,15 +29,14 @@ pub use player_powered_ore::{
     validate_start_player_powered_ore_option_routed,
 };
 pub use player_precipitation::{
-    GALENA_PRECIPITATION_CHARGE, PlayerPrecipitationError, PlayerPrecipitationPreview,
-    PlayerPrecipitationRequest, PrecipitationCharge, galena_precipitation_energy,
-    validate_start_player_precipitation,
+    PlayerReactionError, PlayerReactionPreview, PlayerReactionRequest, chemical_reaction_energy,
+    validate_start_player_reaction,
 };
 pub use powered_physics::{PoweredOreBottleneck, PoweredOreJobValidationError};
-pub(crate) use precipitation_execution::validate_loaded_precipitation_job;
+pub(crate) use precipitation_execution::validate_loaded_chemical_reaction_job;
 pub use precipitation_execution::{
-    PrecipitationBatchError, PrecipitationJobValidationError, PrecipitationRequest,
-    PrecipitationResolutionError, ResolvedPrecipitation, resolve_precipitation_process,
+    ChemicalReactionBatchError, ChemicalReactionJobValidationError, ChemicalReactionRequest,
+    ChemicalReactionResolutionError, ResolvedChemicalReaction, resolve_chemical_reaction,
 };
 pub use registry::OreProcessingRegistry;
 
@@ -53,10 +52,10 @@ pub use comminution_execution::{
 pub(crate) use comminution_execution::validate_loaded_comminution_job;
 
 pub use definitions::{
-    ComminutionProcessDefinition, ConstituentRecoveryProfile,
-    ConstituentSeparationProcessDefinition, ManualComminutionProcessDefinition,
-    ManualConstituentSeparationProcessDefinition, ManualOreEquipmentProfile,
-    ManualOreProcessProfile, PoweredOreProcessProfile, PrecipitationProcessDefinition,
+    ChemicalCharge, ChemicalReactionDefinition, ChemicalReactionKind, ComminutionProcessDefinition,
+    ConstituentRecoveryProfile, ConstituentSeparationProcessDefinition,
+    ManualComminutionProcessDefinition, ManualConstituentSeparationProcessDefinition,
+    ManualOreEquipmentProfile, ManualOreProcessProfile, PoweredOreProcessProfile,
     ScreeningProcessDefinition,
 };
 pub use manual_physics::{

@@ -37,6 +37,9 @@ mod galena_chain;
 #[path = "precipitation_execution_tests/player_chain.rs"]
 mod player_chain;
 
+#[path = "precipitation_execution_tests/tin_chain.rs"]
+mod tin_chain;
+
 #[path = "precipitation_execution_tests/lead_recycling.rs"]
 mod lead_recycling;
 
@@ -168,10 +171,10 @@ fn precipitation_rejects_missing_and_imbalanced_reactants_without_spending_resou
     let before = fixture.state.clone();
     let missing = [galena];
     assert_eq!(
-        resolve_precipitation_process(
+        resolve_chemical_reaction(
             &fixture.registries,
             &fixture.state,
-            PrecipitationRequest::new(
+            ChemicalReactionRequest::new(
                 PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
                 fixture.source,
                 &missing,
@@ -180,8 +183,8 @@ fn precipitation_rejects_missing_and_imbalanced_reactants_without_spending_resou
             )
         )
         .err(),
-        Some(PrecipitationResolutionError::Batch(
-            PrecipitationBatchError::MissingReactant
+        Some(ChemicalReactionResolutionError::Batch(
+            ChemicalReactionBatchError::MissingReactant
         ))
     );
     for (galena_mass, iron_mass) in [(GALENA_MG - 1, IRON_MG), (GALENA_MG, IRON_MG - 1)] {
@@ -190,10 +193,10 @@ fn precipitation_rejects_missing_and_imbalanced_reactants_without_spending_resou
             MaterialLotSelection::new(fixture.iron, Mass::from_milligrams(iron_mass)),
         ];
         assert_eq!(
-            resolve_precipitation_process(
+            resolve_chemical_reaction(
                 &fixture.registries,
                 &fixture.state,
-                PrecipitationRequest::new(
+                ChemicalReactionRequest::new(
                     PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
                     fixture.source,
                     &selections,
@@ -202,10 +205,12 @@ fn precipitation_rejects_missing_and_imbalanced_reactants_without_spending_resou
                 )
             )
             .err(),
-            Some(PrecipitationResolutionError::Batch(
-                PrecipitationBatchError::InvalidMolarCharge {
-                    galena: Mass::from_milligrams(galena_mass),
-                    iron: Mass::from_milligrams(iron_mass),
+            Some(ChemicalReactionResolutionError::Batch(
+                ChemicalReactionBatchError::InvalidMolarCharge {
+                    ore: Mass::from_milligrams(galena_mass),
+                    reductant: Mass::from_milligrams(iron_mass),
+                    required_ore: Mass::from_milligrams(GALENA_MG),
+                    required_reductant: Mass::from_milligrams(IRON_MG),
                 }
             ))
         );
@@ -213,12 +218,12 @@ fn precipitation_rejects_missing_and_imbalanced_reactants_without_spending_resou
     let selections = [galena, iron];
     let wrong_process = crate::content::PROCESS_MELT_PURE_COPPER;
     assert!(matches!(
-        resolve_precipitation_process(&fixture.registries, &fixture.state,
-            PrecipitationRequest::new(
+        resolve_chemical_reaction(&fixture.registries, &fixture.state,
+            ChemicalReactionRequest::new(
                 wrong_process, fixture.source, &selections,
                 fixture.furnace, fixture.electricity,
             )),
-        Err(PrecipitationResolutionError::UnknownProcess { process }) if process == wrong_process
+        Err(ChemicalReactionResolutionError::UnknownProcess { process }) if process == wrong_process
     ));
     assert_eq!(fixture.state, before);
 }
@@ -241,10 +246,10 @@ fn physically_selected_galena_and_iron_complete_into_separately_routed_lead_and_
         MaterialLotSelection::new(iron, Mass::from_milligrams(IRON_MG)),
     ];
     let matter_before = calculate_matter_accounting(&state).unwrap().total();
-    let resolved = resolve_precipitation_process(
+    let resolved = resolve_chemical_reaction(
         &registries,
         &state,
-        PrecipitationRequest::new(
+        ChemicalReactionRequest::new(
             PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
             source,
             &selections,
@@ -301,8 +306,8 @@ fn physically_selected_galena_and_iron_complete_into_separately_routed_lead_and_
     assert_eq!(
         forged.into_state(&registries),
         Err(LoadError::InvalidState(
-            StateValidationError::PrecipitationJob(
-                PrecipitationJobValidationError::OutputMismatch { job },
+            StateValidationError::ChemicalReactionJob(
+                ChemicalReactionJobValidationError::OutputMismatch { job },
             )
         )),
         "a physically plausible but unauthored molten output temperature must fail replay"

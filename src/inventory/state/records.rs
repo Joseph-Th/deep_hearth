@@ -47,6 +47,7 @@ impl StockpileId {
 pub struct StockpileStorageProfile {
     can_store_solid: bool,
     can_store_liquid: bool,
+    can_store_gas: bool,
     maximum_temperature: Temperature,
     preservation_multiplier_ppm: u32,
 }
@@ -56,6 +57,7 @@ pub struct StockpileStorageProfile {
 struct StockpileStorageProfileRepresentation {
     can_store_solid: bool,
     can_store_liquid: bool,
+    can_store_gas: bool,
     maximum_temperature: Temperature,
     preservation_multiplier_ppm: u32,
 }
@@ -66,13 +68,15 @@ impl<'de> Deserialize<'de> for StockpileStorageProfile {
         D: Deserializer<'de>,
     {
         let representation = StockpileStorageProfileRepresentation::deserialize(deserializer)?;
-        Self::with_preservation(
-            representation.can_store_solid,
-            representation.can_store_liquid,
-            representation.maximum_temperature,
-            representation.preservation_multiplier_ppm,
-        )
-        .map_err(serde::de::Error::custom)
+        let profile = Self {
+            can_store_solid: representation.can_store_solid,
+            can_store_liquid: representation.can_store_liquid,
+            can_store_gas: representation.can_store_gas,
+            maximum_temperature: representation.maximum_temperature,
+            preservation_multiplier_ppm: representation.preservation_multiplier_ppm,
+        };
+        profile.validate().map_err(serde::de::Error::custom)?;
+        Ok(profile)
     }
 }
 
@@ -86,6 +90,7 @@ impl StockpileStorageProfile {
         let profile = Self {
             can_store_solid,
             can_store_liquid,
+            can_store_gas: false,
             maximum_temperature,
             preservation_multiplier_ppm: AMBIENT_PRESERVATION_MULTIPLIER_PPM,
         };
@@ -104,8 +109,25 @@ impl StockpileStorageProfile {
         let profile = Self {
             can_store_solid,
             can_store_liquid,
+            can_store_gas: false,
             maximum_temperature,
             preservation_multiplier_ppm,
+        };
+        profile.validate()?;
+        Ok(profile)
+    }
+
+    /// Dedicated finite captured-gas custody. No mixing, food preservation,
+    /// pressure dynamics or hand transfer is implied by this envelope.
+    pub fn gas_only(
+        maximum_temperature: Temperature,
+    ) -> Result<Self, StockpileStorageProfileError> {
+        let profile = Self {
+            can_store_solid: false,
+            can_store_liquid: false,
+            can_store_gas: true,
+            maximum_temperature,
+            preservation_multiplier_ppm: AMBIENT_PRESERVATION_MULTIPLIER_PPM,
         };
         profile.validate()?;
         Ok(profile)
@@ -117,6 +139,7 @@ impl StockpileStorageProfile {
         Self {
             can_store_solid: true,
             can_store_liquid: false,
+            can_store_gas: false,
             maximum_temperature: Temperature::from_millikelvin(u32::MAX),
             preservation_multiplier_ppm: AMBIENT_PRESERVATION_MULTIPLIER_PPM,
         }
@@ -127,6 +150,7 @@ impl StockpileStorageProfile {
         match phase {
             MaterialPhase::Solid => self.can_store_solid,
             MaterialPhase::Liquid => self.can_store_liquid,
+            MaterialPhase::Gas => self.can_store_gas,
         }
     }
 
@@ -148,8 +172,16 @@ impl StockpileStorageProfile {
     }
 
     pub(crate) fn validate(self) -> Result<(), StockpileStorageProfileError> {
-        if !self.can_store_solid && !self.can_store_liquid {
+        if !self.can_store_solid && !self.can_store_liquid && !self.can_store_gas {
             return Err(StockpileStorageProfileError::NoAcceptedPhase);
+        }
+        if self.can_store_gas
+            && (self.can_store_solid
+                || self.can_store_liquid
+                || self.preservation_multiplier_ppm != AMBIENT_PRESERVATION_MULTIPLIER_PPM
+                || self.accepts_any_temperature())
+        {
+            return Err(StockpileStorageProfileError::InvalidGasContainment);
         }
         if self.maximum_temperature.millikelvin() == 0 {
             return Err(StockpileStorageProfileError::ZeroMaximumTemperature);
@@ -168,6 +200,7 @@ pub(crate) const AMBIENT_PRESERVATION_MULTIPLIER_PPM: u32 =
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StockpileStorageProfileError {
     NoAcceptedPhase,
+    InvalidGasContainment,
     ZeroMaximumTemperature,
     ZeroPreservationMultiplier,
 }
@@ -177,6 +210,9 @@ impl Display for StockpileStorageProfileError {
         match self {
             Self::NoAcceptedPhase => formatter
                 .write_str("stockpile storage profile must accept at least one material phase"),
+            Self::InvalidGasContainment => formatter.write_str(
+                "gas containment must be dedicated, non-preserving and temperature-bounded",
+            ),
             Self::ZeroMaximumTemperature => formatter.write_str(
                 "stockpile storage profile maximum temperature must be above absolute zero",
             ),

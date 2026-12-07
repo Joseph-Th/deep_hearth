@@ -97,6 +97,8 @@ pub const EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD: EquipmentDefinitionId =
 pub const EQUIPMENT_FUELED_COPPER_CRUCIBLE: EquipmentDefinitionId = EquipmentDefinitionId::new(63);
 pub const EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE: EquipmentDefinitionId =
     EquipmentDefinitionId::new(64);
+pub const EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE: EquipmentDefinitionId =
+    EquipmentDefinitionId::new(65);
 
 pub(crate) fn build_equipment_registry() -> EquipmentRegistry {
     EquipmentRegistry::new(

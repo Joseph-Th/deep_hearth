@@ -34,7 +34,7 @@ pub(super) fn completion(
         ProcessExecutionFamily::Comminution
         | ProcessExecutionFamily::Screening
         | ProcessExecutionFamily::ConstituentSeparation
-        | ProcessExecutionFamily::Precipitation => ("Ore processing completed", false),
+        | ProcessExecutionFamily::ChemicalReaction => ("Ore processing completed", false),
         ProcessExecutionFamily::SensibleHeating
         | ProcessExecutionFamily::SensibleCooling
         | ProcessExecutionFamily::Melting

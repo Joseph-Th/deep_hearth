@@ -65,6 +65,7 @@ impl MaterialDefinition {
 pub enum MaterialPhase {
     Solid,
     Liquid,
+    Gas,
 }
 
 /// Authored contract for whether lots of one physical form carry particulate size state.
@@ -110,7 +111,7 @@ impl FormDefinition {
         assert!(
             phase == MaterialPhase::Solid
                 || particle_size_policy == ParticleSizeStatePolicy::Untracked,
-            "liquid forms cannot require discrete particle-size state"
+            "non-solid forms cannot require discrete particle-size state"
         );
         assert!(
             cohesion != MaterialFormCohesion::Consolidated

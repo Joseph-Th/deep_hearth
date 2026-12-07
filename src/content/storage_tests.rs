@@ -688,18 +688,25 @@ fn preservation_salvage_requires_fresh_primary_input_before_rebuilding_fabricate
                         registries
                             .crafting()
                             .manual_producers(firing.input())
-                            .any(|producer| producer
-                                .outputs()
-                                .iter()
-                                .any(|output| output.commodity() == firing.input()
-                                    && output.mass() == body.mass())),
-                        "fired vessel must have a physically shaped unfired precursor"
+                            .any(|producer| producer.outputs().iter().any(|output| output
+                                .commodity()
+                                == firing.input()
+                                && output.mass().milligrams() > 0
+                                && body
+                                    .mass()
+                                    .milligrams()
+                                    .is_multiple_of(output.mass().milligrams()))),
+                        "fired vessel must have a physically shaped unfired precursor in whole batches"
                     );
                     assert!(
                         registries
                             .crafting()
                             .manual_consumers(body.commodity())
-                            .any(|salvage| salvage.input_mass() == body.mass()
+                            .any(|salvage| salvage.input_mass().milligrams() > 0
+                                && body
+                                    .mass()
+                                    .milligrams()
+                                    .is_multiple_of(salvage.input_mass().milligrams())
                                 && salvage.outputs().iter().all(|output| output
                                     .commodity()
                                     .material()
@@ -711,7 +718,7 @@ fn preservation_salvage_requires_fresh_primary_input_before_rebuilding_fabricate
                                     .iter()
                                     .try_fold(Mass::ZERO, |total, output| total
                                         .checked_add(output.mass()))
-                                    == Some(body.mass())),
+                                    == Some(salvage.input_mass())),
                         "fired ceramic salvage must conserve mass without recreating greenware"
                     );
                     continue;

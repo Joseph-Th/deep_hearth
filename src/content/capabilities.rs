@@ -51,6 +51,7 @@ pub(crate) const CAPABILITY_STONE_CHISELING_FLOW: CapabilityId = CapabilityId::n
 pub(crate) const CAPABILITY_KILN_HEATING_POWER: CapabilityId = CapabilityId::new(44);
 pub(crate) const CAPABILITY_KILN_COOLING_POWER: CapabilityId = CapabilityId::new(45);
 pub(crate) const CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER: CapabilityId = CapabilityId::new(46);
+pub(crate) const CAPABILITY_OXIDE_REDUCTION_FLOW: CapabilityId = CapabilityId::new(47);
 
 fn higher_is_better(
     id: CapabilityId,
@@ -256,6 +257,11 @@ pub(crate) fn build_capability_registry() -> CapabilityRegistry {
         higher_is_better(
             CAPABILITY_METAL_ABRASIVE_FINISHING_FLOW,
             "abrasive metal toolhead finishing throughput",
+            CapabilityValueKind::MassFlow,
+        ),
+        higher_is_better(
+            CAPABILITY_OXIDE_REDUCTION_FLOW,
+            "sealed oxide reduction charge throughput",
             CapabilityValueKind::MassFlow,
         ),
         higher_is_better(

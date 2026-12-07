@@ -28,23 +28,35 @@ fn storage_profile_deserialization_enforces_intrinsic_invariants() {
     let decoded: StockpileStorageProfile = serde_json::from_value(encoded)
         .unwrap_or_else(|error| panic!("storage profile deserialization failed: {error}"));
     assert_eq!(decoded, valid);
+    let gas = StockpileStorageProfile::gas_only(Temperature::from_millikelvin(1_450_000)).unwrap();
+    let encoded = serde_json::to_value(gas).unwrap();
+    assert_eq!(
+        serde_json::from_value::<StockpileStorageProfile>(encoded.clone()).unwrap(),
+        gas
+    );
+    let mut mixed = encoded;
+    mixed["can_store_solid"] = serde_json::json!(true);
+    assert!(serde_json::from_value::<StockpileStorageProfile>(mixed).is_err());
 
     for invalid in [
         serde_json::json!({
             "can_store_solid": false,
             "can_store_liquid": false,
+            "can_store_gas": false,
             "maximum_temperature": 333_150,
             "preservation_multiplier_ppm": 2_000_000,
         }),
         serde_json::json!({
             "can_store_solid": true,
             "can_store_liquid": false,
+            "can_store_gas": false,
             "maximum_temperature": 0,
             "preservation_multiplier_ppm": 2_000_000,
         }),
         serde_json::json!({
             "can_store_solid": true,
             "can_store_liquid": false,
+            "can_store_gas": false,
             "maximum_temperature": 333_150,
             "preservation_multiplier_ppm": 0,
         }),

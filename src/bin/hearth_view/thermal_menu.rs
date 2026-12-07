@@ -487,14 +487,18 @@ fn schedule_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         let (label, icon) = if let Some(recipe) = recipes.iter().find(|r| r.process == job.process)
         {
             (verb(scene, recipe), Icon::Material(recipe.inputs[0]))
-        } else if job.process == deep_hearth::content::PROCESS_PRECIPITATE_LEAD_FROM_GALENA {
-            (
-                "Smelt lead",
-                Icon::Material(deep_hearth::material::CommodityKey::new(
-                    deep_hearth::content::MATERIAL_GALENA,
-                    deep_hearth::content::FORM_CRUSHED,
-                )),
-            )
+        } else if let Some(reaction) = scene
+            .registries
+            .ore_processing()
+            .get_chemical_reaction(job.process)
+        {
+            let name = scene
+                .registries
+                .production()
+                .get_process(job.process)
+                .expect("authored reaction")
+                .name();
+            (name, Icon::Material(reaction.charge().ore))
         } else {
             continue;
         };

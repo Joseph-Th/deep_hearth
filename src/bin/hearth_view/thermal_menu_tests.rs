@@ -57,6 +57,14 @@ fn graphical_thermal_menu_exposes_blocked_lead_charge() {
         rows.iter()
             .any(|row| row.label.contains("106237.8J electrical"))
     );
+    assert!(
+        rows.iter()
+            .any(|row| row.label.contains("Smelt tin: 75.354g"))
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.label.contains("235885.5J electrical"))
+    );
 }
 
 #[test]

@@ -364,6 +364,11 @@ pub fn commodity(
         | FORM_FIRED_CROCK
         | FORM_FIRED_INGOT_MOLD
         | FORM_GREENWARE_INGOT_MOLD => container_body(&mut m, key, a, b),
+        FORM_CAPTURED_GAS => {
+            // Inventory symbol for captured custody, not a visible volume of gas.
+            m.box_part([0.0, 0.24, 0.0], [0.18, 0.22, 0.18], a);
+            m.box_part([0.0, 0.48, 0.0], [0.08, 0.05, 0.08], b);
+        }
         FORM_MOLTEN => m.oval([0.0, 0.04, 0.0], [0.30, 0.04, 0.23], a),
         FORM_CRUSHED | FORM_CONCENTRATE | FORM_CHIP | FORM_TAILINGS | FORM_EXHAUSTED_TAILINGS => {
             pile(&mut m, a, b, true)

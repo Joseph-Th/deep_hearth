@@ -37,6 +37,12 @@ fn smelting_catalog_exposes_requirements_without_mutating_world() {
     assert!(report.contains("build-power 18"), "{report}");
     assert!(report.contains("No matching reactant stacks"), "{report}");
     assert!(session.command("smelt 1 2 1 1 1 2").is_err());
+    let tin = session.command("smelt tin").unwrap().0;
+    assert!(tin.contains("75.354 g"), "{tin}");
+    assert!(tin.contains("235885.5"), "{tin}");
+    assert!(tin.contains("build-power 19"), "{tin}");
+    assert!(tin.contains("place-store 14"), "{tin}");
+    assert!(session.command("smelt tin 1 2 1 1 1 2").is_err());
     assert_eq!(snapshot(&session), before);
 }
 

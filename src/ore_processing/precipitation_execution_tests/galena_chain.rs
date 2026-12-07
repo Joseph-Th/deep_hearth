@@ -58,10 +58,10 @@ fn sorted_galena_and_iron_produce_molten_lead_with_finite_energy_and_conserved_m
     ];
     let before_invalid = fixture.state.clone();
     assert_eq!(
-        resolve_precipitation_process(
+        resolve_chemical_reaction(
             &fixture.registries,
             &fixture.state,
-            PrecipitationRequest::new(
+            ChemicalReactionRequest::new(
                 PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
                 ore_source,
                 &invalid_charge,
@@ -70,8 +70,8 @@ fn sorted_galena_and_iron_produce_molten_lead_with_finite_energy_and_conserved_m
             ),
         )
         .err(),
-        Some(PrecipitationResolutionError::Batch(
-            PrecipitationBatchError::ImpureInput {
+        Some(ChemicalReactionResolutionError::Batch(
+            ChemicalReactionBatchError::ImpureInput {
                 commodity: CommodityKey::new(MATERIAL_GALENA, FORM_CRUSHED),
             },
         )),
@@ -164,10 +164,10 @@ fn sorted_galena_and_iron_produce_molten_lead_with_finite_energy_and_conserved_m
         MaterialLotSelection::new(galena, Mass::from_milligrams(GALENA_MG)),
         MaterialLotSelection::new(fixture.iron, Mass::from_milligrams(IRON_MG)),
     ];
-    let smelt = resolve_precipitation_process(
+    let smelt = resolve_chemical_reaction(
         &fixture.registries,
         &fixture.state,
-        PrecipitationRequest::new(
+        ChemicalReactionRequest::new(
             PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
             fixture.source,
             &charge,

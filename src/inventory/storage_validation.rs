@@ -47,6 +47,9 @@ pub(super) fn validate_commodity_reference(
 /// Failure because a stockpile's physical containment envelope rejects a material lot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StockpileStorageError {
+    GasRequiresEnclosure {
+        stockpile: StockpileId,
+    },
     NonResidualInSpoilBay {
         stockpile: StockpileId,
         commodity: CommodityKey,
@@ -73,6 +76,11 @@ pub enum StockpileStorageError {
 impl Display for StockpileStorageError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::GasRequiresEnclosure { stockpile } => write!(
+                formatter,
+                "gas stockpile {} requires a material-backed enclosure",
+                stockpile.value()
+            ),
             Self::NonResidualInSpoilBay {
                 stockpile,
                 commodity,
@@ -128,7 +136,7 @@ impl Error for StockpileStorageError {
             Self::InvalidMaterialPhaseState(error) => Some(error),
             Self::InvalidParticleSizeState(error) => Some(error),
             Self::UnknownForm { form: _form } => None,
-            Self::NonResidualInSpoilBay { .. } => None,
+            Self::NonResidualInSpoilBay { .. } | Self::GasRequiresEnclosure { .. } => None,
             Self::UnsupportedCommodity {
                 commodity: _commodity,
             } => None,
@@ -163,6 +171,10 @@ pub(crate) fn validate_stockpile_storage(
         temperature,
         particle_size,
     )?;
+    if record.storage_profile().can_store_phase(MaterialPhase::Gas) && record.enclosure().is_none()
+    {
+        return Err(StockpileStorageError::GasRequiresEnclosure { stockpile });
+    }
     if record
         .enclosure()
         .and_then(|enclosure| registries.storage().get(enclosure.definition()))

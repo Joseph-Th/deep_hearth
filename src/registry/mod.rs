@@ -311,7 +311,7 @@ impl Registries {
             | ProcessExecutionFamily::Comminution
             | ProcessExecutionFamily::Screening
             | ProcessExecutionFamily::ConstituentSeparation
-            | ProcessExecutionFamily::Precipitation
+            | ProcessExecutionFamily::ChemicalReaction
             | ProcessExecutionFamily::SensibleHeating
             | ProcessExecutionFamily::SensibleCooling
             | ProcessExecutionFamily::Melting

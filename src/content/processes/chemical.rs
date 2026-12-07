@@ -1,27 +1,40 @@
-//! Multi-reactant lead smelting by iron precipitation.
+//! Two-reactant lead precipitation and sealed oxide reduction.
 
 use super::super::capabilities::{
-    CAPABILITY_SULFIDE_PRECIPITATION_FLOW, CAPABILITY_THERMAL_BATCH,
-    CAPABILITY_THERMAL_MAX_TEMPERATURE,
+    CAPABILITY_OXIDE_REDUCTION_FLOW, CAPABILITY_SULFIDE_PRECIPITATION_FLOW,
+    CAPABILITY_THERMAL_BATCH, CAPABILITY_THERMAL_MAX_TEMPERATURE,
 };
-use super::{PROCESS_PRECIPITATE_LEAD_FROM_GALENA, mass_flow_resolver_requirements};
-use crate::capability::{CapabilityComparison, CapabilityRequirement, CapabilityValue};
+use super::{
+    PROCESS_PRECIPITATE_LEAD_FROM_GALENA, PROCESS_REDUCE_CASSITERITE,
+    mass_flow_resolver_requirements,
+};
+use crate::capability::{
+    CapabilityComparison, CapabilityId, CapabilityRequirement, CapabilityValue,
+};
 use crate::core::quantity::Temperature;
-use crate::production::ProcessDefinition;
+use crate::production::{ProcessDefinition, ProcessId};
 
-pub(super) fn definitions() -> [ProcessDefinition; 1] {
-    let mut requirements = mass_flow_resolver_requirements(
-        CAPABILITY_SULFIDE_PRECIPITATION_FLOW,
-        CAPABILITY_THERMAL_BATCH,
-    );
+fn reaction(process: ProcessId, name: &str, flow: CapabilityId) -> ProcessDefinition {
+    let mut requirements = mass_flow_resolver_requirements(flow, CAPABILITY_THERMAL_BATCH);
     requirements.push(CapabilityRequirement::new(
         CAPABILITY_THERMAL_MAX_TEMPERATURE,
         CapabilityComparison::AtLeast,
         CapabilityValue::Temperature(Temperature::from_millikelvin(1_325_000)),
     ));
-    [ProcessDefinition::new(
-        PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
-        "precipitate lead from crushed galena and reclaimed iron",
-        requirements,
-    )]
+    ProcessDefinition::new(process, name, requirements)
+}
+
+pub(super) fn definitions() -> [ProcessDefinition; 2] {
+    [
+        reaction(
+            PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
+            "precipitate lead from crushed galena and reclaimed iron",
+            CAPABILITY_SULFIDE_PRECIPITATION_FLOW,
+        ),
+        reaction(
+            PROCESS_REDUCE_CASSITERITE,
+            "reduce crushed cassiterite with graphite",
+            CAPABILITY_OXIDE_REDUCTION_FLOW,
+        ),
+    ]
 }

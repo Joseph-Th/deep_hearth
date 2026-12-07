@@ -12,6 +12,9 @@ use super::super::{MaterialLotId, StockpileId, StockpileStorageProfile, StorageD
 /// Invalid persisted state for one stockpile's material-backed storage enclosure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StorageEnclosureValidationError {
+    GasStorageMissingEnclosure {
+        stockpile: StockpileId,
+    },
     NonResidualContents {
         stockpile: StockpileId,
         lot: MaterialLotId,
@@ -92,6 +95,11 @@ pub enum StorageEnclosureValidationError {
 impl Display for StorageEnclosureValidationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::GasStorageMissingEnclosure { stockpile } => write!(
+                formatter,
+                "gas stockpile {} requires a material-backed enclosure",
+                stockpile.value()
+            ),
             Self::NonResidualContents {
                 stockpile,
                 lot,
@@ -249,7 +257,8 @@ impl Error for StorageEnclosureValidationError {
         match self {
             Self::InvalidEmbodiedPhaseState { error, .. } => Some(error),
             Self::InvalidEmbodiedParticleSizeState { error, .. } => Some(error),
-            Self::UnknownDefinition { .. }
+            Self::GasStorageMissingEnclosure { .. }
+            | Self::UnknownDefinition { .. }
             | Self::NonResidualContents { .. }
             | Self::StorageProfileMismatch { .. }
             | Self::CapacityExceeded { .. }
