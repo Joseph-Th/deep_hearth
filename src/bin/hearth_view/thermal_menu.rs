@@ -7,7 +7,8 @@ use deep_hearth::core::quantity::{Energy, Mass};
 use deep_hearth::energy::{
     CombustionError, EnergyCarrier, EnergySinkError, EnergyStoreAssemblyError,
     EnergyStoreDefinitionId, EnergyStoreId, EnergySupplyError, validate_assemble_energy_store,
-    validate_combust_stack_fuel, validate_combust_stack_fuel_mass,
+    validate_combust_stack_fuel, validate_combust_stack_fuel_fitting,
+    validate_combust_stack_fuel_mass,
 };
 use deep_hearth::equipment::EquipmentId;
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
@@ -43,7 +44,7 @@ pub(super) enum ThermalAction {
 
 impl ThermalAction {
     pub(super) fn supports_exact_mass(&self) -> bool {
-        matches!(self, Self::Fuel { .. })
+        matches!(self, Self::Fuel { .. } | Self::Batch { .. })
     }
 
     pub(super) fn execute_exact_mass(
@@ -51,10 +52,26 @@ impl ThermalAction {
         scene: &mut Scene,
         mass: Mass,
     ) -> Result<String, String> {
-        let Self::Fuel { store, stack } = self else {
-            return Err("Select a fuel stack".to_owned());
-        };
-        fuel(scene, *store, stack, Some(mass))
+        match self {
+            Self::Fuel { store, stack } => fuel(scene, *store, stack, Some(mass)),
+            Self::Batch {
+                process,
+                stack,
+                station,
+                energy,
+                destination,
+                ..
+            } => Self::Batch {
+                process: *process,
+                stack: stack.clone(),
+                mass,
+                station: *station,
+                energy: *energy,
+                destination: *destination,
+            }
+            .execute(scene),
+            _ => Err("Select a fuel or thermal batch row".to_owned()),
+        }
     }
 
     pub(super) fn needs_boundary(&self) -> bool {
@@ -94,14 +111,15 @@ impl ThermalAction {
                     *energy,
                     *destination,
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| batch_status(&e))?;
                 plan.commit(state).map_err(|e| e.to_string())?;
                 Ok(format!(
-                    "Started {}",
+                    "Started {} | {}",
                     reg.production()
                         .get_process(*process)
                         .expect("authored thermal process")
-                        .name()
+                        .name(),
+                    grams(*mass)
                 ))
             }
         }
@@ -405,28 +423,29 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
                 stack.stockpile(),
                 stack,
             );
-            // A full charge can be blocked by headroom while an exact smaller
-            // charge remains legal. Ask the owner about the smallest positive
-            // representable portion; do not infer legality from capacity alone.
-            let partial = matches!(
+            // Retain strict default charging, but show the owner's largest
+            // legal exact top-up when the default exceeds capacity.
+            let fitting = if matches!(
                 &result,
                 Err(CombustionError::InsufficientThermalCapacity { .. })
-            ) && validate_combust_stack_fuel_mass(
-                &scene.registries,
-                &scene.state,
-                store.id(),
-                stack.stockpile(),
-                stack,
-                Mass::from_milligrams(1),
-            )
-            .is_ok();
+            ) {
+                validate_combust_stack_fuel_fitting(
+                    &scene.registries,
+                    &scene.state,
+                    store.id(),
+                    stack.stockpile(),
+                    stack,
+                )
+                .ok()
+            } else {
+                None
+            };
             let status = result.as_ref().map_or_else(
                 |e| {
-                    if partial {
-                        "X grams (full charge blocked)".to_owned()
-                    } else {
-                        fuel_status(e)
-                    }
+                    fitting.as_ref().map_or_else(
+                        || fuel_status(e),
+                        |plan| format!("X {} (full charge blocked)", grams(plan.consumed_mass())),
+                    )
                 },
                 |plan| {
                     format!(
@@ -442,7 +461,7 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
                     store.id().value()
                 ),
                 icon: Icon::Material(stack.commodity()),
-                action: (result.is_ok() || partial).then(|| {
+                action: (result.is_ok() || fitting.is_some()).then(|| {
                     Action::Thermal(ThermalAction::Fuel {
                         store: store.id(),
                         stack: stack.clone(),

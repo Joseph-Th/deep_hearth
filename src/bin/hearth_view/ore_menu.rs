@@ -15,6 +15,7 @@ use deep_hearth::ore_processing::{
 };
 use deep_hearth::production::ProcessId;
 
+#[derive(Clone)]
 pub(in crate::crafting) struct OreAction {
     process: ProcessId,
     stack: MaterialStackProjection,
@@ -28,6 +29,18 @@ enum OrePlan {
 }
 
 impl OreAction {
+    pub(in crate::crafting) fn execute_exact_mass(
+        &self,
+        scene: &mut Scene,
+        mass: Mass,
+    ) -> Result<String, String> {
+        Self {
+            mass,
+            ..self.clone()
+        }
+        .execute(scene)
+    }
+
     fn validate(&self, scene: &Scene) -> Result<(OrePlan, String), String> {
         let reg = &scene.registries;
         let state = &scene.state;

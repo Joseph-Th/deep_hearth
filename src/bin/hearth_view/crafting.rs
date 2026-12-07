@@ -513,6 +513,26 @@ fn assembly_rows_from(scene: &Scene, source: StockpileId, suffix: &str) -> Vec<C
         .collect()
 }
 
+fn gather(
+    scene: &mut Scene,
+    option: PlayerSurfaceGatheringOption,
+    mass: Mass,
+) -> Result<String, String> {
+    validate_start_player_surface_gathering_option(&scene.registries, &scene.state, option, mass)
+        .map_err(|error| error.to_string())?
+        .commit(&mut scene.state)
+        .map_err(|error| error.to_string())?;
+    let name = scene
+        .registries
+        .materials()
+        .commodity_name(option.commodity())
+        .expect("authored commodity");
+    Ok(format!(
+        "Started gathering {} g {name}",
+        geology_menu::grams(mass)
+    ))
+}
+
 fn gathering_rows(scene: &Scene) -> Vec<CraftRow> {
     let Ok(options) = player_surface_gathering_options(&scene.registries, &scene.state) else {
         return Vec::new();
@@ -650,6 +670,10 @@ impl CraftRow {
                 Some(ExactQuantity::Grams)
             }
             Some(Action::PoweredOre(_)) => Some(ExactQuantity::Grams),
+            Some(Action::Gather(..) | Action::Ore(_)) => Some(ExactQuantity::Grams),
+            Some(Action::Geology(action)) if action.supports_exact_mass() => {
+                Some(ExactQuantity::Grams)
+            }
             Some(Action::Manual(_) | Action::PoweredCraft(_)) => Some(ExactQuantity::Batches),
             Some(Action::Storage(action)) if action.supports_exact_volume() => {
                 Some(ExactQuantity::Milliliters)
@@ -697,6 +721,9 @@ impl CraftRow {
             Some(Action::Storage(action)) => action.execute_exact_mass(scene, mass),
             Some(Action::Thermal(action)) => action.execute_exact_mass(scene, mass),
             Some(Action::PoweredOre(order)) => order.execute(scene, Some(mass)),
+            Some(Action::Gather(option, _)) => gather(scene, *option, mass),
+            Some(Action::Geology(action)) => action.execute_exact_mass(scene, mass),
+            Some(Action::Ore(action)) => action.execute_exact_mass(scene, mass),
             _ => Err("Select a solid quantity action".to_owned()),
         }
     }
@@ -736,12 +763,7 @@ impl CraftRow {
         let state = &mut scene.state;
         match action {
             Action::Manual(order) => return order.execute(scene, order.batches),
-            Action::Gather(option, mass) => {
-                let _ = validate_start_player_surface_gathering_option(reg, state, *option, *mass)
-                    .map_err(|e| e.to_string())?
-                    .commit(state)
-                    .map_err(|e| e.to_string())?;
-            }
+            Action::Gather(option, mass) => return gather(scene, *option, *mass),
             Action::Storage(action) => return action.execute(scene),
             Action::Thermal(action) => return action.execute(scene),
             Action::Provision(action) => return action.execute(scene),

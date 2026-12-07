@@ -105,7 +105,7 @@ and pickup receipts display brief completion notices; merely starting or releasi
 does not imply completion.
 
 The graphical adapter does not yet expose all text-play operations, including other industrial controls.
-In K, select a fuel row and press X to enter exact grams to three decimal places. Enter on the ordinary row still uses its default charge; a full-charge capacity blocker permits X when a smaller charge is admissible. Exact entries revalidate the selected fuel cohort and heat store before consuming matter.
+In H, M and K, select a gathering, admitted mining, manual ore dressing, fuel or admitted single-input thermal batch row and press X to enter exact grams to three decimal places. Enter on the ordinary row still uses its displayed quantity; a full fuel-charge capacity blocker displays the largest admissible exact top-up for X without changing the strict default charge. Exact requests revalidate the retained source or cohort, tools, evidence, energy and destination through their existing owners. Chemical reaction charges remain fixed by their balanced reaction definitions.
 The selected carried commodity or equipment is also shown in the player's hands, with actual
 world-model materials and a camera-relative grip or supporting palm. Empty and depleted bindings
 show a relaxed hand; depleted hotbar bindings remain visible but dimmed. Locomotion sway is

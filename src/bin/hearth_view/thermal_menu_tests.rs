@@ -111,7 +111,7 @@ fn graphical_fuel_quantity_entry_fills_only_the_selected_mass() {
     live.key(&mut scene, KeyCode::Enter);
     let partial = choose_fuel(&mut live, &mut scene);
     assert!(
-        partial.label.contains("X grams (full charge blocked)"),
+        partial.label.contains("X 249.875g (full charge blocked)"),
         "{}",
         partial.label
     );
@@ -291,6 +291,65 @@ fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
     let stale = crafting::rows(&scene, Menu::Thermal)
         .into_iter()
         .nth(ready_ground)
+        .unwrap();
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &scene.registries,
+            &scene.state,
+        ))
+        .unwrap()
+    };
+    for _ in 0..ready_ground {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    let before = snapshot(&scene);
+    enter_exact_grams(&mut live, &mut scene, "999999");
+    assert!(live.notice.contains("Backspace edits"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::KeyX);
+    enter_exact_grams(&mut live, &mut scene, "800.125");
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("800.125g"), "{}", live.notice);
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .reserved_inbound(),
+        Mass::from_milligrams(800_125)
+    );
+    let inflight = snapshot(&scene);
+    assert!(
+        stale
+            .execute_exact_mass(&mut scene, Mass::from_milligrams(1))
+            .is_err()
+    );
+    assert_eq!(snapshot(&scene), inflight);
+    finish_thermal(&mut scene);
+    let complete = snapshot(&scene);
+    scene.state = serde_json::from_slice::<deep_hearth::persistence::LoadedSaveEnvelope>(&inflight)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    finish_thermal(&mut scene);
+    assert_eq!(snapshot(&scene), complete);
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK)),
+        Mass::from_milligrams(800_125)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    scene.state = serde_json::from_slice::<deep_hearth::persistence::LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
         .unwrap();
     select(&mut live, &mut scene, KeyCode::KeyK, |row| {
         row.starts_with("Fire ") && row.contains(&ground_tag) && row.ends_with("ready")

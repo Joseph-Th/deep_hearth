@@ -5,7 +5,7 @@ use deep_hearth::content::{FORM_ORE, MATERIAL_COPPER};
 use deep_hearth::core::quantity::Mass;
 use deep_hearth::material::CommodityKey;
 use deep_hearth::matter::calculate_matter_accounting;
-use deep_hearth::persistence::SaveEnvelope;
+use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
 
 fn snapshot(scene: &Scene) -> Vec<u8> {
     serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
@@ -221,6 +221,40 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
     live.key(&mut scene, KeyCode::Enter);
     let ground = deep_hearth::logistics::player_open_ground_stockpile(&scene.state).unwrap();
     live.close_menu();
+    live.key(&mut scene, KeyCode::KeyM);
+    live.key(&mut scene, KeyCode::KeyB);
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| {
+            row.starts_with("Mine copper 200g")
+                && row.contains(&format!(">#{}", ground.value()))
+                && row.ends_with("ready")
+        })
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    let before = snapshot(&scene);
+    enter_exact_grams(&mut live, &mut scene, "999999");
+    assert!(live.notice.contains("Backspace edits"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::KeyX);
+    enter_exact_grams(&mut live, &mut scene, "125.125");
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_work(&mut scene);
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(ore),
+        Mass::from_milligrams(125_125)
+    );
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
     for _ in 0..2 {
         select(&mut live, &mut scene, |row| {
             row.starts_with("Mine copper 200g") && row.contains(&format!(">#{}", ground.value()))
@@ -248,6 +282,43 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
     let stale = crafting::rows(&scene, Menu::Geology)
         .into_iter()
         .find(|row| row.label.contains("break ore by hand") && row.label.ends_with("ready"))
+        .unwrap();
+    live.key(&mut scene, KeyCode::KeyM);
+    live.key(&mut scene, KeyCode::KeyB);
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| row.contains("break ore by hand") && row.ends_with("ready"))
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    let before = snapshot(&scene);
+    enter_exact_grams(&mut live, &mut scene, "999999");
+    assert!(live.notice.contains("Backspace edits"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::KeyX);
+    enter_exact_grams(&mut live, &mut scene, "50.125");
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_work(&mut scene);
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(ore),
+        Mass::from_milligrams(349_875)
+    );
+    let after = snapshot(&scene);
+    assert!(
+        stale
+            .execute_exact_mass(&mut scene, Mass::from_milligrams(1))
+            .is_err()
+    );
+    assert_eq!(snapshot(&scene), after);
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
         .unwrap();
     for _ in 0..4 {
         select(&mut live, &mut scene, |row| {

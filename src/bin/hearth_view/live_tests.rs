@@ -28,6 +28,28 @@ fn menu_labels(live: &Live, scene: &Scene) -> Vec<String> {
     }
 }
 
+fn enter_exact_grams(live: &mut Live, scene: &mut Scene, amount: &str) {
+    live.key(scene, KeyCode::KeyX);
+    for character in amount.chars() {
+        let key = match character {
+            '0' => KeyCode::Digit0,
+            '1' => KeyCode::Digit1,
+            '2' => KeyCode::Digit2,
+            '3' => KeyCode::Digit3,
+            '4' => KeyCode::Digit4,
+            '5' => KeyCode::Digit5,
+            '6' => KeyCode::Digit6,
+            '7' => KeyCode::Digit7,
+            '8' => KeyCode::Digit8,
+            '9' => KeyCode::Digit9,
+            '.' => KeyCode::Period,
+            _ => panic!("invalid test quantity"),
+        };
+        live.key(scene, key);
+    }
+    live.key(scene, KeyCode::Enter);
+}
+
 fn step(scene: &mut Scene, x: i32, z: i32) {
     let movement = PlayerControlInput::new(HorizontalControlInput::new(x, z).unwrap());
     let _ = advance_control_tick_with_direct_input(
@@ -128,6 +150,71 @@ fn opening_scene(tag: &str) -> Scene {
     });
     std::fs::remove_file(&path).unwrap();
     loaded.unwrap()
+}
+
+#[test]
+fn graphical_gather_exact_mass_rejects_excess_and_stale_source() {
+    use deep_hearth::content::{FORM_LUMP, MATERIAL_STONE};
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::persistence::SaveEnvelope;
+    let mut scene = opening_scene("gather-exact");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    live.key(&mut scene, KeyCode::KeyH);
+    live.key(&mut scene, KeyCode::KeyB);
+    let rows = crafting::rows(&scene, Menu::Gather);
+    let index = rows
+        .iter()
+        .position(|row| row.label.contains("stone | 1000 g"))
+        .unwrap();
+    let stale = rows.into_iter().nth(index).unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let before = snapshot(&scene);
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    enter_exact_grams(&mut live, &mut scene, "999999");
+    assert!(live.notice.contains("Backspace edits"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::KeyX);
+    enter_exact_grams(&mut live, &mut scene, "1234.125");
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("1234.125 g"), "{}", live.notice);
+    finish_work(&mut scene);
+    let pack = scene
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_STONE, FORM_LUMP)),
+        Mass::from_milligrams(1_234_125)
+    );
+    let after = snapshot(&scene);
+    assert!(
+        stale
+            .execute_exact_mass(&mut scene, Mass::from_milligrams(1))
+            .is_err()
+    );
+    assert_eq!(snapshot(&scene), after);
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
 }
 
 #[test]

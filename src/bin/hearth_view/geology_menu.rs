@@ -33,6 +33,35 @@ pub(super) enum GeologyAction {
 }
 
 impl GeologyAction {
+    pub(super) fn supports_exact_mass(&self) -> bool {
+        matches!(self, Self::Mine { .. })
+    }
+
+    pub(super) fn execute_exact_mass(
+        &self,
+        scene: &mut Scene,
+        mass: Mass,
+    ) -> Result<String, String> {
+        let Self::Mine {
+            target,
+            method,
+            destination,
+            tool,
+            ..
+        } = self
+        else {
+            return Err("Select an extraction row".to_owned());
+        };
+        Self::Mine {
+            target: *target,
+            method: *method,
+            destination: *destination,
+            tool: *tool,
+            mass,
+        }
+        .execute(scene)
+    }
+
     pub(super) fn execute(&self, scene: &mut Scene) -> Result<String, String> {
         let reg = &scene.registries;
         let state = &mut scene.state;
