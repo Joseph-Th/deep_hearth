@@ -253,8 +253,95 @@ fn graphical_industry_uses_gathered_crank_flywheel_and_ore() {
     });
     assert!(!live.menu_open(), "{}", live.notice);
     finish_work(&mut scene);
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Designate open ground") && row.ends_with("ready")
+    });
+    let ground = deep_hearth::logistics::player_open_ground_stockpile(&scene.state).unwrap();
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyO);
+    live.key(&mut scene, KeyCode::KeyB);
+    let route = format!(">P WC{} ", ground.value());
+    let rows = crafting::rows(&scene, Menu::PoweredOre);
+    let index = rows
+        .iter()
+        .position(|row| {
+            row.label.contains("separate native copper")
+                && row.label.contains(&route)
+                && row.label.ends_with("ready")
+        })
+        .expect("split separation route");
+    let stale = rows.into_iter().nth(index).unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyX);
+    for key in [
+        KeyCode::Digit2,
+        KeyCode::Digit0,
+        KeyCode::Digit1,
+        KeyCode::Enter,
+    ] {
+        live.key(&mut scene, key);
+    }
+    assert!(live.notice.contains("batch limit"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::KeyX);
+    live.key(&mut scene, KeyCode::KeyX);
+    for key in [
+        KeyCode::Digit1,
+        KeyCode::Digit0,
+        KeyCode::Digit0,
+        KeyCode::Enter,
+    ] {
+        live.key(&mut scene, key);
+    }
+    assert!(live.notice.contains("100g; unattended"), "{}", live.notice);
+    assert!(!live.menu_open(), "{}", live.notice);
+    let pending = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    assert_eq!(
+        pending.carried().reserved_inbound(),
+        Mass::from_milligrams(9_000)
+    );
+    assert_eq!(
+        pending
+            .local_containers()
+            .iter()
+            .find(|pile| pile.stockpile() == ground)
+            .unwrap()
+            .reserved_inbound(),
+        Mass::from_milligrams(91_000)
+    );
+    let in_flight = snapshot(&scene);
+    assert!(
+        stale
+            .execute_exact_mass(&mut scene, Mass::from_milligrams(100_000))
+            .is_err()
+    );
+    assert_eq!(snapshot(&scene), in_flight);
+    assert!(finish_batch(&mut scene).contains("Finished separate native copper"));
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .stored_mass(),
+        Mass::from_milligrams(91_000)
+    );
+    let landed = snapshot(&scene);
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&in_flight)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    assert!(finish_batch(&mut scene).contains("Finished separate native copper"));
+    assert_eq!(snapshot(&scene), landed);
+    select(&mut live, &mut scene, KeyCode::KeyP, |row| {
+        row.starts_with("Fill H") && row.contains("stone hand crank")
+    });
+    finish_work(&mut scene);
     select(&mut live, &mut scene, KeyCode::KeyO, |row| {
-        row.contains("separate native copper") && row.contains(">P ")
+        row.contains("separate native copper") && row.contains(">P 100g ")
     });
     assert!(!live.menu_open(), "{}", live.notice);
     assert!(finish_batch(&mut scene).contains("Finished separate native copper"));

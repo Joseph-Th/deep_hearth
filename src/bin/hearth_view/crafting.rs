@@ -106,7 +106,7 @@ enum Action {
     Geology(GeologyAction),
     Ore(OreAction),
     Power(PowerAction),
-    PoweredOre(deep_hearth::ore_processing::PlayerPoweredOreOption),
+    PoweredOre(powered_ore_menu::Order),
     PoweredCraft(powered_craft_menu::Order),
     Member(structure_menu::MemberAction),
 }
@@ -523,6 +523,7 @@ impl CraftRow {
             Some(Action::Thermal(action)) if action.supports_exact_mass() => {
                 Some(ExactQuantity::Grams)
             }
+            Some(Action::PoweredOre(_)) => Some(ExactQuantity::Grams),
             Some(Action::Storage(action)) if action.supports_exact_volume() => {
                 Some(ExactQuantity::Milliliters)
             }
@@ -556,6 +557,7 @@ impl CraftRow {
         match &self.action {
             Some(Action::Storage(action)) => action.execute_exact_mass(scene, mass),
             Some(Action::Thermal(action)) => action.execute_exact_mass(scene, mass),
+            Some(Action::PoweredOre(order)) => order.execute(scene, Some(mass)),
             _ => Err("Select a solid quantity action".to_owned()),
         }
     }
@@ -617,7 +619,7 @@ impl CraftRow {
             Action::Ore(action) => return action.execute(scene),
             Action::Power(action) => return action.execute(scene),
             Action::Gear(action) => return action.execute(scene),
-            Action::PoweredOre(option) => return powered_ore_menu::execute(scene, option),
+            Action::PoweredOre(order) => return order.execute(scene, None),
             Action::PoweredCraft(order) => return order.execute(scene),
             Action::Member(action) => return action.clone().execute(scene),
             Action::Shrub(option) => {
