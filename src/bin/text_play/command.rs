@@ -312,6 +312,10 @@ impl Session {
                 workshop::catalog(&self.registries, &self.state, Some(&args[1..].join(" ")))?
             }
             "machine" => workshop::start(&self.registries, &mut self.state, args)?,
+            "enclose" => {
+                let report = storage::enclose(&self.registries, &mut self.state, args)?;
+                report + &storage::catalog(&self.registries, &self.state, false)?
+            }
             "place-store" if args.len() == 1 => {
                 let id = args[0]
                     .parse::<u32>()

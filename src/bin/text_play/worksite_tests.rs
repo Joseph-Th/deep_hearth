@@ -40,6 +40,90 @@ fn index(session: &Session, local: bool, commodity: CommodityKey) -> usize {
 }
 
 #[test]
+fn ordinary_enclosure_preserves_ground_contents_identity_and_food_age() {
+    use deep_hearth::content::{
+        FORM_FOOD, FORM_ROUGH_BOX_BODY, MATERIAL_BERRIES, STORAGE_ROUGH_TIMBER_FIELD_BOX,
+    };
+    use deep_hearth::survival::{FoodFreshness, assess_food_stack_freshness};
+
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "trek e 1 rugged steady",
+        "gather 1 1000",
+        "wait finish",
+        "trek e 1 rugged steady",
+        "trek s 1 rugged steady",
+        "gather 1 2000",
+        "wait finish",
+        "craft 14 2",
+        "wait finish",
+        "craft 27",
+        "wait finish",
+        "trek e 1 rugged steady",
+        "ground",
+        "stash 1 berries",
+        "stash 1 rough timber field box body",
+    ] {
+        run(&mut session, command);
+    }
+    let berry = CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD);
+    let body = CommodityKey::new(MATERIAL_WOOD, FORM_ROUGH_BOX_BODY);
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let ground = inventory.local_containers()[0].stockpile();
+    let food_age = |session: &Session| {
+        let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+        let pile = inventory
+            .local_containers()
+            .iter()
+            .find(|pile| pile.stockpile() == ground)
+            .unwrap();
+        let stack = pile
+            .stacks()
+            .iter()
+            .find(|stack| stack.commodity() == berry)
+            .unwrap();
+        match assess_food_stack_freshness(&session.registries, &session.state, stack).unwrap() {
+            FoodFreshness::Fresh { age, .. } => age,
+            other => panic!("expected fresh berries: {other:?}"),
+        }
+    };
+    let age_before = food_age(&session);
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    assert!(
+        run(&mut session, "storage")
+            .contains("enclose 1 5 from 1 | rough timber field box | ready")
+    );
+    for invalid in ["enclose 1 5", "enclose 99 5 from 1", "enclose 1 13 from 1"] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let report = run(&mut session, "enclose 1 5 from 1");
+    assert!(report.contains("retained 10000 g capacity"), "{report}");
+    let record = session.state.inventory().get_stockpile(ground).unwrap();
+    assert_eq!(
+        record.enclosure().unwrap().definition(),
+        STORAGE_ROUGH_TIMBER_FIELD_BOX
+    );
+    assert_eq!(record.get_mass(berry), Mass::from_milligrams(1_000_000));
+    assert_eq!(record.get_mass(body), Mass::ZERO);
+    assert_eq!(record.capacity(), Mass::from_milligrams(10_000_000));
+    assert_eq!(food_age(&session), age_before);
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    let saved = snapshot(&session);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert_eq!(snapshot(&session), saved);
+    assert!(session.command("enclose 1 5 from 1").is_err());
+    assert_eq!(snapshot(&session), saved);
+}
+
+#[test]
 fn hauled_materials_fabricate_and_build_without_pack_round_trips() {
     let mut session = Session::new(24318).unwrap();
     for command in [

@@ -6,8 +6,8 @@ use crate::scene::Scene;
 use deep_hearth::core::quantity::Mass;
 use deep_hearth::inventory::{
     MaterialStackProjection, StockpileId, StorageDefinitionId,
-    project_player_ambient_ceramic_cooling, validate_place_player_storage,
-    validate_start_storage_enclosure_dismantling,
+    project_player_ambient_ceramic_cooling, validate_build_storage_enclosure,
+    validate_place_player_storage, validate_start_storage_enclosure_dismantling,
 };
 use deep_hearth::logistics::{
     GroundMaterialTransferError, PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, PlayerQuickMoveError,
@@ -24,6 +24,11 @@ mod water_menu;
 pub(super) enum StorageAction {
     Water(water_menu::WaterAction),
     Place(StorageDefinitionId),
+    Enclose {
+        target: StockpileId,
+        definition: StorageDefinitionId,
+        source: StockpileId,
+    },
     DesignateGround,
     Move {
         stack: MaterialStackProjection,
@@ -157,6 +162,17 @@ impl StorageAction {
                     .map_err(|e| e.to_string())?;
                 Ok(format!("Placed container #{}", id.value()))
             }
+            Self::Enclose {
+                target,
+                definition,
+                source,
+            } => {
+                validate_build_storage_enclosure(reg, state, *definition, *target, *source)
+                    .map_err(|e| e.to_string())?
+                    .commit(state)
+                    .map_err(|e| e.to_string())?;
+                Ok(format!("Enclosed pile #{}", target.value()))
+            }
             Self::Move { stack, destination } => {
                 let name = reg
                     .materials()
@@ -218,6 +234,49 @@ fn ground_icon() -> Icon {
     ))
 }
 
+fn enclosure_rows(
+    scene: &Scene,
+    carried: &PlayerStockpileProjection,
+    local: &PlayerStockpileProjection,
+    containers: &[PlayerStockpileProjection],
+    rows: &mut Vec<CraftRow>,
+) {
+    for source in std::iter::once(carried).chain(containers) {
+        let source_id = source.stockpile();
+        let source_name = if source_id == carried.stockpile() {
+            "pack".to_owned()
+        } else {
+            format!("#{}", source_id.value())
+        };
+        for definition in scene.registries.storage().definitions() {
+            if validate_build_storage_enclosure(
+                &scene.registries,
+                &scene.state,
+                definition.id(),
+                local.stockpile(),
+                source_id,
+            )
+            .is_err()
+            {
+                continue;
+            }
+            rows.push(CraftRow {
+                label: format!(
+                    "Enclose #{}: {} from {source_name} | ready",
+                    local.stockpile().value(),
+                    definition.name()
+                ),
+                icon: Icon::Material(definition.assembly_profile().inputs()[0].commodity()),
+                action: Some(Action::Storage(StorageAction::Enclose {
+                    target: local.stockpile(),
+                    definition: definition.id(),
+                    source: source_id,
+                })),
+            });
+        }
+    }
+}
+
 fn local_rows(
     scene: &Scene,
     carried: &PlayerStockpileProjection,
@@ -272,6 +331,7 @@ fn local_rows(
             icon: ground_icon(),
             action: None,
         });
+        enclosure_rows(scene, carried, local, containers, rows);
         if let Some(cooling) = project_player_ambient_ceramic_cooling(
             &scene.registries,
             &scene.state,

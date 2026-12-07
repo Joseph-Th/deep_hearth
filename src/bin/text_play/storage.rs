@@ -9,7 +9,8 @@ use deep_hearth::core::quantity::Mass;
 use deep_hearth::inventory::{
     MaterialStackProjection, PlayerStoragePlacementError, StockpileId, StockpileStorageError,
     StorageDefinitionId, StorageEnclosureConstructionError, StorageEnclosureDismantlingError,
-    validate_place_player_storage, validate_start_storage_enclosure_dismantling,
+    validate_build_storage_enclosure, validate_place_player_storage,
+    validate_start_storage_enclosure_dismantling,
 };
 use deep_hearth::logistics::{
     GroundMaterialTransferError, PlayerInventoryProjection, project_player_inventory,
@@ -168,21 +169,27 @@ pub(super) fn placement_blocker(
     error: PlayerStoragePlacementError,
 ) -> String {
     match error {
-        PlayerStoragePlacementError::Construction(
-            StorageEnclosureConstructionError::InsufficientMaterial {
-                commodity,
-                available,
-                required,
-                ..
-            },
-        ) => view::missing_construction_material(registries, commodity, available, required),
-        PlayerStoragePlacementError::Construction(
-            StorageEnclosureConstructionError::ConstructionMaterialTooHot {
-                commodity,
-                temperature,
-                maximum,
-            },
-        ) => view::unsafe_handling_material(
+        PlayerStoragePlacementError::Construction(error) => construction_blocker(registries, error),
+        other => other.to_string(),
+    }
+}
+
+fn construction_blocker(
+    registries: &Registries,
+    error: StorageEnclosureConstructionError,
+) -> String {
+    match error {
+        StorageEnclosureConstructionError::InsufficientMaterial {
+            commodity,
+            available,
+            required,
+            ..
+        } => view::missing_construction_material(registries, commodity, available, required),
+        StorageEnclosureConstructionError::ConstructionMaterialTooHot {
+            commodity,
+            temperature,
+            maximum,
+        } => view::unsafe_handling_material(
             registries,
             commodity,
             temperature,
@@ -190,6 +197,37 @@ pub(super) fn placement_blocker(
             "hand construction",
         ),
         other => other.to_string(),
+    }
+}
+
+fn append_enclosure_choices(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    target_index: usize,
+    target: StockpileId,
+    output: &mut String,
+) {
+    let sources = std::iter::once((String::new(), inventory.carried().stockpile())).chain(
+        inventory
+            .local_containers()
+            .iter()
+            .enumerate()
+            .map(|(index, pile)| (format!(" from {}", index + 1), pile.stockpile())),
+    );
+    for (suffix, source) in sources {
+        for definition in registries.storage().definitions() {
+            if validate_build_storage_enclosure(registries, state, definition.id(), target, source)
+                .is_ok()
+            {
+                let _ = writeln!(
+                    output,
+                    "     enclose {target_index} {}{suffix} | {} | ready (retains pile capacity)",
+                    definition.id().value(),
+                    definition.name(),
+                );
+            }
+        }
     }
 }
 
@@ -234,7 +272,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
         output.push_str("  None currently placeable. Use 'storage all' to inspect blockers.\n");
     }
     output.push_str(
-        "Local containers (stash CONTAINER STACK|NAME [grams] / withdraw CONTAINER STACK|NAME [grams] / transfer FROM TO STACK|NAME [grams]):\n",
+        "Local containers (stash CONTAINER STACK|NAME [grams] / withdraw CONTAINER STACK|NAME [grams] / transfer FROM TO STACK|NAME [grams]):\nEnclose an existing open pile with 'enclose TARGET DEFINITION_ID [from SOURCE]'; its current capacity is retained. Use 'storage all' for body requirements.\n",
     );
     if projection.local_containers().is_empty() {
         output.push_str("  (none)\n");
@@ -269,6 +307,15 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
                 index + 1,
                 readiness.map_or_else(dismantling_blocker, |_| "ready".to_owned())
             );
+        } else {
+            append_enclosure_choices(
+                registries,
+                state,
+                &projection,
+                index + 1,
+                local.stockpile(),
+                &mut output,
+            );
         }
     }
     Ok(output)
@@ -291,6 +338,44 @@ pub fn place(registries: &Registries, state: &mut AppState, number: u32) -> Resu
     Ok(format!(
         "Placed {name} at your current location (stockpile {}). Use 'storage' to list local containers.\n",
         stockpile.value(),
+    ))
+}
+
+pub(super) fn enclose(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    let (target, definition, source) = match args {
+        [target, definition] => (*target, *definition, "pack"),
+        [target, definition, "from", source] => (*target, *definition, *source),
+        _ => return Err("usage: enclose TARGET DEFINITION_ID [from SOURCE]".to_owned()),
+    };
+    let definition = definition
+        .parse::<u32>()
+        .ok()
+        .filter(|id| *id != 0)
+        .map(StorageDefinitionId::new)
+        .ok_or("storage definition ID must be a positive integer")?;
+    let name = registries
+        .storage()
+        .get(definition)
+        .ok_or("unknown storage definition")?
+        .name();
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let local = inventory.local_containers();
+    let target = &local[parse_index(target, local.len())? - 1];
+    let capacity = target.capacity();
+    let source = destination(&inventory, source)?;
+    let target = target.stockpile();
+    validate_build_storage_enclosure(registries, state, definition, target, source)
+        .map_err(|error| construction_blocker(registries, error))?
+        .commit(state)
+        .map_err(|error| error.to_string())?;
+    Ok(format!(
+        "Enclosed stockpile {} as {name}; retained {} g capacity.\n",
+        target.value(),
+        view::grams(capacity),
     ))
 }
 

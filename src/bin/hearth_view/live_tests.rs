@@ -681,6 +681,93 @@ fn graphical_ground_designation_reuses_local_custody() {
 }
 
 #[test]
+fn graphical_storage_encloses_staged_material_without_replacing_ground_pile() {
+    use deep_hearth::content::{
+        FORM_CHIP, FORM_ROUGH_BOX_BODY, MATERIAL_WOOD, STORAGE_ROUGH_TIMBER_FIELD_BOX,
+    };
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::matter::calculate_matter_accounting;
+
+    let mut scene = opening_scene("enclose");
+    let mut live = Live::default();
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    for _ in 0..2 {
+        choose(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+        finish_work(&mut scene);
+        choose(&mut live, &mut scene, KeyCode::KeyF, "shape timber boards");
+        finish_work(&mut scene);
+    }
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "assemble rough timber field box body",
+    );
+    finish_work(&mut scene);
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    live.key(&mut scene, KeyCode::KeyT);
+    live.key(&mut scene, KeyCode::KeyB);
+    let select = |live: &mut Live, scene: &mut Scene, prefix: &str, suffix: &str| {
+        let rows = menu_labels(live, scene);
+        let index = rows
+            .iter()
+            .position(|row| row.starts_with(prefix) && row.contains(suffix))
+            .unwrap_or_else(|| panic!("missing {prefix} {suffix}: {rows:?}"));
+        for _ in 0..index {
+            live.key(scene, KeyCode::ArrowDown);
+        }
+        live.key(scene, KeyCode::Enter);
+        assert!(live.menu_open(), "{}", live.notice);
+    };
+    select(&mut live, &mut scene, "Designate open ground", "ready");
+    let ground = deep_hearth::logistics::player_open_ground_stockpile(&scene.state).unwrap();
+    select(&mut live, &mut scene, "Store pack", "wood chips");
+    select(
+        &mut live,
+        &mut scene,
+        "Store pack",
+        "rough timber field box body",
+    );
+    let chips = CommodityKey::new(MATERIAL_WOOD, FORM_CHIP);
+    let body = CommodityKey::new(MATERIAL_WOOD, FORM_ROUGH_BOX_BODY);
+    let record = scene.state.inventory().get_stockpile(ground).unwrap();
+    let contents = record.get_mass(chips);
+    assert!(contents > Mass::ZERO);
+    assert!(record.get_mass(body) > Mass::ZERO);
+    let label = format!(
+        "Enclose #{}: rough timber field box from #{}",
+        ground.value(),
+        ground.value()
+    );
+    let stale = crafting::rows(&scene, Menu::Storage)
+        .into_iter()
+        .find(|row| row.label.starts_with(&label))
+        .unwrap();
+    select(&mut live, &mut scene, &label, "ready");
+    let record = scene.state.inventory().get_stockpile(ground).unwrap();
+    assert_eq!(
+        record.enclosure().unwrap().definition(),
+        STORAGE_ROUGH_TIMBER_FIELD_BOX
+    );
+    assert_eq!(record.get_mass(chips), contents);
+    assert_eq!(record.get_mass(body), Mass::ZERO);
+    assert!(stale.execute(&mut scene).is_err());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&scene.registries, &scene.state),
+        Ok(())
+    );
+}
+
+#[test]
 fn graphical_storage_round_trip_and_recovery_from_gathered_materials() {
     use deep_hearth::content::{FORM_CHIP, FORM_ROUGH_BOX_BODY, MATERIAL_WOOD};
     use deep_hearth::core::quantity::Mass;
