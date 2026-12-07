@@ -520,6 +520,9 @@ impl CraftRow {
             Some(Action::Storage(action)) if action.supports_exact_mass() => {
                 Some(ExactQuantity::Grams)
             }
+            Some(Action::Thermal(action)) if action.supports_exact_mass() => {
+                Some(ExactQuantity::Grams)
+            }
             Some(Action::Storage(action)) if action.supports_exact_volume() => {
                 Some(ExactQuantity::Milliliters)
             }
@@ -552,7 +555,8 @@ impl CraftRow {
     pub fn execute_exact_mass(&self, scene: &mut Scene, mass: Mass) -> Result<String, String> {
         match &self.action {
             Some(Action::Storage(action)) => action.execute_exact_mass(scene, mass),
-            _ => Err("Select a storage transfer".to_owned()),
+            Some(Action::Thermal(action)) => action.execute_exact_mass(scene, mass),
+            _ => Err("Select a solid quantity action".to_owned()),
         }
     }
 

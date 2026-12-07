@@ -102,6 +102,7 @@ and pickup receipts display brief completion notices; merely starting or releasi
 does not imply completion.
 
 The graphical adapter does not yet expose all text-play operations, including full recipe discovery, all combat actions, separately routed ore residue, and other industrial controls.
+In K, select a fuel row and press X to enter exact grams to three decimal places. Enter on the ordinary row still uses its default charge; a full-charge capacity blocker permits X when a smaller charge is admissible. Exact entries revalidate the selected fuel cohort and heat store before consuming matter.
 The selected carried commodity or equipment is also shown in the player's hands, with actual
 world-model materials and a camera-relative grip or supporting palm. Empty and depleted bindings
 show a relaxed hand; depleted hotbar bindings remain visible but dimmed. Locomotion sway is

@@ -405,7 +405,7 @@ impl Live {
             return;
         };
         let rows = crafting::rows(scene, menu);
-        if code == KeyCode::KeyX && matches!(menu, Menu::Storage | Menu::Power) {
+        if code == KeyCode::KeyX && matches!(menu, Menu::Storage | Menu::Power | Menu::Thermal) {
             if let Some((row, kind)) = rows
                 .into_iter()
                 .nth(self.cursor)
@@ -419,7 +419,7 @@ impl Live {
                 self.notice = format!("{}: type amount, Enter acts, X cancels", kind.label());
                 self.quantity_entry = Some((row, String::new()));
             } else {
-                self.notice = "Select a transfer, pour or generation row first".to_owned();
+                self.notice = "Select a transfer, pour, fuel or generation row first".to_owned();
             }
             return;
         }

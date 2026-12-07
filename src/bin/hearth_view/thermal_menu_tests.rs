@@ -46,6 +46,130 @@ fn finish_thermal(scene: &mut Scene) {
 }
 
 #[test]
+fn graphical_fuel_quantity_entry_fills_only_the_selected_mass() {
+    use deep_hearth::content::{FORM_LOG, MATERIAL_WOOD};
+    use deep_hearth::core::quantity::Energy;
+    use deep_hearth::persistence::SaveEnvelope;
+
+    let mut scene = opening_scene("fuel-quantity");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    gather(&mut live, &mut scene, "stone", 1);
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    gather(&mut live, &mut scene, "timber log", 3);
+    select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+        row.starts_with("Build stone-ring campfire") && row.ends_with("ready")
+    });
+    let total = calculate_matter_accounting(&scene.state).unwrap().total();
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let choose_fuel = |live: &mut Live, scene: &mut Scene| {
+        live.close_menu();
+        live.key(scene, KeyCode::KeyK);
+        let rows = crafting::rows(scene, Menu::Thermal);
+        let index = rows
+            .iter()
+            .position(|row| row.label.starts_with("Fuel H") && row.label.contains("timber log"))
+            .unwrap();
+        for _ in 0..index {
+            live.key(scene, KeyCode::ArrowDown);
+        }
+        rows.into_iter().nth(index).unwrap()
+    };
+    let stale = choose_fuel(&mut live, &mut scene);
+    live.key(&mut scene, KeyCode::KeyX);
+    for key in [
+        KeyCode::Digit7,
+        KeyCode::Digit5,
+        KeyCode::Digit0,
+        KeyCode::Period,
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit5,
+        KeyCode::Enter,
+    ] {
+        live.key(&mut scene, key);
+    }
+    assert!(
+        live.notice.contains("750.125g: 9.0015MJ"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(live.menu(), Some(Menu::Thermal));
+    let after = snapshot(&scene);
+    assert!(
+        stale
+            .execute_exact_mass(&mut scene, Mass::from_milligrams(1))
+            .is_err()
+    );
+    assert_eq!(snapshot(&scene), after);
+    choose_fuel(&mut live, &mut scene);
+    live.key(&mut scene, KeyCode::Enter);
+    let partial = choose_fuel(&mut live, &mut scene);
+    assert!(
+        partial.label.contains("X grams (full charge blocked)"),
+        "{}",
+        partial.label
+    );
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(live.notice.contains("exceeds"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::KeyX);
+    for key in [
+        KeyCode::Digit2,
+        KeyCode::Digit4,
+        KeyCode::Digit9,
+        KeyCode::Period,
+        KeyCode::Digit8,
+        KeyCode::Digit7,
+        KeyCode::Digit5,
+        KeyCode::Enter,
+    ] {
+        live.key(&mut scene, key);
+    }
+    assert!(live.notice.contains("249.875g"), "{}", live.notice);
+    assert_eq!(
+        scene
+            .state
+            .available_local_energy_stores()
+            .next()
+            .unwrap()
+            .stored(),
+        Energy::from_nanojoules(24_000_000_000_000_000)
+    );
+    let pack = scene
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_WOOD, FORM_LOG)),
+        Mass::from_milligrams(1_000_000)
+    );
+    assert!(
+        choose_fuel(&mut live, &mut scene)
+            .exact_quantity()
+            .is_none()
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn graphical_thermal_menu_exposes_blocked_chemical_charges() {
     let mut scene = opening_scene("smelting");
     let snapshot = |scene: &Scene| {

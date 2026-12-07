@@ -517,19 +517,16 @@ impl Canvas {
         let y = ((self.height - 420.0) * 0.5).max(152.0);
         self.panel(x, y, width, 420.0);
         self.text(x + 24.0, y + 20.0, 3.0, menu.title(), GOLD, 28);
-        let instructions = if menu == Menu::Inventory {
-            format!(
+        let instructions = match menu {
+            Menu::Inventory => format!(
                 "ACTIVE SLOT {}  -  UP/DOWN SELECT  ENTER BIND/TAKE",
                 active + 1
-            )
-        } else if menu == Menu::Storage {
-            "UP/DOWN SELECT  ENTER MAX  X EXACT AMOUNT  B SETTLE".to_owned()
-        } else if menu == Menu::Power {
-            "UP/DOWN SELECT  ENTER ACT  X TARGET J  B SETTLE".to_owned()
-        } else if matches!(menu, Menu::Garden | Menu::Thermal) {
-            "UP/DOWN SELECT  ENTER ACT  B SETTLE".to_owned()
-        } else {
-            "UP/DOWN SELECT  ENTER START  B SETTLE WORK CLOCK".to_owned()
+            ),
+            Menu::Storage => "UP/DOWN SELECT  ENTER MAX  X EXACT AMOUNT  B SETTLE".to_owned(),
+            Menu::Power => "UP/DOWN SELECT  ENTER ACT  X TARGET J  B SETTLE".to_owned(),
+            Menu::Thermal => "UP/DOWN SELECT  ENTER ACT  X FUEL GRAMS  B SETTLE".to_owned(),
+            Menu::Garden => "UP/DOWN SELECT  ENTER ACT  B SETTLE".to_owned(),
+            _ => "UP/DOWN SELECT  ENTER START  B SETTLE WORK CLOCK".to_owned(),
         };
         self.text(x + 24.0, y + 54.0, 1.6, &instructions, MUTED, 53);
         if let Some(entry) = rows.get(selected) {

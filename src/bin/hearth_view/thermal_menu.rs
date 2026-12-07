@@ -5,8 +5,9 @@ use crate::icons::Icon;
 use crate::scene::Scene;
 use deep_hearth::core::quantity::{Energy, Mass};
 use deep_hearth::energy::{
-    EnergyCarrier, EnergySinkError, EnergyStoreAssemblyError, EnergyStoreDefinitionId,
-    EnergyStoreId, EnergySupplyError, validate_assemble_energy_store, validate_combust_stack_fuel,
+    CombustionError, EnergyCarrier, EnergySinkError, EnergyStoreAssemblyError,
+    EnergyStoreDefinitionId, EnergyStoreId, EnergySupplyError, validate_assemble_energy_store,
+    validate_combust_stack_fuel, validate_combust_stack_fuel_mass,
 };
 use deep_hearth::equipment::EquipmentId;
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
@@ -41,6 +42,21 @@ pub(super) enum ThermalAction {
 }
 
 impl ThermalAction {
+    pub(super) fn supports_exact_mass(&self) -> bool {
+        matches!(self, Self::Fuel { .. })
+    }
+
+    pub(super) fn execute_exact_mass(
+        &self,
+        scene: &mut Scene,
+        mass: Mass,
+    ) -> Result<String, String> {
+        let Self::Fuel { store, stack } = self else {
+            return Err("Select a fuel stack".to_owned());
+        };
+        fuel(scene, *store, stack, Some(mass))
+    }
+
     pub(super) fn needs_boundary(&self) -> bool {
         matches!(self, Self::Batch { .. } | Self::Smelt(_))
     }
@@ -59,20 +75,7 @@ impl ThermalAction {
                     .map_err(|e| e.to_string())?;
                 Ok(format!("Built heat store H{}", store.value()))
             }
-            Self::Fuel { store, stack } => {
-                let plan =
-                    validate_combust_stack_fuel(reg, state, *store, stack.stockpile(), stack)
-                        .map_err(|e| e.to_string())?;
-                let mass = plan.consumed_mass();
-                let energy = plan.released_energy();
-                plan.commit(state).map_err(|e| e.to_string())?;
-                Ok(format!(
-                    "Fueled H{} with {}: {}",
-                    store.value(),
-                    grams(mass),
-                    heat(energy)
-                ))
-            }
+            Self::Fuel { store, stack } => fuel(scene, *store, stack, None),
             Self::Batch {
                 process,
                 stack,
@@ -105,6 +108,59 @@ impl ThermalAction {
     }
 }
 
+fn fuel(
+    scene: &mut Scene,
+    store: EnergyStoreId,
+    stack: &MaterialStackProjection,
+    mass: Option<Mass>,
+) -> Result<String, String> {
+    let reg = &scene.registries;
+    let state = &mut scene.state;
+    let plan = match mass {
+        Some(mass) => {
+            validate_combust_stack_fuel_mass(reg, state, store, stack.stockpile(), stack, mass)
+        }
+        None => validate_combust_stack_fuel(reg, state, store, stack.stockpile(), stack),
+    }
+    .map_err(|e| fuel_status(&e))?;
+    let mass = plan.consumed_mass();
+    let energy = plan.released_energy();
+    plan.commit(state).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Fueled H{} with {}: {}",
+        store.value(),
+        grams(mass),
+        heat(energy)
+    ))
+}
+
+fn fuel_status(error: &CombustionError) -> String {
+    match error {
+        CombustionError::InsufficientThermalCapacity {
+            stored,
+            capacity,
+            released,
+            ..
+        } => format!(
+            "{} + {} exceeds {}",
+            heat(*stored),
+            heat(*released),
+            heat(*capacity)
+        ),
+        CombustionError::ChargeMassExceedsMaximum { requested, maximum } => format!(
+            "{} exceeds {} charge limit",
+            grams(*requested),
+            grams(*maximum)
+        ),
+        CombustionError::InsufficientFuel {
+            available,
+            required,
+            ..
+        } => format!("{} available; need {}", grams(*available), grams(*required)),
+        other => other.to_string(),
+    }
+}
+
 fn grams(mass: Mass) -> String {
     let mg = mass.milligrams();
     if mg % 1000 == 0 {
@@ -114,8 +170,15 @@ fn grams(mass: Mass) -> String {
     }
 }
 fn heat(energy: Energy) -> String {
-    let mj = energy.nanojoules() / 1_000_000_000_000;
-    format!("{}.{:03}MJ", mj / 1000, mj % 1000)
+    let nanojoules = energy.nanojoules();
+    const NANOJOULES_PER_MJ: u128 = 1_000_000_000_000_000;
+    let fraction = format!("{:015}", nanojoules % NANOJOULES_PER_MJ);
+    let precision = fraction.trim_end_matches('0').len().max(3);
+    format!(
+        "{}.{}MJ",
+        nanojoules / NANOJOULES_PER_MJ,
+        &fraction[..precision]
+    )
 }
 
 fn batch_status(error: &PlayerThermalBatchError) -> String {
@@ -342,8 +405,29 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
                 stack.stockpile(),
                 stack,
             );
+            // A full charge can be blocked by headroom while an exact smaller
+            // charge remains legal. Ask the owner about the smallest positive
+            // representable portion; do not infer legality from capacity alone.
+            let partial = matches!(
+                &result,
+                Err(CombustionError::InsufficientThermalCapacity { .. })
+            ) && validate_combust_stack_fuel_mass(
+                &scene.registries,
+                &scene.state,
+                store.id(),
+                stack.stockpile(),
+                stack,
+                Mass::from_milligrams(1),
+            )
+            .is_ok();
             let status = result.as_ref().map_or_else(
-                |e| e.to_string(),
+                |e| {
+                    if partial {
+                        "X grams (full charge blocked)".to_owned()
+                    } else {
+                        fuel_status(e)
+                    }
+                },
                 |plan| {
                     format!(
                         "{} / {}",
@@ -358,7 +442,7 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
                     store.id().value()
                 ),
                 icon: Icon::Material(stack.commodity()),
-                action: result.ok().map(|_| {
+                action: (result.is_ok() || partial).then(|| {
                     Action::Thermal(ThermalAction::Fuel {
                         store: store.id(),
                         stack: stack.clone(),
