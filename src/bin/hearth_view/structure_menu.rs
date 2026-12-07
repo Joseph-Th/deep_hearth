@@ -13,13 +13,15 @@ use deep_hearth::simulation::{SecondaryActionOutcome, validate_start_player_timb
 use deep_hearth::spatial::{CubeFace, VoxelCoord};
 use deep_hearth::structural::{
     PlayerGroundedStructuralConstructionError, PlayerStructuralConstructionError,
-    StructuralElementId, StructuralLifecycle, available_player_local_structural_members,
+    PlayerSupportOption, StructuralElementId, StructuralLifecycle,
+    available_player_local_structural_members, player_structural_support_options,
     validate_cancel_player_structural_plan, validate_start_player_structural_construction,
     validate_start_player_structural_dismantling, validate_start_player_structural_dismantling_to,
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum MemberAction {
+    Support(PlayerSupportOption),
     Finish(StructuralElementId),
     Dismantle(StructuralElementId, Option<StockpileId>),
     Cancel(StructuralElementId),
@@ -27,14 +29,18 @@ pub(super) enum MemberAction {
 }
 
 impl MemberAction {
-    pub(super) fn needs_boundary(self) -> bool {
-        !matches!(self, Self::Cancel(_))
+    pub(super) fn needs_boundary(&self) -> bool {
+        !matches!(self, Self::Cancel(_) | Self::Support(_))
     }
 
     pub(super) fn execute(self, scene: &mut Scene) -> Result<String, String> {
         let reg = &scene.registries;
         let state = &mut scene.state;
         match self {
+            Self::Support(option) => {
+                option.execute(reg, state).map_err(|e| e.to_string())?;
+                Ok(format!("Completed: {option}"))
+            }
             Self::Finish(id) => {
                 let _ =
                     validate_start_player_structural_construction(reg, state, HAND_SET, id, &[])
@@ -289,6 +295,22 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
                 ));
             }
         }
+    }
+    for option in player_structural_support_options(reg, state) {
+        let icon = state.structures().get_element(option.member()).map_or_else(
+            || Icon::Material(CommodityKey::new(MATERIAL_WOOD, FORM_LOG)),
+            |member| Icon::Material(CommodityKey::new(member.material(), FORM_LOG)),
+        );
+        let label = option.to_string();
+        let action = option
+            .assessment()
+            .is_ok()
+            .then_some(Action::Member(MemberAction::Support(option)));
+        rows.push(CraftRow {
+            label,
+            icon,
+            action,
+        });
     }
     append_build_rows(scene, player, &mut rows);
     rows

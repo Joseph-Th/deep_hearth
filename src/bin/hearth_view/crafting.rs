@@ -615,7 +615,7 @@ impl CraftRow {
             Action::Gear(action) => return action.execute(scene),
             Action::PoweredOre(option) => return powered_ore_menu::execute(scene, option),
             Action::PoweredCraft(order) => return order.execute(scene),
-            Action::Member(action) => return action.execute(scene),
+            Action::Member(action) => return action.clone().execute(scene),
             Action::Shrub(option) => {
                 validate_player_shrub_option(reg, state, *option)
                     .map_err(|e| e.to_string())?

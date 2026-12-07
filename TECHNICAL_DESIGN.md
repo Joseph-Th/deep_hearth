@@ -2377,7 +2377,7 @@ Material-built stationary energy stores, unmounted material-built equipment, and
 completed storage enclosures require the same fixed footing during terrain admission and trusted
 loading as during ordinary assembly and terrain removal. An enclosure claims support even when
 its contents are empty. Mounted equipment and enclosures route their weight through explicit
-member support; unmounting physical custody requires a valid ground floor. A grounded structural
+member support; unmounting physical custody requires a valid ground floor. The player support catalog exposes co-located stationary equipment and stockpiles, active members covering their voxel, and existing attachments including failed supports. Both clients preview the same owner-validated damage events, revalidate current custody and the damage prediction before committing, and reject stale choices and choices whose observed assessment is blocked. Attachment does not relocate custody or duplicate material. A grounded structural
 member terminates its load path in solid terrain, not a living trunk or another member. Its
 embodied base requires an unreserved terrain foundation in every generated column of its
 footprint, including during materialization, prospective terrain admission, and trusted loading.

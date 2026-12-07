@@ -644,6 +644,138 @@ fn graphical_structure_menu_recovers_a_member_built_from_gathered_timber() {
 }
 
 #[test]
+fn graphical_structure_menu_mounts_and_unmounts_storage() {
+    use deep_hearth::content::{FORM_LOG, MATERIAL_WOOD};
+    use deep_hearth::core::quantity::{Force, Mass};
+    use deep_hearth::logistics::{
+        PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, validate_allocate_player_ground_stockpile,
+        validate_quick_move_player_stack,
+    };
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::structural::{StructuralLoadKind, calculate_weight_force_ceiling};
+
+    let mut scene = opening_scene("mount-storage");
+    let mut live = Live::default();
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    choose(&mut live, &mut scene, KeyCode::KeyH, "timber log | 5000 g");
+    finish_work(&mut scene);
+    live.key(&mut scene, KeyCode::KeyN);
+    live.key(&mut scene, KeyCode::KeyB);
+    live.close_menu();
+    let allocate = |scene: &mut Scene| {
+        validate_allocate_player_ground_stockpile(
+            &scene.registries,
+            &scene.state,
+            PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY,
+        )
+        .unwrap()
+        .commit(&mut scene.state)
+        .unwrap()
+    };
+    let source = allocate(&mut scene);
+    let commodity = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let pack = inventory.carried().stockpile();
+    let stack = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .find(|s| s.commodity() == commodity)
+        .unwrap();
+    let _ = validate_quick_move_player_stack(&scene.registries, &scene.state, stack, source)
+        .unwrap()
+        .commit(&mut scene.state)
+        .unwrap();
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyN,
+        "Build framing E+0 Y+0 S+1",
+    );
+    finish_work(&mut scene);
+    let id = scene.state.structures().elements().next().unwrap().id();
+    let before = calculate_matter_accounting(&scene.state).unwrap().total();
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let stack = inventory
+        .local_containers()
+        .iter()
+        .find(|p| p.stockpile() == source)
+        .unwrap()
+        .stacks()
+        .iter()
+        .find(|s| s.commodity() == commodity)
+        .unwrap();
+    let _ = validate_quick_move_player_stack(&scene.registries, &scene.state, stack, pack)
+        .unwrap()
+        .commit(&mut scene.state)
+        .unwrap();
+    walk_cell(&mut scene, 0, 1_000_000);
+    let storage = allocate(&mut scene);
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let stack = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .find(|s| s.commodity() == commodity)
+        .unwrap();
+    let _ = validate_quick_move_player_stack(&scene.registries, &scene.state, stack, storage)
+        .unwrap()
+        .commit(&mut scene.state)
+        .unwrap();
+    let load = |scene: &Scene| {
+        scene
+            .state
+            .structures()
+            .get_element(id)
+            .unwrap()
+            .load(StructuralLoadKind::StoredMatter)
+    };
+    for verb in ["Mount", "Unmount"] {
+        live.key(&mut scene, KeyCode::KeyN);
+        let rows = menu_labels(&live, &scene);
+        let label = format!("{verb} storage #{}", storage.value());
+        let index = rows
+            .iter()
+            .position(|row| row.starts_with(&label) && row.ends_with("ready"))
+            .unwrap_or_else(|| panic!("missing {label}: {rows:?}"));
+        for _ in 0..index {
+            live.key(&mut scene, KeyCode::ArrowDown);
+        }
+        live.key(&mut scene, KeyCode::Enter);
+        assert!(live.menu_open(), "{}", live.notice);
+        assert!(live.notice.contains("Completed:"), "{}", live.notice);
+        let mounted = verb == "Mount";
+        assert_eq!(
+            scene
+                .state
+                .inventory()
+                .get_stockpile(storage)
+                .unwrap()
+                .supported_by(),
+            mounted.then_some(id)
+        );
+        let expected = if mounted {
+            calculate_weight_force_ceiling(
+                Mass::from_milligrams(1_750_000),
+                scene.registries.core().gravity(),
+            )
+        } else {
+            Force::ZERO
+        };
+        assert_eq!(load(&scene), expected);
+        live.close_menu();
+    }
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        before
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn graphical_ground_designation_reuses_local_custody() {
     use deep_hearth::logistics::{
         PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, player_open_ground_stockpile,

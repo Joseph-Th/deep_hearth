@@ -68,7 +68,7 @@ N opens local structural work: select a reachable member by ID and relative loca
 finish interrupted materialized construction, recover an isolated member into the pack
 or an exact-local unmounted stockpile (the row identifies its destination), or cancel
 an empty plan. Recovery reserves capacity until work completes. Use B to settle for timed work; the same physical reach and
-dependency checks as pointed break still apply.
+dependency checks as pointed break still apply. N also lists mounting and unmounting of co-located stationary equipment and storage on the member, with predicted structural damage warnings. Enter commits the selected current choice and keeps the menu open.
 At a stocked worksite, N also offers nearby buildable cells for the individual
 log, board and handle stacks in exact-local unmounted storage, including cells
 next to reachable active supports. The row identifies the source stockpile and

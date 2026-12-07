@@ -13,6 +13,7 @@ mod plan_cancellation;
 mod player_construction;
 mod player_placement;
 mod player_recovery;
+mod player_support;
 mod state;
 mod structural_execution;
 mod support_index;
@@ -80,6 +81,10 @@ pub use player_placement::{
     validate_start_player_supported_structural_construction_from_stack,
 };
 pub use player_recovery::available_player_local_structural_members;
+pub use player_support::{
+    PlayerSupportBlocker, PlayerSupportExecutionError, PlayerSupportOption, PlayerSupportTarget,
+    player_structural_support_options,
+};
 pub use state::{
     StructuralElementGeometry, StructuralElementId, StructuralElementRecord, StructuralLifecycle,
     StructuralLoadKind, StructureState, StructureValidationError,

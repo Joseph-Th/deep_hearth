@@ -10,8 +10,9 @@ use deep_hearth::simulation::{SecondaryActionOutcome, ValidatedTimberPlacement};
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::structural::{
     StructuralElementId, StructuralLifecycle, available_player_local_structural_members,
-    validate_cancel_player_structural_plan, validate_start_player_structural_construction,
-    validate_start_player_structural_dismantling, validate_start_player_structural_dismantling_to,
+    player_structural_support_options, validate_cancel_player_structural_plan,
+    validate_start_player_structural_construction, validate_start_player_structural_dismantling,
+    validate_start_player_structural_dismantling_to,
 };
 
 const HAND_SET: deep_hearth::labor::StructuralConstructionMethodId =
@@ -27,7 +28,7 @@ impl Session {
         let inventory = deep_hearth::logistics::project_player_inventory(reg, state).ok();
         let members = available_player_local_structural_members(reg, state);
         if members.is_empty() {
-            out.push_str("  No reachable structural member. Approach an exposed member.\n");
+            out.push_str("  No member reachable for construction or dismantling. Approach an exposed member.\n");
         }
         for member in members {
             let id = member.id();
@@ -92,7 +93,27 @@ impl Session {
                 }
             }
         }
+        out.push_str("Local structural attachments (support N):\n");
+        let options = player_structural_support_options(reg, state);
+        if options.is_empty() {
+            out.push_str("  No co-located equipment or storage attachment choices. Stand at a member with a stationary load.\n");
+        }
+        for (index, option) in options.iter().enumerate() {
+            let _ = writeln!(out, "  support {} | {option}", index + 1);
+        }
         out
+    }
+
+    pub(in crate::text_play) fn support_action(&mut self, index: &str) -> Result<String, String> {
+        let options = player_structural_support_options(&self.registries, &self.state);
+        let selected = &options[crate::text_play::command::parse_index(index, options.len())? - 1];
+        selected
+            .execute(&self.registries, &mut self.state)
+            .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Completed: {selected}\n{}",
+            self.structural_members()
+        ))
     }
 
     pub(in crate::text_play) fn structural_action(

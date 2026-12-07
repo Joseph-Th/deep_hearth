@@ -109,6 +109,12 @@ pub struct ValidatedStockpileSupportChange {
 }
 
 impl ValidatedStockpileSupportChange {
+    /// Preview irreversible structural damage before applying the new load.
+    #[must_use]
+    pub fn structural_analysis(&self) -> Option<&StructuralAnalysis> {
+        self.structural.analysis()
+    }
+
     pub fn commit(
         self,
         state: &mut AppState,

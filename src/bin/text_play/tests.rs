@@ -163,6 +163,167 @@ fn recipe_catalog_projects_equipped_work_and_exposes_missing_tool() {
 }
 
 #[test]
+fn natural_post_mounts_equipment_and_storage_with_conserved_loads() {
+    use deep_hearth::core::quantity::{Force, Mass};
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::structural::{
+        PlayerSupportTarget, StructuralLoadKind, calculate_weight_force_ceiling,
+        player_structural_support_options,
+    };
+
+    let mut session = natural_camp_after_felling();
+    let run = |session: &mut Session, command: &str| {
+        session
+            .command(command)
+            .unwrap_or_else(|e| panic!("{command}: {e}"))
+            .0
+    };
+    for command in [
+        "trek w 1 steady",
+        "begin gather 1 5000",
+        "wait finish",
+        "begin build-at 2 -309 0 -109",
+        "wait finish",
+        "trek w 1 steady",
+        "ground",
+        "stash 1 stone 500",
+        "drop",
+    ] {
+        run(&mut session, command);
+    }
+    let before = snapshot(&session);
+    let catalog = run(&mut session, "structures");
+    assert!(
+        catalog.contains("Mount equipment #1 on member #1 | ready"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("Mount storage #2 on member #1 | ready"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before);
+    let options = player_structural_support_options(&session.registries, &session.state);
+    assert_eq!(options.len(), 2);
+    let equipment_option = options[0].clone();
+    let PlayerSupportTarget::Equipment(equipment) = equipment_option.target() else {
+        panic!("expected equipment");
+    };
+    let PlayerSupportTarget::Stockpile(storage) = options[1].target() else {
+        panic!("expected storage");
+    };
+    let member = equipment_option.member();
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let gravity = session.registries.core().gravity();
+    let weight =
+        |grams: u64| calculate_weight_force_ceiling(Mass::from_milligrams(grams * 1000), gravity);
+    let load = |session: &Session, kind| {
+        session
+            .state
+            .structures()
+            .get_element(member)
+            .unwrap()
+            .load(kind)
+    };
+
+    run(&mut session, "support 1");
+    let mounted = snapshot(&session);
+    assert!(
+        equipment_option
+            .execute(&session.registries, &mut session.state)
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), mounted);
+    assert_eq!(
+        session
+            .state
+            .equipment()
+            .get_equipment(equipment)
+            .unwrap()
+            .supported_by(),
+        Some(member)
+    );
+    assert_eq!(load(&session, StructuralLoadKind::Equipment), weight(1000));
+    run(&mut session, "support 2");
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(storage)
+            .unwrap()
+            .supported_by(),
+        Some(member)
+    );
+    assert_eq!(
+        load(&session, StructuralLoadKind::StoredMatter),
+        weight(500)
+    );
+    run(&mut session, "stash 1 stone 250");
+    assert_eq!(
+        load(&session, StructuralLoadKind::StoredMatter),
+        weight(750)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    let saved = snapshot(&session);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert_eq!(snapshot(&session), saved);
+
+    let unload = player_structural_support_options(&session.registries, &session.state)[0].clone();
+    run(&mut session, "trek e 1 steady");
+    run(&mut session, "wait boundary");
+    assert!(player_structural_support_options(&session.registries, &session.state).is_empty());
+    let away = snapshot(&session);
+    assert!(
+        unload
+            .execute(&session.registries, &mut session.state)
+            .is_err()
+    );
+    let blocked = session.command("dismantle-member 1").unwrap_err();
+    assert!(
+        blocked.contains("still carries external loads"),
+        "{blocked}"
+    );
+    assert_eq!(snapshot(&session), away);
+    run(&mut session, "trek w 1 steady");
+    run(&mut session, "support 1");
+    run(&mut session, "support 2");
+    assert_eq!(load(&session, StructuralLoadKind::Equipment), Force::ZERO);
+    assert_eq!(
+        load(&session, StructuralLoadKind::StoredMatter),
+        Force::ZERO
+    );
+    assert_eq!(
+        session
+            .state
+            .equipment()
+            .get_equipment(equipment)
+            .unwrap()
+            .supported_by(),
+        None
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(storage)
+            .unwrap()
+            .supported_by(),
+        None
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_camp_builds_grounded_shelter_from_felled_timber() {
     use deep_hearth::logistics::{PlayerOverheadCoverAssessment, assess_player_overhead_cover};
     use deep_hearth::matter::calculate_matter_accounting;
