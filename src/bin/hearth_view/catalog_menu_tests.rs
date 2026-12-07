@@ -8,6 +8,84 @@ fn snapshot(scene: &Scene) -> Vec<u8> {
 }
 
 #[test]
+fn graphical_material_handbook_has_every_commodity_and_read_only_details() {
+    let mut scene = opening_scene("handbook");
+    let before = snapshot(&scene);
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::F1);
+    assert_eq!(live.menu(), Some(Menu::Handbook));
+    let labels = menu_labels(&live, &scene);
+    let keys: Vec<_> = scene.registries.materials().commodities().collect();
+    assert_eq!(labels.len(), keys.len());
+    for key in keys {
+        let entry = scene.registries.commodity_handbook_entry(key).unwrap();
+        assert!(labels.iter().any(|label| label == entry.name()));
+        let minimum = 4 + entry.sources().len().max(1) + entry.uses().len().max(1);
+        let rows = crafting::handbook_rows(&scene, "", Some(key));
+        assert_eq!(rows[0].label, entry.name());
+        assert!(rows.len() >= minimum);
+        assert!(rows.iter().all(|r| r.label.chars().count() <= 92));
+        assert!(rows.iter().any(|r| r.label == "SOURCES"));
+        assert!(rows.iter().any(|r| r.label == "USES"));
+        for row in rows {
+            assert!(row.execute(&mut scene).is_err());
+        }
+    }
+    assert_eq!(snapshot(&scene), before);
+}
+
+#[test]
+fn graphical_material_handbook_search_and_navigation_preserve_state() {
+    let mut scene = opening_scene("handbook-search");
+    let before = snapshot(&scene);
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::F1);
+    live.key(&mut scene, KeyCode::Slash);
+    live.catalog_text("TIMBER LOG");
+    live.key(&mut scene, KeyCode::Enter);
+    let labels = menu_labels(&live, &scene);
+    let index = labels
+        .iter()
+        .position(|label| label == "timber log")
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(live.handbook_detail());
+    let labels = menu_labels(&live, &scene);
+    assert_eq!(labels[0], "timber log");
+    assert!(labels.iter().any(|label| label.contains("H gather")));
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.contains("rough wooden club"))
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.contains("K heat") && label.contains("Fuel"))
+    );
+    live.key(&mut scene, KeyCode::PageDown);
+    live.key(&mut scene, KeyCode::KeyB);
+    live.key(&mut scene, KeyCode::KeyR);
+    live.key(&mut scene, KeyCode::Digit9);
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::Backspace);
+    assert!(!live.handbook_detail());
+    assert!(
+        menu_labels(&live, &scene)
+            .iter()
+            .all(|label| label.contains("timber log"))
+    );
+    live.key(&mut scene, KeyCode::Backspace);
+    assert!(menu_labels(&live, &scene).len() > 1);
+    live.key(&mut scene, KeyCode::KeyK);
+    assert_eq!(live.menu(), Some(Menu::Thermal));
+    assert_eq!(snapshot(&scene), before);
+}
+
+#[test]
 fn graphical_recipe_book_covers_authored_craft_powered_and_assembly_definitions() {
     let mut scene = opening_scene("catalog");
     let before = snapshot(&scene);

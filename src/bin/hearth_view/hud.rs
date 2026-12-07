@@ -100,7 +100,7 @@ impl Hud {
                         // Only visible catalog rows need thumbnails; the full definition
                         // list can be considerably larger than the local action list.
                         let start = live.cursor().saturating_sub(8);
-                        let icon = (menu != Menu::Catalog || (start..start + 10).contains(&index))
+                        let icon = (!menu.is_reference() || (start..start + 10).contains(&index))
                             .then_some(row.icon);
                         Entry::new(scene, row.label, icon)
                     })
@@ -553,6 +553,7 @@ impl Canvas {
             ),
             Menu::Storage => "UP/DOWN SELECT  ENTER MAX  X EXACT AMOUNT  B SETTLE".to_owned(),
             Menu::Catalog => "UP/DOWN PGUP/PGDN  / FIND  BACKSPACE CLEAR".to_owned(),
+            Menu::Handbook => "UP/DOWN  ENTER DETAILS  / FIND  BKSP BACK/CLEAR".to_owned(),
             Menu::Power => "UP/DOWN SELECT  ENTER ACT  X TARGET J  B SETTLE".to_owned(),
             Menu::Thermal => "UP/DOWN SELECT  ENTER ACT  X FUEL GRAMS  B SETTLE".to_owned(),
             Menu::PoweredOre => "UP/DOWN SELECT  ENTER MAX  X GRAMS  B SETTLE".to_owned(),
@@ -574,6 +575,7 @@ impl Canvas {
                     match menu {
                         Menu::Gather => "NO LOCAL GATHERING OPTIONS",
                         Menu::Catalog => "NO AUTHORED RECIPE OR EQUIPMENT MATCHES",
+                        Menu::Handbook => "NO AUTHORED MATERIAL MATCHES",
                         Menu::Storage => "NO LOCAL STORAGE OR MATCHING BODY MATERIAL",
                         Menu::Garden => "NO LOCAL SHRUBS OR JUVENILE TREES",
                         Menu::Thermal => "NO LOCAL THERMAL WORKSHOP OPTIONS",
@@ -617,6 +619,7 @@ impl Canvas {
                 menu,
                 Menu::Recipes
                     | Menu::Catalog
+                    | Menu::Handbook
                     | Menu::Assembly
                     | Menu::Storage
                     | Menu::Garden
@@ -649,10 +652,10 @@ impl Canvas {
         self.text(
             x + 24.0,
             y + 389.0,
-            1.4,
-            "E PACK F CRAFT G GEAR I BOOK H GET T STORE J GARDEN K HEAT L FOOD M ORE N BUILD P PWR O MILL U FAB",
+            1.3,
+            "E PACK F CRAFT G GEAR I BOOK F1 MAT H GET T STORE J GARDEN K HEAT L FOOD M ORE N BUILD P PWR O MILL U FAB",
             MUTED,
-            98,
+            105,
         );
     }
     fn interaction(&mut self, hud: &Hud) {
@@ -779,7 +782,7 @@ impl Canvas {
             16.0,
             self.height - 17.0,
             1.4,
-            "E PACK F CRAFT G GEAR I BOOK H GATHER T STORE J GARDEN K HEAT L FOOD M ORE N BUILD P POWER O MILL U FAB Q DROP R RESPAWN HOLD V WORK ESC",
+            "E PACK F CRAFT G GEAR I BOOK F1 MAT H GET T STORE J GARDEN K HEAT L FOOD M ORE N BUILD P PWR O MILL U FAB Q DROP R SPAWN V WORK ESC",
             MUTED,
             140,
         );

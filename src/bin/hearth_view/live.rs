@@ -79,6 +79,7 @@ pub struct Live {
     quantity_entry: Option<(crafting::CraftRow, String)>,
     catalog_query: String,
     catalog_editing: bool,
+    handbook_selection: Option<deep_hearth::material::CommodityKey>,
     refresh: bool,
     accelerated_work: bool,
     work_speed_interrupted: bool,
@@ -306,17 +307,21 @@ impl Live {
             menu,
             ..Self::default()
         };
-        if menu == Some(Menu::Catalog) {
+        if menu.is_some_and(Menu::is_reference) {
             live.catalog_notice();
         }
         live
     }
     pub fn close_menu(&mut self) {
+        if self.menu.is_some_and(Menu::is_reference) {
+            self.notice.clear();
+        }
         self.menu = None;
         self.cursor = 0;
         self.quantity_entry = None;
         self.catalog_query.clear();
         self.catalog_editing = false;
+        self.handbook_selection = None;
         self.release();
     }
     pub fn menu_open(&self) -> bool {
@@ -338,6 +343,10 @@ impl Live {
     pub fn catalog_editing(&self) -> bool {
         self.catalog_editing
     }
+
+    pub fn handbook_detail(&self) -> bool {
+        self.handbook_selection.is_some()
+    }
     pub fn catalog_text(&mut self, text: &str) {
         if self.catalog_editing {
             self.catalog_query.extend(
@@ -350,6 +359,10 @@ impl Live {
         }
     }
     fn catalog_notice(&mut self) {
+        if self.handbook_detail() {
+            self.notice = "Authored relationships | Backspace returns to material list".to_owned();
+            return;
+        }
         self.notice = format!(
             "{}: {}{}",
             if self.catalog_editing {
@@ -366,10 +379,12 @@ impl Live {
         );
     }
     pub fn craft_rows(&self, scene: &Scene, menu: Menu) -> Vec<crafting::CraftRow> {
-        if menu == Menu::Catalog {
-            crafting::catalog_rows(scene, &self.catalog_query)
-        } else {
-            crafting::rows(scene, menu)
+        match menu {
+            Menu::Catalog => crafting::catalog_rows(scene, &self.catalog_query),
+            Menu::Handbook => {
+                crafting::handbook_rows(scene, &self.catalog_query, self.handbook_selection)
+            }
+            _ => crafting::rows(scene, menu),
         }
     }
     fn catalog_key(&mut self, scene: &Scene, code: KeyCode) -> bool {
@@ -386,15 +401,38 @@ impl Live {
             return true;
         }
         match code {
-            KeyCode::KeyI | KeyCode::KeyF | KeyCode::KeyG | KeyCode::KeyU | KeyCode::KeyP => {
+            KeyCode::KeyI
+            | KeyCode::KeyF
+            | KeyCode::KeyG
+            | KeyCode::KeyU
+            | KeyCode::KeyP
+            | KeyCode::KeyH
+            | KeyCode::KeyK
+            | KeyCode::KeyL
+            | KeyCode::KeyM
+            | KeyCode::KeyO
+            | KeyCode::KeyT
+            | KeyCode::F1 => {
                 return false;
             }
+            KeyCode::Enter | KeyCode::NumpadEnter
+                if self.menu == Some(Menu::Handbook) && !self.handbook_detail() =>
+            {
+                self.handbook_selection =
+                    crafting::handbook_selection(scene, &self.catalog_query, self.cursor);
+                self.cursor = 0;
+                self.catalog_notice();
+            }
             KeyCode::Slash => {
+                self.handbook_selection = None;
+                self.cursor = 0;
                 self.catalog_editing = true;
                 self.catalog_notice();
             }
             KeyCode::Backspace => {
-                self.catalog_query.clear();
+                if self.handbook_selection.take().is_none() {
+                    self.catalog_query.clear();
+                }
                 self.cursor = 0;
                 self.catalog_notice();
             }
@@ -403,7 +441,7 @@ impl Live {
             KeyCode::Home => self.cursor = 0,
             KeyCode::ArrowDown | KeyCode::PageDown | KeyCode::End => {
                 let last = self
-                    .craft_rows(scene, Menu::Catalog)
+                    .craft_rows(scene, self.menu.expect("reference menu"))
                     .len()
                     .saturating_sub(1);
                 self.cursor = match code {
@@ -447,7 +485,7 @@ impl Live {
     }
 
     pub fn key(&mut self, scene: &mut Scene, code: KeyCode) {
-        if self.menu == Some(Menu::Catalog) && self.catalog_key(scene, code) {
+        if self.menu.is_some_and(Menu::is_reference) && self.catalog_key(scene, code) {
             return;
         }
         if self.quantity_entry.is_some() {
@@ -478,6 +516,7 @@ impl Live {
             KeyCode::KeyE => self.toggle_menu(Menu::Inventory),
             KeyCode::KeyF => self.toggle_menu(Menu::Recipes),
             KeyCode::KeyI => self.toggle_menu(Menu::Catalog),
+            KeyCode::F1 => self.toggle_menu(Menu::Handbook),
             KeyCode::KeyG => self.toggle_menu(Menu::Assembly),
             KeyCode::KeyH => self.toggle_menu(Menu::Gather),
             KeyCode::KeyT => self.toggle_menu(Menu::Storage),
@@ -511,7 +550,7 @@ impl Live {
     }
 
     fn toggle_menu(&mut self, menu: Menu) {
-        if self.menu == Some(Menu::Catalog) {
+        if self.menu.is_some_and(Menu::is_reference) {
             self.notice.clear();
         }
         self.menu = if self.menu == Some(menu) {
@@ -522,7 +561,8 @@ impl Live {
         self.cursor = 0;
         self.catalog_query.clear();
         self.catalog_editing = false;
-        if self.menu == Some(Menu::Catalog) {
+        self.handbook_selection = None;
+        if self.menu.is_some_and(Menu::is_reference) {
             self.catalog_notice();
         }
         self.release();

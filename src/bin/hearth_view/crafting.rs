@@ -46,6 +46,8 @@ use power_menu::PowerAction;
 mod catalog_menu;
 #[path = "gear_menu.rs"]
 mod gear_menu;
+#[path = "handbook_menu.rs"]
+mod handbook_menu;
 #[path = "powered_craft_menu.rs"]
 mod powered_craft_menu;
 #[path = "powered_ore_menu.rs"]
@@ -58,6 +60,7 @@ pub enum Menu {
     Inventory,
     Recipes,
     Catalog,
+    Handbook,
     Assembly,
     Gather,
     Storage,
@@ -72,11 +75,16 @@ pub enum Menu {
 }
 
 impl Menu {
+    pub const fn is_reference(self) -> bool {
+        matches!(self, Self::Catalog | Self::Handbook)
+    }
+
     pub const fn title(self) -> &'static str {
         match self {
             Self::Inventory => "CARRIED INVENTORY",
             Self::Recipes => "MANUAL CRAFTING",
             Self::Catalog => "AUTHORED RECIPE BOOK",
+            Self::Handbook => "MATERIAL HANDBOOK",
             Self::Assembly => "EQUIPMENT AND SERVICE",
             Self::Gather => "LOCAL GATHERING",
             Self::Storage => "LOCAL STORAGE",
@@ -477,6 +485,7 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
     match menu {
         Menu::Recipes => recipe_rows(scene),
         Menu::Catalog => catalog_rows(scene, ""),
+        Menu::Handbook => handbook_rows(scene, "", None),
         Menu::Assembly => {
             let mut rows = assembly_rows(scene);
             gear_menu::append_rows(scene, &mut rows);
@@ -498,6 +507,24 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
 
 pub fn catalog_rows(scene: &Scene, query: &str) -> Vec<CraftRow> {
     catalog_menu::rows(&scene.registries, query)
+}
+
+pub fn handbook_rows(
+    scene: &Scene,
+    query: &str,
+    selected: Option<deep_hearth::material::CommodityKey>,
+) -> Vec<CraftRow> {
+    handbook_menu::rows(&scene.registries, query, selected)
+}
+
+pub fn handbook_selection(
+    scene: &Scene,
+    query: &str,
+    index: usize,
+) -> Option<deep_hearth::material::CommodityKey> {
+    handbook_menu::matches(&scene.registries, query)
+        .get(index)
+        .map(|(key, _)| *key)
 }
 
 #[derive(Clone, Copy)]
