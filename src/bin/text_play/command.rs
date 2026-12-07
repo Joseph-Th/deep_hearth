@@ -1,8 +1,8 @@
 //! Text-play command parsing and dispatch; session setup and stepping remain in the parent.
 
 use super::{
-    Session, cooling, crafting, equipment, fire, gathering::GatheringOrder, geology, ore, power,
-    powered_ore, smelting, storage, thermal, view, water, woodland, workshop,
+    Session, cooling, crafting, equipment, fire, gathering::GatheringOrder, geology, handbook, ore,
+    power, powered_ore, smelting, storage, thermal, view, water, woodland, workshop,
 };
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};
 use deep_hearth::ore_processing::PlayerPoweredOreOperation;
@@ -208,6 +208,11 @@ impl Session {
             "dress" => {
                 let result = ore::start(&self.registries, &mut self.state, args)?;
                 result + &view::status(&self.registries, &self.state)
+            }
+            "materials" if !args.is_empty() => handbook::search(&self.registries, &args.join(" ")),
+            "materials" => {
+                "Use 'materials NAME' to inspect authored sources and uses of a commodity.\n"
+                    .to_owned()
             }
             "recipes" if args.is_empty() || args == ["all"] => {
                 crafting::catalog(&self.registries, &self.state, args == ["all"], None)?

@@ -10,6 +10,7 @@ mod errors;
 mod fire;
 mod gathering;
 mod geology;
+mod handbook;
 mod infrastructure;
 mod ore;
 mod power;

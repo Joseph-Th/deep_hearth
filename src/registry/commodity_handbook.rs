@@ -107,6 +107,10 @@ pub enum CommodityUse {
         to: EnergyStoreDefinitionId,
         required_mass: Mass,
     },
+    Combustion {
+        store: EnergyStoreDefinitionId,
+        maximum_charge_mass: Mass,
+    },
     OreProcessing {
         process: ProcessId,
     },

@@ -188,3 +188,53 @@ fn unknown_commodity_has_no_handbook_entry() {
             .is_none()
     );
 }
+
+#[test]
+fn handbook_exposes_every_authored_chemical_input_and_product() {
+    let registries = build_registries();
+    for reaction in registries.ore_processing().chemical_reaction_definitions() {
+        let process = reaction.process();
+        let charge = reaction.charge();
+        for commodity in std::iter::once(charge.ore)
+            .chain(std::iter::once(charge.reductant))
+            .chain(charge.alternative_reductants.into_iter().flatten())
+        {
+            let entry = registries.commodity_handbook_entry(commodity).unwrap();
+            assert!(
+                entry
+                    .uses()
+                    .contains(&CommodityUse::OreProcessing { process }),
+                "{}",
+                entry.name()
+            );
+        }
+        for commodity in [charge.primary, charge.residue] {
+            let entry = registries.commodity_handbook_entry(commodity).unwrap();
+            assert!(
+                entry
+                    .sources()
+                    .contains(&CommoditySource::OreProcessing { process }),
+                "{}",
+                entry.name()
+            );
+        }
+    }
+}
+
+#[test]
+fn handbook_exposes_every_authored_combustion_profile() {
+    let registries = build_registries();
+    for store in registries.energy().definitions() {
+        for profile in store.combustion_profiles() {
+            let entry = registries.commodity_handbook_entry(profile.fuel()).unwrap();
+            assert!(
+                entry.uses().contains(&CommodityUse::Combustion {
+                    store: store.id(),
+                    maximum_charge_mass: profile.fuel_mass(),
+                }),
+                "{}",
+                entry.name()
+            );
+        }
+    }
+}

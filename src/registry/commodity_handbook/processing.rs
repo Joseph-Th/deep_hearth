@@ -35,6 +35,19 @@ pub(super) fn collect_ore_processing_relationships(
     sources: &mut Vec<CommoditySource>,
     uses: &mut Vec<CommodityUse>,
 ) {
+    for definition in registries.ore_processing().chemical_reaction_definitions() {
+        let charge = definition.charge();
+        if charge.ore == commodity || charge.matches_reductant(commodity) {
+            uses.push(CommodityUse::OreProcessing {
+                process: definition.process(),
+            });
+        }
+        if charge.primary == commodity || charge.residue == commodity {
+            sources.push(CommoditySource::OreProcessing {
+                process: definition.process(),
+            });
+        }
+    }
     for definition in registries.ore_processing().manual_comminution_definitions() {
         if commodity.form() == definition.input_form() {
             uses.push(CommodityUse::OreProcessing {

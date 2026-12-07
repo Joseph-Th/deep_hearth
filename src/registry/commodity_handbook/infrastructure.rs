@@ -95,6 +95,12 @@ pub(super) fn collect_energy_relationships(
     uses: &mut Vec<CommodityUse>,
 ) {
     for definition in registries.energy().definitions() {
+        if let Some(profile) = definition.combustion_profile_for(commodity) {
+            uses.push(CommodityUse::Combustion {
+                store: definition.id(),
+                maximum_charge_mass: profile.fuel_mass(),
+            });
+        }
         if let Some(profile) = definition.assembly_profile()
             && let Some(required_mass) = profile_mass(profile, commodity)
         {
