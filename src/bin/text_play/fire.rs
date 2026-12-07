@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use super::view;
+use super::{storage, view};
 use deep_hearth::content::ENERGY_STONE_RING_CAMPFIRE;
 use deep_hearth::energy::{
     CombustionError, EnergyStoreAssemblyError, EnergyStoreDefinition, EnergyStoreId,
@@ -52,14 +52,6 @@ fn campfires(state: &AppState, registries: &Registries) -> Vec<EnergyStoreId> {
         })
         .map(|store| store.id())
         .collect()
-}
-
-fn carried(state: &AppState) -> Result<deep_hearth::inventory::StockpileId, String> {
-    state
-        .logistics()
-        .player()
-        .map(|player| player.carried_stockpile())
-        .ok_or("no admitted player".to_owned())
 }
 
 pub(super) fn assembly_blocker(registries: &Registries, error: EnergyStoreAssemblyError) -> String {
@@ -190,9 +182,9 @@ pub(super) fn append_fuel_choices(
 }
 
 pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
-    let source = carried(state)?;
     let inventory =
         project_player_inventory(registries, state).map_err(|error| error.to_string())?;
+    let source = inventory.carried().stockpile();
     let definition = registries
         .energy()
         .get_store(ENERGY_STONE_RING_CAMPFIRE)
@@ -208,6 +200,18 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             Err(error) => format!("blocked: {}", assembly_blocker(registries, error)),
         },
     );
+    for (index, pile) in inventory.local_containers().iter().enumerate() {
+        if validate_assemble_energy_store(
+            registries,
+            state,
+            ENERGY_STONE_RING_CAMPFIRE,
+            pile.stockpile(),
+        )
+        .is_ok()
+        {
+            let _ = writeln!(output, "  build-fire from {} | ready", index + 1);
+        }
+    }
     for input in definition
         .assembly_profile()
         .ok_or("campfire has no physical assembly")?
@@ -223,7 +227,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             view::grams(input.mass()),
         );
     }
-    output.push_str("Local fires (feed-fire FIRE STACK):\n");
+    output.push_str("Local fires (feed-fire FIRE STACK|C:STACK):\n");
     let mut count = 0;
     for id in campfires(state, registries) {
         count += 1;
@@ -252,6 +256,17 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             &format!("feed-fire {count}"),
             &mut output,
         );
+        for (index, pile) in inventory.local_containers().iter().enumerate() {
+            append_fuel_choices(
+                registries,
+                state,
+                id,
+                definition,
+                (pile, Some(index + 1)),
+                &format!("feed-fire {count}"),
+                &mut output,
+            );
+        }
     }
     if count == 0 {
         output.push_str("  (none at your current location)\n");
@@ -269,14 +284,24 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
     Ok(output)
 }
 
-pub fn build(registries: &Registries, state: &mut AppState) -> Result<String, String> {
-    let source = carried(state)?;
+pub fn build(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    let source = match args {
+        [] => "pack",
+        ["from", source] => *source,
+        _ => return Err("usage: build-fire [from CONTAINER]".to_owned()),
+    };
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let source = storage::destination(&inventory, source)?;
     let id = validate_assemble_energy_store(registries, state, ENERGY_STONE_RING_CAMPFIRE, source)
         .map_err(|error| assembly_blocker(registries, error))?
         .commit(state)
         .map_err(|error| error.to_string())?;
     Ok(format!(
-        "Built a stone-ring campfire (store {}). Charge it with 'feed-fire FIRE STACK'.\n",
+        "Built a stone-ring campfire (store {}). Charge it with 'feed-fire FIRE STACK|C:STACK'.\n",
         id.value(),
     ))
 }
@@ -285,22 +310,15 @@ pub fn fuel(
     registries: &Registries,
     state: &mut AppState,
     fire_index: usize,
-    stack_index: usize,
+    stack_index: &str,
 ) -> Result<String, String> {
     let store = *campfires(state, registries)
         .get(fire_index.checked_sub(1).ok_or("fire indices start at 1")?)
         .ok_or("no local campfire at that index")?;
-    let carried = project_player_inventory(registries, state).map_err(|error| error.to_string())?;
-    let source = carried.carried().stockpile();
-    let stack = carried
-        .carried()
-        .stacks()
-        .get(
-            stack_index
-                .checked_sub(1)
-                .ok_or("stack indices start at 1")?,
-        )
-        .ok_or("no carried material at that stack index")?;
+    let inventory =
+        project_player_inventory(registries, state).map_err(|error| error.to_string())?;
+    let stack = storage::stack(&inventory, stack_index)?;
+    let source = stack.stockpile();
     let commodity = stack.commodity();
     let definition = state
         .energy()
@@ -309,7 +327,7 @@ pub fn fuel(
         .ok_or("local campfire has no definition")?;
     definition.combustion_profile_for(commodity).ok_or_else(|| {
         format!(
-            "stack {stack_index} contains {}, not campfire fuel; use 'fire' to see eligible carried stacks",
+            "stack {stack_index} contains {}, not campfire fuel; use 'fire' to see eligible local and carried stacks",
             registries
                 .materials()
                 .commodity_name(commodity)

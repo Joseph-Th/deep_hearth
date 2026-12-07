@@ -341,14 +341,13 @@ impl Session {
                 report + &view::inventory(&self.registries, &self.state)?
             }
             "fire" if args.is_empty() => fire::catalog(&self.registries, &self.state)?,
-            "build-fire" if args.is_empty() => {
-                let report = fire::build(&self.registries, &mut self.state)?;
+            "build-fire" => {
+                let report = fire::build(&self.registries, &mut self.state, args)?;
                 report + &fire::catalog(&self.registries, &self.state)?
             }
             "feed-fire" if args.len() == 2 => {
                 let store = parse_index(args[0], usize::MAX)?;
-                let stack = parse_index(args[1], usize::MAX)?;
-                let report = fire::fuel(&self.registries, &mut self.state, store, stack)?;
+                let report = fire::fuel(&self.registries, &mut self.state, store, args[1])?;
                 report + &fire::catalog(&self.registries, &self.state)?
             }
             "recover-energy" if args.is_empty() => {

@@ -2161,7 +2161,7 @@ fn finite_campfire_fuel_warms_player_and_preserves_terminal_matter() {
     assert!(catalog.contains("feed-fire 1 1"));
     let before_invalid = snapshot(&session);
     let bad_fuel = session.command("feed-fire 1 2").unwrap_err();
-    assert!(bad_fuel.contains("no carried material at that stack index"));
+    assert!(bad_fuel.contains("selection 2 is not available (1..=1)"));
     assert_eq!(snapshot(&session), before_invalid);
 
     // In mild weather paid construction can leave the survivor fully warm.
@@ -2290,7 +2290,7 @@ fn campfire_accepts_woodworking_byproduct_as_distinct_finite_fuel() {
     assert!(inventory.contains("flint flakes | 80 g"));
     let before = snapshot(&session);
     let wrong_fuel = session.command("feed-fire 1 2").unwrap_err();
-    assert!(wrong_fuel.contains("use 'fire' to see eligible carried stacks"));
+    assert!(wrong_fuel.contains("use 'fire' to see eligible local and carried stacks"));
     assert_eq!(snapshot(&session), before);
     let accounting = deep_hearth::matter::calculate_matter_accounting(&session.state)
         .unwrap()

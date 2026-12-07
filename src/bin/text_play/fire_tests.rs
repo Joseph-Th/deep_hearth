@@ -4,6 +4,111 @@ use super::*;
 use deep_hearth::core::quantity::Energy;
 
 #[test]
+fn campfire_build_and_fuel_consume_local_stock_without_pack_round_trips() {
+    use deep_hearth::content::{FORM_LOG, FORM_LUMP, MATERIAL_STONE, MATERIAL_WOOD};
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+
+    let mut session = super::super::Session::new(24318).unwrap();
+    let run = |session: &mut super::super::Session, command: &str| {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"))
+            .0
+    };
+    for command in [
+        "trek e 3 rugged steady",
+        "trek e 2 rugged steady",
+        "gather 1 3000",
+        "wait finish",
+        "trek w 1 rugged steady",
+        "trek s 1 rugged steady",
+        "gather 1 3000",
+        "wait finish",
+        "ground",
+        "stash 1 stone",
+        "stash 1 timber log",
+    ] {
+        run(&mut session, command);
+    }
+    let stone = CommodityKey::new(MATERIAL_STONE, FORM_LUMP);
+    let log = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let pack = inventory.carried().stockpile();
+    let ground = inventory.local_containers()[0].stockpile();
+    let snapshot = |session: &super::super::Session| {
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
+    };
+    let before = snapshot(&session);
+    let catalog = run(&mut session, "fire");
+    assert!(catalog.contains("build-fire from 1 | ready"), "{catalog}");
+    assert!(session.command("build-fire").is_err());
+    assert!(session.command("build-fire from 99").is_err());
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "build-fire from 1");
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let log_index = inventory.local_containers()[0]
+        .stacks()
+        .iter()
+        .position(|stack| stack.commodity() == log)
+        .unwrap()
+        + 1;
+    let fuel = format!("feed-fire 1 1:{log_index}");
+    assert!(run(&mut session, "fire").contains(&fuel));
+    let checkpoint = snapshot(&session);
+    let mut replay = super::super::Session {
+        registries: deep_hearth::content::build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let report = run(&mut session, &fuel);
+    assert!(report.contains("Burned 1000 g timber log"), "{report}");
+    assert_eq!(run(&mut replay, &fuel), report);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    for commodity in [stone, log] {
+        assert_eq!(
+            session
+                .state
+                .inventory()
+                .get_stockpile(pack)
+                .unwrap()
+                .get_mass(commodity),
+            Mass::ZERO
+        );
+        assert_eq!(
+            session
+                .state
+                .inventory()
+                .get_stockpile(ground)
+                .unwrap()
+                .get_mass(commodity),
+            Mass::from_milligrams(2_000_000)
+        );
+    }
+    let store = session
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap();
+    assert_eq!(
+        store.stored(),
+        Energy::from_nanojoules(12_000_000_000_000_000)
+    );
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
+        Ok(())
+    );
+    run(&mut session, "trek n 1 rugged steady");
+    let before = snapshot(&session);
+    assert!(session.command(&fuel).is_err());
+    assert_eq!(snapshot(&session), before);
+}
+
+#[test]
 fn thermal_capacity_blocker_reports_charge_and_store_in_megajoules() {
     let session = super::super::Session::new(24318).unwrap();
     let million_joules = 1_000_000_000_000_000;

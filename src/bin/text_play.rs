@@ -41,7 +41,7 @@ fn usage() -> &'static str {
      storage [all], ground, place-store ID, dismantle-store CONTAINER [to CONTAINER], stash CONTAINER STACK|NAME [grams], withdraw CONTAINER STACK|NAME [grams], transfer FROM TO STACK|NAME [grams],\n\
      plan-at [STACK|C:STACK X Y Z], build-at STACK|C:STACK X Y Z (grounded post/roller or supported framing/panel),\n\
      structures, finish-member ID, dismantle-member ID [to CONTAINER], cancel-plan ID (reachable member work),\n\
-     fire, build-fire, feed-fire FIRE STACK,\n\
+     fire, build-fire [from CONTAINER], feed-fire FIRE STACK|C:STACK,\n\
      power, build-power ID [from CONTAINER], upgrade-power STORE ID [from CONTAINER], generate METHOD STORE JOULES|fill|target JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]],\n\
      crush [find NAME | OPTION [grams]], separate [find NAME | OPTION [grams] [waste DEST]], screen [find NAME | OPTION [grams] [coarse DEST]], workshop [find NAME], machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER],\n\
      thermal [find NAME], cooling, wait cool CONTAINER, build-heat ID [from CONTAINER], feed-heat STORE STACK|C:STACK, heat PROCESS STACK|C:STACK|auto STATION STORE [grams] [to CONTAINER],\n\
