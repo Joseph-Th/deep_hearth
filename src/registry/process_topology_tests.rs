@@ -39,6 +39,41 @@ use crate::energy::EnergyCarrier;
 use super::{ProcessEnergyRole, ProcessEquipmentRole, ProcessExecutionFamily};
 
 #[test]
+fn phase_change_topology_excludes_stations_below_fusion_temperature() {
+    use crate::content::{PROCESS_CAST_IRON_INGOT, PROCESS_MELT_RECYCLED_IRON};
+
+    let registries = build_registries();
+    assert_eq!(
+        registries
+            .process_topology(PROCESS_MELT_RECYCLED_IRON)
+            .unwrap()
+            .nominal_providers(),
+        &[EQUIPMENT_ELECTRIC_FURNACE]
+    );
+    assert_eq!(
+        registries
+            .process_topology(PROCESS_CAST_IRON_INGOT)
+            .unwrap()
+            .nominal_providers(),
+        &[EQUIPMENT_CASTING_MOLD]
+    );
+    assert!(
+        registries
+            .process_topology(PROCESS_MELT_PURE_COPPER)
+            .unwrap()
+            .nominal_providers()
+            .contains(&EQUIPMENT_STONE_ARC_CRUCIBLE_FURNACE)
+    );
+    assert!(
+        registries
+            .process_topology(PROCESS_CAST_PURE_COPPER)
+            .unwrap()
+            .nominal_providers()
+            .contains(&EQUIPMENT_STONE_INGOT_MOLD)
+    );
+}
+
+#[test]
 fn every_builtin_process_has_one_derived_execution_topology() {
     let registries = build_registries();
     for process in registries.production().definitions() {

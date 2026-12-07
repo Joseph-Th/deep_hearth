@@ -28,6 +28,31 @@ fn snapshot(session: &Session) -> Vec<u8> {
 }
 
 #[test]
+fn thermal_search_does_not_advertise_below_fusion_infrastructure() {
+    let mut session = Session::new_natural(13272638487779952663).unwrap();
+    let before = snapshot(&session);
+    let report = session.command("thermal find remelt iron").unwrap().0;
+    assert!(report.contains("1537.85 C"), "{report}");
+    assert!(
+        report.contains("Needs compatible local station: no authored player construction route."),
+        "{report}"
+    );
+    assert!(report.contains("Needs a local liquid vessel rated at least 1537.85 C: no authored player construction route."), "{report}");
+    for invalid in ["assemble 42", "assemble 46", "place-store 13"] {
+        assert!(!report.contains(invalid), "{report}");
+    }
+    let casting = session.command("thermal find cast iron ingot").unwrap().0;
+    assert!(
+        casting.contains("Needs compatible local station: no authored player construction route."),
+        "{casting}"
+    );
+    let copper = session.command("thermal find melt pure copper").unwrap().0;
+    assert!(copper.contains("assemble 42"), "{copper}");
+    assert!(copper.contains("place-store 13"), "{copper}");
+    assert_eq!(before, snapshot(&session));
+}
+
+#[test]
 fn smelting_catalog_exposes_requirements_without_mutating_world() {
     let mut session = Session::new_natural(13272638487779952663).unwrap();
     let before = snapshot(&session);

@@ -65,7 +65,7 @@ fn condition(parts_per_million: u32) -> Condition {
 }
 
 fn make_registries(maximum_temperature: Temperature, carrier: EnergyCarrier) -> Registries {
-    let profile = match CapabilityProfile::new([
+    let profile_for = |maximum_temperature| match CapabilityProfile::new([
         (
             HEATING_POWER,
             CapabilityValue::Power(Power::from_microwatts(20_000_000)),
@@ -90,9 +90,21 @@ fn make_registries(maximum_temperature: Temperature, carrier: EnergyCarrier) -> 
         FURNACE,
         "test induction furnace",
         Mass::from_milligrams(2_000_000),
-        profile,
+        profile_for(maximum_temperature),
         thresholds,
     );
+    let mut equipment_definitions = vec![equipment];
+    // Preserve a physically feasible topology without placing the alternate
+    // furnace in the world: the selected furnace still exercises rejection.
+    if maximum_temperature < COPPER_MELTING_POINT {
+        equipment_definitions.push(EquipmentDefinition::new(
+            EquipmentDefinitionId::new(950_002),
+            "test compatible melting furnace",
+            Mass::from_milligrams(2_000_000),
+            profile_for(COPPER_MELTING_POINT),
+            thresholds,
+        ));
+    }
     let energy = EnergyStoreDefinition::new_with_transfer_limits(
         ENERGY_STORE,
         "test melting energy buffer",
@@ -151,7 +163,7 @@ fn make_registries(maximum_temperature: Temperature, carrier: EnergyCarrier) -> 
                 CapabilityValueKind::Mass,
             ),
         ],
-        equipment,
+        equipment_definitions,
         energy_definitions,
         process,
         MeltingProcessDefinition::new(

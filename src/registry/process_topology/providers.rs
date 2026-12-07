@@ -1,6 +1,7 @@
 //! Derives immutable equipment-provider and energy-store edges for authored process topology.
 
-use crate::capability::{CapabilityValue, evaluate_capabilities};
+use crate::capability::{CapabilityId, CapabilityValue, evaluate_capabilities};
+use crate::core::quantity::Temperature;
 use crate::energy::EnergyStoreDefinitionId;
 use crate::equipment::EquipmentDefinitionId;
 use crate::production::{ProcessDefinition, ProcessId};
@@ -149,14 +150,56 @@ fn nominal_manual_ore_providers(
         .collect()
 }
 
+/// A phase-change station must be able to reach at least the material's
+/// fusion boundary. Actual feed superheat, batch size, wear and stored energy
+/// are still evaluated by the concrete resolver.
+fn phase_change_temperature_minimum(
+    domains: &RegistryDomains,
+    process: ProcessId,
+) -> Option<(CapabilityId, Temperature)> {
+    let (material, capability) = domains
+        .thermal
+        .get_melting(process)
+        .map(|definition| {
+            (
+                definition.material(),
+                definition.max_temperature_capability(),
+            )
+        })
+        .or_else(|| {
+            domains.thermal.get_casting(process).map(|definition| {
+                (
+                    definition.material(),
+                    definition.max_temperature_capability(),
+                )
+            })
+        })?;
+    let fusion = domains
+        .materials
+        .get_material(material)
+        .expect("registered phase-change material")
+        .properties()
+        .thermal()
+        .melting_point()
+        .expect("registered phase-change fusion point");
+    Some((capability, fusion))
+}
+
 fn nominal_machine_providers(
     domains: &RegistryDomains,
     process: &ProcessDefinition,
 ) -> Vec<EquipmentDefinitionId> {
+    let minimum = phase_change_temperature_minimum(domains, process.id());
     domains
         .equipment
         .definitions()
         .filter(|equipment| {
+            if let Some((capability, required)) = minimum
+                && !matches!(equipment.capabilities().get_capability(capability),
+                    Some(CapabilityValue::Temperature(maximum)) if maximum >= required)
+            {
+                return false;
+            }
             evaluate_capabilities(
                 &domains.capabilities,
                 equipment.capabilities(),

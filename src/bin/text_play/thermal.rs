@@ -9,6 +9,7 @@ use deep_hearth::energy::{
 };
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
+use deep_hearth::material::MaterialPhase;
 use deep_hearth::production::{ProcessId, StartPlayerProcessError, StartProcessError};
 use deep_hearth::thermal::{
     CastingResolutionError, MeltingResolutionError, PlayerThermalBatchError,
@@ -104,6 +105,54 @@ fn append_heat_build_catalog(
     }
 }
 
+fn describe_liquid_destination(
+    registries: &Registries,
+    state: &AppState,
+    recipe: &PlayerThermalRecipe,
+    destinations: &[StockpileId],
+    out: &mut String,
+) {
+    if recipe.output_phase != MaterialPhase::Liquid
+        || destinations.iter().any(|id| {
+            state
+                .inventory()
+                .get_stockpile(*id)
+                .is_some_and(|pile| pile.storage_profile().maximum_temperature() >= recipe.target)
+        })
+    {
+        return;
+    }
+    let choices = registries
+        .storage()
+        .definitions()
+        .filter(|definition| {
+            let profile = definition.storage_profile();
+            profile.can_store_phase(MaterialPhase::Liquid)
+                && profile.maximum_temperature() >= recipe.target
+        })
+        .map(|definition| {
+            format!(
+                "{} (place-store {})",
+                definition.name(),
+                definition.id().value()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" / ");
+    let rating = view::celsius(recipe.target);
+    if choices.is_empty() {
+        let _ = writeln!(
+            out,
+            "     Needs a local liquid vessel rated at least {rating} C: no authored player construction route."
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "     Needs a local liquid vessel rated at least {rating} C: {choices}."
+        );
+    }
+}
+
 pub(super) fn catalog(
     registries: &Registries,
     state: &AppState,
@@ -112,7 +161,7 @@ pub(super) fn catalog(
     let filter = query.map(str::to_ascii_lowercase);
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let mut out = String::from(
-        "Thermal workshop: use 'smelt lead', 'smelt tin' or 'smelt iron' for balanced chemical charges. Use 'thermal find NAME' to inspect a specific process or input, 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\nUse 'ground' to designate an open solid stockpile. Fire clay ware with 'heat ... to CONTAINER'; exposed fired ware cools gradually in local ambient air. The finite cooling bed is faster. Wait until the ware is safe to handle before withdrawing it.\n",
+        "Thermal workshop: use 'smelt lead', 'smelt tin' or 'smelt iron' for balanced chemical charges. Use 'thermal find NAME' to inspect a specific process or input, 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\nUse 'ground' to designate an open solid stockpile. Fire clay ware with 'heat ... to CONTAINER'; exposed fired ware, iron bloom and matte cool gradually in local ambient air. Finite-sink cooling is faster where supported. Wait until hot solids are safe to handle before withdrawing them.\n",
     );
     append_heat_build_catalog(registries, state, &inventory, &mut out);
     let local_stores = stores(registries, state);
@@ -206,11 +255,7 @@ pub(super) fn catalog(
         }
         if has_feed || query.is_some() {
             super::infrastructure::describe_missing(registries, state, process, &mut out);
-            if destinations.is_empty() {
-                out.push_str(
-                    "     Needs a local liquid vessel (see 'storage all'; place-store 13).\n",
-                );
-            }
+            describe_liquid_destination(registries, state, &recipe, &destinations, &mut out);
         }
         for (index, stack) in stacks {
             let _ = writeln!(
