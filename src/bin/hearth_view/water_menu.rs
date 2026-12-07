@@ -5,9 +5,8 @@ use crate::scene::Scene;
 use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
 use deep_hearth::core::quantity::Volume;
 use deep_hearth::fluid::{
-    FluidContents, FluidStoreId, FluidStoreRecord, WATER_JAR_BODY_MASS, WaterJarAction,
-    validate_fill_fluid_between_local_stores, validate_transfer_fluid_between_local_stores,
-    validate_water_jar_action,
+    FluidContents, FluidStoreId, FluidStoreRecord, PlayerFluidRoute, PlayerFluidTransferRoute,
+    WATER_JAR_BODY_MASS, WaterJarAction, player_fluid_transfer_routes, validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -17,8 +16,7 @@ use deep_hearth::survival::validate_drink_store_to_full;
 pub(in crate::crafting) enum WaterAction {
     Jar(WaterJarAction),
     Pour {
-        source: FluidStoreId,
-        destination: FluidStoreId,
+        route: PlayerFluidRoute,
         volume: Option<Volume>,
         source_before: Option<FluidContents>,
         destination_before: Option<FluidContents>,
@@ -37,8 +35,7 @@ impl WaterAction {
         volume: Volume,
     ) -> Result<String, String> {
         let Self::Pour {
-            source,
-            destination,
+            route,
             source_before,
             destination_before,
             ..
@@ -47,18 +44,17 @@ impl WaterAction {
             return Err("Select a pour".to_owned());
         };
         let state = &mut scene.state;
-        let plan = validate_transfer_fluid_between_local_stores(
-            &scene.registries,
-            state,
-            *source,
-            *destination,
-            volume,
-        )
-        .map_err(|error| error.to_string())?;
-        if state.fluid().get_store(*source).and_then(|s| s.contents()) != *source_before
+        let plan = route
+            .validate(&scene.registries, state, Some(volume))
+            .map_err(|error| error.to_string())?;
+        if state
+            .fluid()
+            .get_store(route.source())
+            .and_then(|s| s.contents())
+            != *source_before
             || state
                 .fluid()
-                .get_store(*destination)
+                .get_store(route.destination())
                 .and_then(|s| s.contents())
                 != *destination_before
         {
@@ -91,19 +87,13 @@ impl WaterAction {
                 };
                 Ok(format!("{verb} water jar #{}", id.value()))
             }
-            Self::Pour {
-                source,
-                destination,
-                volume,
-                ..
-            } => {
+            Self::Pour { route, volume, .. } => {
                 let volume = match volume {
                     Some(volume) => *volume,
-                    None => {
-                        validate_fill_fluid_between_local_stores(reg, state, *source, *destination)
-                            .map_err(|error| error.to_string())?
-                            .volume()
-                    }
+                    None => route
+                        .validate(reg, state, None)
+                        .map_err(|error| error.to_string())?
+                        .volume(),
                 };
                 self.execute_exact_volume(scene, volume)
             }
@@ -191,6 +181,7 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         }
     }
     if !local.iter().any(|s| s.is_water_jar()) {
+        pour_rows(scene, rows);
         return;
     }
     for store in &local {
@@ -244,44 +235,55 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             });
         }
     }
-    pour_rows(scene, &local, rows);
+    pour_rows(scene, rows);
 }
 
-fn pour_rows(scene: &Scene, local: &[&FluidStoreRecord], rows: &mut Vec<CraftRow>) {
+fn pour_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     let state = &scene.state;
-    for source in local {
-        for dest in local {
-            if source.id() == dest.id() || !(source.is_water_jar() || dest.is_water_jar()) {
-                continue;
-            }
-            if source.stored_volume().is_zero() || dest.stored_volume() >= dest.capacity() {
-                continue;
-            }
-            let plan = validate_fill_fluid_between_local_stores(
-                &scene.registries,
-                state,
-                source.id(),
-                dest.id(),
-            );
-            let status = plan.as_ref().map_or_else(
-                |e| e.to_string(),
-                |plan| format!("{} mL | ready", ml(plan.volume())),
-            );
-            rows.push(CraftRow {
-                label: format!(
-                    "Pour #{} > #{} | {status}",
-                    source.id().value(),
-                    dest.id().value()
-                ),
-                icon: icon(),
-                action: Some(Action::Storage(StorageAction::Water(WaterAction::Pour {
-                    source: source.id(),
-                    destination: dest.id(),
-                    volume: plan.ok().map(|plan| plan.volume()),
-                    source_before: source.contents(),
-                    destination_before: dest.contents(),
-                }))),
-            });
+    let Ok(routes) = player_fluid_transfer_routes(&scene.registries, state) else {
+        return;
+    };
+    for route in routes {
+        let Some(source) = state.fluid().get_store(route.source()) else {
+            continue;
+        };
+        let Some(dest) = state.fluid().get_store(route.destination()) else {
+            continue;
+        };
+        let downhill = route.route() != PlayerFluidTransferRoute::SameVoxel;
+        if (!downhill && !(source.is_water_jar() || dest.is_water_jar()))
+            || dest.stored_volume() >= dest.capacity()
+        {
+            continue;
         }
+        let plan = route.validate(&scene.registries, state, None);
+        let status = plan.as_ref().map_or_else(
+            |e| e.to_string(),
+            |plan| format!("{} mL | ready", ml(plan.volume())),
+        );
+        let target = if downhill {
+            let Some(p) = state.logistics().fluid_store_position(dest.id()) else {
+                continue;
+            };
+            format!(
+                "down to #{} ({},{},{})",
+                dest.id().value(),
+                p.x(),
+                p.y(),
+                p.z()
+            )
+        } else {
+            format!("> #{}", dest.id().value())
+        };
+        rows.push(CraftRow {
+            label: format!("Pour #{} {target} | {status}", source.id().value()),
+            icon: icon(),
+            action: Some(Action::Storage(StorageAction::Water(WaterAction::Pour {
+                route,
+                volume: plan.ok().map(|plan| plan.volume()),
+                source_before: source.contents(),
+                destination_before: dest.contents(),
+            }))),
+        });
     }
 }

@@ -1,4 +1,4 @@
-//! Exact hand-decant and one-voxel downward gravity feed between finite fluid stores.
+//! Exact hand-decant, vertical gravity feed and carried-jar terrace pours between finite fluid stores.
 //!
 //! This is a player-local operation, not a pipe, pump, or remote fluid network.
 //! Unprotected hands cannot manipulate dangerously hot source vessels, and
@@ -9,10 +9,14 @@
 
 use crate::core::quantity::{Temperature, Volume};
 use crate::core::state::AppState;
-use crate::logistics::{PlayerFluidStoreAccessError, validate_player_fluid_store_access};
+use crate::logistics::{
+    PlayerFluidStoreAccessError, player_stationary_placement_supported,
+    validate_player_fluid_store_access,
+};
 use crate::material::MAX_HAND_SAFE_MATERIAL_TEMPERATURE;
 use crate::player::{PlayerActionGuard, validate_player_action};
 use crate::registry::Registries;
+use crate::spatial::VoxelCoord;
 use crate::structural::{StructuralAnalysis, StructuralMutationOutcome};
 
 use super::FluidStoreId;
@@ -29,7 +33,8 @@ pub use errors::{FluidTransferCommitError, FluidTransferError};
 mod catalog;
 
 pub use catalog::{
-    PlayerFluidTransferOption, PlayerFluidTransferRoute, player_fluid_transfer_options,
+    PlayerFluidRoute, PlayerFluidTransferOption, PlayerFluidTransferRoute,
+    player_fluid_transfer_options, player_fluid_transfer_routes,
     validate_player_fluid_transfer_option,
 };
 
@@ -272,6 +277,60 @@ pub fn validate_gravity_feed_fluid_to_lower_store(
 enum TransferGeometry {
     Local,
     Gravity,
+    Terrace,
+}
+
+/// A portable jar can be tipped over one adjacent lower terrace. Both the
+/// horizontal reach cell and the lower receiving cell must be known clear.
+fn validate_terrace_path(
+    registries: &Registries,
+    state: &AppState,
+    source: FluidStoreId,
+    destination: FluidStoreId,
+) -> Result<(), FluidTransferError> {
+    if state.logistics().carried_water_jar() != Some(source) {
+        return Err(FluidTransferError::DownhillRequiresCarriedJar);
+    }
+    if !player_stationary_placement_supported(registries, state) {
+        return Err(FluidTransferError::DownhillRequiresFooting);
+    }
+    let source_position = state
+        .logistics()
+        .player()
+        .ok_or(FluidTransferError::PlayerNotAdmitted)?
+        .position();
+    let destination_position = state.logistics().fluid_store_position(destination).ok_or(
+        FluidTransferError::DestinationAccess(PlayerFluidStoreAccessError::UnlocatedFluidStore {
+            store: destination,
+        }),
+    )?;
+    let dx = (i128::from(source_position.x()) - i128::from(destination_position.x())).abs();
+    let dz = (i128::from(source_position.z()) - i128::from(destination_position.z())).abs();
+    if dx + dz != 1 || i128::from(source_position.y()) - i128::from(destination_position.y()) != 1 {
+        return Err(FluidTransferError::InvalidDownhillRoute {
+            source_position,
+            destination_position,
+        });
+    }
+    let reach = VoxelCoord::new(
+        destination_position.x(),
+        source_position.y(),
+        destination_position.z(),
+    );
+    for position in [reach, destination_position] {
+        if state.structures().blocks_full_cell(position) {
+            return Err(FluidTransferError::BlockedDownhillPath { position });
+        }
+        match state
+            .world()
+            .full_cell_collision_at(registries.world(), position)
+        {
+            Some(false) => {}
+            Some(true) => return Err(FluidTransferError::BlockedDownhillPath { position }),
+            None => return Err(FluidTransferError::UnknownDownhillPath { position }),
+        }
+    }
+    Ok(())
 }
 
 fn validate_transfer_geometry(
@@ -285,6 +344,7 @@ fn validate_transfer_geometry(
     match geometry {
         TransferGeometry::Local => validate_player_fluid_store_access(state, destination)
             .map_err(FluidTransferError::DestinationAccess),
+        TransferGeometry::Terrace => validate_terrace_path(registries, state, source, destination),
         TransferGeometry::Gravity => {
             let source_position = state.logistics().fluid_store_position(source).ok_or(
                 FluidTransferError::SourceAccess(
@@ -499,9 +559,9 @@ fn validate_transfer_fluid(
         after_destination,
         volume,
         expected_fluid_revision: fluid.revision(),
-        expected_world_revision: matches!(geometry, TransferGeometry::Gravity)
+        expected_world_revision: (!matches!(geometry, TransferGeometry::Local))
             .then_some(state.world().revision()),
-        expected_structure_revision: matches!(geometry, TransferGeometry::Gravity)
+        expected_structure_revision: (!matches!(geometry, TransferGeometry::Local))
             .then_some(state.structures().revision()),
         expected_logistics_revision: state.logistics().revision(),
         expected_player_work_revision: state.player_work().revision(),

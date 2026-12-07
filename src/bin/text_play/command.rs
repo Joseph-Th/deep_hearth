@@ -170,6 +170,9 @@ impl Session {
             "water" if args.is_empty() => water::catalog(&self.registries, &self.state),
             "jar" => water::jar(&self.registries, &mut self.state, args)?,
             "pour" if args.len() == 3 => water::pour(&self.registries, &mut self.state, args)?,
+            "pour-down" if args.len() == 2 => {
+                water::pour_down(&self.registries, &mut self.state, args)?
+            }
             "surveys" if args.len() <= 1 => {
                 let width = args.first().map_or(Ok(1_usize), |value| {
                     value

@@ -1,9 +1,9 @@
-//! Player-local, non-reserving candidates for one chosen exact pour volume.
+//! Player-local, non-reserving routes and exact-volume pour candidates.
 //!
 //! A caller does not have to know store IDs in advance or rebuild fluid
 //! temperature, geometry, container capacity and support rules. This read
 //! projection intentionally reveals only the player's own voxel and its
-//! immediate gravity destination, never distant fluid ownership.
+//! immediate gravity destinations and clear adjacent lower terraces, never distant fluid ownership.
 
 use crate::core::quantity::Volume;
 use crate::core::state::AppState;
@@ -12,14 +12,63 @@ use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
 
 use super::{
-    FluidContents, FluidStoreId, FluidTransferError, ValidatedFluidTransfer,
-    validate_gravity_feed_fluid_to_lower_store, validate_transfer_fluid_between_local_stores,
+    FluidContents, FluidStoreId, FluidTransferError, TransferGeometry, ValidatedFluidTransfer,
+    validate_terrace_path, validate_transfer_fluid,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlayerFluidTransferRoute {
     SameVoxel,
     OneVoxelDown,
+    AdjacentTerraceDown,
+}
+
+/// An observed local route. Amounts and physical admission are revalidated
+/// against current state, including when filling to available capacity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerFluidRoute {
+    source: FluidStoreId,
+    destination: FluidStoreId,
+    route: PlayerFluidTransferRoute,
+}
+
+impl PlayerFluidRoute {
+    #[must_use]
+    pub const fn source(self) -> FluidStoreId {
+        self.source
+    }
+
+    #[must_use]
+    pub const fn destination(self) -> FluidStoreId {
+        self.destination
+    }
+
+    #[must_use]
+    pub const fn route(self) -> PlayerFluidTransferRoute {
+        self.route
+    }
+
+    /// None requests the lesser of source contents and destination free capacity.
+    pub fn validate(
+        self,
+        registries: &Registries,
+        state: &AppState,
+        volume: Option<Volume>,
+    ) -> Result<ValidatedFluidTransfer, FluidTransferError> {
+        let geometry = match self.route {
+            PlayerFluidTransferRoute::SameVoxel => TransferGeometry::Local,
+            PlayerFluidTransferRoute::OneVoxelDown => TransferGeometry::Gravity,
+            PlayerFluidTransferRoute::AdjacentTerraceDown => TransferGeometry::Terrace,
+        };
+        validate_transfer_fluid(
+            registries,
+            state,
+            self.source,
+            self.destination,
+            volume,
+            geometry,
+        )
+    }
 }
 
 /// A proposed volume, including either its exact future contents or the
@@ -78,24 +127,17 @@ impl PlayerFluidTransferOption {
     }
 }
 
-/// Lists actual local/downhill transfers for the specified *exact* volume.
-///
-/// An option's ready status is not a promise that smaller or larger volumes
-/// can transfer: exact-temperature arithmetic can admit one amount and reject
-/// a neighboring amount. The executing caller must revalidate the selected row,
-/// especially after world, logistics or fluid changes.
-pub fn player_fluid_transfer_options(
+/// Discover routes from nonempty local stores, without reserving fluid.
+/// An adjacent lower store is exposed only through a clear terrace path from
+/// the carried jar; other remote custody is not enumerated.
+pub fn player_fluid_transfer_routes(
     registries: &Registries,
     state: &AppState,
-    requested: Volume,
-) -> Result<Vec<PlayerFluidTransferOption>, FluidTransferError> {
+) -> Result<Vec<PlayerFluidRoute>, FluidTransferError> {
     validate_player_action(state).map_err(|error| match error {
         PlayerActionValidationError::PlayerNotAdmitted => FluidTransferError::PlayerNotAdmitted,
         PlayerActionValidationError::PlayerDead => FluidTransferError::PlayerDead,
     })?;
-    if requested.is_zero() {
-        return Err(FluidTransferError::ZeroVolume);
-    }
     let position = state
         .logistics()
         .player()
@@ -115,56 +157,89 @@ pub fn player_fluid_transfer_options(
                 .map(|store| (store, PlayerFluidTransferRoute::OneVoxelDown))
         }))
         .collect::<Vec<_>>();
+    let carried = state.logistics().carried_water_jar();
+    if let (Some(source), Some(below)) = (carried, below) {
+        append_terrace_destinations(registries, state, source, below, &mut destinations);
+    }
     destinations.sort_unstable_by_key(|(store, _)| *store);
-    let mut options = Vec::new();
-    for source in state.available_local_fluid_stores() {
-        if source.contents().is_none() {
-            continue;
-        }
+    let mut routes = Vec::new();
+    for source in state
+        .available_local_fluid_stores()
+        .filter(|s| s.contents().is_some())
+    {
         for &(destination, route) in &destinations {
-            if source.id() == destination {
-                continue;
+            if source.id() != destination
+                && (route != PlayerFluidTransferRoute::AdjacentTerraceDown
+                    || carried == Some(source.id()))
+            {
+                routes.push(PlayerFluidRoute {
+                    source: source.id(),
+                    destination,
+                    route,
+                });
             }
-            let assessment = match route {
-                PlayerFluidTransferRoute::SameVoxel => {
-                    validate_transfer_fluid_between_local_stores(
-                        registries,
-                        state,
-                        source.id(),
-                        destination,
-                        requested,
-                    )
-                }
-                PlayerFluidTransferRoute::OneVoxelDown => {
-                    validate_gravity_feed_fluid_to_lower_store(
-                        registries,
-                        state,
-                        source.id(),
-                        destination,
-                        requested,
-                    )
-                }
-            };
-            let (source_after, destination_after, blocker) = match assessment {
-                Ok(validated) => (
-                    validated.after_source,
-                    Some(validated.after_destination),
-                    None,
-                ),
-                Err(error) => (None, None, Some(error)),
-            };
-            options.push(PlayerFluidTransferOption {
-                source: source.id(),
-                destination,
-                route,
+        }
+    }
+    Ok(routes)
+}
+
+fn append_terrace_destinations(
+    registries: &Registries,
+    state: &AppState,
+    source: FluidStoreId,
+    below: VoxelCoord,
+    destinations: &mut Vec<(FluidStoreId, PlayerFluidTransferRoute)>,
+) {
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let (Some(x), Some(z)) = (below.x().checked_add(dx), below.z().checked_add(dz)) else {
+            continue;
+        };
+        for destination in state
+            .logistics()
+            .fluid_stores_at(VoxelCoord::new(x, below.y(), z))
+        {
+            if validate_terrace_path(registries, state, source, destination).is_ok() {
+                destinations.push((destination, PlayerFluidTransferRoute::AdjacentTerraceDown));
+            }
+        }
+    }
+}
+
+/// Lists actual local/downhill transfers for the specified *exact* volume.
+/// Exact-temperature arithmetic may admit one volume and reject a neighbor;
+/// the executing caller must revalidate the observed choice.
+pub fn player_fluid_transfer_options(
+    registries: &Registries,
+    state: &AppState,
+    requested: Volume,
+) -> Result<Vec<PlayerFluidTransferOption>, FluidTransferError> {
+    let routes = player_fluid_transfer_routes(registries, state)?;
+    if requested.is_zero() {
+        return Err(FluidTransferError::ZeroVolume);
+    }
+    Ok(routes
+        .into_iter()
+        .map(|route| {
+            let (source_after, destination_after, blocker) =
+                match route.validate(registries, state, Some(requested)) {
+                    Ok(validated) => (
+                        validated.after_source,
+                        Some(validated.after_destination),
+                        None,
+                    ),
+                    Err(error) => (None, None, Some(error)),
+                };
+            PlayerFluidTransferOption {
+                source: route.source,
+                destination: route.destination,
+                route: route.route,
                 requested,
                 source_after,
                 destination_after,
                 blocker,
-            });
-        }
-    }
-    Ok(options)
+            }
+        })
+        .collect())
 }
 
 /// Turns one observed choice into a current revision-bound transfer token.
@@ -179,22 +254,12 @@ pub fn validate_player_fluid_transfer_option(
     state: &AppState,
     option: &PlayerFluidTransferOption,
 ) -> Result<ValidatedFluidTransfer, FluidTransferError> {
-    let validated = match option.route {
-        PlayerFluidTransferRoute::SameVoxel => validate_transfer_fluid_between_local_stores(
-            registries,
-            state,
-            option.source,
-            option.destination,
-            option.requested,
-        ),
-        PlayerFluidTransferRoute::OneVoxelDown => validate_gravity_feed_fluid_to_lower_store(
-            registries,
-            state,
-            option.source,
-            option.destination,
-            option.requested,
-        ),
-    }?;
+    let validated = PlayerFluidRoute {
+        source: option.source,
+        destination: option.destination,
+        route: option.route,
+    }
+    .validate(registries, state, Some(option.requested))?;
     if option.blocker.is_some()
         || option.source_after != validated.after_source
         || option.destination_after != Some(validated.after_destination)

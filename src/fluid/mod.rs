@@ -25,8 +25,9 @@ pub use structural_integration::{
     ValidatedFluidSupportChange, validate_mount_fluid_store, validate_unmount_fluid_store,
 };
 pub use transfer::{
-    FluidTransferCommitError, FluidTransferError, FluidTransferOutcome, PlayerFluidTransferOption,
-    PlayerFluidTransferRoute, ValidatedFluidTransfer, player_fluid_transfer_options,
+    FluidTransferCommitError, FluidTransferError, FluidTransferOutcome, PlayerFluidRoute,
+    PlayerFluidTransferOption, PlayerFluidTransferRoute, ValidatedFluidTransfer,
+    player_fluid_transfer_options, player_fluid_transfer_routes,
     validate_fill_fluid_between_local_stores, validate_gravity_feed_fluid_to_lower_store,
     validate_player_fluid_transfer_option, validate_transfer_fluid_between_local_stores,
 };

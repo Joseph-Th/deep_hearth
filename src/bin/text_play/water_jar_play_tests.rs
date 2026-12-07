@@ -10,8 +10,7 @@ use deep_hearth::fluid::{
 use deep_hearth::logistics::assess_player_carrying;
 use deep_hearth::matter::calculate_matter_accounting;
 
-#[test]
-fn natural_wilderness_reaches_portable_water_without_provisioned_resources() {
+fn natural_ceramic_workshop() -> Session {
     let mut session = Session::new_natural_in_habitat(
         13_997_539_925_028_657_662,
         Some(deep_hearth::world::HabitatKind::MixedWoodland),
@@ -51,6 +50,12 @@ fn natural_wilderness_reaches_portable_water_without_provisioned_resources() {
     ] {
         primitive_command(&mut session, command);
     }
+    session
+}
+
+#[test]
+fn natural_wilderness_reaches_portable_water_without_provisioned_resources() {
+    let mut session = natural_ceramic_workshop();
     let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
     let old_index = stack_index(&session, green);
     let fuel = format!(
@@ -111,6 +116,92 @@ fn natural_wilderness_reaches_portable_water_without_provisioned_resources() {
         "{remaining}"
     );
     assert!(primitive_command(&mut session, "status").contains("vitality 100%"));
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
+fn natural_terrace_pour_fills_a_second_gathered_jar() {
+    use deep_hearth::fluid::{PlayerFluidTransferRoute, player_fluid_transfer_routes};
+
+    let mut session = natural_ceramic_workshop();
+    for command in [
+        "craft 101",
+        "wait finish",
+        "feed-heat 1 2",
+        "heat 102 auto 1 1 1600",
+        "wait finish",
+        "wait finish",
+        "heat 102 auto 1 1 1600",
+        "wait finish",
+        "heat 104 auto 1 2 1600",
+        "wait finish",
+        "heat 104 5 1 2 1600",
+        "wait finish",
+        "jar create",
+        "jar take 1",
+        "trek n 25 rugged steady",
+        "pour 1 2 fill",
+        "trek n 1 rugged steady",
+        "jar create",
+        "trek s 1 rugged steady",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let before = snapshot(&session);
+    let routes = player_fluid_transfer_routes(&session.registries, &session.state).unwrap();
+    let route = routes
+        .into_iter()
+        .find(|r| r.route() == PlayerFluidTransferRoute::AdjacentTerraceDown)
+        .unwrap();
+    assert!(
+        primitive_command(&mut session, "water")
+            .contains("Down 1. carried ceramic water jar -> lower ground ceramic water jar")
+    );
+    assert_eq!(snapshot(&session), before);
+    let water = calculate_fluid_volume_accounting(&session.state).unwrap();
+    let energy = calculate_explicit_energy_accounting(&session.registries, &session.state)
+        .unwrap()
+        .total()
+        .unwrap();
+    assert!(session.command("pour-down 1 1000.001").is_err());
+    assert_eq!(snapshot(&session), before);
+    assert!(primitive_command(&mut session, "pour-down 1 250").contains("Poured 250 mL downhill"));
+    assert!(primitive_command(&mut session, "pour-down 1 fill").contains("Poured 750 mL downhill"));
+    assert_eq!(
+        session
+            .state
+            .fluid()
+            .get_store(route.source())
+            .unwrap()
+            .stored_volume(),
+        Volume::ZERO
+    );
+    assert_eq!(
+        session
+            .state
+            .fluid()
+            .get_store(route.destination())
+            .unwrap()
+            .stored_volume(),
+        WATER_JAR_CAPACITY
+    );
+    assert_eq!(
+        calculate_fluid_volume_accounting(&session.state).unwrap(),
+        water
+    );
+    assert_eq!(
+        calculate_explicit_energy_accounting(&session.registries, &session.state)
+            .unwrap()
+            .total()
+            .unwrap(),
+        energy
+    );
+    primitive_command(&mut session, "trek n 1 rugged steady");
+    assert!(
+        primitive_command(&mut session, "water")
+            .contains("ground ceramic water jar | 1000 / 1000 mL")
+    );
     deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
         .unwrap();
 }

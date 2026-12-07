@@ -4,8 +4,9 @@ use std::fmt::Write as _;
 
 use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
 use deep_hearth::fluid::{
-    FluidStoreRecord, WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY, WATER_JAR_RESERVED_MASS,
-    WaterJarAction, WaterJarError, validate_fill_fluid_between_local_stores,
+    FluidStoreRecord, PlayerFluidRoute, PlayerFluidTransferRoute, WATER_JAR_BODY_MASS,
+    WATER_JAR_CAPACITY, WATER_JAR_RESERVED_MASS, WaterJarAction, WaterJarError,
+    player_fluid_transfer_routes, validate_fill_fluid_between_local_stores,
     validate_transfer_fluid_between_local_stores, validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
@@ -57,7 +58,7 @@ fn jar_blocker(registries: &Registries, error: WaterJarError) -> String {
 
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
     let mut output = String::from(
-        "Water logistics (jar create [from CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; pour SOURCE DEST ML|fill):\n",
+        "Water logistics (jar create [from CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill):\n",
     );
     let readiness = validate_water_jar_action(registries, state, WaterJarAction::Create);
     let _ = writeln!(
@@ -145,8 +146,76 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
             }
         }
     }
+    append_downhill_routes(registries, state, &mut output);
     output.push_str("Use 'fill' to pour up to available source and receiving capacity; ordinary temperature and load constraints still apply. Pour indices use this water catalog; drink indices use the drink catalog. Refresh after moving or changing custody.\n");
     output
+}
+
+fn downhill_routes(registries: &Registries, state: &AppState) -> Vec<PlayerFluidRoute> {
+    player_fluid_transfer_routes(registries, state)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|route| route.route() != PlayerFluidTransferRoute::SameVoxel)
+        .collect()
+}
+
+fn append_downhill_routes(registries: &Registries, state: &AppState, output: &mut String) {
+    for (index, route) in downhill_routes(registries, state).into_iter().enumerate() {
+        let Some(source) = state.fluid().get_store(route.source()) else {
+            continue;
+        };
+        let Some(dest) = state.fluid().get_store(route.destination()) else {
+            continue;
+        };
+        let Some(pos) = state.logistics().fluid_store_position(route.destination()) else {
+            continue;
+        };
+        let kind = if dest.is_water_jar() {
+            "ground ceramic water jar"
+        } else {
+            "fluid source"
+        };
+        let status = route.validate(registries, state, None).map_or_else(
+            |error| error.to_string(),
+            |plan| format!("{} mL ready", view::milliliters(plan.volume())),
+        );
+        let _ = writeln!(
+            output,
+            "  Down {}. {} -> lower {} at ({},{},{}) | {} / {} mL | {status}",
+            index + 1,
+            name(state, source),
+            kind,
+            pos.x(),
+            pos.y(),
+            pos.z(),
+            view::milliliters(dest.stored_volume()),
+            view::milliliters(dest.capacity()),
+        );
+    }
+}
+
+pub(super) fn pour_down(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    let routes = downhill_routes(registries, state);
+    let route = routes[parse_index(args[0], routes.len())? - 1];
+    let requested = if args[1] == "fill" {
+        None
+    } else {
+        Some(parse_decimal_ml(args[1], "pour volume")?)
+    };
+    let plan = route
+        .validate(registries, state, requested)
+        .map_err(|e| e.to_string())?;
+    let volume = plan.volume();
+    let _ = plan.commit(state).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Poured {} mL downhill.\n{}",
+        view::milliliters(volume),
+        catalog(registries, state)
+    ))
 }
 
 pub(super) fn jar(

@@ -18,6 +18,18 @@ pub enum FluidTransferError {
     PreparedStrikeActive,
     SourceAccess(PlayerFluidStoreAccessError),
     DestinationAccess(PlayerFluidStoreAccessError),
+    DownhillRequiresCarriedJar,
+    DownhillRequiresFooting,
+    InvalidDownhillRoute {
+        source_position: VoxelCoord,
+        destination_position: VoxelCoord,
+    },
+    BlockedDownhillPath {
+        position: VoxelCoord,
+    },
+    UnknownDownhillPath {
+        position: VoxelCoord,
+    },
     InvalidGravityRoute {
         source_position: VoxelCoord,
         destination_position: VoxelCoord,
@@ -97,6 +109,39 @@ impl Display for FluidTransferError {
             Self::DestinationAccess(error) => write!(
                 formatter,
                 "destination fluid store is not locally accessible: {error}"
+            ),
+            Self::DownhillRequiresCarriedJar => {
+                formatter.write_str("a terrace pour requires a carried water jar")
+            }
+            Self::DownhillRequiresFooting => {
+                formatter.write_str("stand on fixed ground before pouring over a terrace edge")
+            }
+            Self::InvalidDownhillRoute {
+                source_position,
+                destination_position,
+            } => write!(
+                formatter,
+                "terrace pour must go to a cardinal neighbor one voxel lower than ({},{},{}); destination is ({},{},{})",
+                source_position.x(),
+                source_position.y(),
+                source_position.z(),
+                destination_position.x(),
+                destination_position.y(),
+                destination_position.z()
+            ),
+            Self::BlockedDownhillPath { position } => write!(
+                formatter,
+                "downhill pour path is obstructed at ({},{},{})",
+                position.x(),
+                position.y(),
+                position.z()
+            ),
+            Self::UnknownDownhillPath { position } => write!(
+                formatter,
+                "downhill pour path has unavailable terrain at ({},{},{})",
+                position.x(),
+                position.y(),
+                position.z()
             ),
             Self::InvalidGravityRoute {
                 source_position,
@@ -226,6 +271,11 @@ impl Error for FluidTransferError {
             | Self::PlayerDead
             | Self::PlayerBusy
             | Self::PreparedStrikeActive
+            | Self::DownhillRequiresCarriedJar
+            | Self::DownhillRequiresFooting
+            | Self::InvalidDownhillRoute { .. }
+            | Self::BlockedDownhillPath { .. }
+            | Self::UnknownDownhillPath { .. }
             | Self::InvalidGravityRoute { .. }
             | Self::BlockedGravityDestination { .. }
             | Self::UnknownGravityTerrain { .. }

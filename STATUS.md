@@ -14,7 +14,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Area | Reachable capability |
 | --- | --- |
 | Survival and labor | Spring start; 90-day seasons (30-day months), 360-day year. Metabolism, hydration, diet, spoilage, local stored meals, timed intake/work, exertion, weather, roofs and windbreaks. |
-| Materials and inventory | Conserved lots, reservations, preservation, residues, direct local transfers. Cache (75 kg, 4x); rack (150 kg); refractory vessel (80 g); water jar (1 L). |
+| Materials and inventory | Conserved lots, reservations, preservation, residues, local transfers. Cache (75 kg, 4x); rack (150 kg); refractory vessel (80 g); jar (1 L); downhill pours. |
 | Prospecting and mining | Survey, pick and dress weathered 10%-grade copper; mine to storage, dress in place. Reserves remain private. |
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste); proportional 100 g batches also available. Fresh food only; routed waste, flint/copper tools, kiln, molds, maintenance. |
 | Power | Crank, treadle, flywheels, buffers and straight timber shafts (50 W; 20% loss/roller). No gears or electric networks. |
