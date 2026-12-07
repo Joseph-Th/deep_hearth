@@ -890,6 +890,42 @@ fn generated_excavation_fixture() -> (
 }
 
 #[test]
+fn mineral_face_sight_tracks_committed_blocks_and_physical_occlusion() {
+    use crate::content::{BLOCK_STATE_GRADED_HEMATITE_ORE, FORM_ORE, MATERIAL_HEMATITE};
+    use crate::world::available_visible_mineral_faces;
+
+    let (registries, mut state, _, target) = generated_excavation_fixture();
+    let ore = CommodityKey::new(MATERIAL_HEMATITE, FORM_ORE);
+    let visible = |state: &AppState| {
+        available_visible_mineral_faces(&registries, state).contains(&(target, ore))
+    };
+    assert!(!visible(&state));
+    set_generated_block_for_test(
+        registries.world(),
+        &mut state,
+        target,
+        BLOCK_STATE_GRADED_HEMATITE_ORE,
+    );
+    assert!(
+        visible(&state),
+        "an exposed mineral cell must be discoverable by its commodity, not by private grade"
+    );
+    let blocker = VoxelCoord::new(target.x() - 1, target.y(), target.z());
+    set_generated_block_for_test(registries.world(), &mut state, blocker, BLOCK_STATE_STONE);
+    assert!(
+        !visible(&state),
+        "a solid foreground block must occlude the ore"
+    );
+    set_generated_block_for_test(registries.world(), &mut state, blocker, BlockStateId::AIR);
+    assert!(visible(&state));
+    set_generated_block_for_test(registries.world(), &mut state, target, BlockStateId::AIR);
+    assert!(
+        !visible(&state),
+        "removing the cell must remove the landmark"
+    );
+}
+
+#[test]
 fn quick_access_switch_precedes_primary_action_on_the_same_control_step() {
     let (registries, mut state, pick, _target) = generated_excavation_fixture();
     let tool_slot = PlayerQuickAccessSlot::new(1)

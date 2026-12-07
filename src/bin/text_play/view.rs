@@ -520,6 +520,30 @@ fn water_sight_report(registries: &Registries, state: &AppState, output: &mut St
     }
 }
 
+fn mineral_sight_report(
+    registries: &Registries,
+    state: &AppState,
+    from: Option<VoxelCoord>,
+    output: &mut String,
+) {
+    for (site, commodity) in nearest_first(
+        deep_hearth::world::available_visible_mineral_faces(registries, state),
+        from,
+        |(site, _)| *site,
+    ) {
+        let _ = writeln!(
+            output,
+            "Visible mineral face: {} {} at {} (approach and aim: 'look at {} {} {}'; excavate with suitable gear)",
+            name(registries, commodity),
+            from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, site)),
+            pos(site),
+            site.x(),
+            site.y(),
+            site.z(),
+        );
+    }
+}
+
 pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection>) -> String {
     let mut output = status(registries, state);
     output.push_str(&adjacent_footing_report(registries, state));
@@ -539,6 +563,7 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
             pos(site),
         );
     }
+    mineral_sight_report(registries, state, from, &mut output);
     water_sight_report(registries, state, &mut output);
     // Exact-local access is not a sight ray. A roof or darkness can hide
     // a spring that the actor is physically standing at and can drink from.

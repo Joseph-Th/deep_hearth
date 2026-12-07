@@ -273,7 +273,7 @@ dry or stepped ground has one soil cell, and moist level ground has two. Temple
 structures and shallow ore exposures retain their actual material. Soil is a
 distinct material with density 1,450 kg/m³ and excavation resistance 2 MPa.
 Excavation transfers finite soil mass to loose soil, not stone or pottery clay.
-The renderer resolves exposed soil faces from the stored block state.
+The renderer resolves exposed soil faces from the stored block state. The world observation owner exposes ore-bearing block faces in a bounded twelve-cell horizontal and six-cell vertical neighborhood using actual generated section palettes and block states. Only a clear stance-dependent eye ray to an illuminated exposed face yields a mineral commodity and voxel coordinate; no seed-derived hidden position, grade, reserve mass, or remote extraction authority is returned. This projection is distinct from survey-authorized weathered copper deposits.
 A chunk may generate one deterministic, seed-positioned living tree when its
 actual floor is soil and its two-cell trunk is free. Natural shrubs, tubers and
 fungi also require soil; perennial regrowth and juvenile relocation inspect the

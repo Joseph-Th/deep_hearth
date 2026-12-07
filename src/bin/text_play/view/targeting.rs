@@ -12,7 +12,9 @@ use deep_hearth::simulation::{
     validate_pointed_terrain_excavation,
 };
 use deep_hearth::spatial::{ViewDirection, VoxelCoord};
-use deep_hearth::world::{raycast_player_block, validate_start_player_tree_felling};
+use deep_hearth::world::{
+    BlockExcavationError, raycast_player_block, validate_start_player_tree_felling,
+};
 use deep_hearth::{AppState, Registries};
 
 use super::{grams, pos, runway_label};
@@ -75,10 +77,7 @@ fn terrain_and_structure_preview(
                 pos(target.voxel()),
                 target.face()
             );
-            if matches!(
-                state.logistics().active_selection(),
-                Some(PlayerActiveSelection::Equipment(_))
-            ) && registries
+            if registries
                 .world()
                 .block_for_state(target.state())
                 .is_some_and(|block| block.excavation().is_some())
@@ -117,6 +116,12 @@ fn excavation_preview(registries: &Registries, state: &AppState, aim: ViewDirect
             )
         }
         Ok(None) => String::new(),
+        Err(BlockExcavationError::NoActiveEquipment | BlockExcavationError::ActiveSelectionNotEquipment { .. }) => {
+            "Excavation unavailable: select a carried excavation tool with 'equip N'. Inspect 'gear find pick' for assembly routes.\n".to_owned()
+        }
+        Err(BlockExcavationError::NoApplicableMethod { .. }) => {
+            "Excavation unavailable: the selected equipment cannot excavate terrain. Inspect 'gear find pick' for assembly routes.\n".to_owned()
+        }
         Err(error) => format!("Excavation unavailable: {error}\n"),
     }
 }

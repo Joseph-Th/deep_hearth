@@ -144,9 +144,23 @@ fn matching_resource_sites(
     session: &Session,
     commodities: &BTreeSet<CommodityKey>,
 ) -> BTreeSet<(VoxelCoord, CommodityKey)> {
-    visible_resource_sites(session)
+    let mut sites: BTreeSet<_> = visible_resource_sites(session)
         .filter(|(_, commodity)| commodities.contains(commodity))
-        .collect()
+        .collect();
+    if commodities
+        .iter()
+        .any(|commodity| commodity.form() == deep_hearth::content::FORM_ORE)
+    {
+        sites.extend(
+            deep_hearth::world::available_visible_mineral_faces(
+                &session.registries,
+                &session.state,
+            )
+            .into_iter()
+            .filter(|(_, commodity)| commodities.contains(commodity)),
+        );
+    }
+    sites
 }
 
 fn visible_forage_scents(session: &Session) -> BTreeSet<ForageScentKind> {

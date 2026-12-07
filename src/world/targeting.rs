@@ -16,7 +16,9 @@ use super::BlockStateId;
 /// Quantity, freshness and interaction still require arriving at the source.
 pub const LANDMARK_SIGHT_HORIZONTAL_RADIUS: u8 = 24;
 
+mod mineral_sight;
 mod traversal;
+pub use mineral_sight::available_visible_mineral_faces;
 use traversal::{VoxelTraceStep, targetable_full_cube, trace_generated_voxels};
 
 /// Observe a living trunk at landscape scale without granting interaction range.

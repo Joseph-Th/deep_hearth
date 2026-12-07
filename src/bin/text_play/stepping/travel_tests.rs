@@ -23,6 +23,78 @@ fn resident_interruption_does_not_recommend_steady_trek() {
 }
 
 #[test]
+fn resource_search_discovers_real_mineral_faces_and_not_buried_ore() {
+    use deep_hearth::content::{FORM_ORE, MATERIAL_QUARTZ};
+    use deep_hearth::world::available_visible_mineral_faces;
+
+    let seed = 12_646_958_650_778_695_116;
+    let mut watched = Session::new_natural(seed).unwrap();
+    let mut manual = Session::new_natural(seed).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let ore = CommodityKey::new(MATERIAL_QUARTZ, FORM_ORE);
+    let site = VoxelCoord::new(235, 0, 151);
+    assert!(available_visible_mineral_faces(&watched.registries, &watched.state).is_empty());
+    let report = watched.command("trek n 32 rugged find ore").unwrap().0;
+    assert!(
+        report.contains("A new matching resource is visible."),
+        "{report}"
+    );
+    assert!(report.contains("Trekked 7 of 32 cells"), "{report}");
+    assert!(
+        report.contains("Visible mineral face: quartz ore 1 east, 2 north, 1 down at (235,0,151)"),
+        "{report}"
+    );
+    for step in 1..=7 {
+        manual.command("trek n 1 rugged steady").unwrap();
+        assert_eq!(
+            available_visible_mineral_faces(&manual.registries, &manual.state)
+                .contains(&(site, ore)),
+            step == 7
+        );
+    }
+    assert_eq!(snapshot(&watched), snapshot(&manual));
+    // Post-hoc owner check: the same physical deposit contains a buried cell,
+    // but that cell must not enter the player's observation.
+    let buried = VoxelCoord::new(235, -1, 151);
+    let block = watched.state.world().block_at(buried).unwrap();
+    assert_eq!(
+        watched
+            .registries
+            .world()
+            .block_for_state(block)
+            .unwrap()
+            .excavation()
+            .unwrap()
+            .fragmented_commodity(),
+        ore
+    );
+    assert!(
+        !available_visible_mineral_faces(&watched.registries, &watched.state)
+            .contains(&(buried, ore))
+    );
+    for command in ["trek e 1 rugged steady", "trek n 1 rugged steady"] {
+        watched.command(command).unwrap();
+    }
+    let before = snapshot(&watched);
+    let report = watched.command("look at 235 0 151").unwrap().0;
+    assert!(
+        report.contains("Pointed at quartz mineral deposit at (235,0,151)"),
+        "{report}"
+    );
+    assert!(
+        report.contains("Inspect 'gear find pick' for assembly routes"),
+        "{report}"
+    );
+    assert_eq!(snapshot(&watched), before);
+}
+
+#[test]
 fn prospecting_trek_finds_natural_copper_without_stopping_for_other_resources() {
     let mut prospect = Session::new_natural(2_937_288_351_431_155_260).unwrap();
     let mut manual = Session::new_natural(2_937_288_351_431_155_260).unwrap();

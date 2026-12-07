@@ -110,8 +110,8 @@ pub use state::{
 };
 pub use targeting::LANDMARK_SIGHT_HORIZONTAL_RADIUS;
 pub use targeting::{
-    PlayerBlockTarget, PlayerBlockTargetError, aim_player_at_voxel, player_eye_position,
-    raycast_player_block,
+    PlayerBlockTarget, PlayerBlockTargetError, aim_player_at_voxel,
+    available_visible_mineral_faces, player_eye_position, raycast_player_block,
 };
 pub(crate) use targeting::{player_can_see_distant_cell, player_eye_voxel};
 pub(crate) use targeting::{raycast_player_air_voxel, raycast_player_air_voxel_with_reach};
