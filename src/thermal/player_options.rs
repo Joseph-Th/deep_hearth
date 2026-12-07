@@ -26,6 +26,8 @@ use super::{
 pub struct PlayerThermalRecipe {
     pub process: ProcessId,
     pub inputs: Vec<CommodityKey>,
+    /// Authored product, including unchanged commodity for sensible cooling.
+    pub output: CommodityKey,
     pub target: Temperature,
     pub output_phase: MaterialPhase,
     require_hotter: bool,
@@ -101,6 +103,7 @@ pub fn player_thermal_recipes(registries: &Registries) -> Vec<PlayerThermalRecip
             Some(PlayerThermalRecipe {
                 process: definition.process(),
                 inputs: vec![conversion.input()],
+                output: conversion.output(),
                 target: conversion.minimum_temperature(),
                 output_phase: MaterialPhase::Solid,
                 require_hotter: false,
@@ -113,6 +116,7 @@ pub fn player_thermal_recipes(registries: &Registries) -> Vec<PlayerThermalRecip
         .map(|definition| PlayerThermalRecipe {
             process: definition.process(),
             inputs: vec![definition.commodity()],
+            output: definition.commodity(),
             target: definition.target_temperature(),
             output_phase: MaterialPhase::Solid,
             require_hotter: true,
@@ -128,6 +132,7 @@ pub fn player_thermal_recipes(registries: &Registries) -> Vec<PlayerThermalRecip
                 .iter()
                 .map(|form| CommodityKey::new(definition.material(), *form))
                 .collect(),
+            output: CommodityKey::new(definition.material(), definition.liquid_form()),
             target: registries
                 .materials()
                 .get_material(definition.material())
@@ -149,6 +154,7 @@ pub fn player_thermal_recipes(registries: &Registries) -> Vec<PlayerThermalRecip
                 definition.material(),
                 definition.liquid_form(),
             )],
+            output: CommodityKey::new(definition.material(), definition.solid_form()),
             target: definition.output_temperature(),
             output_phase: MaterialPhase::Solid,
             require_hotter: false,

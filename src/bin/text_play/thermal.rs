@@ -233,15 +233,21 @@ pub(super) fn catalog(
             .filter_map(|key| registries.materials().commodity_name(*key))
             .collect::<Vec<_>>()
             .join(", ");
+        let product = registries
+            .materials()
+            .commodity_name(recipe.output)
+            .unwrap_or("unidentified material");
         if filter.as_ref().is_some_and(|term| {
-            !name.to_ascii_lowercase().contains(term) && !inputs.to_ascii_lowercase().contains(term)
+            !name.to_ascii_lowercase().contains(term)
+                && !inputs.to_ascii_lowercase().contains(term)
+                && !product.to_ascii_lowercase().contains(term)
         }) {
             continue;
         }
         matching_recipes += 1;
         let _ = writeln!(
             out,
-            "  {}. {name} | {} C target | input: {inputs}",
+            "  {}. {name} | {} C target | input: {inputs} | output: {product}",
             process.value(),
             view::celsius(recipe.target)
         );

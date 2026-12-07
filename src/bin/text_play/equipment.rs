@@ -117,6 +117,41 @@ fn append_material_recipe_routes(
             producers.join(" / ")
         );
     }
+    let powered = registries
+        .crafting()
+        .manual_producers(commodity)
+        .flat_map(|recipe| registries.crafting().powered_variants(recipe.process()))
+        .filter_map(|variant| {
+            let process = registries.production().get_process(variant.process())?;
+            Some(format!(
+                "{} ({})",
+                process.name(),
+                variant.process().value()
+            ))
+        })
+        .collect::<Vec<_>>();
+    if !powered.is_empty() {
+        let _ = writeln!(
+            output,
+            "       Powered recipe routes: {}. Inspect 'workshop find {name}' for inputs and admission guidance.",
+            powered.join(" / ")
+        );
+    }
+    let thermal = deep_hearth::thermal::player_thermal_recipes(registries)
+        .into_iter()
+        .filter(|recipe| recipe.output == commodity && !recipe.inputs.contains(&commodity))
+        .filter_map(|recipe| {
+            let process = registries.production().get_process(recipe.process)?;
+            Some(format!("{} ({})", process.name(), recipe.process.value()))
+        })
+        .collect::<Vec<_>>();
+    if !thermal.is_empty() {
+        let _ = writeln!(
+            output,
+            "       Thermal recipe routes: {}. Inspect 'thermal find {name}' for inputs and admission guidance.",
+            thermal.join(" / ")
+        );
+    }
 }
 
 fn assembly_catalog(

@@ -141,6 +141,37 @@ fn thermal_search_exposes_early_infrastructure_without_requiring_feed() {
         "{search}"
     );
     assert!(!search.contains("111. melt recovered copper"), "{search}");
+    let product = primitive_command(&mut session, "thermal find FIRED CERAMIC INGOT MOLD BODY");
+    assert!(
+        product.contains("106. fire shaped clay ingot mold"),
+        "{product}"
+    );
+    assert!(
+        product.contains("output: fired ceramic ingot mold body"),
+        "{product}"
+    );
+    assert!(
+        !product.contains("102. fire dry clay greenware"),
+        "{product}"
+    );
+    let gear = primitive_command(&mut session, "gear find ingot mold");
+    assert!(
+        gear.contains("fire shaped clay ingot mold in a fueled pit kiln (106)"),
+        "{gear}"
+    );
+    assert!(
+        gear.contains("thermal find fired ceramic ingot mold body"),
+        "{gear}"
+    );
+    let winding = primitive_command(&mut session, "gear find copper conductor winding");
+    assert!(
+        winding.contains("power-hammer copper conductor winding (57)"),
+        "{winding}"
+    );
+    assert!(
+        winding.contains("workshop find copper conductor winding"),
+        "{winding}"
+    );
     let electric = primitive_command(&mut session, "thermal find melt pure copper");
     assert!(
         electric.contains("stone arc crucible furnace (assemble 42)"),
