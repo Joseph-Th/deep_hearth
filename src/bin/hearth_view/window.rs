@@ -153,6 +153,9 @@ impl App {
                 return;
             }
             if code != KeyCode::Escape {
+                if !self.mouse_captured && !live.menu_open() && crate::live::is_combat_key(code) {
+                    return;
+                }
                 live.key(&mut self.scene, code);
                 if live.menu_open() {
                     self.set_mouse_capture(false);

@@ -12,6 +12,28 @@ pub struct Target {
     pub block: Option<deep_hearth::world::PlayerBlockTarget>,
 }
 
+/// Readiness is an owner projection, never a promise that the aim hits a target.
+pub fn melee_status(scene: &Scene) -> Option<String> {
+    let assessment =
+        deep_hearth::combat::assess_player_melee(&scene.registries, &scene.state).ok()?;
+    let mode = if assessment.weapon().is_some() {
+        "MELEE"
+    } else {
+        "SHOVE"
+    };
+    let status = match assessment.preparation_remaining_ticks() {
+        Some(ticks) if ticks > 0 => format!("WINDUP {ticks} TICKS"),
+        Some(_) if assessment.prepared_release_ready() => "B RELEASE READY".to_owned(),
+        Some(_) => "RELEASE BLOCKED".to_owned(),
+        None if assessment.remaining_recovery_ticks() > 0 => {
+            format!("RECOVERY {} TICKS", assessment.remaining_recovery_ticks())
+        }
+        None if assessment.ready() => "READY".to_owned(),
+        None => "NOT READY".to_owned(),
+    };
+    Some(format!("{mode} {status}"))
+}
+
 pub fn target(scene: &Scene, camera: &Camera) -> Option<Target> {
     let aim = crate::live::direction(camera).ok()?;
     let (reg, state) = (&scene.registries, &scene.state);

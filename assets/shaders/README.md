@@ -57,6 +57,7 @@ render radius, and canonical 20 Hz input, body and neighborhood generation. `--h
 
 Click to capture the mouse and resume. WASD walks; Space jumps, C crouches, Shift sprints,
 and Ctrl climbs. Left mouse breaks; right mouse uses the active selection in context.
+While captured and outside menus, Z shoves with an empty hand (select an empty slot), X strikes with a selected melee weapon, Y prepares a strike, B releases the prepared strike and Backspace cancels it. Each press requests one authoritative control sample. The melee HUD reports the owner-projected readiness, windup and recovery; release still checks live aim, weapon, reach and exertion. Opening a menu or releasing the mouse discards unsampled combat inputs, not a committed preparation. Combat keys retain their menu meanings while menus are open.
 Number keys 1–9 select slots, Q drops the active selection, and R requests respawn. Hold V alone while captured and stationary to advance a running personal or observable local production job at up to 20× ordinary time. Every authoritative control tick still runs, including labor, weather, survival and resident activity. Releasing V or requesting other movement/interaction returns to ordinary speed. Acceleration ends on a completion, a changed or no-longer-running job, decreased vitality, survival warnings, or a close/defensive visible resident; release V before requesting acceleration again. Menus and uncaptured play remain paused.
 E opens inventory (Enter binds carried matter/equipment or takes nearby equipment),
 F opens manual crafting, G opens equipment assembly, service, upgrades and recovery, H opens exact-local
@@ -101,7 +102,7 @@ schedule, including retained active time for suspended production. Committed loc
 and pickup receipts display brief completion notices; merely starting or releasing work
 does not imply completion.
 
-The graphical adapter does not yet expose all text-play operations, including full recipe discovery, all combat actions, and other industrial controls.
+The graphical adapter does not yet expose all text-play operations, including full recipe discovery and other industrial controls.
 In K, select a fuel row and press X to enter exact grams to three decimal places. Enter on the ordinary row still uses its default charge; a full-charge capacity blocker permits X when a smaller charge is admissible. Exact entries revalidate the selected fuel cohort and heat store before consuming matter.
 The selected carried commodity or equipment is also shown in the player's hands, with actual
 world-model materials and a camera-relative grip or supporting palm. Empty and depleted bindings

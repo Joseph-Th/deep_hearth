@@ -28,6 +28,42 @@ const CONTROL_SECONDS: f64 = 0.05;
 const MAX_FRAME_SECONDS: f64 = 0.25;
 const WORK_SPEED: f64 = 20.0;
 
+#[derive(Clone, Copy)]
+enum CombatKey {
+    Shove,
+    Strike,
+    Prepare,
+    Release,
+    Cancel,
+}
+
+impl CombatKey {
+    fn from_key(code: KeyCode) -> Option<Self> {
+        Some(match code {
+            KeyCode::KeyZ => Self::Shove,
+            KeyCode::KeyX => Self::Strike,
+            KeyCode::KeyY => Self::Prepare,
+            KeyCode::KeyB => Self::Release,
+            KeyCode::Backspace => Self::Cancel,
+            _ => return None,
+        })
+    }
+
+    fn intent(self, aim: ViewDirection) -> PrimaryControlIntent {
+        match self {
+            Self::Shove => PrimaryControlIntent::shove(aim),
+            Self::Strike => PrimaryControlIntent::strike(aim),
+            Self::Prepare => PrimaryControlIntent::prepare_strike(aim),
+            Self::Release => PrimaryControlIntent::release_strike(aim),
+            Self::Cancel => PrimaryControlIntent::cancel_strike(),
+        }
+    }
+}
+
+pub fn is_combat_key(code: KeyCode) -> bool {
+    CombatKey::from_key(code).is_some()
+}
+
 #[derive(Default)]
 pub struct Live {
     accumulator: f64,
@@ -37,6 +73,7 @@ pub struct Live {
     secondary_pressed: bool,
     slot: Option<PlayerQuickAccessSlot>,
     drop: bool,
+    combat: Option<CombatKey>,
     menu: Option<Menu>,
     cursor: usize,
     quantity_entry: Option<(crafting::CraftRow, String)>,
@@ -303,6 +340,7 @@ impl Live {
         self.secondary_pressed = false;
         self.slot = None;
         self.drop = false;
+        self.combat = None;
     }
 
     pub fn mouse(&mut self, button: MouseButton, pressed: bool) {
@@ -322,6 +360,12 @@ impl Live {
     pub fn key(&mut self, scene: &mut Scene, code: KeyCode) {
         if self.quantity_entry.is_some() {
             self.quantity_entry_key(scene, code);
+            return;
+        }
+        if !self.menu_open()
+            && let Some(combat) = CombatKey::from_key(code)
+        {
+            self.combat = Some(combat);
             return;
         }
         if let Some(slot) = slot_for_key(code) {
@@ -539,7 +583,10 @@ impl Live {
         if let Some(slot) = self.slot.take() {
             input = input.with_quick_access_slot(slot);
         }
-        if self.primary_held || std::mem::take(&mut self.primary_pressed) {
+        if let Some(combat) = self.combat.take() {
+            self.primary_pressed = false;
+            input = input.with_primary(combat.intent(direction(camera)?));
+        } else if self.primary_held || std::mem::take(&mut self.primary_pressed) {
             self.primary_pressed = false;
             input = input.with_primary(PrimaryControlIntent::break_target(direction(camera)?));
         }
@@ -585,6 +632,7 @@ impl Live {
             && !self.secondary_pressed
             && self.slot.is_none()
             && !self.drop
+            && self.combat.is_none()
             && !self.work_speed_interrupted
             && has_scheduled_work(scene);
         if wants_speed {

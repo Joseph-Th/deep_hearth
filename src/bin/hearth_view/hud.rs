@@ -57,6 +57,7 @@ pub struct Hud {
     work: Option<Work>,
     accelerated_work: bool,
     completion: Option<String>,
+    melee: Option<String>,
 }
 
 impl Hud {
@@ -138,6 +139,7 @@ impl Hud {
             work: feedback::work(scene),
             accelerated_work: live.accelerated_work(),
             completion: live.completion(scene).map(str::to_owned),
+            melee: feedback::melee_status(scene),
         }
     }
 }
@@ -362,6 +364,25 @@ impl Canvas {
             self.reserve(48.0 + i as f32 * 18.0, label, hud.reserves[i], color, mark);
         }
         self.text(28.0, 123.0, 1.6, &hud.load, MUTED, 24);
+    }
+    fn combat(&mut self, hud: &Hud) {
+        self.panel(16.0, 156.0, 380.0, 54.0);
+        self.text(
+            28.0,
+            165.0,
+            1.6,
+            hud.melee.as_deref().unwrap_or("MELEE UNAVAILABLE"),
+            GOLD,
+            33,
+        );
+        self.text(
+            28.0,
+            186.0,
+            1.3,
+            "Z SHOVE X STRIKE Y PREP B RELEASE BKSP CANCEL",
+            MUTED,
+            45,
+        );
     }
     fn environment(&mut self, env: &Environment) {
         let x = self.width - 274.0;
@@ -726,6 +747,7 @@ impl Canvas {
         if let Some((menu, selected, rows)) = &hud.inventory {
             self.inventory(*menu, *selected, rows, hud.active, &hud.message);
         } else {
+            self.combat(hud);
             self.interaction(hud);
             if hud.paused {
                 self.panel(x - 169.0, y - 59.0, 338.0, 36.0);

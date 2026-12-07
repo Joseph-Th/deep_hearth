@@ -3,6 +3,8 @@
 use super::*;
 use crate::args::Options;
 
+#[path = "combat_control_tests.rs"]
+mod combat_control_tests;
 #[path = "geology_menu_tests.rs"]
 mod geology_menu_tests;
 #[path = "industry_menu_tests.rs"]
