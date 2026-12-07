@@ -203,6 +203,14 @@ fn quantity_entry_character(code: KeyCode) -> Option<char> {
 }
 
 fn parse_quantity_entry(entry: &str, kind: crafting::ExactQuantity) -> Result<u128, String> {
+    if kind.precision() == 0 {
+        return entry
+            .parse::<u64>()
+            .ok()
+            .filter(|n| *n != 0 && entry.bytes().all(|b| b.is_ascii_digit()))
+            .map(u128::from)
+            .ok_or_else(|| "Enter a positive whole batch count".to_owned());
+    }
     let (whole, fraction) = entry.split_once('.').unwrap_or((entry, ""));
     let precision = kind.precision();
     let invalid = || {
@@ -593,7 +601,12 @@ impl Live {
         if code == KeyCode::KeyX
             && matches!(
                 menu,
-                Menu::Storage | Menu::Power | Menu::Thermal | Menu::PoweredOre
+                Menu::Storage
+                    | Menu::Power
+                    | Menu::Thermal
+                    | Menu::PoweredOre
+                    | Menu::Recipes
+                    | Menu::PoweredCraft
             )
         {
             if let Some((row, kind)) = rows
@@ -677,7 +690,7 @@ impl Live {
             }
             _ => {
                 if let Some(c) = quantity_entry_character(code).filter(|_| entry.len() < 48) {
-                    if c != '.' || !entry.contains('.') {
+                    if c != '.' || (kind.precision() > 0 && !entry.contains('.')) {
                         entry.push(c);
                     }
                 }

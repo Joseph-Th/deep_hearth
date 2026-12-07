@@ -556,6 +556,9 @@ impl Canvas {
             Menu::Handbook => "UP/DOWN  ENTER DETAILS  / FIND  BKSP BACK/CLEAR".to_owned(),
             Menu::Power => "UP/DOWN SELECT  ENTER ACT  X TARGET J  B SETTLE".to_owned(),
             Menu::Thermal => "UP/DOWN SELECT  ENTER ACT  X FUEL GRAMS  B SETTLE".to_owned(),
+            Menu::Recipes | Menu::PoweredCraft => {
+                "UP/DOWN SELECT  ENTER ACT  X BATCHES  B SETTLE".to_owned()
+            }
             Menu::PoweredOre => "UP/DOWN SELECT  ENTER MAX  X GRAMS  B SETTLE".to_owned(),
             Menu::Garden => "UP/DOWN SELECT  ENTER ACT  B SETTLE".to_owned(),
             _ => "UP/DOWN SELECT  ENTER START  B SETTLE WORK CLOCK".to_owned(),

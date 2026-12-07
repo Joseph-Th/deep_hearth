@@ -555,11 +555,31 @@ fn graphical_powered_fabrication_reinvests_gathered_materials_and_routes_residue
         })
         .expect("ready split fabrication route");
     assert_eq!(snapshot(&scene), before);
-    select(&mut live, &mut scene, KeyCode::KeyU, |row| {
-        row.contains("power-turn handles from dressed boards")
-            && row.contains(&route)
-            && row.ends_with("ready")
-    });
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyU);
+    live.key(&mut scene, KeyCode::KeyB);
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| {
+            row.contains("power-turn handles from dressed boards")
+                && row.contains(&route)
+                && row.ends_with("ready")
+        })
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyX);
+    live.key(&mut scene, KeyCode::Digit9);
+    live.key(&mut scene, KeyCode::Digit9);
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(live.notice.contains("Backspace edits"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::KeyX);
+    live.key(&mut scene, KeyCode::KeyX);
+    live.key(&mut scene, KeyCode::Digit1);
+    live.key(&mut scene, KeyCode::Enter);
     assert!(live.notice.contains("unattended"), "{}", live.notice);
     let inflight = snapshot(&scene);
     assert!(stale.execute(&mut scene).is_err());

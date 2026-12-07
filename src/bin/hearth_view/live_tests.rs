@@ -241,6 +241,99 @@ fn graphical_gather_and_craft_batch_reduce_repeated_menu_actions() {
 }
 
 #[test]
+fn graphical_manual_craft_exact_batches_route_residue_and_replay() {
+    use deep_hearth::content::{FORM_CHIP, FORM_LUMP, FORM_TOOL, MATERIAL_STONE};
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    let mut scene = opening_scene("manual-route");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    choose(&mut live, &mut scene, KeyCode::KeyH, "stone | 5000 g");
+    finish_work(&mut scene);
+    live.key(&mut scene, KeyCode::KeyT);
+    live.key(&mut scene, KeyCode::KeyB);
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| row.starts_with("Designate open ground") && row.ends_with("ready"))
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    let ground = deep_hearth::logistics::player_open_ground_stockpile(&scene.state).unwrap();
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyF);
+    live.key(&mut scene, KeyCode::KeyB);
+    let route = format!("| W#{}", ground.value());
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| row.contains("knap stone tool | x1 ") && row.contains(&route))
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyX);
+    live.key(&mut scene, KeyCode::Digit6);
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(live.notice.contains("Backspace edits"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::Backspace);
+    live.key(&mut scene, KeyCode::Digit3);
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("x3"), "{}", live.notice);
+    let inv = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let pack = inv.carried().stockpile();
+    assert_eq!(
+        inv.carried().reserved_inbound(),
+        Mass::from_milligrams(2_400_000)
+    );
+    assert_eq!(
+        inv.local_containers()
+            .iter()
+            .find(|pile| pile.stockpile() == ground)
+            .unwrap()
+            .reserved_inbound(),
+        Mass::from_milligrams(600_000)
+    );
+    let inflight = snapshot(&scene);
+    finish_work(&mut scene);
+    let completed = snapshot(&scene);
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&inflight)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    finish_work(&mut scene);
+    assert_eq!(snapshot(&scene), completed);
+    let mass_at = |pile, form| {
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pile)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_STONE, form))
+    };
+    assert_eq!(mass_at(pack, FORM_LUMP), Mass::from_milligrams(2_000_000));
+    assert_eq!(mass_at(pack, FORM_TOOL), Mass::from_milligrams(2_400_000));
+    assert_eq!(mass_at(pack, FORM_CHIP), Mass::ZERO);
+    assert_eq!(mass_at(ground, FORM_CHIP), Mass::from_milligrams(600_000));
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn accelerated_work_uses_exact_neutral_ticks_and_stops_at_completion() {
     let mut scene = Scene::generate(&Options {
         play: true,

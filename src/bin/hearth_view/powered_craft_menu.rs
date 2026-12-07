@@ -26,6 +26,34 @@ pub(super) struct Order {
 }
 
 impl Order {
+    pub(super) fn execute_batches(
+        &self,
+        scene: &mut Scene,
+        batches: u64,
+    ) -> Result<String, String> {
+        let powered = scene
+            .registries
+            .crafting()
+            .get_powered(self.option.process())
+            .expect("authored powered recipe");
+        let recipe = scene
+            .registries
+            .crafting()
+            .get_manual(powered.transform())
+            .expect("authored transform");
+        let mass = recipe
+            .input_mass()
+            .milligrams()
+            .checked_mul(batches)
+            .filter(|mass| *mass > 0)
+            .ok_or("Batch mass overflow or zero batch")?;
+        let order = Self {
+            mass: Mass::from_milligrams(mass),
+            ..self.clone()
+        };
+        order.execute(scene)
+    }
+
     fn validate(&self, scene: &Scene) -> Result<ValidatedStartProcess, String> {
         let request = PoweredCraftRequest::from_player_stack(
             &scene.state,

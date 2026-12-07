@@ -10,6 +10,7 @@ use deep_hearth::crafting::{
     ValidatedManualCraftStart, player_manual_craft_options, project_manual_craft_equipment,
     project_manual_craft_hand_work, validate_start_player_local_manual_craft_from_stack,
     validate_start_player_manual_craft_option,
+    validate_start_player_manual_craft_with_residue_destination,
 };
 use deep_hearth::equipment::{
     EquipmentDefinitionId, EquipmentId, PlayerEquipmentAssemblyAvailability,
@@ -101,12 +102,7 @@ impl Menu {
 }
 
 enum Action {
-    Manual {
-        option: ManualCraftStockpileOption,
-        stack: Option<MaterialStackProjection>,
-        equipment: Option<EquipmentId>,
-        batches: NonZeroU64,
-    },
+    Manual(ManualOrder),
     Assemble(EquipmentDefinitionId, StockpileId),
     Gear(gear_menu::GearAction),
     Gather(PlayerSurfaceGatheringOption, Mass),
@@ -127,6 +123,61 @@ pub struct CraftRow {
     pub label: String,
     pub icon: Icon,
     action: Option<Action>,
+}
+
+#[derive(Clone)]
+struct ManualOrder {
+    option: ManualCraftStockpileOption,
+    stack: Option<MaterialStackProjection>,
+    equipment: Option<EquipmentId>,
+    batches: NonZeroU64,
+    residue: Option<StockpileId>,
+}
+
+impl ManualOrder {
+    fn plan(
+        &self,
+        registries: &deep_hearth::Registries,
+        state: &deep_hearth::AppState,
+        batches: NonZeroU64,
+    ) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
+        if let Some(stack) = &self.stack {
+            validate_start_player_local_manual_craft_from_stack(
+                registries,
+                state,
+                self.option.process(),
+                batches,
+                stack,
+                self.equipment,
+                self.residue,
+            )
+        } else if let Some(residue) = self.residue {
+            validate_start_player_manual_craft_with_residue_destination(
+                registries,
+                state,
+                self.option.process(),
+                batches,
+                self.equipment,
+                residue,
+            )
+        } else {
+            validate_start_player_manual_craft_option(
+                registries,
+                state,
+                self.option,
+                batches,
+                self.equipment,
+            )
+        }
+    }
+
+    fn execute(&self, scene: &mut Scene, batches: NonZeroU64) -> Result<String, String> {
+        self.plan(&scene.registries, &scene.state, batches)
+            .map_err(|error| error.to_string())?
+            .commit(&mut scene.state)
+            .map_err(|error| error.to_string())?;
+        Ok(format!("Started x{batches} manual crafting"))
+    }
 }
 
 fn tool_choices(
@@ -206,51 +257,14 @@ fn recipe_inputs(
     }
 }
 
-fn manual_plan(
-    registries: &deep_hearth::Registries,
-    state: &deep_hearth::AppState,
-    option: ManualCraftStockpileOption,
-    stack: Option<&MaterialStackProjection>,
-    equipment: Option<EquipmentId>,
-    batches: NonZeroU64,
-) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
-    if let Some(stack) = stack {
-        validate_start_player_local_manual_craft_from_stack(
-            registries,
-            state,
-            option.process(),
-            batches,
-            stack,
-            equipment,
-            None,
-        )
-    } else {
-        validate_start_player_manual_craft_option(registries, state, option, batches, equipment)
-    }
-}
-
 /// Suggest an admitted larger job at a settled work boundary. The halving
 /// search is bounded by the material count and does not claim an exact maximum.
 /// Before settling, offer the material-limited candidate for the refreshed menu.
-fn larger_recipe_batch(
-    scene: &Scene,
-    option: ManualCraftStockpileOption,
-    stack: Option<&MaterialStackProjection>,
-    equipment: Option<EquipmentId>,
-    mut count: u64,
-) -> Option<NonZeroU64> {
+fn larger_recipe_batch(scene: &Scene, order: &ManualOrder, mut count: u64) -> Option<NonZeroU64> {
     while count > 1 {
         let batches = NonZeroU64::new(count).expect("positive batch count");
         if !scene.state.control_tick().is_simulation_boundary()
-            || manual_plan(
-                &scene.registries,
-                &scene.state,
-                option,
-                stack,
-                equipment,
-                batches,
-            )
-            .is_ok()
+            || order.plan(&scene.registries, &scene.state, batches).is_ok()
         {
             return Some(batches);
         }
@@ -357,29 +371,102 @@ fn recipe_rows(scene: &Scene) -> Vec<CraftRow> {
         }
         for (stack, input, maximum) in &inputs {
             for (equipment, tool) in &choices {
-                let larger =
-                    larger_recipe_batch(scene, option, stack.as_ref(), *equipment, *maximum);
-                for batches in std::iter::once(NonZeroU64::MIN).chain(larger) {
-                    let duration = craft_duration(scene, option, *equipment, batches);
-                    let label = format!(
-                        "{} | x{batches} {duration} | {tool} | {input}",
-                        process.name()
-                    );
-                    rows.push(CraftRow {
-                        label,
-                        icon: Icon::Recipe(option.process()),
-                        action: Some(Action::Manual {
-                            option,
-                            stack: stack.clone(),
-                            equipment: *equipment,
-                            batches,
-                        }),
-                    });
-                }
+                let order = ManualOrder {
+                    option,
+                    stack: stack.clone(),
+                    equipment: *equipment,
+                    batches: NonZeroU64::MIN,
+                    residue: None,
+                };
+                append_recipe_routes(
+                    scene,
+                    &inventory,
+                    order,
+                    *maximum,
+                    (process.name(), tool, input),
+                    &mut rows,
+                );
             }
         }
     }
     rows
+}
+
+fn append_recipe_routes(
+    scene: &Scene,
+    inventory: &deep_hearth::logistics::PlayerInventoryProjection,
+    order: ManualOrder,
+    maximum: u64,
+    labels: (&str, &str, &str),
+    rows: &mut Vec<CraftRow>,
+) {
+    append_manual_route(scene, &order, maximum, labels, "", rows);
+    let definition = scene
+        .registries
+        .crafting()
+        .get_manual(order.option.process())
+        .expect("authored recipe");
+    let residual = |output: &deep_hearth::crafting::ManualCraftOutput| {
+        scene
+            .registries
+            .materials()
+            .is_residual_commodity(output.commodity())
+    };
+    if !definition.outputs().iter().any(residual)
+        || !definition.outputs().iter().any(|output| !residual(output))
+    {
+        return;
+    }
+    let pack = inventory.carried().stockpile();
+    let source = order.stack.as_ref().map_or(pack, |stack| stack.stockpile());
+    for pile in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
+        let destination = pile.stockpile();
+        if destination == source
+            || !scene
+                .state
+                .inventory()
+                .get_stockpile(destination)
+                .is_some_and(|pile| {
+                    pile.storage_profile()
+                        .can_store_phase(deep_hearth::material::MaterialPhase::Solid)
+                })
+        {
+            continue;
+        }
+        let route = if destination == pack {
+            " | W pack".to_owned()
+        } else {
+            format!(" | W#{}", destination.value())
+        };
+        let split = ManualOrder {
+            residue: Some(destination),
+            ..order.clone()
+        };
+        append_manual_route(scene, &split, maximum, labels, &route, rows);
+    }
+}
+
+fn append_manual_route(
+    scene: &Scene,
+    order: &ManualOrder,
+    maximum: u64,
+    (name, tool, input): (&str, &str, &str),
+    route: &str,
+    rows: &mut Vec<CraftRow>,
+) {
+    let larger = larger_recipe_batch(scene, order, maximum);
+    for batches in std::iter::once(NonZeroU64::MIN).chain(larger) {
+        let duration = craft_duration(scene, order.option, order.equipment, batches);
+        let label = format!("{name} | x{batches} {duration} | {tool} | {input}{route}");
+        rows.push(CraftRow {
+            label,
+            icon: Icon::Recipe(order.option.process()),
+            action: Some(Action::Manual(ManualOrder {
+                batches,
+                ..order.clone()
+            })),
+        });
+    }
 }
 
 fn assembly_rows(scene: &Scene) -> Vec<CraftRow> {
@@ -532,6 +619,7 @@ pub enum ExactQuantity {
     Grams,
     Milliliters,
     TargetJoules,
+    Batches,
 }
 
 impl ExactQuantity {
@@ -540,11 +628,13 @@ impl ExactQuantity {
             Self::Grams => "Grams",
             Self::Milliliters => "mL",
             Self::TargetJoules => "Target J",
+            Self::Batches => "Batches",
         }
     }
     pub fn precision(self) -> u32 {
         match self {
             Self::TargetJoules => 9,
+            Self::Batches => 0,
             _ => 3,
         }
     }
@@ -560,6 +650,7 @@ impl CraftRow {
                 Some(ExactQuantity::Grams)
             }
             Some(Action::PoweredOre(_)) => Some(ExactQuantity::Grams),
+            Some(Action::Manual(_) | Action::PoweredCraft(_)) => Some(ExactQuantity::Batches),
             Some(Action::Storage(action)) if action.supports_exact_volume() => {
                 Some(ExactQuantity::Milliliters)
             }
@@ -585,6 +676,18 @@ impl CraftRow {
             (Some(Action::Power(action)), Some(ExactQuantity::TargetJoules)) => {
                 action.execute_target_charge(scene, Energy::from_nanojoules(value))
             }
+            (Some(Action::Manual(order)), Some(ExactQuantity::Batches)) => {
+                let batches = u64::try_from(value)
+                    .ok()
+                    .and_then(NonZeroU64::new)
+                    .ok_or("Enter a positive whole batch count")?;
+                order.execute(scene, batches)
+            }
+            (Some(Action::PoweredCraft(order)), Some(ExactQuantity::Batches)) => order
+                .execute_batches(
+                    scene,
+                    u64::try_from(value).map_err(|_| "Batch count too large")?,
+                ),
             _ => Err("Select a quantity action".to_owned()),
         }
     }
@@ -607,7 +710,7 @@ impl CraftRow {
             Some(Action::Member(action)) => action.needs_boundary(),
             Some(Action::PoweredOre(_) | Action::PoweredCraft(_)) => true,
             Some(
-                Action::Manual { .. }
+                Action::Manual(_)
                 | Action::Gather(..)
                 | Action::Provision(_)
                 | Action::Geology(_)
@@ -632,16 +735,7 @@ impl CraftRow {
         let reg = &scene.registries;
         let state = &mut scene.state;
         match action {
-            Action::Manual {
-                option,
-                stack,
-                equipment,
-                batches,
-            } => {
-                let plan = manual_plan(reg, state, *option, stack.as_ref(), *equipment, *batches)
-                    .map_err(|e| e.to_string())?;
-                let _ = plan.commit(state).map_err(|e| e.to_string())?;
-            }
+            Action::Manual(order) => return order.execute(scene, order.batches),
             Action::Gather(option, mass) => {
                 let _ = validate_start_player_surface_gathering_option(reg, state, *option, *mass)
                     .map_err(|e| e.to_string())?
