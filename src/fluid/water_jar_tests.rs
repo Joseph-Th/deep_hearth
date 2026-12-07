@@ -41,6 +41,95 @@ fn fixture() -> (Registries, AppState, FluidStoreId) {
 }
 
 #[test]
+fn jar_body_can_round_trip_through_local_ground_without_pack_capacity() {
+    let (registries, mut state, jar) = fixture();
+    let pack = state.logistics().player().unwrap().carried_stockpile();
+    let ground = crate::logistics::validate_allocate_player_ground_stockpile(
+        &registries,
+        &state,
+        WATER_JAR_BODY_MASS,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let capacity = state.inventory().get_stockpile(pack).unwrap().capacity();
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        pack,
+        CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+        capacity,
+        ROOM,
+    )
+    .unwrap();
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let before = state.clone();
+    assert!(matches!(
+        validate_water_jar_action(&registries, &state, WaterJarAction::Dismantle(jar)),
+        Err(WaterJarError::InventoryCapacity)
+    ));
+    assert_eq!(state, before);
+    let recover = WaterJarAction::DismantleTo(jar, ground);
+    let stale = validate_water_jar_action(&registries, &state, recover).unwrap();
+    validate_water_jar_action(&registries, &state, recover)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let recovered = state.clone();
+    assert_eq!(stale.commit(&mut state), Err(WaterJarError::StaleAction));
+    assert_eq!(state, recovered);
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(WATER_JAR_BODY),
+        WATER_JAR_BODY_MASS
+    );
+    relocate_player_for_test(&mut state, VoxelCoord::new(1, 0, 0));
+    let remote = state.clone();
+    assert!(matches!(
+        validate_water_jar_action(&registries, &state, WaterJarAction::CreateFrom(ground)),
+        Err(WaterJarError::NotLocalStockpile)
+    ));
+    assert_eq!(state, remote);
+    relocate_player_for_test(&mut state, ORIGIN);
+    let jar = validate_water_jar_action(&registries, &state, WaterJarAction::CreateFrom(ground))
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(WATER_JAR_BODY),
+        Mass::ZERO
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(WATER_JAR_BODY),
+        Mass::ZERO
+    );
+    assert_eq!(
+        state.fluid().get_store(jar).unwrap().stored_volume(),
+        Volume::ZERO
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    let encoded = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
+    assert_eq!(
+        serde_json::from_value::<LoadedSaveEnvelope>(encoded)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap(),
+        state
+    );
+}
+
+#[test]
 fn full_load_reservation_blocks_pickup_even_when_empty() {
     let (registries, mut state, jar) = fixture();
     let pack = state.logistics().player().unwrap().carried_stockpile();

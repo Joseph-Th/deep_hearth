@@ -195,7 +195,7 @@ fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
             .is_err()
     );
     select(&mut live, &mut scene, KeyCode::KeyK, |row| {
-        row.starts_with("Cool #") && row.contains("> PACK") && row.ends_with("ready")
+        row.starts_with("Cool #") && row.contains(&ground_tag) && row.ends_with("ready")
     });
     assert!(!live.menu_open(), "{}", live.notice);
     finish_thermal(&mut scene);
@@ -206,7 +206,7 @@ fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
             .get_stockpile(ground)
             .unwrap()
             .get_mass(fired),
-        Mass::ZERO
+        Mass::from_milligrams(1_600_000)
     );
     assert_eq!(
         scene
@@ -215,16 +215,45 @@ fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
             .get_stockpile(pack)
             .unwrap()
             .get_mass(fired),
-        Mass::from_milligrams(1_600_000)
+        Mass::ZERO
     );
     select(&mut live, &mut scene, KeyCode::KeyT, |row| {
-        row.starts_with("Create 1 L ceramic jar") && row.ends_with("ready")
+        row.starts_with("Create 1 L ceramic jar from #") && row.ends_with("ready")
     });
     assert!(
         live.notice.starts_with("Created water jar"),
         "{}",
         live.notice
     );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(fired),
+        Mass::ZERO
+    );
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Recover jar #") && row.contains("body to #") && row.ends_with("ready")
+    });
+    assert!(
+        live.notice.starts_with("Recovered body of water jar"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(fired),
+        Mass::from_milligrams(1_600_000)
+    );
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Create 1 L ceramic jar from #") && row.ends_with("ready")
+    });
     select(&mut live, &mut scene, KeyCode::KeyT, |row| {
         row.starts_with("Take jar #") && row.ends_with("ready")
     });

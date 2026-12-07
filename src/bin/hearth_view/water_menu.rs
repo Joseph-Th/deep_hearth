@@ -9,6 +9,7 @@ use deep_hearth::fluid::{
     validate_fill_fluid_between_local_stores, validate_transfer_fluid_between_local_stores,
     validate_water_jar_action,
 };
+use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
 use deep_hearth::survival::validate_drink_store_to_full;
 
@@ -81,10 +82,12 @@ impl WaterAction {
                     .commit(state)
                     .map_err(|e| e.to_string())?;
                 let verb = match request {
-                    WaterJarAction::Create => "Created",
+                    WaterJarAction::Create | WaterJarAction::CreateFrom(_) => "Created",
                     WaterJarAction::Pickup(_) => "Took",
                     WaterJarAction::Drop => "Placed",
-                    WaterJarAction::Dismantle(_) => "Recovered body of",
+                    WaterJarAction::Dismantle(_) | WaterJarAction::DismantleTo(_, _) => {
+                        "Recovered body of"
+                    }
                 };
                 Ok(format!("{verb} water jar #{}", id.value()))
             }
@@ -171,6 +174,22 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             WaterJarAction::Create,
         ));
     }
+    let inventory = project_player_inventory(&scene.registries, state).ok();
+    let containers = inventory.as_ref().map_or(&[][..], |p| p.local_containers());
+    for container in containers {
+        let source = container.stockpile();
+        if state
+            .inventory()
+            .get_stockpile(source)
+            .is_some_and(|record| record.get_mass(body) >= WATER_JAR_BODY_MASS)
+        {
+            rows.push(handling_row(
+                scene,
+                format!("Create 1 L ceramic jar from #{}", source.value()),
+                WaterJarAction::CreateFrom(source),
+            ));
+        }
+    }
     if !local.iter().any(|s| s.is_water_jar()) {
         return;
     }
@@ -206,6 +225,14 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
                 format!("Recover jar #{} body", id.value()),
                 WaterJarAction::Dismantle(id),
             ));
+            for container in containers {
+                let target = container.stockpile();
+                rows.push(handling_row(
+                    scene,
+                    format!("Recover jar #{} body to #{}", id.value(), target.value()),
+                    WaterJarAction::DismantleTo(id, target),
+                ));
+            }
         }
         if !store.stored_volume().is_zero() {
             rows.push(CraftRow {
@@ -217,8 +244,13 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             });
         }
     }
-    for source in &local {
-        for dest in &local {
+    pour_rows(scene, &local, rows);
+}
+
+fn pour_rows(scene: &Scene, local: &[&FluidStoreRecord], rows: &mut Vec<CraftRow>) {
+    let state = &scene.state;
+    for source in local {
+        for dest in local {
             if source.id() == dest.id() || !(source.is_water_jar() || dest.is_water_jar()) {
                 continue;
             }

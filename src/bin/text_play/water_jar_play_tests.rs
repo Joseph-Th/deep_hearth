@@ -148,9 +148,11 @@ fn fired_crock_transports_finite_water_and_can_be_recovered() {
     }
     assert_eq!(snapshot(&session), hot);
     primitive_command(&mut session, "wait boundary");
-    let cooling = format!("heat 104 {} 1 2", stack_index(&session, fired));
+    primitive_command(&mut session, "ground");
+    let cooling = format!("heat 104 {} 1 2 to 1", stack_index(&session, fired));
     primitive_command(&mut session, &cooling);
     finish_primitive_work(&mut session);
+    let ground = deep_hearth::logistics::player_open_ground_stockpile(&session.state).unwrap();
     let pack = session
         .state
         .logistics()
@@ -169,9 +171,20 @@ fn fired_crock_transports_finite_water_and_can_be_recovered() {
         .unwrap()
         .total();
     let before_catalog = snapshot(&session);
-    assert!(primitive_command(&mut session, "water").contains("ready"));
+    assert!(primitive_command(&mut session, "water").contains("jar create from 1 | ready"));
     assert_eq!(snapshot(&session), before_catalog);
-    primitive_command(&mut session, "jar create");
+    assert!(session.command("jar create").is_err());
+    assert_eq!(snapshot(&session), before_catalog);
+    primitive_command(&mut session, "jar create from 1");
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(fired),
+        Mass::ZERO
+    );
     let jar = session
         .state
         .available_local_fluid_stores()
@@ -354,8 +367,18 @@ fn fired_crock_transports_finite_water_and_can_be_recovered() {
     );
     primitive_command(&mut session, "trek s 1 steady");
     primitive_command(&mut session, "jar drop");
-    primitive_command(&mut session, "jar recover 1");
+    assert!(primitive_command(&mut session, "water").contains("jar recover 1 to 1 | ready"));
+    primitive_command(&mut session, "jar recover 1 to 1");
     assert!(session.state.fluid().get_store(jar).is_none());
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(fired),
+        WATER_JAR_BODY_MASS
+    );
     assert_eq!(
         session
             .state
@@ -363,7 +386,7 @@ fn fired_crock_transports_finite_water_and_can_be_recovered() {
             .get_stockpile(pack)
             .unwrap()
             .get_mass(fired),
-        WATER_JAR_BODY_MASS
+        Mass::ZERO
     );
     assert_eq!(
         session

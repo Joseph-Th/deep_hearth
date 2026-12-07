@@ -31,7 +31,7 @@ fn usage() -> &'static str {
      --habitat chooses a real region to test a specific resource/climate challenge.\n\
      Commands: help, look [direction], status, inventory, gather, gather N [decimal grams|max],\n\
      gather N [decimal grams|max] repeat COUNT (up to 32 batches; stops at interruptions),\n\
-     eat, eat STACK|C:STACK|NAME, drink, drink SOURCE, water, jar create|take N|drop|recover N, pour SOURCE DEST ML|fill, grove, transplant FROM TO (n/s/e/w optionally +1/-1), garden, shrub FROM TO (source here/n/s/e/w; cardinal directions optionally +1/-1),\n\
+     eat, eat STACK|C:STACK|NAME, drink, drink SOURCE, water, jar create [from CONTAINER]|take N|drop|recover N [to CONTAINER], pour SOURCE DEST ML|fill, grove, transplant FROM TO (n/s/e/w optionally +1/-1), garden, shrub FROM TO (source here/n/s/e/w; cardinal directions optionally +1/-1),\n\
      recipes [all|find NAME], craft PROCESS_ID [batches] [from STACK|C:STACK] [with TOOL | at STATION] [waste CONTAINER],\n\
      begin craft|gather|prospect|mine|dress|build-at|heat ... (align to next work boundary),\n\
      surveys [width], prospect MATERIAL METHOD [width] [with TOOL | at STATION], knowledge [width],\n\

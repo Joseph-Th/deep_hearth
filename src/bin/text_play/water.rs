@@ -8,10 +8,11 @@ use deep_hearth::fluid::{
     WaterJarAction, WaterJarError, validate_fill_fluid_between_local_stores,
     validate_transfer_fluid_between_local_stores, validate_water_jar_action,
 };
+use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
 use deep_hearth::{AppState, Registries};
 
-use super::{command::parse_index, quantity::parse_decimal_ml, view};
+use super::{command::parse_index, quantity::parse_decimal_ml, storage, view};
 
 fn name<'a>(state: &AppState, record: &'a FluidStoreRecord) -> &'static str {
     if state.logistics().carried_water_jar() == Some(record.id()) {
@@ -56,7 +57,7 @@ fn jar_blocker(registries: &Registries, error: WaterJarError) -> String {
 
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
     let mut output = String::from(
-        "Water logistics (jar create; jar take N; jar drop; jar recover N; pour SOURCE DEST ML|fill):\n",
+        "Water logistics (jar create [from CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; pour SOURCE DEST ML|fill):\n",
     );
     let readiness = validate_water_jar_action(registries, state, WaterJarAction::Create);
     let _ = writeln!(
@@ -70,6 +71,23 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
             |_| "ready".to_owned()
         )
     );
+    let inventory = project_player_inventory(registries, state).ok();
+    let containers = inventory.as_ref().map_or(&[][..], |p| p.local_containers());
+    for (index, container) in containers.iter().enumerate() {
+        let source = container.stockpile();
+        let body = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
+        if !state
+            .inventory()
+            .get_stockpile(source)
+            .is_some_and(|record| record.get_mass(body) >= WATER_JAR_BODY_MASS)
+        {
+            continue;
+        }
+        let status =
+            validate_water_jar_action(registries, state, WaterJarAction::CreateFrom(source))
+                .map_or_else(|e| jar_blocker(registries, e), |_| "ready".to_owned());
+        let _ = writeln!(output, "  jar create from {} | {status}", index + 1);
+    }
     let carried = state.logistics().carried_water_jar();
     if carried.is_some() {
         let _ = writeln!(
@@ -114,6 +132,17 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
                 );
                 let _ = writeln!(output, "     jar {verb} {} | {status}", index + 1);
             }
+            for (target, container) in containers.iter().enumerate() {
+                let request = WaterJarAction::DismantleTo(record.id(), container.stockpile());
+                let status = validate_water_jar_action(registries, state, request)
+                    .map_or_else(|e| jar_blocker(registries, e), |_| "ready".to_owned());
+                let _ = writeln!(
+                    output,
+                    "     jar recover {} to {} | {status}",
+                    index + 1,
+                    target + 1
+                );
+            }
         }
     }
     output.push_str("Use 'fill' to pour up to available source and receiving capacity; ordinary temperature and load constraints still apply. Pour indices use this water catalog; drink indices use the drink catalog. Refresh after moving or changing custody.\n");
@@ -127,6 +156,18 @@ pub(super) fn jar(
 ) -> Result<String, String> {
     let request = match args {
         ["create"] => WaterJarAction::Create,
+        ["create", "from", source] => {
+            let inventory =
+                project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+            WaterJarAction::CreateFrom(storage::destination(&inventory, source)?)
+        }
+        ["recover", index, "to", target] => {
+            let local = state.available_local_fluid_stores().collect::<Vec<_>>();
+            let id = local[parse_index(index, local.len())? - 1].id();
+            let inventory =
+                project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+            WaterJarAction::DismantleTo(id, storage::destination(&inventory, target)?)
+        }
         ["drop"] => WaterJarAction::Drop,
         [verb @ ("take" | "recover"), index] => {
             let local = state.available_local_fluid_stores().collect::<Vec<_>>();
@@ -137,20 +178,27 @@ pub(super) fn jar(
                 WaterJarAction::Dismantle(id)
             }
         }
-        _ => return Err("usage: jar create|take N|drop|recover N".to_owned()),
+        _ => {
+            return Err(
+                "usage: jar create [from CONTAINER]|take N|drop|recover N [to CONTAINER]"
+                    .to_owned(),
+            );
+        }
     };
     let id = validate_water_jar_action(registries, state, request)
         .map_err(|error| jar_blocker(registries, error))?
         .commit(state)
         .map_err(|e| e.to_string())?;
     let result = match request {
-        WaterJarAction::Create => "Created empty ceramic water jar on the ground".to_owned(),
+        WaterJarAction::Create | WaterJarAction::CreateFrom(_) => {
+            "Created empty ceramic water jar on the ground".to_owned()
+        }
         WaterJarAction::Pickup(_) => format!(
             "Took ceramic water jar ({} g full-load pack reservation)",
             view::grams(WATER_JAR_RESERVED_MASS)
         ),
         WaterJarAction::Drop => "Placed ceramic water jar on the ground".to_owned(),
-        WaterJarAction::Dismantle(_) => format!(
+        WaterJarAction::Dismantle(_) | WaterJarAction::DismantleTo(_, _) => format!(
             "Recovered {} g {}",
             view::grams(WATER_JAR_BODY_MASS),
             jar_body_name(registries)

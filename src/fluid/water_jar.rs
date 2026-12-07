@@ -9,13 +9,13 @@ use crate::core::quantity::{Mass, Temperature, Volume};
 use crate::core::state::AppState;
 use crate::core::time::ControlTick;
 use crate::inventory::{
-    ConsumptionSelectionError, MaterialIngressEntry, TemperatureLimitedSelectionError,
+    ConsumptionSelectionError, MaterialIngressEntry, StockpileId, TemperatureLimitedSelectionError,
     ValidatedMaterialEgress, ValidatedMaterialIngress, ValidatedStockpileCapacityChange,
     apply_material_egress, apply_material_ingress, validate_material_egress_from_selection,
     validate_material_ingress, validate_stockpile_capacity_change,
     validate_temperature_limited_consumption_selection,
 };
-use crate::logistics::player_stationary_placement_supported;
+use crate::logistics::{player_stationary_placement_supported, validate_player_stockpile_access};
 use crate::material::{CommodityKey, MAX_HAND_SAFE_MATERIAL_TEMPERATURE, MaterialInputSpec};
 use crate::player::{PlayerActionGuard, PlayerActionValidationError, validate_player_action};
 use crate::registry::Registries;
@@ -33,9 +33,11 @@ pub(crate) const WATER_JAR_BODY: CommodityKey = CommodityKey::new(MATERIAL_CLAY,
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WaterJarAction {
     Create,
+    CreateFrom(StockpileId),
     Pickup(FluidStoreId),
     Drop,
     Dismantle(FluidStoreId),
+    DismantleTo(FluidStoreId, StockpileId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +50,7 @@ pub enum WaterJarError {
     AlreadyCarrying,
     NoCarriedJar,
     NotLocalJar,
+    NotLocalStockpile,
     JarNotEmpty,
     MissingBody {
         available: Mass,
@@ -81,6 +84,7 @@ impl Display for WaterJarError {
             Self::NotLocalJar => {
                 f.write_str("select a ceramic water jar on the ground at your current position")
             }
+            Self::NotLocalStockpile => f.write_str("select the pack or an unmounted stockpile at your current position"),
             Self::JarNotEmpty => f.write_str("empty the jar before dismantling it"),
             Self::MissingBody { available } => write!(
                 f,
@@ -97,7 +101,7 @@ impl Display for WaterJarError {
                 maximum.millikelvin(),
             ),
             Self::InventoryCapacity => {
-                f.write_str("not enough unreserved pack space for the jar or recovered body")
+                f.write_str("not enough unreserved capacity for the jar or recovered body, or destination rejects the material")
             }
             Self::RevisionExhausted => {
                 f.write_str("water jar action exceeds available owner revision space")
@@ -248,13 +252,27 @@ fn local_jar(
         .ok_or(WaterJarError::NotLocalJar)
 }
 
+fn validate_body_custody(state: &AppState, stockpile: StockpileId) -> Result<(), WaterJarError> {
+    validate_player_stockpile_access(state, stockpile)
+        .map_err(|_| WaterJarError::NotLocalStockpile)?;
+    if !state
+        .inventory()
+        .get_stockpile(stockpile)
+        .is_some_and(|record| record.supported_by().is_none())
+    {
+        return Err(WaterJarError::NotLocalStockpile);
+    }
+    Ok(())
+}
+
 fn create_plan(
     state: &AppState,
-    pack: crate::inventory::StockpileId,
+    source: StockpileId,
 ) -> Result<(FluidStoreId, Plan), WaterJarError> {
+    validate_body_custody(state, source)?;
     let selection = validate_temperature_limited_consumption_selection(
         state.inventory(),
-        pack,
+        source,
         &[MaterialInputSpec::new(WATER_JAR_BODY, WATER_JAR_BODY_MASS)],
         MAX_HAND_SAFE_MATERIAL_TEMPERATURE,
     )
@@ -300,16 +318,17 @@ fn create_plan(
 fn dismantle_plan(
     registries: &Registries,
     state: &AppState,
-    pack: crate::inventory::StockpileId,
+    destination: StockpileId,
     record: &FluidStoreRecord,
 ) -> Result<Plan, WaterJarError> {
     if record.contents().is_some() {
         return Err(WaterJarError::JarNotEmpty);
     }
+    validate_body_custody(state, destination)?;
     let ingress = validate_material_ingress(
         registries,
         state.inventory(),
-        pack,
+        destination,
         record
             .jar_body()
             .expect("validated jar")
@@ -372,7 +391,10 @@ pub fn validate_water_jar_action(
         || !state.can_spend_logistics_revisions(1)
         || (matches!(
             request,
-            WaterJarAction::Create | WaterJarAction::Dismantle(_)
+            WaterJarAction::Create
+                | WaterJarAction::CreateFrom(_)
+                | WaterJarAction::Dismantle(_)
+                | WaterJarAction::DismantleTo(_, _)
         ) && state.fluid().revision().checked_add(1).is_none())
     {
         return Err(WaterJarError::RevisionExhausted);
@@ -382,6 +404,7 @@ pub fn validate_water_jar_action(
     let position = player.position();
     let (store, plan) = match request {
         WaterJarAction::Create => create_plan(state, pack)?,
+        WaterJarAction::CreateFrom(source) => create_plan(state, source)?,
         WaterJarAction::Pickup(id) => {
             if state.logistics().carried_water_jar().is_some() {
                 return Err(WaterJarError::AlreadyCarrying);
@@ -399,6 +422,15 @@ pub fn validate_water_jar_action(
         WaterJarAction::Dismantle(id) => (
             id,
             dismantle_plan(registries, state, pack, local_jar(state, id, position)?)?,
+        ),
+        WaterJarAction::DismantleTo(id, destination) => (
+            id,
+            dismantle_plan(
+                registries,
+                state,
+                destination,
+                local_jar(state, id, position)?,
+            )?,
         ),
     };
     Ok(ValidatedWaterJarAction {
