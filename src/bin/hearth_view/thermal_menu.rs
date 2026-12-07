@@ -20,7 +20,11 @@ use deep_hearth::thermal::{
 };
 use std::error::Error;
 
+#[path = "smelting_menu.rs"]
+mod smelting_menu;
+
 pub(super) enum ThermalAction {
+    Smelt(Box<smelting_menu::SmeltAction>),
     Build(EnergyStoreDefinitionId, StockpileId),
     Fuel {
         store: EnergyStoreId,
@@ -38,7 +42,7 @@ pub(super) enum ThermalAction {
 
 impl ThermalAction {
     pub(super) fn needs_boundary(&self) -> bool {
-        matches!(self, Self::Batch { .. })
+        matches!(self, Self::Batch { .. } | Self::Smelt(_))
     }
     pub(super) fn keeps_menu_open(&self) -> bool {
         !self.needs_boundary()
@@ -47,6 +51,7 @@ impl ThermalAction {
         let reg = &scene.registries;
         let state = &mut scene.state;
         match self {
+            Self::Smelt(action) => action.execute(scene),
             Self::Build(id, source) => {
                 let store = validate_assemble_energy_store(reg, state, *id, *source)
                     .map_err(|e| e.to_string())?
@@ -479,7 +484,18 @@ fn batch_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
 fn schedule_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     let recipes = player_thermal_recipes(&scene.registries);
     for job in project_player_local_production_jobs(&scene.state) {
-        let Some(recipe) = recipes.iter().find(|r| r.process == job.process) else {
+        let (label, icon) = if let Some(recipe) = recipes.iter().find(|r| r.process == job.process)
+        {
+            (verb(scene, recipe), Icon::Material(recipe.inputs[0]))
+        } else if job.process == deep_hearth::content::PROCESS_PRECIPITATE_LEAD_FROM_GALENA {
+            (
+                "Smelt lead",
+                Icon::Material(deep_hearth::material::CommodityKey::new(
+                    deep_hearth::content::MATERIAL_GALENA,
+                    deep_hearth::content::FORM_CRUSHED,
+                )),
+            )
+        } else {
             continue;
         };
         let status = match job.release {
@@ -494,12 +510,8 @@ fn schedule_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             ProductionOccupancyRelease::AwaitingResume => "suspended".to_owned(),
         };
         rows.push(CraftRow {
-            label: format!(
-                "Job {}: {} | {status} (resume play)",
-                job.job.value(),
-                verb(scene, recipe)
-            ),
-            icon: Icon::Material(recipe.inputs[0]),
+            label: format!("Job {}: {label} | {status} (resume play)", job.job.value(),),
+            icon,
             action: None,
         });
     }
@@ -513,6 +525,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     schedule_rows(scene, &mut rows);
     local_rows(scene, &inventory, &mut rows);
     batch_rows(scene, &inventory, &mut rows);
+    smelting_menu::rows(scene, &inventory, &mut rows);
     build_rows(scene, &inventory, &mut rows);
     rows
 }

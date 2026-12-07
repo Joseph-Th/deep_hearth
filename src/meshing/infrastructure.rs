@@ -305,13 +305,20 @@ fn electrical(
     metal: Paint,
 ) {
     let industrial = id == ENERGY_ELECTRICAL_BUFFER;
-    let count = if id == ENERGY_COPPER_RACK_ELECTRICAL_BUFFER {
+    let double = id == ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER;
+    let count = if id == ENERGY_COPPER_RACK_ELECTRICAL_BUFFER || double {
         8
     } else {
         4
     };
     let x = if count == 8 { 0.63 } else { 0.35 };
-    let y = if industrial { 0.65 } else { 0.40 };
+    let y = if double {
+        0.80
+    } else if industrial {
+        0.65
+    } else {
+        0.40
+    };
     m.box_part(
         [0.0, 0.05, 0.0],
         [x + 0.06, 0.05, 0.32],
@@ -334,15 +341,23 @@ fn electrical(
         id,
         ENERGY_COPPER_WOUND_ELECTRICAL_BUFFER
             | ENERGY_COPPER_RACK_ELECTRICAL_BUFFER
+            | ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER
             | ENERGY_ELECTRICAL_BUFFER
     ) {
-        cylinder(m, [0.0, 0.27, -0.34], [0.0, 0.27, -0.60], 0.095, metal);
-        for i in 0..7 {
-            let z = -0.35 - i as f32 * 0.037;
-            cylinder(m, [0.0, 0.27, z - 0.025], [0.0, 0.27, z], 0.13, copper);
+        electrical_winding(m, 0.27, wood, copper, metal);
+        if double {
+            electrical_winding(m, 0.67, wood, copper, metal);
         }
-        m.box_part([0.0, 0.11, -0.44], [0.15, 0.11, 0.20], wood);
     }
+}
+
+fn electrical_winding(m: &mut Model, y: f32, wood: Paint, copper: Paint, metal: Paint) {
+    cylinder(m, [0.0, y, -0.34], [0.0, y, -0.60], 0.095, metal);
+    for i in 0..7 {
+        let z = -0.35 - i as f32 * 0.037;
+        cylinder(m, [0.0, y, z - 0.025], [0.0, y, z], 0.13, copper);
+    }
+    m.box_part([0.0, y - 0.16, -0.44], [0.15, 0.11, 0.20], wood);
 }
 
 fn hearth(m: &mut Model, kiln: bool, lit: bool, stone: Paint, clay: Paint, wood: Paint) {
@@ -493,6 +508,7 @@ pub(super) fn energy(
         ENERGY_ELECTRICAL_BUFFER
         | ENERGY_COPPER_PLATE_ELECTRICAL_BUFFER
         | ENERGY_COPPER_RACK_ELECTRICAL_BUFFER
+        | ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER
         | ENERGY_COPPER_WOUND_ELECTRICAL_BUFFER => electrical(&mut m, id, wood, copper, metal),
         ENERGY_STONE_RING_CAMPFIRE | ENERGY_STONE_PIT_KILN_HEARTH => hearth(
             &mut m,

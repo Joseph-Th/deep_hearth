@@ -1334,7 +1334,7 @@ registry owns its capability requirements. Input selection binds exact pure
 crushed-galena matter and iron scrap/chips, in exact one-fifth-mole charge
 units (47,852 mg PbS + 11,169 mg Fe). Five units equal the balanced full
 mole (239,260 mg PbS + 55,845 mg Fe). This exact integer subdivision
-fits the physically constructible four-pot arc furnace's 80 g batch bound. A 100 g mined
+fits the physically constructible four-pot arc furnace's 80 g batch bound. Both clients expose a one-unit local stack-selected charge with distinct output destinations. The constructible 120 kJ double-rack buffer consumes twice the components of the 60 kJ copper-rack buffer (640 g reinforcement, 108 g winding, 9.6 kg boards); it retains 150 W ingress and 300 W egress limits. It can be assembled directly or upgraded from an empty copper-rack buffer. One reaction consumes 106237.8 J, generated through ordinary finite manual power. A 100 g mined
 80%-grade galena batch can be hand-broken and hand-picked as coarse 2–10 mm
 fragments into 52 g pure PbS plus 48 g real, sulfide-bearing stone tailings.
 The picked product is still crushed galena and supplies one 47,852 mg reaction

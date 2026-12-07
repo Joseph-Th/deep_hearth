@@ -27,6 +27,19 @@ fn snapshot(session: &Session) -> Vec<u8> {
     serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
 }
 
+#[test]
+fn smelting_catalog_exposes_requirements_without_mutating_world() {
+    let mut session = Session::new_natural(13272638487779952663).unwrap();
+    let before = snapshot(&session);
+    let report = session.command("smelt").unwrap().0;
+    assert!(report.contains("47.852 g pure crushed galena"), "{report}");
+    assert!(report.contains("106237.8"), "{report}");
+    assert!(report.contains("build-power 18"), "{report}");
+    assert!(report.contains("No matching reactant stacks"), "{report}");
+    assert!(session.command("smelt 1 2 1 1 1 2").is_err());
+    assert_eq!(snapshot(&session), before);
+}
+
 fn natural_camp_after_felling() -> Session {
     let mut session = Session::new_natural(2937288351431155260).unwrap();
     for command in [

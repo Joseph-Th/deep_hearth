@@ -34,6 +34,9 @@ use crate::thermal::{
 #[path = "precipitation_execution_tests/galena_chain.rs"]
 mod galena_chain;
 
+#[path = "precipitation_execution_tests/player_chain.rs"]
+mod player_chain;
+
 #[path = "precipitation_execution_tests/lead_recycling.rs"]
 mod lead_recycling;
 

@@ -46,6 +46,20 @@ fn finish_thermal(scene: &mut Scene) {
 }
 
 #[test]
+fn graphical_thermal_menu_exposes_blocked_lead_charge() {
+    let scene = opening_scene("smelting");
+    let rows = crafting::rows(&scene, Menu::Thermal);
+    assert!(
+        rows.iter()
+            .any(|row| row.label.contains("Smelt lead: 47.852g"))
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.label.contains("106237.8J electrical"))
+    );
+}
+
+#[test]
 fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
     let mut scene = opening_scene("thermal");
     let mut live = Live::default();

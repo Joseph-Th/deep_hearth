@@ -16,6 +16,7 @@ mod power;
 mod powered_ore;
 mod quantity;
 mod save_file;
+mod smelting;
 mod stepping;
 mod storage;
 mod thermal;

@@ -6,6 +6,7 @@ mod manual_physics;
 mod order;
 mod planning;
 mod player_powered_ore;
+mod player_precipitation;
 mod powered_physics;
 mod precipitation_execution;
 mod registry;
@@ -26,6 +27,11 @@ pub use player_powered_ore::{
     PlayerPoweredOreOperation, PlayerPoweredOreOption, PlayerPoweredOreOptionError,
     player_local_powered_ore_options, validate_start_player_powered_ore_option,
     validate_start_player_powered_ore_option_routed,
+};
+pub use player_precipitation::{
+    GALENA_PRECIPITATION_CHARGE, PlayerPrecipitationError, PlayerPrecipitationPreview,
+    PlayerPrecipitationRequest, PrecipitationCharge, galena_precipitation_energy,
+    validate_start_player_precipitation,
 };
 pub use powered_physics::{PoweredOreBottleneck, PoweredOreJobValidationError};
 pub(crate) use precipitation_execution::validate_loaded_precipitation_job;

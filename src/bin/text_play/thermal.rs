@@ -112,7 +112,7 @@ pub(super) fn catalog(
     let filter = query.map(str::to_ascii_lowercase);
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let mut out = String::from(
-        "Thermal workshop: use 'thermal find NAME' to inspect a specific process or input, 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\nUse 'ground' to designate an open solid stockpile. Fire clay ware with 'heat ... to CONTAINER'; exposed fired ware cools gradually in local ambient air. The finite cooling bed is faster. Wait until the ware is safe to handle before withdrawing it.\n",
+        "Thermal workshop: use 'smelt' for balanced galena/iron lead precipitation. Use 'thermal find NAME' to inspect a specific process or input, 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\nUse 'ground' to designate an open solid stockpile. Fire clay ware with 'heat ... to CONTAINER'; exposed fired ware cools gradually in local ambient air. The finite cooling bed is faster. Wait until the ware is safe to handle before withdrawing it.\n",
     );
     append_heat_build_catalog(registries, state, &inventory, &mut out);
     let local_stores = stores(registries, state);

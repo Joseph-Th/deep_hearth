@@ -37,10 +37,10 @@ use super::powered_physics::{
 // Exactly one-fifth of the balanced PbS + Fe -> Pb + FeS molar charge.
 // All four terms are whole milligrams; the 59.021 g unit fits the physically
 // constructible four-pot 80 g arc furnace without inventing finer precision.
-const GALENA_MG: u64 = 47_852;
-const IRON_MG: u64 = 11_169;
-const LEAD_MG: u64 = 41_440;
-const MATTE_MG: u64 = 17_581;
+pub(super) const GALENA_MG: u64 = 47_852;
+pub(super) const IRON_MG: u64 = 11_169;
+pub(super) const LEAD_MG: u64 = 41_440;
+pub(super) const MATTE_MG: u64 = 17_581;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PrecipitationRequest<'a> {

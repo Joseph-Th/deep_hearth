@@ -2,7 +2,7 @@
 
 use super::{
     Session, cooling, crafting, equipment, fire, gathering::GatheringOrder, geology, ore, power,
-    powered_ore, storage, thermal, view, water, woodland, workshop,
+    powered_ore, smelting, storage, thermal, view, water, woodland, workshop,
 };
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};
 use deep_hearth::ore_processing::PlayerPoweredOreOperation;
@@ -382,6 +382,14 @@ impl Session {
                     _ => PlayerPoweredOreOperation::Screening,
                 };
                 powered_ore::command(&self.registries, &mut self.state, args, operation)?
+            }
+            "smelt" if args.is_empty() => smelting::catalog(&self.registries, &self.state)?,
+            "smelt" if args.len() == 6 => smelting::start(&self.registries, &mut self.state, args)?,
+            "smelt" => {
+                return Err(
+                    "Use 'smelt' or 'smelt GALENA_STACK IRON_STACK STATION POWER VESSEL RESIDUE'"
+                        .to_owned(),
+                );
             }
             "thermal" if args.is_empty() => thermal::catalog(&self.registries, &self.state, None)?,
             "thermal" if args.first() == Some(&"find") && args.len() > 1 => {
