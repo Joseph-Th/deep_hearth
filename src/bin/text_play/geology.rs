@@ -703,22 +703,27 @@ pub fn mining_catalog(registries: &Registries, state: &AppState) -> Result<Strin
     Ok(output)
 }
 
-/// A repeated order retains the original opaque geological authorization and
+/// An aligned or repeated order retains the original opaque geological authorization and
 /// physical tool identity. Each batch still performs ordinary fresh admission.
-struct MiningOrder {
+pub(super) struct MiningOrder {
     target: deep_hearth::mining::MiningTargetResolution,
     destination: deep_hearth::inventory::StockpileId,
     tool: deep_hearth::equipment::EquipmentId,
     method: MiningMethodId,
     mass: deep_hearth::core::quantity::Mass,
     equipment_index: usize,
+    repetitions: Option<usize>,
 }
 
-fn mining_order(
+pub(super) fn resolve_mining_order(
     registries: &Registries,
     state: &AppState,
     args: &[&str],
 ) -> Result<MiningOrder, String> {
+    let (args, repetitions) = match args {
+        [order @ .., "repeat", count] => (order, Some(super::command::parse_repeat_count(count)?)),
+        _ => (args, None),
+    };
     let (material, operands) = parse_material(registries, args)?;
     let [grams, "with", equipment, ..] = operands else {
         return Err(
@@ -767,6 +772,7 @@ fn mining_order(
         method,
         mass,
         equipment_index,
+        repetitions,
     })
 }
 
@@ -806,19 +812,12 @@ impl MiningOrder {
     }
 }
 
-pub fn mine(
-    registries: &Registries,
-    state: &mut AppState,
-    args: &[&str],
-) -> Result<String, String> {
-    let order = mining_order(registries, state, args)?;
-    order.start(registries, state).map(|(_, report)| report)
-}
-
 impl Session {
-    pub(super) fn mine_repeated(&mut self, args: &[&str], count: &str) -> Result<String, String> {
-        let count = super::command::parse_repeat_count(count)?;
-        let order = mining_order(&self.registries, &self.state, args)?;
+    pub(super) fn execute_mining_order(&mut self, order: MiningOrder) -> Result<String, String> {
+        let Some(count) = order.repetitions else {
+            let (_, report) = order.start(&self.registries, &mut self.state)?;
+            return Ok(report + &view::status(&self.registries, &self.state));
+        };
         let mut output = String::new();
         let mut completed = 0;
         for _ in 0..count {

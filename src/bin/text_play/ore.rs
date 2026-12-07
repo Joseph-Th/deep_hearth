@@ -255,28 +255,35 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
     Ok(output)
 }
 
-pub fn start(
-    registries: &Registries,
-    state: &mut AppState,
-    args: &[&str],
-) -> Result<String, String> {
-    let (process, stack, mass, equipment) = order(registries, state, args)?;
-    start_batch(registries, state, process, &stack, mass, equipment).map(|(_, report)| report)
+pub(super) struct DressingOrder {
+    process: ProcessId,
+    stack: MaterialStackProjection,
+    mass: Mass,
+    equipment: Option<EquipmentId>,
+    repetitions: Option<usize>,
 }
 
-fn order(
+impl DressingOrder {
+    pub(super) fn refresh(&mut self, registries: &Registries, state: &AppState) -> bool {
+        match self.stack.refreshed(registries, state) {
+            Ok(stack) => {
+                self.stack = stack;
+                true
+            }
+            Err(_) => false,
+        }
+    }
+}
+
+pub(super) fn resolve_dressing_order(
     registries: &Registries,
     state: &AppState,
     args: &[&str],
-) -> Result<
-    (
-        ProcessId,
-        MaterialStackProjection,
-        Mass,
-        Option<EquipmentId>,
-    ),
-    String,
-> {
+) -> Result<DressingOrder, String> {
+    let (args, repetitions) = match args {
+        [order @ .., "repeat", count] => (order, Some(super::command::parse_repeat_count(count)?)),
+        _ => (args, None),
+    };
     let (process, stack_index, grams, tool) = match args {
         [process, stack, grams] => (process, stack, grams, None),
         [process, stack, grams, kind @ ("with" | "at"), index] => {
@@ -314,7 +321,13 @@ fn order(
         }
         None => None,
     };
-    Ok((process, stack.clone(), mass, equipment))
+    Ok(DressingOrder {
+        process,
+        stack: stack.clone(),
+        mass,
+        equipment,
+        repetitions,
+    })
 }
 
 enum DressingAdmission {
@@ -414,9 +427,28 @@ fn start_batch(
 }
 
 impl Session {
-    pub(super) fn dress_repeated(&mut self, args: &[&str], count: &str) -> Result<String, String> {
-        let count = super::command::parse_repeat_count(count)?;
-        let (process, mut stack, mass, equipment) = order(&self.registries, &self.state, args)?;
+    pub(super) fn execute_dressing_order(
+        &mut self,
+        order: DressingOrder,
+    ) -> Result<String, String> {
+        let DressingOrder {
+            process,
+            mut stack,
+            mass,
+            equipment,
+            repetitions,
+        } = order;
+        let Some(count) = repetitions else {
+            let (_, report) = start_batch(
+                &self.registries,
+                &mut self.state,
+                process,
+                &stack,
+                mass,
+                equipment,
+            )?;
+            return Ok(report + &view::status(&self.registries, &self.state));
+        };
         let mut output = String::new();
         let mut completed = 0;
         for _ in 0..count {

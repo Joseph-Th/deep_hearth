@@ -267,6 +267,50 @@ fn repeated_mining_matches_explicit_batches_and_conserves_matter() {
 }
 
 #[test]
+fn aligned_mining_and_dressing_preserve_explicit_work_choices() {
+    let mut session = equipped_for_copper_survey_and_mining();
+    run(&mut session, "prospect copper 2 with 1");
+    finish_work(&mut session);
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    run(&mut session, "wait 1");
+    let mut manual = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&session))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut manual, "wait boundary");
+    let expected = run(&mut manual, "mine copper 200 with 2 repeat 2");
+    let actual = run(&mut session, "begin mine copper 200 with 2 repeat 2");
+    assert!(actual.ends_with(&expected), "{actual}");
+    assert!(
+        actual.contains("Mining repeat: 2 batches completed"),
+        "{actual}"
+    );
+    assert_eq!(snapshot(&session), snapshot(&manual));
+
+    let ore = carried_stack(&session, "copper ore");
+    let command = format!("dress 15 {ore} 100 repeat 2");
+    run(&mut session, "wait 1");
+    run(&mut manual, "wait 1");
+    run(&mut manual, "wait boundary");
+    let expected = run(&mut manual, &command);
+    let actual = run(&mut session, &format!("begin {command}"));
+    assert!(actual.ends_with(&expected), "{actual}");
+    assert!(
+        actual.contains("Dressing repeat: 2 batches completed"),
+        "{actual}"
+    );
+    assert_eq!(snapshot(&session), snapshot(&manual));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+}
+
+#[test]
 fn mined_stockpile_reinvests_locally_dressed_copper_without_pack_transfers() {
     use deep_hearth::content::{FORM_ORE, FORM_REINFORCEMENT};
     use deep_hearth::core::quantity::Mass;

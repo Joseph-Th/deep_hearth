@@ -194,20 +194,14 @@ impl Session {
                 result + &view::status(&self.registries, &self.state)
             }
             "mine" if args.is_empty() => geology::mining_catalog(&self.registries, &self.state)?,
-            "mine" if let [order @ .., "repeat", count] = args => {
-                self.mine_repeated(order, count)?
-            }
             "mine" => {
-                let result = geology::mine(&self.registries, &mut self.state, args)?;
-                result + &view::status(&self.registries, &self.state)
+                let order = geology::resolve_mining_order(&self.registries, &self.state, args)?;
+                self.execute_mining_order(order)?
             }
             "ore" if args.is_empty() => ore::catalog(&self.registries, &self.state)?,
-            "dress" if let [order @ .., "repeat", count] = args => {
-                self.dress_repeated(order, count)?
-            }
             "dress" => {
-                let result = ore::start(&self.registries, &mut self.state, args)?;
-                result + &view::status(&self.registries, &self.state)
+                let order = ore::resolve_dressing_order(&self.registries, &self.state, args)?;
+                self.execute_dressing_order(order)?
             }
             "materials" if !args.is_empty() => handbook::search(&self.registries, &args.join(" ")),
             "materials" => {
@@ -521,9 +515,12 @@ enum AlignedStart {
 /// Read-side intent captured before the real clock moves. These are not
 /// admission tokens: each order still validates and commits through its owner.
 enum AlignedOrder {
-    Direct,
     Gathering(GatheringOrder),
     Survey(geology::SurveyOrder),
+    Mining(geology::MiningOrder),
+    Dressing(ore::DressingOrder),
+    Thermal(thermal::ThermalOrder),
+    Craft(crafting::ResolvedCraftOrder),
     Construction(deep_hearth::inventory::MaterialStackProjection),
     Generation(power::GenerationOrder),
     Machine(workshop::MachineOrder<deep_hearth::inventory::MaterialStackProjection>),
@@ -536,18 +533,21 @@ impl AlignedOrder {
         match verb {
             "gather" => GatheringOrder::resolve(registries, state, args).map(Self::Gathering),
             "prospect" => geology::resolve_survey_order(registries, state, args).map(Self::Survey),
+            "mine" => geology::resolve_mining_order(registries, state, args).map(Self::Mining),
+            "dress" => ore::resolve_dressing_order(registries, state, args).map(Self::Dressing),
+            "heat" => thermal::resolve_thermal_order(registries, state, args).map(Self::Thermal),
+            "craft" => crafting::resolve_craft_order(registries, state, args).map(Self::Craft),
             "build-at" if args.len() == 4 => {
                 session.construction_stack(args[0]).map(Self::Construction)
             }
             "generate" => power::resolve_generation(registries, state, args).map(Self::Generation),
             "machine" => workshop::resolve_machine(registries, state, args).map(Self::Machine),
-            _ => Ok(Self::Direct),
+            _ => Err(BEGIN_USAGE.to_owned()),
         }
     }
 
     fn start(self, session: &mut Session, args: &[&str]) -> Result<AlignedStart, String> {
         let output = match self {
-            Self::Direct => session.command(&args.join(" "))?.0,
             Self::Gathering(mut order) => {
                 if !order.refresh(&session.registries, &session.state)? {
                     return Ok(AlignedStart::Interrupted(
@@ -557,6 +557,32 @@ impl AlignedOrder {
                 session.execute_gathering_order(order)?
             }
             Self::Survey(order) => {
+                order.start(&session.registries, &mut session.state)?
+                    + &view::status(&session.registries, &session.state)
+            }
+            Self::Mining(order) => session.execute_mining_order(order)?,
+            Self::Dressing(mut order) => {
+                if !order.refresh(&session.registries, &session.state) {
+                    return Ok(AlignedStart::Interrupted(
+                        "Begin interrupted: the selected ore changed during boundary alignment; requested work was not started. Inspect ore again.\n",
+                    ));
+                }
+                session.execute_dressing_order(order)?
+            }
+            Self::Thermal(mut order) => {
+                if !order.refresh(&session.registries, &session.state) {
+                    return Ok(AlignedStart::Interrupted(
+                        "Begin interrupted: the selected thermal feed changed during boundary alignment; requested work was not started. Inspect inventory again.\n",
+                    ));
+                }
+                order.start(&session.registries, &mut session.state)?
+            }
+            Self::Craft(mut order) => {
+                if !order.refresh(&session.registries, &session.state) {
+                    return Ok(AlignedStart::Interrupted(
+                        "Begin interrupted: the selected crafting input changed during boundary alignment; requested work was not started. Inspect recipes again.\n",
+                    ));
+                }
                 order.start(&session.registries, &mut session.state)?
                     + &view::status(&session.registries, &session.state)
             }

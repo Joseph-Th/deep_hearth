@@ -592,6 +592,29 @@ pub(super) fn start(
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
+    resolve_thermal_order(registries, state, args)?.start(registries, state)
+}
+
+pub(super) struct ThermalOrder {
+    process: ProcessId,
+    stack: MaterialStackProjection,
+    mass: Mass,
+    station: deep_hearth::equipment::EquipmentId,
+    store: EnergyStoreId,
+    destination: StockpileId,
+}
+
+pub(super) fn resolve_thermal_order(
+    registries: &Registries,
+    state: &AppState,
+    args: &[&str],
+) -> Result<ThermalOrder, String> {
+    if !(4..=7).contains(&args.len()) {
+        return Err(
+            "usage: heat PROCESS STACK|C:STACK|auto STATION STORE [grams] [to CONTAINER]"
+                .to_owned(),
+        );
+    }
     let process = ProcessId::new(
         args[0]
             .parse::<u32>()
@@ -606,44 +629,79 @@ pub(super) fn start(
     let local = stores(registries, state);
     let store = local[parse_index(args[3], local.len())? - 1];
     let (mass, destination) = thermal_route(&inventory, stack, &args[4..])?;
-    let job = validate_start_player_thermal_batch_from_stack(
-        registries,
-        state,
+    Ok(ThermalOrder {
         process,
-        stack,
+        stack: stack.clone(),
         mass,
         station,
         store,
         destination,
-    )
-    .map_err(|error| batch_blocker(registries, state, store, error))?
-    .commit(state)
-    .map_err(|e| e.to_string())?;
-    let record = state
-        .production()
-        .get_job(job)
-        .expect("started thermal batch");
-    let duration = record.completes_at().value() - state.tick().value();
-    let name = registries
-        .production()
-        .get_process(process)
-        .expect("authored process")
-        .name();
-    let mut report = format!(
-        "Started {name} (job {}). Runs unattended; scheduled completion in {}. Use 'wait finish' or continue other work; local completion will be reported.\n",
-        job.value(),
-        activity::gathering_duration(duration)
-    );
-    if let Some(passive) = player_thermal_recipes(registries)
-        .iter()
-        .find(|recipe| recipe.process == process)
-        .and_then(|recipe| recipe.firing_ambient_cooling(registries, state, destination))
-    {
-        report.push_str(if passive {
-            "Output will cool on open ground; inspect 'cooling' before handling.\n"
-        } else {
-            "Output will not cool passively at this destination under current conditions; use the active cooling process before handling.\n"
-        });
+    })
+}
+
+impl ThermalOrder {
+    pub(super) fn refresh(&mut self, registries: &Registries, state: &AppState) -> bool {
+        match self.stack.refreshed(registries, state) {
+            Ok(stack) => {
+                self.stack = stack;
+                true
+            }
+            Err(_) => false,
+        }
     }
-    Ok(report)
+
+    pub(super) fn start(
+        self,
+        registries: &Registries,
+        state: &mut AppState,
+    ) -> Result<String, String> {
+        let Self {
+            process,
+            stack,
+            mass,
+            station,
+            store,
+            destination,
+        } = self;
+        let job = validate_start_player_thermal_batch_from_stack(
+            registries,
+            state,
+            process,
+            &stack,
+            mass,
+            station,
+            store,
+            destination,
+        )
+        .map_err(|error| batch_blocker(registries, state, store, error))?
+        .commit(state)
+        .map_err(|e| e.to_string())?;
+        let record = state
+            .production()
+            .get_job(job)
+            .expect("started thermal batch");
+        let duration = record.completes_at().value() - state.tick().value();
+        let name = registries
+            .production()
+            .get_process(process)
+            .expect("authored process")
+            .name();
+        let mut report = format!(
+            "Started {name} (job {}). Runs unattended; scheduled completion in {}. Use 'wait finish' or continue other work; local completion will be reported.\n",
+            job.value(),
+            activity::gathering_duration(duration)
+        );
+        if let Some(passive) = player_thermal_recipes(registries)
+            .iter()
+            .find(|recipe| recipe.process == process)
+            .and_then(|recipe| recipe.firing_ambient_cooling(registries, state, destination))
+        {
+            report.push_str(if passive {
+                "Output will cool on open ground; inspect 'cooling' before handling.\n"
+            } else {
+                "Output will not cool passively at this destination under current conditions; use the active cooling process before handling.\n"
+            });
+        }
+        Ok(report)
+    }
 }

@@ -10,9 +10,8 @@ use deep_hearth::crafting::{
     ManualCraftError, ManualCraftInputMode, ManualCraftInputPlanError, PlayerManualCraftError,
     StartManualCraftError, player_manual_craft_options, project_manual_craft_equipment,
     project_manual_craft_hand_work, validate_start_player_local_manual_craft_from_stack,
-    validate_start_player_manual_craft_from_stack,
+    validate_start_player_manual_craft, validate_start_player_manual_craft_from_stack,
     validate_start_player_manual_craft_from_stack_with_residue_destination,
-    validate_start_player_manual_craft_option,
     validate_start_player_manual_craft_with_residue_destination,
 };
 use deep_hearth::equipment::{EquipmentId, resolve_available_equipment_provider};
@@ -539,6 +538,28 @@ pub fn start(
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
+    resolve_craft_order(registries, state, args)?.start(registries, state)
+}
+
+enum CraftFeed {
+    Automatic,
+    Carried(MaterialStackProjection),
+    Local(MaterialStackProjection),
+}
+
+pub(super) struct ResolvedCraftOrder {
+    process: ProcessId,
+    batches: NonZeroU64,
+    feed: CraftFeed,
+    equipment: Option<EquipmentId>,
+    waste: Option<deep_hearth::inventory::StockpileId>,
+}
+
+pub(super) fn resolve_craft_order(
+    registries: &Registries,
+    state: &AppState,
+    args: &[&str],
+) -> Result<ResolvedCraftOrder, String> {
     let CraftOrder {
         process,
         batches,
@@ -611,63 +632,109 @@ pub fn start(
                 .ok_or_else(|| format!("local container index {index} does not exist"))
         })
         .transpose()?;
-    let candidate = if let Some(index) = local_stack {
-        let stack = super::storage::stack(&projection, &index)?;
-        validate_start_player_local_manual_craft_from_stack(registries, state, process, batches, stack, equipment, waste)
-    } else { match (option.input_mode(), stack_index) {
-        (ManualCraftInputMode::Automatic(_), None) => match waste {
-            Some(destination) => validate_start_player_manual_craft_with_residue_destination(
-                registries,
-                state,
-                process,
-                batches,
-                equipment,
-                destination,
+    let feed = if let Some(index) = local_stack {
+        CraftFeed::Local(super::storage::stack(&projection, &index)?.clone())
+    } else {
+        match (option.input_mode(), stack_index) {
+            (ManualCraftInputMode::Automatic(_), None) => CraftFeed::Automatic,
+            (ManualCraftInputMode::ExplicitStackChoice { .. }, Some(index)) => CraftFeed::Carried(
+                projection
+                    .carried()
+                    .stacks()
+                    .get(index - 1)
+                    .ok_or(format!("carried stack index {index} does not exist"))?
+                    .clone(),
             ),
-            None => validate_start_player_manual_craft_option(
-                registries, state, option, batches, equipment,
+            (ManualCraftInputMode::ExplicitStackChoice { .. }, None) => {
+                return Err(
+                    "this recipe requires a freshness-specific stack; use 'from STACK' or 'from C:STACK'"
+                        .to_owned(),
+                );
+            }
+            (ManualCraftInputMode::Automatic(_), Some(_)) => {
+                return Err(
+                    "this recipe chooses its input lots automatically; omit 'from STACK'"
+                        .to_owned(),
+                );
+            }
+        }
+    };
+    Ok(ResolvedCraftOrder {
+        process,
+        batches,
+        feed,
+        equipment,
+        waste,
+    })
+}
+
+impl ResolvedCraftOrder {
+    pub(super) fn refresh(&mut self, registries: &Registries, state: &AppState) -> bool {
+        let stack = match &mut self.feed {
+            CraftFeed::Automatic => return true,
+            CraftFeed::Carried(stack) | CraftFeed::Local(stack) => stack,
+        };
+        match stack.refreshed(registries, state) {
+            Ok(current) => {
+                *stack = current;
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    pub(super) fn start(
+        self,
+        registries: &Registries,
+        state: &mut AppState,
+    ) -> Result<String, String> {
+        let Self {
+            process,
+            batches,
+            feed,
+            equipment,
+            waste,
+        } = self;
+        let candidate = match feed {
+            CraftFeed::Local(stack) => validate_start_player_local_manual_craft_from_stack(
+                registries, state, process, batches, &stack, equipment, waste,
             ),
-        },
-        (ManualCraftInputMode::ExplicitStackChoice { .. }, Some(index)) => {
-            let stack = projection
-                .carried()
-                .stacks()
-                .get(index - 1)
-                .ok_or(format!("carried stack index {index} does not exist"))?;
-            match waste {
+            CraftFeed::Automatic => match waste {
+                Some(destination) => validate_start_player_manual_craft_with_residue_destination(
+                    registries,
+                    state,
+                    process,
+                    batches,
+                    equipment,
+                    destination,
+                ),
+                None => validate_start_player_manual_craft(
+                    registries, state, process, batches, equipment,
+                ),
+            },
+            CraftFeed::Carried(stack) => match waste {
                 Some(destination) => {
                     validate_start_player_manual_craft_from_stack_with_residue_destination(
                         registries,
                         state,
                         process,
                         batches,
-                        stack,
+                        &stack,
                         equipment,
                         destination,
                     )
                 }
                 None => validate_start_player_manual_craft_from_stack(
-                    registries, state, process, batches, stack, equipment,
+                    registries, state, process, batches, &stack, equipment,
                 ),
-            }
+            },
         }
-        (ManualCraftInputMode::ExplicitStackChoice { .. }, None) => {
-            return Err(
-                "this recipe requires a freshness-specific stack; use 'from STACK' or 'from C:STACK'"
-                    .to_owned(),
-            );
-        }
-        (ManualCraftInputMode::Automatic(_), Some(_)) => {
-            return Err(
-                "this recipe chooses its input lots automatically; omit 'from STACK'".to_owned(),
-            );
-        }
-    }}
-    .map_err(|error| craft_error(registries, state, error))?;
-    let job = candidate.commit(state).map_err(|e| e.to_string())?;
-    let process_name = registries
-        .production()
-        .get_process(process)
-        .map_or("manual recipe", |p| p.name());
-    Ok(format!("Started {process_name} (job {}).\n", job.value()))
+        .map_err(|error| craft_error(registries, state, error))?;
+        let job = candidate.commit(state).map_err(|e| e.to_string())?;
+        let process_name = registries
+            .production()
+            .get_process(process)
+            .map_or("manual recipe", |p| p.name());
+        Ok(format!("Started {process_name} (job {}).\n", job.value()))
+    }
 }

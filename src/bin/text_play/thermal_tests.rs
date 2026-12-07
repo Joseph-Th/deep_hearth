@@ -244,6 +244,33 @@ fn thermal_fuel_accepts_exact_partial_charge() {
 }
 
 #[test]
+fn aligned_thermal_order_matches_explicit_boundary_start() {
+    let mut session = workshop();
+    let log = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    let fuel = format!("feed-heat 1 {}", stack_index(&session, log));
+    primitive_command(&mut session, &fuel);
+    primitive_command(&mut session, "wait 1");
+    let mut manual = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&session))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    primitive_command(&mut manual, "wait boundary");
+    let expected = primitive_command(&mut manual, "heat 102 auto 1 1");
+    let actual = primitive_command(&mut session, "begin heat 102 auto 1 1");
+    assert!(actual.ends_with(&expected), "{actual}");
+    assert_eq!(snapshot(&session), snapshot(&manual));
+    assert_eq!(
+        finish_primitive_work(&mut session),
+        finish_primitive_work(&mut manual)
+    );
+    assert_eq!(snapshot(&session), snapshot(&manual));
+}
+
+#[test]
 fn thermal_auto_feed_resolves_current_stack_and_refuses_ambiguous_custody() {
     let mut session = workshop();
     let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
