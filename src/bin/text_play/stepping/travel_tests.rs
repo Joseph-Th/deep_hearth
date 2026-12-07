@@ -95,6 +95,81 @@ fn resource_search_discovers_real_mineral_faces_and_not_buried_ore() {
 }
 
 #[test]
+fn natural_quartz_excavation_explains_tool_limits_before_and_after_assembly() {
+    let mut session = Session::new_natural(12_646_958_650_778_695_116).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&session);
+    let catalog = session.command("gear find pick").unwrap().0;
+    for (name, limit, batch) in [
+        ("knapped stone pick", 500_000_000, 200),
+        ("copper-reinforced stone pick", 750_000_000, 300),
+        ("heavy stone quarry pick", 500_000_000, 500),
+        ("copper-reinforced heavy quarry pick", 600_000_000, 750),
+        ("iron mining pick", 900_000_000, 500),
+    ] {
+        let (_, details) = catalog.split_once(name).unwrap();
+        let limits = details.lines().nth(1).unwrap();
+        assert!(
+            limits.contains(&format!(
+                "hardness up to {limit} Pa | batch up to {batch} g"
+            )),
+            "{catalog}"
+        );
+    }
+    assert_eq!(snapshot(&session), before);
+    for command in [
+        "trek n 3 rugged steady",
+        "trek w 1 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek s 3 rugged steady",
+        "trek e 12 rugged steady",
+        "trek s 4 rugged steady",
+        "trek e 3 rugged steady",
+        "begin gather 1 2000",
+        "wait finish",
+        "craft 7",
+        "wait finish",
+        "craft 8",
+        "wait finish",
+        "assemble 6",
+        "take 1",
+        "equip 1",
+        "trek w 3 rugged steady",
+        "trek n 4 rugged steady",
+        "trek w 12 rugged steady",
+        "trek e 1 rugged steady",
+        "trek n 8 rugged steady",
+        "trek e 1 rugged steady",
+    ] {
+        session.command(command).unwrap();
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(235, 1, 152)
+    );
+    let before = snapshot(&session);
+    let report = session.command("look at 235 0 151").unwrap().0;
+    assert!(
+        report.contains("mining hardness 700000000 Pa exceeds equipment limit 500000000 Pa"),
+        "{report}"
+    );
+    assert!(
+        report.contains("Compare nominal hardness limits in 'gear find pick'"),
+        "{report}"
+    );
+    assert_eq!(snapshot(&session), before);
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn prospecting_trek_finds_natural_copper_without_stopping_for_other_resources() {
     let mut prospect = Session::new_natural(2_937_288_351_431_155_260).unwrap();
     let mut manual = Session::new_natural(2_937_288_351_431_155_260).unwrap();

@@ -6,6 +6,7 @@ use deep_hearth::content::{FORM_BOARD, MATERIAL_WOOD};
 use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
 use deep_hearth::logistics::{PlayerActiveSelection, project_player_standing_space};
 use deep_hearth::material::CommodityKey;
+use deep_hearth::mining::MiningPhysicsError;
 use deep_hearth::simulation::{
     SecondaryActionOutcome, project_pointed_structural_break_target,
     project_pointed_timber_cover_target, project_pointed_tree_break_target,
@@ -121,6 +122,9 @@ fn excavation_preview(registries: &Registries, state: &AppState, aim: ViewDirect
         }
         Err(BlockExcavationError::NoApplicableMethod { .. }) => {
             "Excavation unavailable: the selected equipment cannot excavate terrain. Inspect 'gear find pick' for assembly routes.\n".to_owned()
+        }
+        Err(error @ BlockExcavationError::Physics(MiningPhysicsError::DepositTooHard { .. })) => {
+            format!("Excavation unavailable: {error}. Compare nominal hardness limits in 'gear find pick' before building or upgrading a tool.\n")
         }
         Err(error) => format!("Excavation unavailable: {error}\n"),
     }

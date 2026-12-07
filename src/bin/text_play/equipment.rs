@@ -7,6 +7,7 @@ pub(super) use lifecycle::{service, upgrade};
 use std::fmt::Write as _;
 
 use super::view;
+use deep_hearth::capability::CapabilityValue;
 use deep_hearth::equipment::{
     EquipmentAssemblyError, EquipmentDefinitionId, PlayerEquipmentAssemblyAvailability,
     player_equipment_assembly_options, validate_assemble_equipment, validate_disassemble_equipment,
@@ -34,6 +35,41 @@ fn tool_name<'a>(
         .equipment()
         .get_equipment(definition)
         .map_or("unidentified equipment", |record| record.name())
+}
+
+/// Show authored limits, not permission to excavate a particular site.
+fn append_nominal_mining_limits(
+    registries: &Registries,
+    id: EquipmentDefinitionId,
+    output: &mut String,
+) {
+    let Some(definition) = registries.equipment().get_equipment(id) else {
+        return;
+    };
+    let capabilities = definition.capabilities();
+    for method in registries.mining().definitions() {
+        if !method.supports_nominal_portable_provider(definition) {
+            continue;
+        }
+        if let (
+            Some(CapabilityValue::Pressure(hardness)),
+            Some(CapabilityValue::Mass(batch)),
+            Some(CapabilityValue::MassFlow(flow)),
+        ) = (
+            capabilities.get_capability(method.max_hardness_capability()),
+            capabilities.get_capability(method.max_batch_mass_capability()),
+            capabilities.get_capability(method.mass_flow_capability()),
+        ) {
+            let _ = writeln!(
+                output,
+                "     Nominal {}: hardness up to {} Pa | batch up to {} g | {} mg/s (site and condition still matter)",
+                method.name(),
+                hardness.pascals(),
+                view::grams(batch),
+                flow.milligrams_per_second(),
+            );
+        }
+    }
 }
 
 fn assembly_catalog(
@@ -113,6 +149,7 @@ fn assembly_catalog(
         }
         output.push('\n');
         if show_all {
+            append_nominal_mining_limits(registries, option.definition(), output);
             for material in option.inputs() {
                 let name = registries
                     .materials()
