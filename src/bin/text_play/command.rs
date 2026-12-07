@@ -316,11 +316,8 @@ impl Session {
                 let report = storage::enclose(&self.registries, &mut self.state, args)?;
                 report + &storage::catalog(&self.registries, &self.state, false)?
             }
-            "place-store" if args.len() == 1 => {
-                let id = args[0]
-                    .parse::<u32>()
-                    .map_err(|_| "storage definition ID must be a positive integer")?;
-                let report = storage::place(&self.registries, &mut self.state, id)?;
+            "place-store" => {
+                let report = storage::place(&self.registries, &mut self.state, args)?;
                 report + &storage::catalog(&self.registries, &self.state, false)?
             }
             "stash" | "withdraw" if args.len() >= 2 => {

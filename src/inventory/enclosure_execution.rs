@@ -49,7 +49,7 @@ pub struct ValidatedStorageEnclosureConstruction {
     structural_load: Option<ValidatedStockpileStructuralLoad>,
 }
 
-/// Revision-bound ordinary player placement of one authored storage enclosure from carried matter.
+/// Revision-bound ordinary player placement of one authored storage enclosure from accessible unmounted matter.
 ///
 /// The token composes the implementation-only empty target allocation with exact enclosure-body
 /// egress so the player action creates a finished local store rather than exposing an intermediate
@@ -74,7 +74,7 @@ impl ValidatedPlayerStoragePlacement {
         self.allocation.stockpile()
     }
 
-    /// Creates the local target, transfers its carried construction matter, and applies the
+    /// Creates the local target, transfers its selected construction matter, and applies the
     /// authored storage profile. Typed failure can only occur before target allocation mutates
     /// state; the remaining steps are consequences of the same prevalidated snapshot.
     pub fn commit(
@@ -147,13 +147,6 @@ pub(crate) fn validate_place_player_storage_at(
     definition: StorageDefinitionId,
     position: VoxelCoord,
 ) -> Result<ValidatedPlayerStoragePlacement, PlayerStoragePlacementError> {
-    let definition_record =
-        registries
-            .storage()
-            .get(definition)
-            .ok_or(PlayerStoragePlacementError::Construction(
-                StorageEnclosureConstructionError::UnknownDefinition { definition },
-            ))?;
     let source = state
         .logistics()
         .player()
@@ -161,6 +154,23 @@ pub(crate) fn validate_place_player_storage_at(
         .ok_or(PlayerStoragePlacementError::Allocation(
             crate::logistics::PlayerGroundStockpileAllocationError::PlayerNotInitialized,
         ))?;
+    validate_place_storage_from_at(registries, state, definition, position, source)
+}
+
+fn validate_place_storage_from_at(
+    registries: &Registries,
+    state: &AppState,
+    definition: StorageDefinitionId,
+    position: VoxelCoord,
+    source: StockpileId,
+) -> Result<ValidatedPlayerStoragePlacement, PlayerStoragePlacementError> {
+    let definition_record =
+        registries
+            .storage()
+            .get(definition)
+            .ok_or(PlayerStoragePlacementError::Construction(
+                StorageEnclosureConstructionError::UnknownDefinition { definition },
+            ))?;
     if state.player_work().active().is_some() {
         return Err(PlayerStoragePlacementError::PlayerBusy);
     }
@@ -170,6 +180,16 @@ pub(crate) fn validate_place_player_storage_at(
     validate_player_stockpile_access(state, source)
         .map_err(StorageEnclosureConstructionError::SourceAccess)
         .map_err(PlayerStoragePlacementError::Construction)?;
+    if let Some(element) = state
+        .inventory()
+        .get_stockpile(source)
+        .and_then(|record| record.supported_by())
+    {
+        return Err(PlayerStoragePlacementError::MountedSource {
+            stockpile: source,
+            element,
+        });
+    }
     validate_enclosure_site(registries, state, position)
         .map_err(PlayerStoragePlacementError::Construction)?;
     let allocation = validate_allocate_player_ground_stockpile_at(
@@ -184,7 +204,7 @@ pub(crate) fn validate_place_player_storage_at(
         .map_err(PlayerStoragePlacementError::Construction)?;
     assert!(
         material_plan.structural_load.is_none(),
-        "player-carried construction custody cannot own a structural stored-matter load"
+        "unmounted construction custody cannot own a structural stored-matter load"
     );
     if !state.can_spend_inventory_revisions(3) {
         return Err(PlayerStoragePlacementError::Construction(
@@ -244,6 +264,24 @@ pub fn validate_place_player_storage(
             crate::logistics::PlayerGroundStockpileAllocationError::PlayerNotInitialized,
         ))?;
     validate_place_player_storage_at(registries, state, definition, position)
+}
+
+/// Place a new enclosure at the player's exact current voxel, consuming its
+/// body from the pack or an accessible unmounted local stockpile.
+pub fn validate_place_player_storage_from(
+    registries: &Registries,
+    state: &AppState,
+    definition: StorageDefinitionId,
+    source: StockpileId,
+) -> Result<ValidatedPlayerStoragePlacement, PlayerStoragePlacementError> {
+    let position = state
+        .logistics()
+        .player()
+        .map(|player| player.position())
+        .ok_or(PlayerStoragePlacementError::Allocation(
+            crate::logistics::PlayerGroundStockpileAllocationError::PlayerNotInitialized,
+        ))?;
+    validate_place_storage_from_at(registries, state, definition, position, source)
 }
 
 impl ValidatedStorageEnclosureConstruction {

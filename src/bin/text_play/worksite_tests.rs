@@ -124,6 +124,83 @@ fn ordinary_enclosure_preserves_ground_contents_identity_and_food_age() {
 }
 
 #[test]
+fn staged_boards_place_full_capacity_fuelwood_rack() {
+    use deep_hearth::content::{FORM_BOARD, FORM_CHIP, STORAGE_PRIMITIVE_FUELWOOD_RACK};
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "trek e 1 rugged steady",
+        "gather 1 1000",
+        "wait finish",
+        "trek e 1 rugged steady",
+        "trek s 1 rugged steady",
+        "gather 1 3000",
+        "wait finish",
+        "craft 14 3",
+        "wait finish",
+        "trek e 1 rugged steady",
+        "ground",
+        "stash 1 timber board",
+        "stash 1 wood chips",
+    ] {
+        run(&mut session, command);
+    }
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let ground = inventory.local_containers()[0].stockpile();
+    let pack = inventory.carried().stockpile();
+    let boards = CommodityKey::new(MATERIAL_WOOD, FORM_BOARD);
+    let chips = CommodityKey::new(MATERIAL_WOOD, FORM_CHIP);
+    let old = session.state.inventory().get_stockpile(ground).unwrap();
+    let chips_mass = old.get_mass(chips);
+    let old_capacity = old.capacity();
+    let before = snapshot(&session);
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let catalog = run(&mut session, "storage");
+    assert!(
+        catalog.contains(
+            "place-store 12 from 1 | covered timber fuelwood rack | 150000 g capacity | ready"
+        ),
+        "{catalog}"
+    );
+    for invalid in ["place-store 12", "place-store 12 from 99"] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "place-store 12 from 1");
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let rack = inventory
+        .local_containers()
+        .iter()
+        .find(|pile| pile.storage_definition() == Some(STORAGE_PRIMITIVE_FUELWOOD_RACK))
+        .unwrap();
+    assert_ne!(rack.stockpile(), ground);
+    assert_eq!(rack.capacity(), Mass::from_milligrams(150_000_000));
+    let record = session.state.inventory().get_stockpile(ground).unwrap();
+    assert_eq!(record.capacity(), old_capacity);
+    assert_eq!(record.get_mass(chips), chips_mass);
+    assert_eq!(record.get_mass(boards), Mass::ZERO);
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(boards),
+        Mass::ZERO
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    let saved = snapshot(&session);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert_eq!(snapshot(&session), saved);
+}
+
+#[test]
 fn hauled_materials_fabricate_and_build_without_pack_round_trips() {
     let mut session = Session::new(24318).unwrap();
     for command in [

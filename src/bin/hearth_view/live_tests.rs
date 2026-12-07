@@ -739,6 +739,55 @@ fn graphical_storage_encloses_staged_material_without_replacing_ground_pile() {
     let contents = record.get_mass(chips);
     assert!(contents > Mass::ZERO);
     assert!(record.get_mass(body) > Mass::ZERO);
+    // Compare placement and in-place construction from the same staged matter.
+    let checkpoint = serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+        &scene.registries,
+        &scene.state,
+    ))
+    .unwrap();
+    let placement = format!("Place rough timber field box from #{}", ground.value());
+    let stale_placement = crafting::rows(&scene, Menu::Storage)
+        .into_iter()
+        .find(|row| row.label.starts_with(&placement))
+        .unwrap();
+    select(&mut live, &mut scene, &placement, "ready");
+    let view = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let placed = view
+        .local_containers()
+        .iter()
+        .find(|pile| pile.storage_definition() == Some(STORAGE_ROUGH_TIMBER_FIELD_BOX))
+        .unwrap();
+    assert_ne!(placed.stockpile(), ground);
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(chips),
+        contents
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(body),
+        Mass::ZERO
+    );
+    assert!(stale_placement.execute(&mut scene).is_err());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    scene.state =
+        serde_json::from_slice::<deep_hearth::persistence::LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&scene.registries)
+            .unwrap();
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyT);
     let label = format!(
         "Enclose #{}: rough timber field box from #{}",
         ground.value(),

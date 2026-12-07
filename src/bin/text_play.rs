@@ -38,7 +38,7 @@ fn usage() -> &'static str {
      mine, mine MATERIAL GRAMS with TOOL [using METHOD] [to CONTAINER] [repeat COUNT], ore, dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [repeat COUNT],\n\
      gear [all|find NAME], assemble ID [from CONTAINER], take N, equip N, recover N [to CONTAINER],\n\
      service carried|local N [from CONTAINER], upgrade LOCAL_N DEFINITION_ID [from CONTAINER],\n\
-     storage [all], ground, place-store ID, enclose TARGET ID [from SOURCE], dismantle-store CONTAINER [to CONTAINER], stash CONTAINER STACK|NAME [grams], withdraw CONTAINER STACK|NAME [grams], transfer FROM TO STACK|NAME [grams],\n\
+     storage [all], ground, place-store ID [from CONTAINER], enclose TARGET ID [from SOURCE], dismantle-store CONTAINER [to CONTAINER], stash CONTAINER STACK|NAME [grams], withdraw CONTAINER STACK|NAME [grams], transfer FROM TO STACK|NAME [grams],\n\
      plan-at [STACK|C:STACK X Y Z], build-at STACK|C:STACK X Y Z (grounded post/roller or supported framing/panel),\n\
      structures, finish-member ID, dismantle-member ID [to CONTAINER], cancel-plan ID (reachable member work),\n\
      fire, build-fire [from CONTAINER], feed-fire FIRE STACK|C:STACK,\n\

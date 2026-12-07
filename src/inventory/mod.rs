@@ -45,7 +45,7 @@ pub use enclosure_execution::{
     PlayerStoragePlacementCommitError, PlayerStoragePlacementError, StorageEnclosureCommitError,
     StorageEnclosureConstructionError, ValidatedPlayerStoragePlacement,
     ValidatedStorageEnclosureConstruction, validate_build_storage_enclosure,
-    validate_place_player_storage,
+    validate_place_player_storage, validate_place_player_storage_from,
 };
 pub use enclosure_validation::StorageEnclosureValidationError;
 pub(crate) use enclosure_validation::validate_loaded_storage_enclosures;

@@ -113,11 +113,15 @@ pub enum StorageEnclosureConstructionError {
 }
 
 /// Failure while validating one ordinary player action that places authored ground storage from
-/// carried construction matter.
+/// carried or exact-local unmounted construction matter.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlayerStoragePlacementError {
     PlayerBusy,
     PreparedStrikeActive,
+    MountedSource {
+        stockpile: StockpileId,
+        element: StructuralElementId,
+    },
     Allocation(PlayerGroundStockpileAllocationError),
     Construction(StorageEnclosureConstructionError),
 }
@@ -131,6 +135,12 @@ impl Display for PlayerStoragePlacementError {
             Self::PreparedStrikeActive => {
                 formatter.write_str("player must lower the prepared weapon before placing storage")
             }
+            Self::MountedSource { stockpile, element } => write!(
+                formatter,
+                "source stockpile {} is mounted on member {}; use unmounted local supplies",
+                stockpile.value(),
+                element.value()
+            ),
             Self::Allocation(error) => {
                 write!(formatter, "storage placement allocation failed: {error}")
             }
@@ -144,7 +154,7 @@ impl Display for PlayerStoragePlacementError {
 impl Error for PlayerStoragePlacementError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::PlayerBusy | Self::PreparedStrikeActive => None,
+            Self::PlayerBusy | Self::PreparedStrikeActive | Self::MountedSource { .. } => None,
             Self::Allocation(error) => Some(error),
             Self::Construction(error) => Some(error),
         }

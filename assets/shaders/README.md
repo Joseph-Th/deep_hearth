@@ -75,7 +75,7 @@ next to reachable active supports. The row identifies the source stockpile and
 stack, and construction consumes that material directly. Mounted supplies
 still require withdrawal; carried materials retain the ordinary pointed use action.
 Storage shows container capacities and reservations,
-placement, open ground designation (10 kg), ceramic temperature and conditional cooldown estimates,
+full-capacity placement from pack or exact-local unmounted supplies, open ground designation (10 kg), ceramic temperature and conditional cooldown estimates,
 maximum-fit or exact gram transfers between the pack and containers, and separate timed dismantling
 actions. Water-jar rows create from pack or local stockpile, lift, place, recover to pack or local stockpile, fill/decant and drink from a selected local jar; pours use the maximum fitting volume or an explicitly entered volume, with canonical temperature checks. Placement, in-place enclosure construction and transfers leave the menu open. Ready Enclose rows identify the existing open pile, definition and exact material source (pack or local stockpile); the pile retains its capacity and compatible contents, with preservation changing only from construction onward. Use arrows to select and Enter to act. On a transfer or pour row, X opens exact numeric entry in grams or mL (up to three decimal places), Enter confirms, Backspace edits and X cancels. On a power generation row, X enters a minimum post-work charge in joules (up to nine decimal places), using the same target planner as text play. B explicitly advances neutral
 control steps to the next work boundary if admission requires it; choose the row again

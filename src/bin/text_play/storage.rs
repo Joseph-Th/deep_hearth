@@ -10,7 +10,7 @@ use deep_hearth::inventory::{
     MaterialStackProjection, PlayerStoragePlacementError, StockpileId, StockpileStorageError,
     StorageDefinitionId, StorageEnclosureConstructionError, StorageEnclosureDismantlingError,
     validate_build_storage_enclosure, validate_place_player_storage,
-    validate_start_storage_enclosure_dismantling,
+    validate_place_player_storage_from, validate_start_storage_enclosure_dismantling,
 };
 use deep_hearth::logistics::{
     GroundMaterialTransferError, PlayerInventoryProjection, project_player_inventory,
@@ -231,11 +231,54 @@ fn append_enclosure_choices(
     }
 }
 
+fn append_local_placement_choices(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    output: &mut String,
+) -> usize {
+    let mut ready_count = 0;
+    for (index, pile) in inventory.local_containers().iter().enumerate() {
+        let source = pile.stockpile();
+        let record = state
+            .inventory()
+            .get_stockpile(source)
+            .expect("local projection");
+        for definition in registries.storage().definitions() {
+            if !definition
+                .assembly_profile()
+                .inputs()
+                .iter()
+                .all(|input| record.get_mass(input.commodity()) >= input.mass())
+            {
+                continue;
+            }
+            let readiness =
+                validate_place_player_storage_from(registries, state, definition.id(), source);
+            ready_count += usize::from(readiness.is_ok());
+            let status = readiness.map_or_else(
+                |e| format!("blocked: {}", placement_blocker(registries, e)),
+                |_| "ready".to_owned(),
+            );
+            let _ = writeln!(
+                output,
+                "  place-store {} from {} | {} | {} g capacity | {status}",
+                definition.id().value(),
+                index + 1,
+                definition.name(),
+                view::grams(definition.maximum_stockpile_capacity())
+            );
+        }
+    }
+    ready_count
+}
+
 /// A catalogue read never creates a stockpile or consumes construction material.
 pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<String, String> {
     let projection =
         project_player_inventory(registries, state).map_err(|error| error.to_string())?;
-    let mut output = String::from("Buildable storage (place-store DEFINITION_ID):\n");
+    let mut output =
+        String::from("Buildable storage (place-store DEFINITION_ID [from CONTAINER]):\n");
     let mut ready_count = 0;
     for definition in registries.storage().definitions() {
         let readiness = validate_place_player_storage(registries, state, definition.id());
@@ -268,6 +311,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
             }
         }
     }
+    ready_count += append_local_placement_choices(registries, state, &projection, &mut output);
     if ready_count == 0 && !all {
         output.push_str("  None currently placeable. Use 'storage all' to inspect blockers.\n");
     }
@@ -321,17 +365,30 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
     Ok(output)
 }
 
-pub fn place(registries: &Registries, state: &mut AppState, number: u32) -> Result<String, String> {
-    if number == 0 {
-        return Err("storage definition IDs start at 1".to_owned());
-    }
-    let definition = StorageDefinitionId::new(number);
+pub fn place(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    let (number, source) = match args {
+        [number] => (*number, "pack"),
+        [number, "from", source] => (*number, *source),
+        _ => return Err("usage: place-store DEFINITION_ID [from CONTAINER]".to_owned()),
+    };
+    let definition = number
+        .parse::<u32>()
+        .ok()
+        .filter(|id| *id != 0)
+        .map(StorageDefinitionId::new)
+        .ok_or("storage definition ID must be a positive integer")?;
     let name = registries
         .storage()
         .get(definition)
         .ok_or("unknown storage definition")?
         .name();
-    let stockpile = validate_place_player_storage(registries, state, definition)
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let source = destination(&inventory, source)?;
+    let stockpile = validate_place_player_storage_from(registries, state, definition, source)
         .map_err(|error| placement_blocker(registries, error))?
         .commit(state)
         .map_err(|error| error.to_string())?;

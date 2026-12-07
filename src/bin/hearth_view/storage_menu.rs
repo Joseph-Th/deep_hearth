@@ -7,7 +7,7 @@ use deep_hearth::core::quantity::Mass;
 use deep_hearth::inventory::{
     MaterialStackProjection, StockpileId, StorageDefinitionId,
     project_player_ambient_ceramic_cooling, validate_build_storage_enclosure,
-    validate_place_player_storage, validate_start_storage_enclosure_dismantling,
+    validate_place_player_storage_from, validate_start_storage_enclosure_dismantling,
 };
 use deep_hearth::logistics::{
     GroundMaterialTransferError, PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, PlayerQuickMoveError,
@@ -23,7 +23,7 @@ mod water_menu;
 #[derive(Clone)]
 pub(super) enum StorageAction {
     Water(water_menu::WaterAction),
-    Place(StorageDefinitionId),
+    Place(StorageDefinitionId, StockpileId),
     Enclose {
         target: StockpileId,
         definition: StorageDefinitionId,
@@ -155,8 +155,8 @@ impl StorageAction {
                 .map_err(|e| e.to_string())?;
                 Ok(format!("Designated open ground #{}", id.value()))
             }
-            Self::Place(definition) => {
-                let id = validate_place_player_storage(reg, state, *definition)
+            Self::Place(definition, source) => {
+                let id = validate_place_player_storage_from(reg, state, *definition, *source)
                     .map_err(|e| e.to_string())?
                     .commit(state)
                     .map_err(|e| e.to_string())?;
@@ -402,35 +402,8 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             &mut rows,
         );
     }
-    let record = scene
-        .state
-        .inventory()
-        .get_stockpile(carried.stockpile())
-        .expect("carried projection");
-    for definition in scene.registries.storage().definitions() {
-        let inputs = definition.assembly_profile().inputs();
-        if !inputs
-            .iter()
-            .all(|input| record.get_mass(input.commodity()) >= input.mass())
-        {
-            continue;
-        }
-        let readiness =
-            validate_place_player_storage(&scene.registries, &scene.state, definition.id());
-        let status = readiness
-            .as_ref()
-            .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
-        rows.push(CraftRow {
-            label: format!(
-                "Place {} | {} capacity | {status}",
-                definition.name(),
-                grams(definition.maximum_stockpile_capacity())
-            ),
-            icon: Icon::Material(inputs[0].commodity()),
-            action: readiness
-                .ok()
-                .map(|_| Action::Storage(StorageAction::Place(definition.id()))),
-        });
+    for source in std::iter::once(carried).chain(inventory.local_containers()) {
+        placement_rows(scene, source.stockpile(), carried.stockpile(), &mut rows);
     }
     if player_open_ground_stockpile(&scene.state).is_none() {
         let readiness = validate_allocate_player_ground_stockpile(
@@ -450,4 +423,46 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
         });
     }
     rows
+}
+
+fn placement_rows(scene: &Scene, source: StockpileId, pack: StockpileId, rows: &mut Vec<CraftRow>) {
+    let record = scene
+        .state
+        .inventory()
+        .get_stockpile(source)
+        .expect("inventory projection");
+    let suffix = if source == pack {
+        String::new()
+    } else {
+        format!(" from #{}", source.value())
+    };
+    for definition in scene.registries.storage().definitions() {
+        let inputs = definition.assembly_profile().inputs();
+        if !inputs
+            .iter()
+            .all(|input| record.get_mass(input.commodity()) >= input.mass())
+        {
+            continue;
+        }
+        let readiness = validate_place_player_storage_from(
+            &scene.registries,
+            &scene.state,
+            definition.id(),
+            source,
+        );
+        let status = readiness
+            .as_ref()
+            .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
+        rows.push(CraftRow {
+            label: format!(
+                "Place {}{suffix} | {} capacity | {status}",
+                definition.name(),
+                grams(definition.maximum_stockpile_capacity())
+            ),
+            icon: Icon::Material(inputs[0].commodity()),
+            action: readiness
+                .ok()
+                .map(|_| Action::Storage(StorageAction::Place(definition.id(), source))),
+        });
+    }
 }

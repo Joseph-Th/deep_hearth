@@ -52,6 +52,86 @@ const TEMPERATURE: Temperature = Temperature::from_millikelvin(293_150);
 const CHEST_MASS: Mass = Mass::from_milligrams(2_400_000);
 
 #[test]
+fn local_stockpile_placement_is_atomic_and_binds_source_custody() {
+    use crate::content::STORAGE_PRIMITIVE_FUELWOOD_RACK;
+    use crate::logistics::{relocate_player_for_test, validate_allocate_player_ground_stockpile};
+    use crate::player::validate_admit_player;
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let origin = VoxelCoord::new(0, 0, 0);
+    let pack = validate_admit_player(&registries, &state, origin)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    let source = validate_allocate_player_ground_stockpile(
+        &registries,
+        &state,
+        Mass::from_milligrams(10_000_000),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let definition = registries
+        .storage()
+        .get(STORAGE_PRIMITIVE_FUELWOOD_RACK)
+        .unwrap();
+    for input in definition.assembly_profile().inputs() {
+        let _ = deposit_lot_for_test(
+            &registries,
+            &mut state,
+            source,
+            input.commodity(),
+            input.mass(),
+            TEMPERATURE,
+        )
+        .unwrap();
+    }
+    let capacity = state.inventory().get_stockpile(pack).unwrap().capacity();
+    let _ = deposit_lot_for_test(
+        &registries,
+        &mut state,
+        pack,
+        CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+        capacity,
+        TEMPERATURE,
+    )
+    .unwrap();
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let plan =
+        validate_place_player_storage_from(&registries, &state, definition.id(), source).unwrap();
+    relocate_player_for_test(&mut state, VoxelCoord::new(1, 0, 0));
+    let remote = state.clone();
+    assert!(matches!(
+        validate_place_player_storage_from(&registries, &state, definition.id(), source),
+        Err(PlayerStoragePlacementError::Construction(
+            StorageEnclosureConstructionError::SourceAccess(_)
+        ))
+    ));
+    assert!(plan.commit(&mut state).is_err());
+    assert_eq!(state, remote);
+    relocate_player_for_test(&mut state, origin);
+    let placed = validate_place_player_storage_from(&registries, &state, definition.id(), source)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_ne!(source, placed);
+    let record = state.inventory().get_stockpile(placed).unwrap();
+    assert_eq!(record.capacity(), definition.maximum_stockpile_capacity());
+    assert_eq!(record.enclosure().unwrap().definition(), definition.id());
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(source)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_WOOD, FORM_BOARD)),
+        Mass::ZERO
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
 fn owner_level_storage_placement_cannot_enclose_living_tree_root_or_trunk() {
     use crate::content::BLOCK_STATE_STONE;
     use crate::player::validate_admit_player;
