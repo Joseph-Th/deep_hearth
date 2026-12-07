@@ -431,17 +431,23 @@ impl Session {
     /// A rejected command may still have spent up to one simulation tick.
     fn begin_aligned(&mut self, args: &[&str]) -> Result<(String, bool), String> {
         let Some((&verb, operands)) = args.split_first() else {
-            return Err(
-                "usage: begin craft|gather|prospect|mine|dress|build-at|heat ...".to_owned(),
-            );
+            return Err(BEGIN_USAGE.to_owned());
         };
         if operands.is_empty()
             || !matches!(
                 verb,
-                "craft" | "gather" | "prospect" | "mine" | "dress" | "build-at" | "heat"
+                "craft"
+                    | "gather"
+                    | "prospect"
+                    | "mine"
+                    | "dress"
+                    | "build-at"
+                    | "heat"
+                    | "generate"
+                    | "machine"
             )
         {
-            return Err("begin accepts a scheduled craft, gather, prospect, mine, dress, build-at or heat request with arguments".to_owned());
+            return Err(BEGIN_USAGE.to_owned());
         }
         if self.state.player_work().active().is_some()
             || self.state.logistics().has_pending_direct_action()
@@ -454,94 +460,133 @@ impl Session {
         let clock_before = self.state.control_tick().value();
         let scale = deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
         let remainder = clock_before % scale;
-        // Keep the exact source and technique selected before the clock
-        // moves. Defer parse/selection errors until the normal alignment
-        // finishes, so independent interruptions still take precedence.
-        let gathering = (verb == "gather" && remainder != 0)
-            .then(|| GatheringOrder::resolve(&self.registries, &self.state, operands));
-        let survey = (verb == "prospect" && remainder != 0)
-            .then(|| geology::resolve_survey_order(&self.registries, &self.state, operands));
-        let construction_supply = (verb == "build-at" && remainder != 0 && operands.len() == 4)
-            .then(|| self.construction_stack(operands[0]));
-        let mut report = String::new();
-        let mut alignment_summary_start = 0;
-        if remainder != 0 {
-            let work_location = self.player_position()?;
-            let alignment = self.advance_many_with_report(
-                PlayerDirectControlInput::NEUTRAL,
-                scale - remainder,
-                false,
-                super::stepping::TimedWaitMode::Ordinary,
-            )?;
-            alignment_summary_start = alignment.summary_start;
-            report = alignment.output;
-            if alignment.stop != super::stepping::TimedStop::HorizonReached {
-                report.push_str(
-                    "Begin interrupted during boundary alignment; requested work was not started.\n",
-                );
-                return Ok((report, true));
-            }
-            if self.player_position()? != work_location {
-                report.push_str(
-                    "Begin interrupted: your location changed during boundary alignment; requested work was not started.\n",
-                );
-                return Ok((report, true));
-            }
+        if remainder == 0 {
+            return self.command(&args.join(" "));
         }
+
+        // Capture physical selections before advancing time. Defer selection
+        // errors until alignment finishes so independent events take precedence.
+        let order = AlignedOrder::resolve(self, verb, operands);
+        let work_location = self.player_position()?;
+        let alignment = self.advance_many_with_report(
+            PlayerDirectControlInput::NEUTRAL,
+            scale - remainder,
+            false,
+            super::stepping::TimedWaitMode::Ordinary,
+        )?;
+        let mut report = alignment.output;
+        if alignment.stop != super::stepping::TimedStop::HorizonReached {
+            report.push_str(
+                "Begin interrupted during boundary alignment; requested work was not started.\n",
+            );
+            return Ok((report, true));
+        }
+        if self.player_position()? != work_location {
+            report.push_str(
+                "Begin interrupted: your location changed during boundary alignment; requested work was not started.\n",
+            );
+            return Ok((report, true));
+        }
+
         let aligned = self.state.control_tick().value() - clock_before;
-        if let Some(original) = construction_supply {
-            let original = original.map_err(|error| format!(
-                "begin {verb} rejected after advancing {aligned} control ticks to the next boundary: {error}"
-            ))?;
-            let same = original
-                .refreshed(&self.registries, &self.state)
-                .map_err(|error| error.to_string())
-                .and_then(|stack| {
-                    self.construction_stack(operands[0])
-                        .map(|current| current == stack)
-                });
-            if !matches!(same, Ok(true)) {
-                report.push_str("Begin interrupted: the selected construction supply changed during boundary alignment; requested work was not started. Inspect plan-at again.\n");
-                return Ok((report, true));
-            }
-        }
-        let started = match gathering {
-            Some(Ok(mut order)) => match order.refresh(&self.registries, &self.state) {
-                Ok(true) => self
-                    .execute_gathering_order(order)
-                    .map(|output| (output, true)),
-                Ok(false) => {
-                    report.push_str("Begin interrupted: the selected gathering source or method is no longer available; requested work was not started.\n");
-                    return Ok((report, true));
-                }
-                Err(error) => Err(error),
-            },
-            Some(Err(error)) => Err(error),
-            None => match survey {
-                Some(order) => order
-                    .and_then(|order| order.start(&self.registries, &mut self.state))
-                    .map(|output| (output + &view::status(&self.registries, &self.state), true)),
-                None => self.command(&args.join(" ")),
-            },
-        };
-        match started {
-            Ok((started, _)) => {
-                if aligned != 0 {
-                    // Preserve real alignment events, but do not print a stale
-                    // pre-work look or two competing elapsed-time summaries.
-                    report.truncate(alignment_summary_start);
-                    report.push_str(&format!(
-                        "Begin: advanced {aligned} control ticks to the next work boundary.\n"
-                    ));
-                }
+        match order.and_then(|order| order.start(self, args)) {
+            Ok(AlignedStart::Started(started)) => {
+                // Keep alignment events but replace the pre-work look and elapsed summary.
+                report.truncate(alignment.summary_start);
+                report.push_str(&format!(
+                    "Begin: advanced {aligned} control ticks to the next work boundary.\n"
+                ));
                 report.push_str(&started);
                 Ok((report, true))
             }
-            Err(error) if aligned == 0 => Err(error),
+            Ok(AlignedStart::Interrupted(reason)) => {
+                report.push_str(reason);
+                Ok((report, true))
+            }
             Err(error) => Err(format!(
                 "begin {verb} rejected after advancing {aligned} control ticks to the next boundary: {error}"
             )),
         }
+    }
+}
+
+const BEGIN_USAGE: &str =
+    "usage: begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine ...";
+
+enum AlignedStart {
+    Started(String),
+    Interrupted(&'static str),
+}
+
+/// Read-side intent captured before the real clock moves. These are not
+/// admission tokens: each order still validates and commits through its owner.
+enum AlignedOrder {
+    Direct,
+    Gathering(GatheringOrder),
+    Survey(geology::SurveyOrder),
+    Construction(deep_hearth::inventory::MaterialStackProjection),
+    Generation(power::GenerationOrder),
+    Machine(workshop::MachineOrder<deep_hearth::inventory::MaterialStackProjection>),
+}
+
+impl AlignedOrder {
+    fn resolve(session: &Session, verb: &str, args: &[&str]) -> Result<Self, String> {
+        let registries = &session.registries;
+        let state = &session.state;
+        match verb {
+            "gather" => GatheringOrder::resolve(registries, state, args).map(Self::Gathering),
+            "prospect" => geology::resolve_survey_order(registries, state, args).map(Self::Survey),
+            "build-at" if args.len() == 4 => {
+                session.construction_stack(args[0]).map(Self::Construction)
+            }
+            "generate" => power::resolve_generation(registries, state, args).map(Self::Generation),
+            "machine" => workshop::resolve_machine(registries, state, args).map(Self::Machine),
+            _ => Ok(Self::Direct),
+        }
+    }
+
+    fn start(self, session: &mut Session, args: &[&str]) -> Result<AlignedStart, String> {
+        let output = match self {
+            Self::Direct => session.command(&args.join(" "))?.0,
+            Self::Gathering(mut order) => {
+                if !order.refresh(&session.registries, &session.state)? {
+                    return Ok(AlignedStart::Interrupted(
+                        "Begin interrupted: the selected gathering source or method is no longer available; requested work was not started.\n",
+                    ));
+                }
+                session.execute_gathering_order(order)?
+            }
+            Self::Survey(order) => {
+                order.start(&session.registries, &mut session.state)?
+                    + &view::status(&session.registries, &session.state)
+            }
+            Self::Construction(original) => {
+                let same = original
+                    .refreshed(&session.registries, &session.state)
+                    .ok()
+                    .zip(session.construction_stack(args[1]).ok())
+                    .is_some_and(|(stack, current)| current == stack);
+                if !same {
+                    return Ok(AlignedStart::Interrupted(
+                        "Begin interrupted: the selected construction supply changed during boundary alignment; requested work was not started. Inspect plan-at again.\n",
+                    ));
+                }
+                session.command(&args.join(" "))?.0
+            }
+            Self::Generation(order) => {
+                order.start(&session.registries, &mut session.state)?
+                    + &view::status(&session.registries, &session.state)
+            }
+            Self::Machine(mut order) => {
+                if !order.refresh(&session.registries, &session.state) {
+                    return Ok(AlignedStart::Interrupted(
+                        "Begin interrupted: the selected machine feed changed during boundary alignment; requested work was not started. Inspect workshop again.\n",
+                    ));
+                }
+                order.start(&session.registries, &mut session.state)?
+            }
+        };
+        Ok(AlignedStart::Started(output))
     }
 }
 

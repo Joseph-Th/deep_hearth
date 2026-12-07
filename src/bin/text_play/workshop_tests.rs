@@ -960,6 +960,41 @@ fn verify_thermal_output_headroom(session: &Session) {
 }
 
 #[test]
+fn begin_power_and_fabrication_match_explicit_boundary_admission() {
+    let mut aligned = build_workshop();
+    let conserved = calculate_matter_accounting(&aligned.state).unwrap().total();
+    let boards = CommodityKey::new(MATERIAL_WOOD, FORM_BOARD);
+    let source = carried_index(&aligned, boards);
+    run(&mut aligned, &format!("stash 1 {source} 1000"));
+    for command in ["generate 1 1 fill at 1", "machine 74 1:1 2 1 2 waste 1"] {
+        run(&mut aligned, "wait 1");
+        assert_ne!(
+            aligned.state.control_tick().value()
+                % deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK,
+            0
+        );
+        let before = snapshot(&aligned);
+        assert!(aligned.command(command).is_err(), "{command}");
+        assert_eq!(snapshot(&aligned), before);
+        let mut manual = replay(&aligned);
+        run(&mut manual, "wait boundary");
+        let expected = run(&mut manual, command);
+        let actual = run(&mut aligned, &format!("begin {command}"));
+        assert!(actual.contains("Begin: advanced"), "{actual}");
+        assert!(actual.ends_with(&expected), "{actual}");
+        assert_eq!(snapshot(&aligned), snapshot(&manual));
+        assert_eq!(finish(&mut aligned), finish(&mut manual));
+        assert_eq!(snapshot(&aligned), snapshot(&manual));
+    }
+    assert_eq!(
+        calculate_matter_accounting(&aligned.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&aligned.registries, &aligned.state)
+        .unwrap();
+}
+
+#[test]
 fn workshop_catalog_offers_validated_larger_batches_and_explicit_local_routes() {
     let mut session = build_workshop();
     let conserved = calculate_matter_accounting(&session.state).unwrap().total();

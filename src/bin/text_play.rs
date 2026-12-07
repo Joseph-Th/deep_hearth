@@ -34,7 +34,7 @@ fn usage() -> &'static str {
      gather N [decimal grams|max] repeat COUNT (up to 32 batches; stops at interruptions),\n\
      eat, eat STACK|C:STACK|NAME, drink, drink SOURCE, water, jar create [from CONTAINER]|take N|drop|recover N [to CONTAINER], pour SOURCE DEST ML|fill, pour-down ROUTE ML|fill, grove, transplant FROM TO (n/s/e/w optionally +1/-1), garden, shrub FROM TO (source here/n/s/e/w; cardinal directions optionally +1/-1),\n\
      materials NAME, recipes [all|find NAME], craft PROCESS_ID [batches] [from STACK|C:STACK] [with TOOL | at STATION] [waste CONTAINER],\n\
-     begin craft|gather|prospect|mine|dress|build-at|heat ... (align to next work boundary),\n\
+     begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine ... (align to next work boundary),\n\
      surveys [width], prospect MATERIAL METHOD [width] [with TOOL | at STATION], knowledge [width],\n\
      mine, mine MATERIAL GRAMS with TOOL [using METHOD] [to CONTAINER] [repeat COUNT], ore, dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [repeat COUNT],\n\
      gear [all|find NAME], assemble ID [from CONTAINER], take N, equip N, recover N [to CONTAINER],\n\

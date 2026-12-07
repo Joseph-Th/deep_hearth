@@ -1,5 +1,6 @@
 //! Exact-local powered fabrication using canonical lot, work and residue routing.
 
+use std::borrow::Borrow;
 use std::fmt::Write as _;
 
 use deep_hearth::core::quantity::Mass;
@@ -19,9 +20,9 @@ use deep_hearth::{AppState, Registries};
 use super::{activity, command::parse_index, equipment, errors, power, storage, view};
 
 #[derive(Clone, Copy)]
-struct MachineOrder<'a> {
+pub(super) struct MachineOrder<S> {
     process: ProcessId,
-    stack: &'a MaterialStackProjection,
+    stack: S,
     station: EquipmentId,
     store: EnergyStoreId,
     mass: Mass,
@@ -29,7 +30,7 @@ struct MachineOrder<'a> {
     waste: Option<StockpileId>,
 }
 
-impl MachineOrder<'_> {
+impl<S: Borrow<MaterialStackProjection>> MachineOrder<S> {
     fn validate(
         &self,
         registries: &Registries,
@@ -38,7 +39,7 @@ impl MachineOrder<'_> {
         let request = PoweredCraftRequest::from_player_stack(
             state,
             self.process,
-            self.stack,
+            self.stack.borrow(),
             self.mass,
             self.station,
             self.store,
@@ -158,7 +159,7 @@ fn routes(
 fn describe_choice(
     registries: &Registries,
     state: &AppState,
-    order: &MachineOrder<'_>,
+    order: &MachineOrder<&MaterialStackProjection>,
     command: &str,
     out: &mut String,
 ) -> Option<PoweredCraftWorkProjection> {
@@ -200,9 +201,9 @@ fn describe_choice(
 fn larger_ready_order<'a>(
     registries: &Registries,
     state: &AppState,
-    order: MachineOrder<'a>,
+    order: MachineOrder<&'a MaterialStackProjection>,
     one: PoweredCraftWorkProjection,
-) -> Option<(u64, MachineOrder<'a>)> {
+) -> Option<(u64, MachineOrder<&'a MaterialStackProjection>)> {
     let per_batch = order.mass.milligrams();
     let charge = state.energy().get_store(order.store)?.stored().nanojoules();
     let per_batch_energy = one.required_energy().nanojoules();
@@ -224,7 +225,7 @@ fn larger_ready_order<'a>(
 fn describe_route(
     registries: &Registries,
     state: &AppState,
-    order: MachineOrder<'_>,
+    order: MachineOrder<&MaterialStackProjection>,
     command: &str,
     suffix: &str,
     out: &mut String,
@@ -254,7 +255,7 @@ fn describe_stack_routes(
     state: &AppState,
     inventory: &PlayerInventoryProjection,
     recipe: &ManualCraftDefinition,
-    order: MachineOrder<'_>,
+    order: MachineOrder<&MaterialStackProjection>,
     command: &str,
     out: &mut String,
 ) {
@@ -417,7 +418,7 @@ pub(super) fn catalog(
             {
                 let order = MachineOrder {
                     process,
-                    stack,
+                    stack: *stack,
                     station,
                     store,
                     mass: recipe.input_mass(),
@@ -447,6 +448,14 @@ pub(super) fn start(
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
+    resolve_machine(registries, state, args)?.start(registries, state)
+}
+
+pub(super) fn resolve_machine(
+    registries: &Registries,
+    state: &AppState,
+    args: &[&str],
+) -> Result<MachineOrder<MaterialStackProjection>, String> {
     let [process, stack, station, store, rest @ ..] = args else {
         return Err("usage: machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER]".to_owned());
     };
@@ -471,31 +480,50 @@ pub(super) fn start(
         _ => (recipe.input_mass(), rest),
     };
     let (destination, waste) = routes(&inventory, rest)?;
-    let order = MachineOrder {
+    Ok(MachineOrder {
         process,
-        stack,
+        stack: stack.clone(),
         station,
         store,
         mass,
         destination,
         waste,
-    };
-    let job = order
-        .validate(registries, state)?
-        .commit(state)
-        .map_err(|e| e.to_string())?;
-    let record = state
-        .production()
-        .get_job(job)
-        .expect("started powered craft");
-    let name = registries
-        .production()
-        .get_process(process)
-        .expect("authored process")
-        .name();
-    Ok(format!(
-        "Started {name} (job {}). Runs unattended; scheduled completion in {}. Use 'wait finish' or continue other work.\n",
-        job.value(),
-        activity::gathering_duration(record.completes_at().value() - state.tick().value())
-    ))
+    })
+}
+
+impl MachineOrder<MaterialStackProjection> {
+    pub(super) fn refresh(&mut self, registries: &Registries, state: &AppState) -> bool {
+        match self.stack.refreshed(registries, state) {
+            Ok(stack) => {
+                self.stack = stack;
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    pub(super) fn start(
+        self,
+        registries: &Registries,
+        state: &mut AppState,
+    ) -> Result<String, String> {
+        let job = self
+            .validate(registries, state)?
+            .commit(state)
+            .map_err(|e| e.to_string())?;
+        let record = state
+            .production()
+            .get_job(job)
+            .expect("started powered craft");
+        let name = registries
+            .production()
+            .get_process(self.process)
+            .expect("authored process")
+            .name();
+        Ok(format!(
+            "Started {name} (job {}). Runs unattended; scheduled completion in {}. Use 'wait finish' or continue other work.\n",
+            job.value(),
+            activity::gathering_duration(record.completes_at().value() - state.tick().value())
+        ))
+    }
 }

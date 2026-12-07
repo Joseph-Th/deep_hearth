@@ -612,6 +612,27 @@ pub(super) fn start(
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
+    resolve_generation(registries, state, args)?.start(registries, state)
+}
+
+enum GenerationAmount {
+    Exact(Energy),
+    Fill,
+    Target(Energy),
+}
+
+pub(super) struct GenerationOrder {
+    method: ManualPowerMethodId,
+    store: EnergyStoreId,
+    generator: EquipmentId,
+    amount: GenerationAmount,
+}
+
+pub(super) fn resolve_generation(
+    registries: &Registries,
+    state: &AppState,
+    args: &[&str],
+) -> Result<GenerationOrder, String> {
     let (method, store, amount, target, kind, tool) = match args {
         [method, store, "target", target, kind, tool] => {
             (method, store, "target", Some(*target), kind, tool)
@@ -640,46 +661,79 @@ pub(super) fn start(
             return Err("select a carried tool with 'with N' or local gear with 'at N'".to_owned());
         }
     };
-    let (energy, projection) = if amount == "fill" || target.is_some() {
-        let plan = match target {
-            Some(value) => target_plan(registries, state, method, id, store, joules(value)?)?,
-            None => fill_plan(registries, state, method, id, store)?,
-        };
-        let Some(FillPlan {
-            energy,
-            projected,
-            capacity,
-        }) = plan
-        else {
-            return Ok(if target.is_some() {
-                "The selected power store already meets the target charge; no generation started.\n"
-                    .to_owned()
-            } else {
-                "The selected power store is already full; no generation started.\n".to_owned()
-            });
-        };
-        (
-            energy,
-            format!(
-                " Projected completion charge: {} / {}.",
-                joule_label(projected),
-                joule_label(capacity)
-            ),
-        )
-    } else {
-        (joules(amount)?, String::new())
+    let amount = match target {
+        Some(value) => GenerationAmount::Target(joules(value)?),
+        None if amount == "fill" => GenerationAmount::Fill,
+        None => GenerationAmount::Exact(joules(amount)?),
     };
-    let work = validate_start_manual_power(
-        registries,
-        state,
-        ManualPowerRequest::new(method, id, store, energy),
-    )
-    .map_err(super::errors::work_start_error)?
-    .commit(state)
-    .map_err(|e| e.to_string())?;
-    Ok(format!(
-        "Started generation of {}. Scheduled work: {}.{projection} Use 'wait finish'.\n",
-        joule_label(energy),
-        activity::gathering_duration(work.completes_at().value() - state.tick().value())
-    ))
+    Ok(GenerationOrder {
+        method,
+        store,
+        generator: id,
+        amount,
+    })
+}
+
+impl GenerationOrder {
+    pub(super) fn start(
+        self,
+        registries: &Registries,
+        state: &mut AppState,
+    ) -> Result<String, String> {
+        let Self {
+            method,
+            store,
+            generator: id,
+            amount,
+        } = self;
+        // Resolve numbered choices before alignment, but assess charge, losses,
+        // condition and reserves at the actual work boundary.
+        if !stores(registries, state).contains(&store) {
+            return Err("the selected power store is no longer local; inspect 'power'".to_owned());
+        }
+        let (energy, projection) = if let GenerationAmount::Exact(energy) = amount {
+            (energy, String::new())
+        } else {
+            let plan = match amount {
+                GenerationAmount::Target(value) => {
+                    target_plan(registries, state, method, id, store, value)?
+                }
+                _ => fill_plan(registries, state, method, id, store)?,
+            };
+            let Some(FillPlan {
+                energy,
+                projected,
+                capacity,
+            }) = plan
+            else {
+                return Ok(if matches!(amount, GenerationAmount::Target(_)) {
+                    "The selected power store already meets the target charge; no generation started.\n"
+                        .to_owned()
+                } else {
+                    "The selected power store is already full; no generation started.\n".to_owned()
+                });
+            };
+            (
+                energy,
+                format!(
+                    " Projected completion charge: {} / {}.",
+                    joule_label(projected),
+                    joule_label(capacity)
+                ),
+            )
+        };
+        let work = validate_start_manual_power(
+            registries,
+            state,
+            ManualPowerRequest::new(method, id, store, energy),
+        )
+        .map_err(super::errors::work_start_error)?
+        .commit(state)
+        .map_err(|e| e.to_string())?;
+        Ok(format!(
+            "Started generation of {}. Scheduled work: {}.{projection} Use 'wait finish'.\n",
+            joule_label(energy),
+            activity::gathering_duration(work.completes_at().value() - state.tick().value())
+        ))
+    }
 }
