@@ -404,6 +404,33 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
     }
 }
 
+pub(super) fn campfire_fuel_sight_report(
+    registries: &Registries,
+    state: &AppState,
+    definition: &deep_hearth::energy::EnergyStoreDefinition,
+    output: &mut String,
+) {
+    let from = state.logistics().player().map(|player| player.position());
+    let nearby = AdjacentSurfaceResource::visible_in_generated_world(registries, state)
+        .map(|source| (source.commodity(), source.position()));
+    let distant = available_visible_surface_landmarks(registries, state)
+        .into_iter()
+        .map(|source| (source.commodity(), source.position()));
+    let fuel = nearby
+        .chain(distant)
+        .filter(|(commodity, _)| definition.combustion_profile_for(*commodity).is_some());
+    for (commodity, position) in nearest_first(fuel, from, |(_, position)| *position) {
+        let _ = writeln!(
+            output,
+            "Visible campfire fuel: {} {} at {}",
+            name(registries, commodity),
+            from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, position)),
+            pos(position),
+        );
+    }
+    output.push_str("Stand at a visible fuel source and inspect 'gather', or search with 'trek DIRECTION CELLS [rugged] find NAME'. Return to the fire and refresh 'fire' before fueling.\n");
+}
+
 pub(super) fn campfire_sight_report(
     registries: &Registries,
     state: &AppState,

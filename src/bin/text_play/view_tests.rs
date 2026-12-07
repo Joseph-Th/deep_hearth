@@ -62,6 +62,49 @@ fn empty_fire_catalog_points_to_a_visible_previously_built_fire() {
 }
 
 #[test]
+fn unfueled_natural_campfire_catalog_reveals_only_visible_fuel_landmarks() {
+    let mut session = super::super::Session::new_natural(11_349_078_041_404_463_866).unwrap();
+    for command in [
+        "trek e 14 rugged steady",
+        "trek n 10 rugged steady",
+        "gather 1 2000",
+        "wait finish",
+        "build-fire",
+    ] {
+        session.command(command).unwrap();
+    }
+    let before = serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+        &session.registries,
+        &session.state,
+    ))
+    .unwrap();
+    let (look, _) = session.command("look").unwrap();
+    let (fire, _) = session.command("fire").unwrap();
+    assert!(
+        look.contains("timber log 16 west, 1 down at (-349,-8,-143)"),
+        "{look}"
+    );
+    assert!(fire.contains("0.000 MJ stored"), "{fire}");
+    assert!(
+        fire.contains("Visible campfire fuel: timber log 16 west, 1 down at (-349,-8,-143)"),
+        "{fire}"
+    );
+    assert!(!fire.contains("Visible campfire fuel: stone"), "{fire}");
+    assert!(
+        fire.contains("trek DIRECTION CELLS [rugged] find NAME"),
+        "{fire}"
+    );
+    assert_eq!(
+        before,
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    );
+}
+
+#[test]
 fn rugged_natural_start_exposes_local_footing_without_inventing_a_route() {
     use deep_hearth::logistics::project_player_standing_space;
     use deep_hearth::world::HabitatKind;

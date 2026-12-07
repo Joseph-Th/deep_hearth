@@ -281,6 +281,13 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             );
         }
     }
+    if !storage::stacks(&inventory).any(|(_, stack)| {
+        definition
+            .combustion_profile_for(stack.commodity())
+            .is_some()
+    }) {
+        view::campfire_fuel_sight_report(registries, state, definition, &mut output);
+    }
     Ok(output)
 }
 
