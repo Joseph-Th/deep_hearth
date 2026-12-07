@@ -20,7 +20,7 @@ use deep_hearth::surface::{AdjacentSurfaceResource, available_visible_surface_la
 use deep_hearth::survival::Vitality;
 use deep_hearth::world::{
     ForageScentKind, assess_player_forage_scents, available_visible_generated_water,
-    available_visible_water_landmarks,
+    available_visible_mineral_faces, available_visible_water_landmarks,
 };
 
 const CENTER_TOLERANCE: i64 = 30_000_000;
@@ -57,6 +57,7 @@ struct TravelDiscoveries {
     resources: BTreeSet<(VoxelCoord, CommodityKey)>,
     water: BTreeSet<(VoxelCoord, FluidStoreId)>,
     copper: BTreeSet<VoxelCoord>,
+    minerals: BTreeSet<(VoxelCoord, CommodityKey)>,
     scents: BTreeSet<ForageScentKind>,
 }
 
@@ -74,6 +75,7 @@ impl TravelDiscoveries {
             copper: visible_weathered_copper_sites(registries, state)
                 .into_iter()
                 .collect(),
+            minerals: visible_mineral_sites(session),
             scents: visible_forage_scents(session),
         }
     }
@@ -107,6 +109,12 @@ impl TravelDiscoveries {
             .any(|site| next.close_to(*site) && !self.copper.contains(site))
         {
             Some("Newly visible copper-stained rock.")
+        } else if next
+            .minerals
+            .iter()
+            .any(|site| next.close_to(site.0) && !self.minerals.contains(site))
+        {
+            Some("A new mineral face is visible.")
         } else if !next.scents.is_subset(&self.scents) {
             Some("A new forage scent is noticeable.")
         } else {
@@ -123,6 +131,7 @@ impl TravelDiscoveries {
         self.resources.extend(next.resources);
         self.water.extend(next.water);
         self.copper.extend(next.copper);
+        self.minerals.extend(next.minerals);
         self.scents = next.scents;
         attention
     }
@@ -163,15 +172,18 @@ fn matching_resource_sites(
         .any(|commodity| commodity.form() == FORM_ORE)
     {
         sites.extend(
-            deep_hearth::world::available_visible_mineral_faces(
-                &session.registries,
-                &session.state,
-            )
-            .into_iter()
-            .filter(|(_, commodity)| commodities.contains(commodity)),
+            visible_mineral_sites(session)
+                .into_iter()
+                .filter(|(_, commodity)| commodities.contains(commodity)),
         );
     }
     sites
+}
+
+fn visible_mineral_sites(session: &Session) -> BTreeSet<(VoxelCoord, CommodityKey)> {
+    available_visible_mineral_faces(&session.registries, &session.state)
+        .into_iter()
+        .collect()
 }
 
 fn visible_forage_scents(session: &Session) -> BTreeSet<ForageScentKind> {
@@ -228,7 +240,10 @@ fn visible_water_sites(session: &Session) -> BTreeSet<(VoxelCoord, FluidStoreId)
 
 enum DiscoveryWatch {
     All(TravelDiscoveries),
-    Copper(BTreeSet<VoxelCoord>),
+    Prospecting {
+        copper: BTreeSet<VoxelCoord>,
+        minerals: BTreeSet<(VoxelCoord, CommodityKey)>,
+    },
     Water(BTreeSet<(VoxelCoord, FluidStoreId)>),
     Forage(ForageWatch),
     Resource {
@@ -249,22 +264,30 @@ impl DiscoveryWatch {
                 let known = matching_resource_sites(session, &commodities);
                 Self::Resource { commodities, known }
             }
-            TrekAttention::Prospecting => Self::Copper(
-                visible_weathered_copper_sites(&session.registries, &session.state)
+            TrekAttention::Prospecting => Self::Prospecting {
+                copper: visible_weathered_copper_sites(&session.registries, &session.state)
                     .into_iter()
                     .collect(),
-            ),
+                minerals: visible_mineral_sites(session),
+            },
         }
     }
 
     fn observe(&mut self, session: &Session) -> Option<&'static str> {
         match self {
             Self::All(history) => history.observe(TravelDiscoveries::capture(session)),
-            Self::Copper(known) => {
+            Self::Prospecting { copper, minerals } => {
                 let visible = visible_weathered_copper_sites(&session.registries, &session.state);
-                let newly_visible = visible.iter().any(|site| !known.contains(site));
-                known.extend(visible);
-                newly_visible.then_some("Newly visible copper-stained rock.")
+                let new_copper = visible.iter().any(|site| !copper.contains(site));
+                copper.extend(visible);
+                let visible = visible_mineral_sites(session);
+                let new_mineral = !visible.is_subset(minerals);
+                minerals.extend(visible);
+                if new_copper {
+                    Some("Newly visible copper-stained rock.")
+                } else {
+                    new_mineral.then_some("A new mineral face is visible.")
+                }
             }
             Self::Water(known) => {
                 let visible = visible_water_sites(session);

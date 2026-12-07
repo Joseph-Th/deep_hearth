@@ -108,6 +108,40 @@ fn resource_search_discovers_real_mineral_faces_and_not_buried_ore() {
 }
 
 #[test]
+fn prospecting_watch_discovers_visible_solid_mineral_before_copper() {
+    let seed = 12_646_958_650_778_695_116;
+    let mut watched = Session::new_natural(seed).unwrap();
+    let mut manual = Session::new_natural(seed).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let report = watched.command("trek n 32 rugged prospect").unwrap().0;
+    assert!(
+        report.contains("A new mineral face is visible."),
+        "{report}"
+    );
+    assert!(report.contains("Trekked 7 of 32 cells"), "{report}");
+    assert!(
+        report.contains("Visible mineral face: quartz ore"),
+        "{report}"
+    );
+    assert!(
+        !report.contains("Copper-stained weathered rock"),
+        "{report}"
+    );
+    for _ in 0..7 {
+        manual.command("trek n 1 rugged steady").unwrap();
+    }
+    assert_eq!(snapshot(&watched), snapshot(&manual));
+    let report = watched.command("mine").unwrap().0;
+    assert!(report.contains("No acquired evidence here"), "{report}");
+}
+
+#[test]
 fn copper_ore_search_matches_visible_stained_rock_without_acquiring_evidence() {
     let seed = 12_646_958_650_778_695_116;
     let mut watched = Session::new_natural(seed).unwrap();
@@ -236,7 +270,7 @@ fn natural_quartz_excavation_explains_tool_limits_before_and_after_assembly() {
 }
 
 #[test]
-fn prospecting_trek_finds_natural_copper_without_stopping_for_other_resources() {
+fn copper_search_trek_finds_natural_copper_without_stopping_for_other_resources() {
     let mut prospect = Session::new_natural(2_937_288_351_431_155_260).unwrap();
     let mut manual = Session::new_natural(2_937_288_351_431_155_260).unwrap();
     for command in [
@@ -267,15 +301,19 @@ fn prospecting_trek_finds_natural_copper_without_stopping_for_other_resources() 
         assert!(prospect.command(invalid).is_err());
         assert_eq!(snapshot(&prospect), before);
     }
-    let (report, _) = prospect.command("trek s 32 rugged prospect").unwrap();
+    let (report, _) = prospect
+        .command("trek s 32 rugged find copper ore")
+        .unwrap();
     assert!(report.contains("Trekked 32 of 32 cells"), "{report}");
     manual.command("trek s 32 rugged steady").unwrap();
     assert_eq!(snapshot(&prospect), snapshot(&manual));
     let site = VoxelCoord::new(-311, -6, -63);
     assert!(!visible_weathered_copper_sites(&prospect.registries, &prospect.state).contains(&site));
-    let (report, _) = prospect.command("trek s 32 prospect rugged").unwrap();
+    let (report, _) = prospect
+        .command("trek s 32 rugged find copper ore")
+        .unwrap();
     assert!(
-        report.contains("Newly visible copper-stained rock."),
+        report.contains("A new matching resource is visible."),
         "{report}"
     );
     assert!(report.contains("Trekked 6 of 32 cells"), "{report}");
@@ -291,7 +329,7 @@ fn prospecting_trek_finds_natural_copper_without_stopping_for_other_resources() 
         );
     }
     assert_eq!(snapshot(&prospect), snapshot(&manual));
-    for command in ["trek w 10 rugged prospect", "trek s 1 rugged steady"] {
+    for command in ["trek w 10 rugged find copper ore", "trek s 1 rugged steady"] {
         prospect.command(command).unwrap();
     }
     assert_eq!(prospect.player_position().unwrap(), site);
@@ -570,6 +608,7 @@ fn an_unseen_nearby_landmark_or_new_scent_interrupts_but_known_cues_do_not() {
         resources,
         water: BTreeSet::new(),
         copper: BTreeSet::new(),
+        minerals: BTreeSet::new(),
         scents,
     };
     let previous = snapshot(origin, BTreeSet::from([far_resource]), BTreeSet::new());
@@ -617,6 +656,7 @@ fn discovery_attention_uses_minimum_cardinal_detour_not_square_sight_range() {
         resources: BTreeSet::new(),
         water: BTreeSet::new(),
         copper: BTreeSet::new(),
+        minerals: BTreeSet::new(),
         scents: BTreeSet::new(),
     };
     let sighting = |position| TravelDiscoveries {
@@ -624,6 +664,7 @@ fn discovery_attention_uses_minimum_cardinal_detour_not_square_sight_range() {
         resources: BTreeSet::from([(position, commodity)]),
         water: BTreeSet::new(),
         copper: BTreeSet::new(),
+        minerals: BTreeSet::new(),
         scents: BTreeSet::new(),
     };
 
@@ -645,6 +686,22 @@ fn discovery_attention_uses_minimum_cardinal_detour_not_square_sight_range() {
         previous.attention(&sighting(VoxelCoord::new(12, 0, 0))),
         Some("A new loose resource is visible.")
     );
+    let mineral_sighting = |position| TravelDiscoveries {
+        resources: BTreeSet::new(),
+        minerals: BTreeSet::from([(
+            position,
+            CommodityKey::new(deep_hearth::content::MATERIAL_QUARTZ, FORM_ORE),
+        )]),
+        ..sighting(position)
+    };
+    assert_eq!(
+        previous.attention(&mineral_sighting(VoxelCoord::new(8, 0, 5))),
+        None
+    );
+    assert_eq!(
+        previous.attention(&mineral_sighting(VoxelCoord::new(8, 0, 4))),
+        Some("A new mineral face is visible.")
+    );
 }
 
 #[test]
@@ -655,11 +712,16 @@ fn previously_sighted_landmarks_do_not_become_false_discoveries_after_occlusion(
     );
     let resource = (VoxelCoord::new(4, 0, 0), material);
     let copper = VoxelCoord::new(5, 0, 0);
+    let mineral = (
+        VoxelCoord::new(6, 0, 0),
+        CommodityKey::new(deep_hearth::content::MATERIAL_QUARTZ, FORM_ORE),
+    );
     let mut history = TravelDiscoveries {
         observer: Some(VoxelCoord::new(0, 0, 0)),
         resources: BTreeSet::from([resource]),
         water: BTreeSet::new(),
         copper: BTreeSet::from([copper]),
+        minerals: BTreeSet::from([mineral]),
         scents: BTreeSet::from([ForageScentKind::SweetFruit]),
     };
     let occluded = TravelDiscoveries {
@@ -667,6 +729,7 @@ fn previously_sighted_landmarks_do_not_become_false_discoveries_after_occlusion(
         resources: BTreeSet::new(),
         water: BTreeSet::new(),
         copper: BTreeSet::new(),
+        minerals: BTreeSet::new(),
         scents: BTreeSet::new(),
     };
     assert_eq!(history.observe(occluded), None);
@@ -675,11 +738,13 @@ fn previously_sighted_landmarks_do_not_become_false_discoveries_after_occlusion(
         resources: BTreeSet::from([resource]),
         water: BTreeSet::new(),
         copper: BTreeSet::from([copper]),
+        minerals: BTreeSet::from([mineral]),
         scents: BTreeSet::new(),
     };
     assert_eq!(history.observe(reappeared), None);
     assert!(history.resources.contains(&resource));
     assert!(history.copper.contains(&copper));
+    assert!(history.minerals.contains(&mineral));
 
     // Windborne cues are transient: losing and later reacquiring a scent is
     // a legitimate new observation, unlike rediscovering a known landmark.
@@ -689,6 +754,7 @@ fn previously_sighted_landmarks_do_not_become_false_discoveries_after_occlusion(
             resources: BTreeSet::from([resource]),
             water: BTreeSet::new(),
             copper: BTreeSet::from([copper]),
+            minerals: BTreeSet::from([mineral]),
             scents: BTreeSet::from([ForageScentKind::SweetFruit]),
         }),
         Some("A new forage scent is noticeable.")
@@ -718,6 +784,7 @@ fn once_visible_water_is_not_rediscovered_when_the_same_source_returns_to_sight(
             resources: resources.clone(),
             water: BTreeSet::new(),
             copper: copper.clone(),
+            minerals: BTreeSet::new(),
             scents: scents.clone(),
         }),
         None
@@ -729,6 +796,7 @@ fn once_visible_water_is_not_rediscovered_when_the_same_source_returns_to_sight(
             resources,
             water: visible_water.clone(),
             copper,
+            minerals: BTreeSet::new(),
             scents,
         }),
         None
