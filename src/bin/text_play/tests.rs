@@ -465,6 +465,131 @@ fn natural_post_mounts_equipment_and_storage_with_conserved_loads() {
 }
 
 #[test]
+fn natural_camp_builds_and_recovers_grounded_board_panel() {
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::logistics::project_player_standing_space;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::structural::StructuralLifecycle;
+
+    let mut session = natural_camp_after_felling();
+    for command in [
+        "trek w 1 steady",
+        "gather 1 5000 repeat 4",
+        "begin craft 14 9 with 1",
+        "wait finish",
+        "wait boundary",
+    ] {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"));
+    }
+    let before = snapshot(&session);
+    let preview = session.command("plan-at 5 -309 0 -109").unwrap().0;
+    assert!(
+        preview.contains("Ready: grounded timber panel"),
+        "{preview}"
+    );
+    assert!(preview.contains("Requires 6500 g"), "{preview}");
+    assert!(session.command("plan-at 5 -309 2 -109").is_err());
+    assert_eq!(snapshot(&session), before);
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let panel = VoxelCoord::new(-309, 0, -109);
+    let above = VoxelCoord::new(-309, 1, -109);
+    assert!(project_player_standing_space(
+        &session.registries,
+        &session.state,
+        panel
+    ));
+    assert!(!project_player_standing_space(
+        &session.registries,
+        &session.state,
+        above
+    ));
+
+    // Use exact-local supply rather than hauling it back into the pack.
+    session.command("ground").unwrap();
+    session.command("stash 1 5 6500").unwrap();
+    let preview = session.command("plan-at 1:1 -309 0 -109").unwrap().0;
+    assert!(
+        preview.contains("Ready: grounded timber panel"),
+        "{preview}"
+    );
+    session.command("build-at 1:1 -309 0 -109").unwrap();
+    let member = session.state.structures().elements().next().unwrap();
+    let id = member.id();
+    assert!(member.is_grounded());
+    assert_eq!(member.embodied_mass(), Mass::from_milligrams(6_500_000));
+    assert_eq!(member.bounds().min(), panel);
+    assert_eq!(member.lifecycle(), StructuralLifecycle::Planned);
+    let saved = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let result = session.command("wait finish").unwrap().0;
+    assert!(result.contains("now load-bearing"), "{result}");
+    assert_eq!(result, replay.command("wait finish").unwrap().0);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(
+        session
+            .state
+            .structures()
+            .get_element(id)
+            .unwrap()
+            .lifecycle(),
+        StructuralLifecycle::Active
+    );
+    assert!(!project_player_standing_space(
+        &session.registries,
+        &session.state,
+        panel
+    ));
+    assert!(project_player_standing_space(
+        &session.registries,
+        &session.state,
+        above
+    ));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    session
+        .command(&format!("dismantle-member {} to 1", id.value()))
+        .unwrap();
+    let result = session.command("wait finish").unwrap().0;
+    assert!(
+        result.contains("Recovered 6500 g of structural materials"),
+        "{result}"
+    );
+    assert!(session.state.structures().get_element(id).is_none());
+    assert!(project_player_standing_space(
+        &session.registries,
+        &session.state,
+        panel
+    ));
+    assert!(!project_player_standing_space(
+        &session.registries,
+        &session.state,
+        above
+    ));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(
+        inventory.local_containers()[0].stacks()[0].mass(),
+        Mass::from_milligrams(6_500_000)
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_camp_builds_grounded_shelter_from_felled_timber() {
     use deep_hearth::logistics::{PlayerOverheadCoverAssessment, assess_player_overhead_cover};
     use deep_hearth::matter::calculate_matter_accounting;
@@ -498,7 +623,7 @@ fn natural_camp_builds_grounded_shelter_from_felled_timber() {
         "{catalog}"
     );
     assert!(
-        catalog.contains("5. timber board | supported panels"),
+        catalog.contains("5. timber board | grounded and supported panels"),
         "{catalog}"
     );
     assert!(catalog.contains("recipes find timber board"), "{catalog}");
@@ -1381,7 +1506,7 @@ fn exact_supported_placement_builds_usable_shelter_on_level_ground() {
             session.command("stash 1 3").unwrap();
             let catalog = session.command("plan-at").unwrap().0;
             assert!(
-                catalog.contains("1:1. timber board | supported panels"),
+                catalog.contains("1:1. timber board | grounded and supported panels"),
                 "{catalog}"
             );
         }

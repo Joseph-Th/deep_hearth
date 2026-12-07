@@ -72,11 +72,7 @@ finish interrupted materialized construction, recover an isolated member into th
 or an exact-local unmounted stockpile (the row identifies its destination), or cancel
 an empty plan. Recovery reserves capacity until work completes. Use B to settle for timed work; the same physical reach and
 dependency checks as pointed break still apply. N also lists mounting and unmounting of co-located stationary equipment and storage on the member, with predicted structural damage warnings. Enter commits the selected current choice and keeps the menu open.
-At a stocked worksite, N also offers nearby buildable cells for the individual
-log, board and handle stacks in exact-local unmounted storage, including cells
-next to reachable active supports. The row identifies the source stockpile and
-stack, and construction consumes that material directly. Mounted supplies
-still require withdrawal; carried materials retain the ordinary pointed use action.
+N also offers nearby buildable cells for individual log, board and handle stacks in the pack or exact-local unmounted storage, including grounded board panels and cells next to reachable active supports. Rows identify pack stacks as P:index and stored stacks by stockpile ID and index; construction consumes the selected material directly. Mounted supplies still require withdrawal. Ordinary pointed use remains available; terrain-directed board use still selects a fuelwood rack.
 Storage shows container capacities and reservations,
 full-capacity placement from pack or exact-local unmounted supplies, open ground designation (10 kg), ceramic temperature and conditional cooldown estimates,
 maximum-fit or exact gram transfers between the pack and containers, and separate timed dismantling

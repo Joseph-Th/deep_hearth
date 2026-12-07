@@ -162,7 +162,7 @@ fn timber_cover_preview(registries: &Registries, state: &AppState, aim: ViewDire
     let target = match project_pointed_timber_cover_target(registries, state, aim) {
         Ok(Some(position)) => position,
         Ok(None) => {
-            return "Cover preview: no load-bearing member at this aim. Raise framing above standing height, then aim toward open space beside it.\n".to_owned();
+            return "Cover preview: no load-bearing member at this aim. Raise framing above standing height, then aim toward open space beside it. Use 'plan-at' for grounded timber panels.\n".to_owned();
         }
         Err(SecondaryActionOutcome::StructuralPlacementIntersectsPlayer { position }) => {
             return format!(

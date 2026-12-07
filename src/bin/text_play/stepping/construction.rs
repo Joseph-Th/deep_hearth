@@ -193,7 +193,7 @@ impl Session {
         let mut report = String::from(
             "Construction planning (plan-at STACK X Y Z; build-at STACK X Y Z):\n\
              Shelter: use timber logs directly for a grounded post, then extend the post upward with logs.\n\
-             Shape timber boards ('recipes find timber board') and place a supported panel over clear standing space beside the raised post.\n\
+             Shape timber boards ('recipes find timber board') for grounded panels or supported roof panels over clear standing space beside a raised post.\n\
              Wood handles can form grounded mechanical rollers.\n\
              Carried and exact-local construction materials (container:stack for local supplies):\n",
         );
@@ -205,7 +205,7 @@ impl Session {
             }
             let purpose = match commodity.form() {
                 FORM_LOG => "timber log | posts and framing",
-                FORM_BOARD => "timber board | supported panels",
+                FORM_BOARD => "timber board | grounded and supported panels",
                 FORM_HANDLE => "wood handle | grounded rollers",
                 _ => continue,
             };
@@ -251,7 +251,12 @@ impl Session {
         if preview {
             let (kind, mass, work) = match &validated {
                 ValidatedTimberPlacement::Grounded(plan) => {
-                    ("grounded timber post", plan.required_mass(), plan.work())
+                    let kind = if stack.commodity().form() == FORM_BOARD {
+                        "grounded timber panel"
+                    } else {
+                        "grounded timber post"
+                    };
+                    (kind, plan.required_mass(), plan.work())
                 }
                 ValidatedTimberPlacement::Supported(plan) => {
                     ("supported timber", plan.required_mass(), plan.work())

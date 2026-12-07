@@ -512,7 +512,7 @@ require enough content to exercise the substrate through the same recognizable f
 | Eat | Hold/use food | Contextual selected-food use with human-scale serving | `PARITY+` core verb; adapter absent |
 | Drink | Vanilla has no hydration requirement | Empty-hand use of one local finite drink source | `PARITY+` core verb; adapter absent |
 | Survive night/environment | Light, shelter-ish construction, hostile mobs | Darkness, weather/thermal exposure, shelter, fire, basic threat | `GAP-P1` |
-| Place shelter blocks | Right-click blocks into world | Contextual log framing plus a material-backed supported roof panel with structural and exposure consequences | `PARITY` shell; broader placement/shapes remain `GAP-P1` |
+| Place shelter blocks | Right-click blocks into world | Contextual log framing plus material-backed grounded and supported panels with structural and exposure consequences | `PARITY` shell; broader placement/shapes remain `GAP-P1` |
 | Use fire | Furnace/campfire/torches | Exact fuel/heat plus cooking/light/warmth | `PARITY+` heat core, `GAP-P1` world effects |
 | Save and return | World persists | Validated persisted world chunks and player | `GAP-P0` file/world adapter |
 | Explore farther | Stream new chunks/biomes/resources | Deterministic terrain/climate/geology/ecology streaming | `GAP-P0` |

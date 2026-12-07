@@ -21,7 +21,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Processing | Ore dressing, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, PbS+Fe, sealed tin/hematite reduction, graphite-refractory iron casts (80 g), kiln firing and cooling. |
 | Opening wilderness acquisition | Scouts forage, drink, steal and warn; thirst limits raids. Firelight/boxes deter theft; loot is recoverable. Tracks, sounds and staggers; injuries scenario-only. |
 | Natural starts | Seeded hills, ore, raw matter, species/site-dependent trees, soil horizons, four wild foods and seasonal fungi; local tree/shrub transplanting; no guaranteed supplies. |
-| Structures | Timed posts, framing, 195 g grounded shaft rollers and a 6.5 kg cover panel from carried or exact-local unmounted storage; activation on completion. |
+| Structures | Timed posts, framing, 195 g grounded shaft rollers and 6.5 kg grounded or supported timber panels from carried or exact-local unmounted storage; activation on completion. |
 
 ## Current integration frontier
 

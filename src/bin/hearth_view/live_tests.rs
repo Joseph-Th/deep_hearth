@@ -829,6 +829,108 @@ fn graphical_structure_menu_recovers_a_member_built_from_gathered_timber() {
 }
 
 #[test]
+fn graphical_structure_menu_builds_grounded_panel_from_carried_boards() {
+    use deep_hearth::content::{FORM_BOARD, MATERIAL_WOOD};
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::spatial::VoxelCoord;
+    use deep_hearth::structural::StructuralLifecycle;
+
+    let mut scene = opening_scene("grounded-panel");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    choose(&mut live, &mut scene, KeyCode::KeyH, "stone");
+    finish_work(&mut scene);
+    choose(&mut live, &mut scene, KeyCode::KeyF, "knap stone tool");
+    finish_work(&mut scene);
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    let commodity = CommodityKey::new(MATERIAL_WOOD, FORM_BOARD);
+    let pack = scene
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    for _ in 0..12 {
+        if scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(commodity)
+            >= Mass::from_milligrams(6_500_000)
+        {
+            break;
+        }
+        choose(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+        finish_work(&mut scene);
+        choose(&mut live, &mut scene, KeyCode::KeyF, "shape timber boards");
+        finish_work(&mut scene);
+    }
+    let before = calculate_matter_accounting(&scene.state).unwrap().total();
+    let mass = scene
+        .state
+        .inventory()
+        .get_stockpile(pack)
+        .unwrap()
+        .get_mass(commodity);
+    assert!(mass >= Mass::from_milligrams(6_500_000));
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyN,
+        "Build panel E+0 Y+0 S+1 from P:",
+    );
+    assert!(live.notice.contains("from pack"), "{}", live.notice);
+    finish_work(&mut scene);
+    let member = scene.state.structures().elements().next().unwrap();
+    let id = member.id();
+    assert!(member.is_grounded());
+    assert_eq!(member.bounds().min(), VoxelCoord::new(10, 2, 10));
+    assert_eq!(member.lifecycle(), StructuralLifecycle::Active);
+    assert_eq!(member.embodied_mass(), Mass::from_milligrams(6_500_000));
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(commodity),
+        mass.checked_sub(Mass::from_milligrams(6_500_000)).unwrap()
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        before
+    );
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyN,
+        &format!("Dismantle #{}", id.value()),
+    );
+    finish_work(&mut scene);
+    assert!(scene.state.structures().get_element(id).is_none());
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(commodity),
+        mass
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        before
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn graphical_structure_menu_mounts_and_unmounts_storage() {
     use deep_hearth::content::{FORM_LOG, MATERIAL_WOOD};
     use deep_hearth::core::quantity::{Force, Mass};

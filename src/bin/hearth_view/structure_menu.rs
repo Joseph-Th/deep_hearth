@@ -1,4 +1,4 @@
-//! Exact local member recovery and stocked worksite construction.
+//! Exact local member recovery and carried or stored worksite construction.
 
 use super::{Action, CraftRow};
 use crate::{icons::Icon, scene::Scene};
@@ -79,11 +79,20 @@ impl MemberAction {
             Self::Build(choice, position) => {
                 let stack =
                     resolve_material_stack_choice(reg, state, choice).map_err(|e| e.to_string())?;
+                let source = if state
+                    .logistics()
+                    .player()
+                    .is_some_and(|player| player.carried_stockpile() == stack.stockpile())
+                {
+                    "pack"
+                } else {
+                    "local storage"
+                };
                 let plan = validate_start_player_timber_at(reg, state, &stack, position)
                     .map_err(|error| placement_blocker(&error))?;
                 let _ = plan.commit(state).map_err(|e| e.to_string())?;
                 Ok(format!(
-                    "Building at ({},{},{}) from local storage",
+                    "Building at ({},{},{}) from {source}",
                     position.x(),
                     position.y(),
                     position.z()
@@ -146,7 +155,7 @@ fn append_build_rows(scene: &Scene, player: VoxelCoord, rows: &mut Vec<CraftRow>
         return;
     };
     let candidates = local_build_candidates(scene, player);
-    for pile in inventory.local_containers() {
+    for pile in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
         for (index, stack) in pile.stacks().iter().enumerate() {
             let commodity = stack.commodity();
             if commodity.material() != MATERIAL_WOOD {
@@ -186,13 +195,16 @@ fn append_build_rows(scene: &Scene, player: VoxelCoord, rows: &mut Vec<CraftRow>
                     )) => error.to_string(),
                     _ => continue,
                 };
+                let source = if pile.stockpile() == inventory.carried().stockpile() {
+                    format!("P:{}", index + 1)
+                } else {
+                    format!("#{}:{}", pile.stockpile().value(), index + 1)
+                };
                 let label = format!(
-                    "Build {kind} E{:+} Y{:+} S{:+} from #{}:{} | {status}",
+                    "Build {kind} E{:+} Y{:+} S{:+} from {source} | {status}",
                     position.x() - player.x(),
                     position.y() - player.y(),
                     position.z() - player.z(),
-                    pile.stockpile().value(),
-                    index + 1,
                 );
                 rows.push(CraftRow {
                     label,

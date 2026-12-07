@@ -109,20 +109,19 @@ pub(in crate::simulation) fn validate_timber_at(
     let bounds = exact_placement_bounds(registries, state, position)?;
     let commodity = stack.commodity();
     if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE) {
-        return validate_grounded_timber(registries, state, stack, bounds, true)
+        return validate_grounded_timber(registries, state, stack, bounds)
             .map(ValidatedTimberPlacement::Grounded);
     }
     let supports = super::local_active_face_supports(state, position, bounds);
     if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_BOARD) {
         validate_full_footprint_placement_position(state, position)
             .map_err(structural_placement_error)?;
-    } else if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_LOG) {
-        if supports.is_empty() {
-            return validate_grounded_timber(registries, state, stack, bounds, false)
-                .map(ValidatedTimberPlacement::Grounded);
-        }
-    } else {
+    } else if commodity != CommodityKey::new(MATERIAL_WOOD, FORM_LOG) {
         return Err(SecondaryActionOutcome::MaterialNotContextual);
+    }
+    if supports.is_empty() {
+        return validate_grounded_timber(registries, state, stack, bounds)
+            .map(ValidatedTimberPlacement::Grounded);
     }
     validate_supported_timber(registries, state, stack, bounds, supports)
         .map(ValidatedTimberPlacement::Supported)
@@ -235,9 +234,7 @@ pub(in crate::simulation::direct_actions) fn attempt_selected_timber_placement(
             },
         ));
     }
-    Some(commit_grounded_timber(
-        registries, state, &stack, bounds, is_roller,
-    ))
+    Some(commit_grounded_timber(registries, state, &stack, bounds))
 }
 
 fn resolve_grounded_timber_bounds(
@@ -259,31 +256,28 @@ fn validate_grounded_timber(
     state: &AppState,
     stack: &crate::inventory::MaterialStackProjection,
     bounds: VoxelBounds,
-    is_roller: bool,
 ) -> Result<ValidatedPlayerGroundedStructuralConstructionStart, SecondaryActionOutcome> {
-    let geometry = StructuralElementGeometry::new(
-        bounds,
-        if is_roller {
-            BASIC_TIMBER_DRIVE_COUPLING_LENGTH
-        } else {
-            BASIC_TIMBER_POST_LENGTH
-        },
-        if is_roller {
-            BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION
-        } else {
-            BASIC_TIMBER_POST_CROSS_SECTION
-        },
-    )
-    .unwrap_or_else(|error| panic!("built-in timber-post geometry is invalid: {error}"));
-    let plan = GroundedStructuralElementPlan::new(
-        if is_roller {
-            STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING
-        } else {
-            STRUCTURAL_PROFILE_AXIAL_COMPRESSION
-        },
-        MATERIAL_WOOD,
-        geometry,
-    );
+    let (length, area, profile) = match stack.commodity() {
+        commodity if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE) => (
+            BASIC_TIMBER_DRIVE_COUPLING_LENGTH,
+            BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION,
+            STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING,
+        ),
+        commodity if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_LOG) => (
+            BASIC_TIMBER_POST_LENGTH,
+            BASIC_TIMBER_POST_CROSS_SECTION,
+            STRUCTURAL_PROFILE_AXIAL_COMPRESSION,
+        ),
+        commodity if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_BOARD) => (
+            BASIC_TIMBER_COVER_PANEL_THICKNESS,
+            BASIC_TIMBER_COVER_PANEL_AREA,
+            STRUCTURAL_PROFILE_AXIAL_COMPRESSION,
+        ),
+        _ => return Err(SecondaryActionOutcome::MaterialNotContextual),
+    };
+    let geometry = StructuralElementGeometry::new(bounds, length, area)
+        .unwrap_or_else(|error| panic!("built-in grounded timber geometry is invalid: {error}"));
+    let plan = GroundedStructuralElementPlan::new(profile, MATERIAL_WOOD, geometry);
     validate_start_player_grounded_structural_construction_from_stack(
         registries,
         state,
@@ -299,9 +293,8 @@ fn commit_grounded_timber(
     state: &mut AppState,
     stack: &crate::inventory::MaterialStackProjection,
     bounds: VoxelBounds,
-    is_roller: bool,
 ) -> SecondaryActionOutcome {
-    match validate_grounded_timber(registries, state, stack, bounds, is_roller) {
+    match validate_grounded_timber(registries, state, stack, bounds) {
         Ok(validated) => {
             let work = validated.commit(state).unwrap_or_else(|error| {
                 panic!(
@@ -366,7 +359,7 @@ pub(in crate::simulation::direct_actions) fn attempt_buffered_timber_placement(
                 Ok(stack) => stack,
                 Err(outcome) => return outcome,
             };
-            commit_grounded_timber(registries, state, &stack, bounds, is_roller)
+            commit_grounded_timber(registries, state, &stack, bounds)
         }
         BufferedSecondaryTarget::GroundedTimber { .. }
         | BufferedSecondaryTarget::SupportedTimber { .. }
