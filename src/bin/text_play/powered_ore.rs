@@ -390,6 +390,28 @@ fn start(
             verb(operation)
         ));
     }
+    resolve_order(registries, state, args, operation)?.start(registries, state)
+}
+
+pub(super) struct PoweredOreOrder {
+    operation: PlayerPoweredOreOperation,
+    option: deep_hearth::ore_processing::PlayerPoweredOreOption,
+    mass: Mass,
+    secondary: Option<StockpileId>,
+}
+
+pub(super) fn resolve_order(
+    registries: &Registries,
+    state: &AppState,
+    args: &[&str],
+    operation: PlayerPoweredOreOperation,
+) -> Result<PoweredOreOrder, String> {
+    if args.is_empty() || args[0] == "find" {
+        return Err(format!(
+            "begin {} requires a numbered batch option",
+            verb(operation)
+        ));
+    }
     let options = player_local_powered_ore_options(registries, state, operation)
         .map_err(|e| e.to_string())?;
     let option = &options[parse_index(args[0], options.len())? - 1];
@@ -413,33 +435,79 @@ fn start(
         }
         _ => return Err("use separate OPTION [grams] [waste DEST] or screen OPTION [grams] [coarse DEST]; crush has one output".to_owned()),
     };
-    let routing = if let Some(secondary) = secondary {
-        let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
-        format!(
-            " Primary output: {}; secondary output: {}.",
-            custody(&inventory, option.destination()),
-            custody(&inventory, secondary)
-        )
-    } else {
-        String::new()
-    };
-    let job =
-        validate_start_player_powered_ore_option_routed(registries, state, option, mass, secondary)
-            .map_err(batch_blocker)?
-            .commit(state)
+    Ok(PoweredOreOrder {
+        operation,
+        option: option.clone(),
+        mass,
+        secondary,
+    })
+}
+
+impl PoweredOreOrder {
+    pub(super) fn refresh(
+        &mut self,
+        registries: &Registries,
+        state: &AppState,
+    ) -> Result<bool, String> {
+        let Ok(stack) = self.option.feed_stack().refreshed(registries, state) else {
+            return Ok(false);
+        };
+        let options = player_local_powered_ore_options(registries, state, self.operation)
             .map_err(|e| e.to_string())?;
-    let record = state.production().get_job(job).expect("started batch");
-    let process = registries
-        .production()
-        .get_process(record.process())
-        .expect("authored process")
-        .name();
-    Ok(format!(
-        "Started {process} (job {}) on {} g; scheduled completion in {}. Runs unattended.{routing} Use 'wait finish'.\n",
-        job.value(),
-        view::grams(mass),
-        activity::gathering_duration(record.completes_at().value() - state.tick().value())
-    ))
+        let Some(current) = options.into_iter().find(|option| {
+            option.feed_stack() == &stack
+                && option.process() == self.option.process()
+                && option.equipment() == self.option.equipment()
+                && option.energy_store() == self.option.energy_store()
+                && option.destination() == self.option.destination()
+        }) else {
+            return Ok(false);
+        };
+        self.option = current;
+        Ok(true)
+    }
+
+    pub(super) fn start(
+        self,
+        registries: &Registries,
+        state: &mut AppState,
+    ) -> Result<String, String> {
+        let Self {
+            option,
+            mass,
+            secondary,
+            ..
+        } = self;
+        let routing = if let Some(secondary) = secondary {
+            let inventory =
+                project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+            format!(
+                " Primary output: {}; secondary output: {}.",
+                custody(&inventory, option.destination()),
+                custody(&inventory, secondary)
+            )
+        } else {
+            String::new()
+        };
+        let job = validate_start_player_powered_ore_option_routed(
+            registries, state, &option, mass, secondary,
+        )
+        .map_err(batch_blocker)?
+        .commit(state)
+        .map_err(|e| e.to_string())?;
+        let record = state.production().get_job(job).expect("started batch");
+        let process = registries
+            .production()
+            .get_process(record.process())
+            .expect("authored process")
+            .name();
+        Ok(format!(
+            "Started {process} (job {}) on {} g; scheduled completion in {}. Runs unattended.{routing} Use 'wait finish'.\n",
+            job.value(),
+            view::grams(mass),
+            activity::gathering_duration(record.completes_at().value() - state.tick().value())
+        ))
+    }
 }
 
 #[cfg(test)]

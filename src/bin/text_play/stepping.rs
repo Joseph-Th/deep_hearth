@@ -121,6 +121,7 @@ pub(super) enum TimedWaitMode {
     Ordinary,
     Work,
     QueuedAdmission,
+    EnergyEmpty(deep_hearth::energy::EnergyStoreId),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -357,8 +358,8 @@ impl Session {
                 stop = TimedStop::Interrupted;
                 break;
             }
-            if admitted {
-                stop = TimedStop::WorkAdmitted;
+            if let Some(reason) = self.wait_mode_stop(mode, admitted, starting_position)? {
+                stop = reason;
                 break;
             }
             // A held walk into a wall can make no continuous progress for the entire
@@ -413,6 +414,31 @@ impl Session {
         })
     }
 
+    fn wait_mode_stop(
+        &self,
+        mode: TimedWaitMode,
+        admitted: bool,
+        starting_position: VoxelCoord,
+    ) -> Result<Option<TimedStop>, String> {
+        if admitted {
+            return Ok(Some(TimedStop::WorkAdmitted));
+        }
+        if let TimedWaitMode::EnergyEmpty(store) = mode {
+            if self.player_position()? != starting_position {
+                return Ok(Some(TimedStop::Interrupted));
+            }
+            if self
+                .state
+                .energy()
+                .get_store(store)
+                .is_none_or(|record| record.stored().is_zero())
+            {
+                return Ok(Some(TimedStop::HorizonReached));
+            }
+        }
+        Ok(None)
+    }
+
     fn wait_attention(
         &self,
         previous: &mut view::LocalCues,
@@ -421,7 +447,7 @@ impl Session {
     ) -> Result<Option<&'static str>, String> {
         let current = view::local_cues(&self.registries, &self.state);
         let attention = match mode {
-            TimedWaitMode::Ordinary => previous.changed(&current),
+            TimedWaitMode::Ordinary | TimedWaitMode::EnergyEmpty(_) => previous.changed(&current),
             TimedWaitMode::Work | TimedWaitMode::QueuedAdmission => {
                 previous.work_attention(&current, self.player_position()?, completed_surface)
             }

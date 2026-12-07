@@ -394,7 +394,7 @@ impl Session {
                 thermal::catalog(&self.registries, &self.state, Some(&args[1..].join(" ")))?
             }
             "cooling" if args.is_empty() => cooling::catalog(&self.registries, &self.state)?,
-            "wait" if args.len() == 2 && args[0] == "cool" => cooling::wait(self, args[1])?,
+            "wait" => self.wait_local_resource(args)?,
             "build-heat" if args.len() == 1 || matches!(args, [_, "from", _]) => thermal::build(
                 &self.registries,
                 &mut self.state,
@@ -420,6 +420,14 @@ impl Session {
         Ok((output, true))
     }
 
+    fn wait_local_resource(&mut self, args: &[&str]) -> Result<String, String> {
+        match args {
+            ["cool", index] => cooling::wait(self, index),
+            ["empty", id] => power::wait_empty(self, id),
+            _ => Err("usage: wait cool CONTAINER | wait empty ID".to_owned()),
+        }
+    }
+
     /// Opt in to advancing the real clock to a scheduled-work boundary before
     /// using the same validation and commitment path as the ordinary command.
     /// A rejected command may still have spent up to one simulation tick.
@@ -439,7 +447,13 @@ impl Session {
                     | "heat"
                     | "generate"
                     | "machine"
+                    | "crush"
+                    | "separate"
+                    | "screen"
+                    | "smelt"
             )
+            || (matches!(verb, "crush" | "separate" | "screen") && operands[0] == "find")
+            || (verb == "smelt" && operands.len() == 1)
         {
             return Err(BEGIN_USAGE.to_owned());
         }
@@ -504,8 +518,7 @@ impl Session {
     }
 }
 
-const BEGIN_USAGE: &str =
-    "usage: begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine ...";
+const BEGIN_USAGE: &str = "usage: begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine|crush|separate|screen|smelt ...";
 
 enum AlignedStart {
     Started(String),
@@ -524,6 +537,8 @@ enum AlignedOrder {
     Construction(deep_hearth::inventory::MaterialStackProjection),
     Generation(power::GenerationOrder),
     Machine(workshop::MachineOrder<deep_hearth::inventory::MaterialStackProjection>),
+    PoweredOre(powered_ore::PoweredOreOrder),
+    Smelt(smelting::SmeltOrder),
 }
 
 impl AlignedOrder {
@@ -542,6 +557,15 @@ impl AlignedOrder {
             }
             "generate" => power::resolve_generation(registries, state, args).map(Self::Generation),
             "machine" => workshop::resolve_machine(registries, state, args).map(Self::Machine),
+            "crush" | "separate" | "screen" => {
+                let operation = match verb {
+                    "crush" => PlayerPoweredOreOperation::Comminution,
+                    "separate" => PlayerPoweredOreOperation::Separation,
+                    _ => PlayerPoweredOreOperation::Screening,
+                };
+                powered_ore::resolve_order(registries, state, args, operation).map(Self::PoweredOre)
+            }
+            "smelt" => smelting::resolve_order(registries, state, args).map(Self::Smelt),
             _ => Err(BEGIN_USAGE.to_owned()),
         }
     }
@@ -607,6 +631,22 @@ impl AlignedOrder {
                 if !order.refresh(&session.registries, &session.state) {
                     return Ok(AlignedStart::Interrupted(
                         "Begin interrupted: the selected machine feed changed during boundary alignment; requested work was not started. Inspect workshop again.\n",
+                    ));
+                }
+                order.start(&session.registries, &mut session.state)?
+            }
+            Self::PoweredOre(mut order) => {
+                if !order.refresh(&session.registries, &session.state)? {
+                    return Ok(AlignedStart::Interrupted(
+                        "Begin interrupted: the selected powered ore route is no longer available; requested work was not started. Inspect the ore operation again.\n",
+                    ));
+                }
+                order.start(&session.registries, &mut session.state)?
+            }
+            Self::Smelt(mut order) => {
+                if !order.refresh(&session.registries, &session.state) {
+                    return Ok(AlignedStart::Interrupted(
+                        "Begin interrupted: the selected reaction charge changed during boundary alignment; requested work was not started. Inspect smelt again.\n",
                     ));
                 }
                 order.start(&session.registries, &mut session.state)?

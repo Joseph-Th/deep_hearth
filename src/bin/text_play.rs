@@ -34,7 +34,7 @@ fn usage() -> &'static str {
      gather N [decimal grams|max] repeat COUNT (up to 32 batches; stops at interruptions),\n\
      eat, eat STACK|C:STACK|NAME, drink, drink SOURCE, water, jar create [from CONTAINER]|take N|drop|recover N [to CONTAINER], pour SOURCE DEST ML|fill, pour-down ROUTE ML|fill, grove, transplant FROM TO (n/s/e/w optionally +1/-1), garden, shrub FROM TO (source here/n/s/e/w; cardinal directions optionally +1/-1),\n\
      materials NAME, recipes [all|find NAME], craft PROCESS_ID [batches] [from STACK|C:STACK] [with TOOL | at STATION] [waste CONTAINER],\n\
-     begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine ... (align to next work boundary),\n\
+     begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine|crush|separate|screen|smelt ... (align to next work boundary),\n\
      surveys [width], prospect MATERIAL METHOD [width] [with TOOL | at STATION], knowledge [width],\n\
      mine, mine MATERIAL GRAMS with TOOL [using METHOD] [to CONTAINER] [repeat COUNT], ore, dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [repeat COUNT],\n\
      gear [all|find NAME], assemble ID [from CONTAINER], take N, equip N, recover N [to CONTAINER],\n\
@@ -43,7 +43,7 @@ fn usage() -> &'static str {
      plan-at [STACK|C:STACK X Y Z], build-at STACK|C:STACK X Y Z (grounded post/roller or supported framing/panel),\n\
      structures, support N, finish-member ID, dismantle-member ID [to CONTAINER], cancel-plan ID (reachable member work),\n\
      fire, build-fire [from CONTAINER], feed-fire FIRE STACK|C:STACK [grams],\n\
-     power, build-power ID [from CONTAINER], upgrade-power STORE ID [from CONTAINER], generate METHOD STORE JOULES|fill|target JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]],\n\
+     power, build-power ID [from CONTAINER], upgrade-power STORE ID [from CONTAINER], generate METHOD STORE JOULES|fill|target JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]], wait empty ID,\n\
      crush [find NAME | OPTION [grams]], separate [find NAME | OPTION [grams] [waste DEST]], screen [find NAME | OPTION [grams] [coarse DEST]], workshop [find NAME], machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER],\n\
      smelt [lead|tin|iron] [ORE_STACK REDUCTANT_STACK STATION POWER PRODUCT RESIDUE],\n\
      thermal [find NAME], cooling, wait cool CONTAINER, build-heat ID [from CONTAINER], feed-heat STORE STACK|C:STACK [grams], heat PROCESS STACK|C:STACK|auto STATION STORE [grams] [to CONTAINER],\n\

@@ -97,6 +97,24 @@ fn smelting_catalog_exposes_requirements_without_mutating_world() {
     }
     assert!(session.command("smelt iron 1 2 1 1 1 2").is_err());
     assert_eq!(snapshot(&session), before);
+    session.command("wait 1").unwrap();
+    let before = snapshot(&session);
+    for command in [
+        "begin smelt iron",
+        "begin crush find copper",
+        "begin separate find iron",
+        "begin screen find stone",
+    ] {
+        assert!(session.command(command).is_err(), "{command}");
+        assert_eq!(snapshot(&session), before);
+    }
+    assert!(
+        session
+            .command("begin smelt iron 1 2 1 1 1 2")
+            .unwrap_err()
+            .contains("rejected after advancing")
+    );
+    assert!(session.state.production().jobs().next().is_none());
 }
 
 fn natural_camp_after_felling() -> Session {

@@ -653,6 +653,17 @@ fn verify_natural_screening(session: &mut Session) {
         "{screen}"
     );
     assert_eq!(snapshot(session), before);
+    let mut aligned = replay(session);
+    run(&mut aligned, "wait 1");
+    let mut manual = replay(&aligned);
+    run(&mut manual, "wait boundary");
+    let expected = run(&mut manual, "screen 1 100 coarse 1");
+    let actual = run(&mut aligned, "begin screen 1 100 coarse 1");
+    assert!(actual.contains("Begin: advanced"), "{actual}");
+    assert!(actual.ends_with(&expected), "{actual}");
+    assert_eq!(snapshot(&aligned), snapshot(&manual));
+    assert_eq!(finish(&mut aligned), finish(&mut manual));
+    assert_eq!(snapshot(&aligned), snapshot(&manual));
     run(session, "screen 1 100 coarse 1");
     let mut restored = replay(session);
     let completed = finish(session);
@@ -764,6 +775,12 @@ fn provisioned_opening_builds_and_charges_first_electrical_buffer() {
             .contains("already meets the target charge")
     );
     assert!(run(&mut session, "generate 4 1 fill at 1").contains("already full"));
+    assert_eq!(snapshot(&session), full);
+    let electrical = super::super::power::stores(&session.registries, &session.state)[0];
+    let error = session
+        .command(&format!("wait empty {}", electrical.value()))
+        .unwrap_err();
+    assert!(error.contains("no passive discharge"), "{error}");
     assert_eq!(snapshot(&session), full);
     build_electrical_foundry(&mut session);
 }
@@ -992,6 +1009,48 @@ fn begin_power_and_fabrication_match_explicit_boundary_admission() {
     );
     deep_hearth::persistence::validate_persistable_state(&aligned.registries, &aligned.state)
         .unwrap();
+}
+
+#[test]
+fn passive_energy_watch_matches_ordinary_wait_and_preserves_recovery() {
+    use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    let mut session = build_workshop();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let store = super::super::power::stores(&session.registries, &session.state)[0];
+    let watch = format!("wait empty {}", store.value());
+    let before = snapshot(&session);
+    assert!(run(&mut session, &watch).contains("already empty"));
+    assert!(session.command("wait empty 0").is_err());
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "generate 1 1 50 at 1");
+    finish(&mut session);
+    run(&mut session, "wait 1");
+    let record = session.state.energy().get_store(store).unwrap();
+    let horizon = deep_hearth::energy::passive_dissipation_ticks_until_empty(
+        &session.registries,
+        record.definition(),
+        record.stored(),
+    )
+    .unwrap()
+    .unwrap()
+    .value();
+    assert!(horizon > 0);
+    let scale = CONTROL_TICKS_PER_SIMULATION_TICK;
+    let limit = horizon * scale - session.state.control_tick().value() % scale;
+    let mut manual = replay(&session);
+    let before = snapshot(&session);
+    assert!(run(&mut session, "recover-energy").contains(&watch));
+    assert_eq!(snapshot(&session), before);
+    run(&mut manual, &format!("wait {limit}"));
+    let receipt = run(&mut session, &watch);
+    assert!(receipt.contains("now empty"), "{receipt}");
+    assert_eq!(snapshot(&session), snapshot(&manual));
+    run(&mut session, &format!("recover-energy {}", store.value()));
+    assert!(session.state.energy().get_store(store).is_none());
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
 }
 
 #[test]

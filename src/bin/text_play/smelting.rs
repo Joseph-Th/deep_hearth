@@ -3,7 +3,9 @@ use super::{activity, command::parse_index, equipment, power, storage, view};
 use deep_hearth::content::{
     PROCESS_PRECIPITATE_LEAD_FROM_GALENA, PROCESS_REDUCE_CASSITERITE, PROCESS_REDUCE_HEMATITE,
 };
-use deep_hearth::inventory::MaterialStackProjection;
+use deep_hearth::energy::EnergyStoreId;
+use deep_hearth::equipment::EquipmentId;
+use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::ore_processing::{
     ChemicalReactionKind, PlayerReactionChoice, PlayerReactionRequest, chemical_reaction_energy,
@@ -18,16 +20,20 @@ pub(super) fn command(
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
-    let (process, operands) = match args {
+    let (process, operands) = reaction_operands(args);
+    match operands {
+        [] => catalog(registries, state, process),
+        [_, _, _, _, _, _] => resolve_order(registries, state, args)?.start(registries, state),
+        _ => Err("Use 'smelt [lead|tin|iron]' or 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE'".to_owned()),
+    }
+}
+
+fn reaction_operands<'a>(args: &'a [&'a str]) -> (ProcessId, &'a [&'a str]) {
+    match args {
         ["iron", rest @ ..] => (PROCESS_REDUCE_HEMATITE, rest),
         ["tin", rest @ ..] => (PROCESS_REDUCE_CASSITERITE, rest),
         ["lead", rest @ ..] => (PROCESS_PRECIPITATE_LEAD_FROM_GALENA, rest),
         _ => (PROCESS_PRECIPITATE_LEAD_FROM_GALENA, args),
-    };
-    match operands {
-        [] => catalog(registries, state, process),
-        [_, _, _, _, _, _] => start(registries, state, process, operands),
-        _ => Err("Use 'smelt [lead|tin|iron]' or 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE'".to_owned()),
     }
 }
 
@@ -205,35 +211,81 @@ fn append_choice(
     );
 }
 
-fn start(
-    registries: &Registries,
-    state: &mut AppState,
+pub(super) struct SmeltOrder {
     process: ProcessId,
+    ore: MaterialStackProjection,
+    reductant: MaterialStackProjection,
+    equipment: EquipmentId,
+    energy_store: EnergyStoreId,
+    primary_destination: StockpileId,
+    residue_destination: StockpileId,
+}
+
+pub(super) fn resolve_order(
+    registries: &Registries,
+    state: &AppState,
     args: &[&str],
-) -> Result<String, String> {
+) -> Result<SmeltOrder, String> {
+    let (process, args) = reaction_operands(args);
+    if args.len() != 6 {
+        return Err(
+            "Use 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE'".to_owned(),
+        );
+    }
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let stations = equipment::local_stationary(state);
     let stores = power::stores(registries, state);
-    let request = PlayerReactionRequest {
+    Ok(SmeltOrder {
         process,
-        ore: storage::stack(&inventory, args[0])?,
-        reductant: storage::stack(&inventory, args[1])?,
+        ore: storage::stack(&inventory, args[0])?.clone(),
+        reductant: storage::stack(&inventory, args[1])?.clone(),
         equipment: stations[parse_index(args[2], stations.len())? - 1],
         energy_store: stores[parse_index(args[3], stores.len())? - 1],
         primary_destination: storage::destination(&inventory, args[4])?,
         residue_destination: storage::destination(&inventory, args[5])?,
-    };
-    let (preview, validated) = validate_start_player_reaction(registries, state, request)
-        .map_err(super::errors::work_start_error)?;
-    validated.commit(state).map_err(|e| e.to_string())?;
-    let name = registries
-        .production()
-        .get_process(process)
-        .expect("authored chemical reaction")
-        .name();
-    Ok(format!(
-        "Started {name}: {} electrical energy, {}. Both output destinations reserved.\n",
-        power::joule_label(preview.required_energy),
-        activity::gathering_duration(preview.duration.value())
-    ))
+    })
+}
+
+impl SmeltOrder {
+    pub(super) fn refresh(&mut self, registries: &Registries, state: &AppState) -> bool {
+        let (Ok(ore), Ok(reductant)) = (
+            self.ore.refreshed(registries, state),
+            self.reductant.refreshed(registries, state),
+        ) else {
+            return false;
+        };
+        self.ore = ore;
+        self.reductant = reductant;
+        true
+    }
+
+    pub(super) fn start(
+        self,
+        registries: &Registries,
+        state: &mut AppState,
+    ) -> Result<String, String> {
+        let process = self.process;
+        let request = PlayerReactionRequest {
+            process,
+            ore: &self.ore,
+            reductant: &self.reductant,
+            equipment: self.equipment,
+            energy_store: self.energy_store,
+            primary_destination: self.primary_destination,
+            residue_destination: self.residue_destination,
+        };
+        let (preview, validated) = validate_start_player_reaction(registries, state, request)
+            .map_err(super::errors::work_start_error)?;
+        validated.commit(state).map_err(|e| e.to_string())?;
+        let name = registries
+            .production()
+            .get_process(process)
+            .expect("authored chemical reaction")
+            .name();
+        Ok(format!(
+            "Started {name}: {} electrical energy, {}. Both output destinations reserved.\n",
+            power::joule_label(preview.required_energy),
+            activity::gathering_duration(preview.duration.value())
+        ))
+    }
 }

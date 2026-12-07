@@ -137,8 +137,9 @@ fn empty_store_guidance(
         .expect("authored store");
     match passive_dissipation_ticks_until_empty(registries, record.definition(), stored) {
         Ok(Some(ticks)) => format!(
-            " Passive emptying in about {} without additional energy ingress or transfer.",
-            view::runway_label(Some(ticks.value()))
+            " Passive emptying in about {} without additional energy ingress or transfer. Use 'wait empty {}' to watch the actual store.",
+            view::runway_label(Some(ticks.value())),
+            store.value()
         ),
         Ok(None) if definition.carrier() == EnergyCarrier::Electrical =>
             " No passive discharge. If a compatible batch draws at least the remaining charge, use its exact energy demand as a generation target, then run that batch. Inspect 'thermal' or other powered process catalogs and 'power'.".to_owned(),
@@ -203,6 +204,77 @@ pub(super) fn joule_label(energy: Energy) -> String {
     } else {
         format!("{}.{fraction} J", n / 1_000_000_000)
     }
+}
+
+/// Watch an existing finite store through the ordinary control clock.
+/// No discharge sink, artificial loss or assumption that ingress stops.
+pub(super) fn wait_empty(session: &mut super::Session, id: &str) -> Result<String, String> {
+    use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    use deep_hearth::simulation::PlayerDirectControlInput;
+    let value = id
+        .parse::<u64>()
+        .ok()
+        .filter(|value| *value != 0)
+        .ok_or("store IDs must be positive integers from 'recover-energy'")?;
+    let store = EnergyStoreId::new(value);
+    let record = session
+        .state
+        .available_local_energy_stores()
+        .find(|record| record.id() == store)
+        .ok_or("select a local energy store ID from 'recover-energy'")?;
+    let stored = record.stored();
+    if stored.is_zero() {
+        return Ok("Selected energy store is already empty.\n".to_owned());
+    }
+    let horizon =
+        passive_dissipation_ticks_until_empty(&session.registries, record.definition(), stored)
+            .map_err(|error| error.to_string())?
+            .ok_or(
+                "Selected store has no passive discharge; use an authored consuming operation.",
+            )?;
+    if session.state.player_work().active().is_some()
+        || session.state.logistics().has_pending_direct_action()
+    {
+        return Err("finish active or queued work before an energy emptying watch".to_owned());
+    }
+    if view::urgency(&session.registries, &session.state)
+        .is_none_or(view::Urgency::requires_provisions_or_warmth)
+    {
+        return Err("resolve current survival warnings before an energy emptying watch".to_owned());
+    }
+    let scale = CONTROL_TICKS_PER_SIMULATION_TICK;
+    let limit = horizon
+        .value()
+        .saturating_mul(scale)
+        .saturating_sub(session.state.control_tick().value() % scale)
+        .min(activity::COMPLETION_WAIT_LIMIT);
+    let mut output = session
+        .advance_many_with_report(
+            PlayerDirectControlInput::NEUTRAL,
+            limit,
+            false,
+            super::stepping::TimedWaitMode::EnergyEmpty(store),
+        )?
+        .output;
+    if let Some(record) = session
+        .state
+        .available_local_energy_stores()
+        .find(|record| record.id() == store)
+    {
+        if record.stored().is_zero() {
+            output.push_str("Selected energy store is now empty; inspect 'recover-energy' for recovery readiness.\n");
+        } else {
+            let _ = writeln!(
+                output,
+                "Selected energy store still holds {}.{}",
+                joule_label(record.stored()),
+                empty_store_guidance(&session.registries, &session.state, store, record.stored())
+            );
+        }
+    } else {
+        output.push_str("Energy watch ended: selected store is no longer local.\n");
+    }
+    Ok(output)
 }
 
 struct FillPlan {

@@ -1780,6 +1780,29 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
     assert_eq!(snapshot(&session), before);
     assert!(session.command("crush 1 999999").is_err());
     assert_eq!(snapshot(&session), before);
+    let mut aligned = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut aligned, "wait 1");
+    let mut manual = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&aligned))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut manual, "wait boundary");
+    let expected = run(&mut manual, "crush 1 100");
+    let actual = run(&mut aligned, "begin crush 1 100");
+    assert!(actual.contains("Begin: advanced"), "{actual}");
+    assert!(actual.ends_with(&expected), "{actual}");
+    assert_eq!(snapshot(&aligned), snapshot(&manual));
     let started = run(&mut session, "crush 1 100");
     assert!(started.contains("Runs unattended"), "{started}");
     assert!(session.state.player_work().active().is_none());
@@ -1832,6 +1855,29 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
         assert_eq!(snapshot(&session), before);
     }
     let stored = session.state.energy().get_store(store).unwrap().stored();
+    let mut aligned = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut aligned, "wait 1");
+    let mut manual = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&aligned))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut manual, "wait boundary");
+    let expected = run(&mut manual, "separate 1 waste 1");
+    let actual = run(&mut aligned, "begin separate 1 waste 1");
+    assert!(actual.contains("Begin: advanced"), "{actual}");
+    assert!(actual.ends_with(&expected), "{actual}");
+    assert_eq!(snapshot(&aligned), snapshot(&manual));
     let started = run(&mut session, "separate 1 waste 1");
     assert!(started.contains("Runs unattended"), "{started}");
     assert!(
