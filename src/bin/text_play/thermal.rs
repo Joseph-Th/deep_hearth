@@ -12,9 +12,9 @@ use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory
 use deep_hearth::production::{ProcessId, StartPlayerProcessError, StartProcessError};
 use deep_hearth::thermal::{
     CastingResolutionError, MeltingResolutionError, PlayerThermalBatchError,
-    PlayerThermalBatchPreview, PlayerThermalRecipe, SensibleCoolingResolutionError,
-    SensibleHeatingResolutionError, player_thermal_batch_choices, player_thermal_recipes,
-    validate_start_player_thermal_batch_from_stack,
+    PlayerThermalBatchPreview, PlayerThermalRecipe, SensibleCoolingBatchError,
+    SensibleCoolingResolutionError, SensibleHeatingResolutionError, player_thermal_batch_choices,
+    player_thermal_recipes, validate_start_player_thermal_batch_from_stack,
 };
 use deep_hearth::{AppState, Registries};
 
@@ -253,6 +253,23 @@ fn batch_blocker(
 ) -> String {
     let carrier = store_carrier(registries, state, store);
     match error {
+        PlayerThermalBatchError::Firing(SensibleHeatingResolutionError::WrongFiringInput {
+            expected,
+            actual,
+        })
+        | PlayerThermalBatchError::Cooling(SensibleCoolingResolutionError::Batch(
+            SensibleCoolingBatchError::WrongCommodity { expected, actual },
+        )) => format!(
+            "This thermal recipe requires {}, but the selected stack is {}. Inspect 'thermal' for current stack indices, or use 'auto' when exactly one stack matches.",
+            registries
+                .materials()
+                .commodity_name(expected)
+                .unwrap_or("unidentified material"),
+            registries
+                .materials()
+                .commodity_name(actual)
+                .unwrap_or("unidentified material"),
+        ),
         PlayerThermalBatchError::Firing(SensibleHeatingResolutionError::Energy(
             EnergySupplyError::InsufficientEnergy {
                 available,

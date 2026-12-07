@@ -168,6 +168,35 @@ fn thermal_search_exposes_early_infrastructure_without_requiring_feed() {
 }
 
 #[test]
+fn thermal_wrong_feed_reports_material_names_without_mutation() {
+    let mut session = workshop();
+    let log = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    let index = stack_index(&session, log);
+    let before = snapshot(&session);
+    for (process, store, expected) in [
+        (
+            102,
+            1,
+            CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK),
+        ),
+        (104, 2, CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK)),
+    ] {
+        let error = session
+            .command(&format!("heat {process} {index} 1 {store}"))
+            .unwrap_err();
+        let name = session
+            .registries
+            .materials()
+            .commodity_name(expected)
+            .unwrap();
+        assert!(error.contains(name), "{error}");
+        assert!(error.contains("timber log"), "{error}");
+        assert!(error.contains("'auto'"), "{error}");
+        assert_eq!(snapshot(&session), before);
+    }
+}
+
+#[test]
 fn thermal_auto_feed_resolves_current_stack_and_refuses_ambiguous_custody() {
     let mut session = workshop();
     let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
