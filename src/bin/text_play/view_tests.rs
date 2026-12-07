@@ -1,6 +1,67 @@
 //! Regression tests for player-local text projection formatting.
 
 #[test]
+fn empty_acquisition_catalogs_reuse_visible_landmarks_without_remote_access() {
+    let mut session = super::super::Session::new(24318).unwrap();
+    let before = serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+        &session.registries,
+        &session.state,
+    ))
+    .unwrap();
+    let (look, _) = session.command("look").unwrap();
+    let (gather, _) = session.command("gather").unwrap();
+    let (drink, _) = session.command("drink").unwrap();
+
+    assert!(gather.contains("No gatherable source at your current location."));
+    assert!(gather.contains("berries 1 east at (9,2,8)"), "{gather}");
+    assert!(gather.contains("trek DIRECTION CELLS [rugged] find NAME"));
+    assert!(!gather.contains("Gather here (gather N"));
+    assert!(drink.contains("No drinkable source at your current location."));
+    assert!(
+        drink.contains("Visible water 1 east, 1 south at (9,2,9)"),
+        "{drink}"
+    );
+    assert!(drink.contains("trek DIRECTION CELLS [rugged] water"));
+    assert!(!drink.contains("mL available"), "{drink}");
+    assert!(look.contains("berries 1 east at (9,2,8)"));
+    assert!(look.contains("Visible water 1 east, 1 south at (9,2,9)"));
+    assert_eq!(
+        before,
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    );
+}
+
+#[test]
+fn empty_fire_catalog_points_to_a_visible_previously_built_fire() {
+    let mut session = super::super::Session::new_natural(4_425_386_397_966_986_590).unwrap();
+    for command in [
+        "trek e 9 rugged forage",
+        "trek n 5 rugged forage",
+        "gather 1 max repeat 3",
+        "trek w 10 rugged find stone",
+        "trek n 3 rugged find stone",
+        "gather 1 max",
+        "wait finish",
+        "build-fire",
+        "trek s 1 rugged steady",
+    ] {
+        session.command(command).unwrap();
+    }
+    let (fire, _) = session.command("fire").unwrap();
+    assert!(fire.contains("(none at your current location)"), "{fire}");
+    assert!(
+        fire.contains("Visible stone-ring campfire 1 north at (209,4,-127)"),
+        "{fire}"
+    );
+    assert!(!fire.contains("MJ stored /"), "{fire}");
+    assert!(fire.contains("stand there to inspect or fuel"), "{fire}");
+}
+
+#[test]
 fn rugged_natural_start_exposes_local_footing_without_inventing_a_route() {
     use deep_hearth::logistics::project_player_standing_space;
     use deep_hearth::world::HabitatKind;

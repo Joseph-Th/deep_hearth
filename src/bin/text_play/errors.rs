@@ -7,6 +7,7 @@ use deep_hearth::energy::{EnergySinkError, EnergySupplyError};
 use deep_hearth::inventory::StockpileStorageError;
 use deep_hearth::labor::PlayerWorkStartError;
 use deep_hearth::maintenance::ActiveConditionDurationError;
+use deep_hearth::mining::MiningStartError;
 use deep_hearth::survival::{DrinkError, EatError};
 use deep_hearth::world::{TreeFellingError, TreeFellingStartError};
 
@@ -108,6 +109,32 @@ pub(super) fn condition_duration_blocker(error: &ActiveConditionDurationError) -
     )
 }
 
+fn mining_admission_blocker(error: &MiningStartError) -> Option<String> {
+    match error {
+        MiningStartError::BatchTooLarge { maximum, requested } => Some(format!(
+            "Mining batch {} g exceeds this tool's maximum {} g. Choose a smaller batch or inspect 'mine' for local choices.",
+            view::grams(*requested),
+            view::grams(*maximum),
+        )),
+        MiningStartError::DestinationCapacityExceeded {
+            capacity,
+            committed,
+            requested,
+            ..
+        } => Some(format!(
+            "Mining destination has {} g committed of {} g capacity; this batch requires {} g. Choose a smaller batch or a different local destination with 'to CONTAINER'.",
+            view::grams(*committed),
+            view::grams(*capacity),
+            view::grams(*requested),
+        )),
+        MiningStartError::DestinationTemperatureNotAcquired { maximum, .. } => Some(format!(
+            "Mining destination has a temperature limit of {} C, but output temperature is not known. Choose a compatible local destination.",
+            view::celsius(*maximum),
+        )),
+        _ => None,
+    }
+}
+
 /// Canonical owners expose nested typed causes. Only an actual scheduling
 /// boundary failure warrants the text client's boundary command suggestion;
 /// unrelated errors retain their detailed owner diagnostic unchanged.
@@ -116,6 +143,11 @@ pub(super) fn work_start_error(error: impl Error + 'static) -> String {
     while let Some(current) = cause {
         if let Some(work) = current.downcast_ref::<PlayerWorkStartError>() {
             return work_blocker(work);
+        }
+        if let Some(mining) = current.downcast_ref::<MiningStartError>()
+            && let Some(blocker) = mining_admission_blocker(mining)
+        {
+            return blocker;
         }
         if consumption_busy(current) {
             return BUSY_WORK_GUIDANCE.to_owned();

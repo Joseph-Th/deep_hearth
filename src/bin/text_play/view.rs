@@ -338,11 +338,13 @@ fn adjacent_footing_report(registries: &Registries, state: &AppState) -> String 
 fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut String) {
     let from = state.logistics().player().map(|player| player.position());
     let has_local_drops = provisions::loose_drop_report(registries, state, output);
-    let nearby = AdjacentSurfaceResource::visible_in_generated_world(registries, state)
-        .filter(|source| {
+    let nearby = nearest_first(
+        AdjacentSurfaceResource::visible_in_generated_world(registries, state).filter(|source| {
             source.kind() != SurfaceResourceKind::Drop || Some(source.position()) != from
-        })
-        .collect::<Vec<_>>();
+        }),
+        from,
+        |source| source.position(),
+    );
     if nearby.is_empty() {
         output.push_str(if has_local_drops {
             "No other surface resources in immediate sight.\n"
@@ -402,7 +404,11 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
     }
 }
 
-fn campfire_sight_report(registries: &Registries, state: &AppState, output: &mut String) {
+pub(super) fn campfire_sight_report(
+    registries: &Registries,
+    state: &AppState,
+    output: &mut String,
+) {
     let from = state.logistics().player().map(|player| player.position());
     for fire in nearest_first(
         available_visible_campfires(registries, state),
@@ -483,25 +489,8 @@ fn placed_asset_report(registries: &Registries, state: &AppState, output: &mut S
     }
 }
 
-pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection>) -> String {
-    let mut output = status(registries, state);
-    output.push_str(&adjacent_footing_report(registries, state));
-    surface_sight_report(registries, state, &mut output);
-    campfire_sight_report(registries, state, &mut output);
-    placed_asset_report(registries, state, &mut output);
+fn water_sight_report(registries: &Registries, state: &AppState, output: &mut String) {
     let from = state.logistics().player().map(|player| player.position());
-    for site in nearest_first(
-        deep_hearth::geology::visible_weathered_copper_sites(registries, state),
-        from,
-        |site| *site,
-    ) {
-        let _ = writeln!(
-            output,
-            "Copper-stained weathered rock {} at {} (survey from the site to assess ore)",
-            from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, site)),
-            pos(site),
-        );
-    }
     // The world visibility query includes placed water vessels as well as
     // natural springs. Sight alone does not establish a natural source.
     let local_water = nearest_first(
@@ -529,6 +518,28 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
             pos(water.position())
         );
     }
+}
+
+pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection>) -> String {
+    let mut output = status(registries, state);
+    output.push_str(&adjacent_footing_report(registries, state));
+    surface_sight_report(registries, state, &mut output);
+    campfire_sight_report(registries, state, &mut output);
+    placed_asset_report(registries, state, &mut output);
+    let from = state.logistics().player().map(|player| player.position());
+    for site in nearest_first(
+        deep_hearth::geology::visible_weathered_copper_sites(registries, state),
+        from,
+        |site| *site,
+    ) {
+        let _ = writeln!(
+            output,
+            "Copper-stained weathered rock {} at {} (survey from the site to assess ore)",
+            from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, site)),
+            pos(site),
+        );
+    }
+    water_sight_report(registries, state, &mut output);
     // Exact-local access is not a sight ray. A roof or darkness can hide
     // a spring that the actor is physically standing at and can drink from.
     if let Some(report) = drink_sources_report(

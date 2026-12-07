@@ -70,8 +70,12 @@ pub fn food_options(registries: &Registries, state: &AppState) -> Result<String,
 /// Choosing one still revalidates the actual finite source on the input tick.
 pub fn drink_options(registries: &Registries, state: &AppState) -> String {
     let sources = available_local_drink_sources(registries, state).collect::<Vec<_>>();
-    let mut output = drink_sources_report(registries, state, &sources)
-        .unwrap_or_else(|| "No drinkable source at your current location.\n".to_owned());
+    let mut output = drink_sources_report(registries, state, &sources).unwrap_or_else(|| {
+        let mut output = String::from("No drinkable source at your current location.\n");
+        super::water_sight_report(registries, state, &mut output);
+        output.push_str("Stand at a visible source and inspect 'drink' again, or search with 'trek DIRECTION CELLS [rugged] water'.\n");
+        output
+    });
     output.push_str(&natural_spring_report(registries, state));
     output
 }
@@ -184,7 +188,10 @@ pub fn gather_options(
 ) -> String {
     let mut output = String::new();
     if options.is_empty() {
-        return "No gatherable source at your current location.\n".to_owned();
+        output.push_str("No gatherable source at your current location.\n");
+        super::surface_sight_report(registries, state, &mut output);
+        output.push_str("Stand at a visible resource and inspect 'gather' again, or search with 'trek DIRECTION CELLS [rugged] forage' or 'trek DIRECTION CELLS [rugged] find NAME'.\n");
+        return output;
     }
     output.push_str("Gather here (gather N, optional grams to 0.001 g or max):\n");
     for (index, option) in options.iter().copied().enumerate() {

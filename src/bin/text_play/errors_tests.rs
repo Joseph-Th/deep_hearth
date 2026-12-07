@@ -12,6 +12,29 @@ use deep_hearth::ore_processing::{
 use deep_hearth::production::StartProcessError;
 
 #[test]
+fn mining_destination_errors_preserve_player_mass_and_temperature_units() {
+    use deep_hearth::core::quantity::{Mass, Temperature};
+    use deep_hearth::inventory::StockpileId;
+    let stockpile = StockpileId::new(1);
+    assert_eq!(
+        work_start_error(MiningStartError::DestinationCapacityExceeded {
+            stockpile,
+            capacity: Mass::from_milligrams(200_000),
+            committed: Mass::from_milligrams(199_999),
+            requested: Mass::from_milligrams(2),
+        }),
+        "Mining destination has 199.999 g committed of 200 g capacity; this batch requires 0.002 g. Choose a smaller batch or a different local destination with 'to CONTAINER'."
+    );
+    assert_eq!(
+        work_start_error(MiningStartError::DestinationTemperatureNotAcquired {
+            stockpile,
+            maximum: Temperature::from_millikelvin(333_151),
+        }),
+        "Mining destination has a temperature limit of 60.001 C, but output temperature is not known. Choose a compatible local destination."
+    );
+}
+
+#[test]
 fn finite_thermal_capacity_errors_use_exact_player_facing_energy_units() {
     use deep_hearth::core::quantity::Energy;
     use deep_hearth::energy::{EnergySinkError, EnergyStoreId, EnergySupplyError};

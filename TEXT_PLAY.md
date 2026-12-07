@@ -2,6 +2,8 @@
 
 **Role:** Headless player interface and agent-operated gameplay review.
 
+When no exact-local gathering or drinking choice is available, `gather` and `drink` repeat the corresponding visible landmarks from `look` and identify the relevant `trek` search modes. A `fire` catalog with no local fire shows visible campfire landmarks, not remote fuel choices or charge. Nearby resource sightings are sorted nearest-first as well as distant ones; sight is not interaction admission. Mining admission reports batch and destination mass limits in grams and finite destination temperature limits in Celsius, with recovery guidance that does not expose unacquired geology.
+
 Before a campfire exists locally, `fire` lists its authored fuel types and nominal charge sizes alongside construction requirements. Construction shortfalls refer to the selected material source, not necessarily the pack. Nearby mature trees advertise coordinate-based aiming for a felling preview, and trek discovery recovery guidance retains the optional rugged terrain mode.
 
 Deep Hearth has a terminal play client over the **production** world, player control, simulation, observation, and persistence paths. It is for playing, discovering friction, and tracing consequences. It does not replace mechanical contracts or invent alternate gameplay rules.

@@ -255,6 +255,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
     }
     if count == 0 {
         output.push_str("  (none at your current location)\n");
+        view::campfire_sight_report(registries, state, &mut output);
         output.push_str("  Once built, the campfire accepts these fuel charges (actual admission depends on the stack and remaining capacity):\n");
         for profile in definition.combustion_profiles() {
             let material = view::name(registries, profile.fuel());

@@ -101,6 +101,12 @@ fn repeated_mining_matches_explicit_batches_and_conserves_matter() {
         "{catalog}"
     );
     assert_eq!(snapshot(&repeated), before);
+    let rejected = repeated.command("mine copper 200.001 with 2").unwrap_err();
+    assert!(
+        rejected.contains("Mining batch 200.001 g exceeds this tool's maximum 200 g"),
+        "{rejected}"
+    );
+    assert_eq!(snapshot(&repeated), before);
     for invalid in [
         "mine copper 200 with 2 repeat 0",
         "mine copper 200 with 2 repeat 33",
