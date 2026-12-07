@@ -343,11 +343,38 @@ fn field_rows(
     }
 }
 
+// Solid ore is visible terrain, not a surveyed deposit or a remote mining action.
+fn solid_mineral_rows(scene: &Scene, here: VoxelCoord, rows: &mut Vec<CraftRow>) {
+    let mut faces =
+        deep_hearth::world::available_visible_mineral_faces(&scene.registries, &scene.state);
+    faces.sort_by_key(|(site, _)| {
+        site.x().abs_diff(here.x()) + site.y().abs_diff(here.y()) + site.z().abs_diff(here.z())
+    });
+    for (site, commodity) in faces {
+        let name = scene
+            .registries
+            .materials()
+            .commodity_name(commodity)
+            .unwrap_or("mineral");
+        rows.push(CraftRow {
+            label: format!(
+                "Visible {name}: E{:+} S{:+} Y{:+} | equip pick, aim + LMB",
+                site.x() - here.x(),
+                site.z() - here.z(),
+                site.y() - here.y()
+            ),
+            icon: Icon::Material(commodity),
+            action: None,
+        });
+    }
+}
+
 pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let mut rows = Vec::new();
     if let Some(region) = local_region(scene) {
         let mut surveys = Vec::new();
         field_rows(scene, region, &mut rows, &mut surveys);
+        solid_mineral_rows(scene, region.min(), &mut rows);
         ore_menu::rows(scene, &mut rows);
         rows.extend(surveys);
     }

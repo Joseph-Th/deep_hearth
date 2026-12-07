@@ -65,6 +65,43 @@ fn select(live: &mut Live, scene: &mut Scene, predicate: impl Fn(&str) -> bool) 
 }
 
 #[test]
+fn graphical_geology_lists_visible_solid_ore_without_authorizing_remote_mining() {
+    let mut scene = Scene::generate(&Options {
+        seed: 12646958650778695116,
+        play: true,
+        radius: 1,
+        ..Options::default()
+    })
+    .unwrap();
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::KeyM);
+    assert!(
+        !menu_labels(&live, &scene)
+            .iter()
+            .any(|row| row.starts_with("Visible quartz ore"))
+    );
+    live.close_menu();
+    for _ in 0..7 {
+        walk_cell(&mut scene, 0, -1_000_000);
+    }
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyM);
+    let rows = crafting::rows(&scene, Menu::Geology);
+    let row = rows
+        .iter()
+        .find(|row| row.label.starts_with("Visible quartz ore:"))
+        .unwrap_or_else(|| panic!("missing visible quartz: {:?}", menu_labels(&live, &scene)));
+    assert!(row.label.contains("equip pick, aim + LMB"));
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.label.starts_with("Mine quartz") && row.label.ends_with("ready"))
+    );
+    assert!(row.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), before);
+}
+
+#[test]
 fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
     let mut scene = opening_scene("geology");
     let mut live = Live::default();
