@@ -39,6 +39,29 @@ impl<'state> SaveEnvelope<'state> {
     }
 }
 
+/// Version-only projection of an encoded envelope. Adapters may decode this
+/// before the typed state to report incompatible schemas even when the old
+/// payload cannot be deserialized by the current owner types.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SaveVersionHeader {
+    schema_version: u32,
+    registry_schema_version: RegistrySchemaVersion,
+    #[serde(rename = "state")]
+    _state: serde::de::IgnoredAny,
+}
+
+impl SaveVersionHeader {
+    /// Checks compatibility without admitting or interpreting the payload.
+    pub fn validate(&self, registries: &Registries) -> Result<(), LoadError> {
+        validate_versions(
+            self.schema_version,
+            self.registry_schema_version,
+            registries,
+        )
+    }
+}
+
 /// Owned decoded save payload; callers must validate it with `into_state` before runtime use.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

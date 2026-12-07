@@ -124,6 +124,88 @@ fn ordinary_enclosure_preserves_ground_contents_identity_and_food_age() {
 }
 
 #[test]
+fn full_pack_enclosure_recovery_uses_advertised_local_destination() {
+    use deep_hearth::content::FORM_ROUGH_BOX_BODY;
+
+    let mut session = field_box_body_from_wilderness();
+    let timber_site = session.player_position().unwrap();
+    for command in [
+        "trek w 1 rugged steady",
+        "trek s 1 rugged steady",
+        "place-store 5",
+        "ground",
+    ] {
+        run(&mut session, command);
+    }
+    let worksite = session.player_position().unwrap();
+    for command in ["trek n 1 rugged steady", "trek e 1 rugged steady"] {
+        run(&mut session, command);
+    }
+    assert_eq!(session.player_position().unwrap(), timber_site);
+    for _ in 0..8 {
+        let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+        if inventory.carried().available().is_zero() {
+            break;
+        }
+        run(&mut session, "begin gather 1 max");
+        finish(&mut session);
+    }
+    assert!(
+        project_player_inventory(&session.registries, &session.state)
+            .unwrap()
+            .carried()
+            .available()
+            .is_zero()
+    );
+    for command in [
+        "trek w 1 rugged steady",
+        "trek s 1 rugged steady",
+        "wait boundary",
+    ] {
+        run(&mut session, command);
+    }
+    assert_eq!(session.player_position().unwrap(), worksite);
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let box_id = inventory.local_containers()[0].stockpile();
+    let recovery_id = inventory.local_containers()[1].stockpile();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    let catalog = run(&mut session, "storage");
+    assert!(
+        catalog.contains("dismantle-store 1 | blocked: Recovery destination has 25000 g committed of 25000 g capacity and needs 1600 g for the enclosure."),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("dismantle-store 1 to 2 | ready"),
+        "{catalog}"
+    );
+    assert!(!catalog.contains("dismantle-store 1 to 1"));
+    let error = session.command("dismantle-store 1").unwrap_err();
+    assert!(error.contains("needs 1600 g"), "{error}");
+    assert_eq!(snapshot(&session), before);
+
+    run(&mut session, "dismantle-store 1 to 2");
+    finish(&mut session);
+    let box_record = session.state.inventory().get_stockpile(box_id).unwrap();
+    assert!(box_record.enclosure().is_none());
+    let recovered = session
+        .state
+        .inventory()
+        .get_stockpile(recovery_id)
+        .unwrap();
+    assert_eq!(
+        recovered.get_mass(CommodityKey::new(MATERIAL_WOOD, FORM_ROUGH_BOX_BODY)),
+        Mass::from_milligrams(1_600_000)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn staged_boards_place_full_capacity_fuelwood_rack() {
     use deep_hearth::content::{FORM_BOARD, FORM_CHIP, STORAGE_PRIMITIVE_FUELWOOD_RACK};
     let mut session = Session::new(24318).unwrap();

@@ -548,7 +548,7 @@ and rootable, unoccupied destination checks. The original resource identity,
 biomass and harvest ledger are preserved; recovery restarts from the move tick.
 The origin-chunk index is independent of the current position index, so chunk
 generation and trusted-load seed validation cannot treat relocated plants as
-new seed sites. Save schema 141 retains ordered local relocation histories;
+new seed sites. Current saves retain ordered local relocation histories;
 validation checks continuity, time, revision uniqueness, generated endpoints,
 seed identity, current occupancy and post-move recovery. The garden projections
 share the actual seasonal, thermal, light, site and recovery gates, not a
@@ -2451,6 +2451,8 @@ and equipment assembly. The power menu uses the common charge-target planner for
 publication. See `assets/shaders/README.md` for controls and adapter limitations.
 
 ## Trusted load
+
+The JSON adapters first decode `SaveVersionHeader` and check the save and registry versions against the current registries, so an unsupported schema is identified before an obsolete payload encounters current field definitions. The version-only projection does not admit state; the same bytes must still pass strict `LoadedSaveEnvelope` decoding and full promotion.
 
 `LoadedSaveEnvelope::into_state(registries)` is the public decoded-save promotion boundary and
 `validate_loaded_state(registries, state)` is its exhaustive graph validator. Raw `AppState` does not

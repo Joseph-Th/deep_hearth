@@ -17,6 +17,8 @@ mod icons;
 mod live;
 mod pipelines;
 mod renderer;
+#[path = "../save_loading.rs"]
+mod save_loading;
 #[path = "../save_publication.rs"]
 mod save_publication;
 mod scene;

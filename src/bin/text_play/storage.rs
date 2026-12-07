@@ -131,6 +131,16 @@ fn dismantling_blocker(error: StorageEnclosureDismantlingError) -> String {
         StorageEnclosureDismantlingError::TargetContentsIncompatible {
             error: StockpileStorageError::PhaseNotAccepted { phase: deep_hearth::material::MaterialPhase::Gas, .. }, ..
         } => "Captured exhaust cannot be vented or hand-transferred. A loaded sealed receiver cannot be dismantled.".to_owned(),
+        StorageEnclosureDismantlingError::RecoveryCapacityExceeded {
+            capacity, committed, requested, ..
+        } => format!(
+            "Recovery destination has {} g committed of {} g capacity and needs {} g for the enclosure. Free space or choose another container.",
+            view::grams(committed), view::grams(capacity), view::grams(requested),
+        ),
+        StorageEnclosureDismantlingError::TargetHasReservedInbound { reserved, .. } => format!(
+            "The enclosure has {} g of incoming material reserved. Finish the incoming work before dismantling.",
+            view::grams(reserved),
+        ),
         other => super::errors::work_start_error(other),
     }
 }
@@ -231,6 +241,36 @@ fn append_enclosure_choices(
                 );
             }
         }
+    }
+}
+
+fn append_dismantling_choices(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    target_index: usize,
+    target: StockpileId,
+    output: &mut String,
+) {
+    let destinations = std::iter::once((String::new(), inventory.carried().stockpile())).chain(
+        inventory
+            .local_containers()
+            .iter()
+            .enumerate()
+            .filter(|(_, pile)| pile.stockpile() != target)
+            .map(|(index, pile)| (format!(" to {}", index + 1), pile.stockpile())),
+    );
+    for (suffix, destination) in destinations {
+        let readiness =
+            validate_start_storage_enclosure_dismantling(registries, state, target, destination);
+        let status = readiness.map_or_else(
+            |error| format!("blocked: {}", dismantling_blocker(error)),
+            |_| "ready".to_owned(),
+        );
+        let _ = writeln!(
+            output,
+            "     dismantle-store {target_index}{suffix} | {status}"
+        );
     }
 }
 
@@ -342,17 +382,13 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
             );
         }
         if local.storage_definition().is_some() {
-            let readiness = validate_start_storage_enclosure_dismantling(
+            append_dismantling_choices(
                 registries,
                 state,
-                local.stockpile(),
-                projection.carried().stockpile(),
-            );
-            let _ = writeln!(
-                output,
-                "     dismantle-store {} | {}",
+                &projection,
                 index + 1,
-                readiness.map_or_else(dismantling_blocker, |_| "ready".to_owned())
+                local.stockpile(),
+                &mut output,
             );
         } else {
             append_enclosure_choices(

@@ -10,7 +10,6 @@ use deep_hearth::core::time::{Season, SimulationTick};
 use deep_hearth::meshing::{
     ModelLight, SectionMesh, SectionMesher, mesh_model_gallery, mesh_world_models, model_lights,
 };
-use deep_hearth::persistence::LoadedSaveEnvelope;
 use deep_hearth::shader::BakedShaderSet;
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::texture::BakedTextureArray;
@@ -385,13 +384,7 @@ fn saved_world(
     path: &Path,
     radius: i64,
 ) -> Result<(AppState, VoxelCoord, Vec<ChunkCoord>), String> {
-    let file = std::fs::File::open(path)
-        .map_err(|error| format!("cannot open {}: {error}", path.display()))?;
-    let envelope: LoadedSaveEnvelope = serde_json::from_reader(std::io::BufReader::new(file))
-        .map_err(|error| format!("cannot decode {}: {error}", path.display()))?;
-    let state = envelope
-        .into_state(registries)
-        .map_err(|error| format!("cannot validate {}: {error}", path.display()))?;
+    let state = crate::save_loading::load_json_save(registries, path)?;
     let player = state
         .logistics()
         .player()

@@ -1,5 +1,6 @@
 //! Line-oriented, production-backed wilderness play adapter.
 
+mod save_loading;
 mod save_publication;
 
 #[path = "text_play/mod.rs"]

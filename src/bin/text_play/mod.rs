@@ -37,7 +37,9 @@ use deep_hearth::content::BLOCK_STATE_STONE;
 use deep_hearth::logistics::{
     PlayerActiveSelection, project_player_inventory, validate_set_active_selection,
 };
-use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope, validate_persistable_state};
+#[cfg(test)]
+use deep_hearth::persistence::LoadedSaveEnvelope;
+use deep_hearth::persistence::{SaveEnvelope, validate_persistable_state};
 use deep_hearth::player::{validate_admit_player, validate_respawn_player};
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::world::{
@@ -158,14 +160,8 @@ impl Session {
 
     pub fn load(slot: &str) -> Result<Self, String> {
         let path = slot_path(slot)?;
-        let bytes = std::fs::read(&path)
-            .map_err(|error| format!("cannot load {}: {error}", path.display()))?;
-        let envelope: LoadedSaveEnvelope = serde_json::from_slice(&bytes)
-            .map_err(|error| format!("save decoding failed: {error}"))?;
         let registries = build_registries();
-        let state = envelope
-            .into_state(&registries)
-            .map_err(|error| format!("save rejected: {error}"))?;
+        let state = crate::save_loading::load_json_save(&registries, &path)?;
         if state.logistics().player().is_none() {
             return Err("save has no playable character".to_owned());
         }
