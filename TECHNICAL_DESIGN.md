@@ -2044,7 +2044,13 @@ boards prioritize a pointed structural cover target, then pointed storage placem
 target exists, the local combustion owner handles the selected fuel before reporting a placement miss.
 Both paths share finite heat capacity, locality, occupancy, revision checks, structural loads,
 inventory egress and the existing terminal combusted-mass account. A short alternative fuel supply
-rejects without consuming logs, and log charges can still be added afterward. This is
+rejects without consuming logs, and log charges can still be added afterward.
+Exact-stack mass selection permits fractional charges up to the authored limit.
+`validate_combust_stack_fuel_fitting` selects the greatest whole-milligram charge within
+that stack, limit and remaining capacity using the same rounded-down energy conversion as
+explicit combustion, then passes it through the same admission and commit path. If no
+positive heat fits, capacity rejection remains unchanged. The ordinary default charge does
+not silently shrink to fit. This is
 wood-waste heat recovery, not complete combustion chemistry, air emissions, or modeled ash.
 
 **Exposed residue footprint:** Player-created loose solid residue drops retain their exact

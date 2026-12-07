@@ -24,7 +24,8 @@ pub use accounting::{
 };
 pub use combustion_execution::{
     CombustionCommitError, CombustionError, ValidatedCombustion, validate_combust_fuel,
-    validate_combust_selected_fuel, validate_combust_stack_fuel, validate_combust_stack_fuel_mass,
+    validate_combust_selected_fuel, validate_combust_stack_fuel,
+    validate_combust_stack_fuel_fitting, validate_combust_stack_fuel_mass,
 };
 pub use construction_execution::{
     EnergyStoreAssemblyCommitError, EnergyStoreAssemblyError, ValidatedEnergyStoreAssembly,

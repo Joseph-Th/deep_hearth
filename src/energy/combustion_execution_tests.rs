@@ -470,6 +470,39 @@ fn campfire_fixture() -> (
 }
 
 #[test]
+fn fitting_charge_preserves_exact_rounded_heat_and_quantity_bounds() {
+    use super::{charge_energy, fitting_charge_mass};
+    use crate::core::quantity::Energy;
+    use crate::energy::CombustionProfile;
+
+    let fuel = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    let profile =
+        CombustionProfile::new(fuel, Mass::from_milligrams(3), Energy::from_nanojoules(2));
+    let maximum = profile.fuel_mass();
+    assert_eq!(
+        fitting_charge_mass(profile, maximum, Energy::from_nanojoules(1)),
+        Mass::from_milligrams(2)
+    );
+    assert_eq!(
+        fitting_charge_mass(profile, maximum, Energy::ZERO),
+        maximum,
+        "no positive heat fits; preserve the canonical full-charge rejection"
+    );
+    assert_eq!(
+        fitting_charge_mass(profile, maximum, profile.released_energy()),
+        maximum
+    );
+    let wide = CombustionProfile::new(
+        fuel,
+        Mass::from_milligrams(u64::MAX),
+        Energy::from_nanojoules(u128::MAX),
+    );
+    let bound = Mass::from_milligrams(u64::MAX - 1);
+    let headroom = charge_energy(wide, bound);
+    assert_eq!(fitting_charge_mass(wide, wide.fuel_mass(), headroom), bound);
+}
+
+#[test]
 fn explicit_charge_is_exact_bounded_and_conserved() {
     use super::validate_combust_stack_fuel_mass;
     use crate::core::quantity::Energy;

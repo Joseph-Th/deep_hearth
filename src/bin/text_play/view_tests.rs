@@ -36,6 +36,44 @@ fn empty_acquisition_catalogs_reuse_visible_landmarks_without_remote_access() {
 }
 
 #[test]
+fn missing_campfire_construction_material_uses_visible_landmarks() {
+    let mut session = super::super::Session::new_natural_in_habitat(
+        1_837_596_006,
+        Some(deep_hearth::world::HabitatKind::DryScrub),
+    )
+    .unwrap();
+    let before = serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+        &session.registries,
+        &session.state,
+    ))
+    .unwrap();
+    let (fire, _) = session.command("fire").unwrap();
+    assert!(fire.contains("need 1000 g stone"), "{fire}");
+    assert!(
+        fire.contains(
+            "Visible campfire construction material: stone 19 south, 2 down at (161,4,165)"
+        ),
+        "{fire}"
+    );
+    assert!(
+        fire.contains("trek DIRECTION CELLS [rugged] find stone"),
+        "{fire}"
+    );
+    assert!(
+        !fire.contains("Visible campfire construction material: timber log"),
+        "{fire}"
+    );
+    assert_eq!(
+        before,
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    );
+}
+
+#[test]
 fn empty_fire_catalog_points_to_a_visible_previously_built_fire() {
     let mut session = super::super::Session::new_natural(4_425_386_397_966_986_590).unwrap();
     for command in [

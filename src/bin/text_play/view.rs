@@ -404,10 +404,11 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
     }
 }
 
-pub(super) fn campfire_fuel_sight_report(
+pub(super) fn matching_surface_sight_report(
     registries: &Registries,
     state: &AppState,
-    definition: &deep_hearth::energy::EnergyStoreDefinition,
+    matches: impl Fn(deep_hearth::material::CommodityKey) -> bool,
+    label: &str,
     output: &mut String,
 ) {
     let from = state.logistics().player().map(|player| player.position());
@@ -416,18 +417,33 @@ pub(super) fn campfire_fuel_sight_report(
     let distant = available_visible_surface_landmarks(registries, state)
         .into_iter()
         .map(|source| (source.commodity(), source.position()));
-    let fuel = nearby
+    let resources = nearby
         .chain(distant)
-        .filter(|(commodity, _)| definition.combustion_profile_for(*commodity).is_some());
-    for (commodity, position) in nearest_first(fuel, from, |(_, position)| *position) {
+        .filter(|(commodity, _)| matches(*commodity));
+    for (commodity, position) in nearest_first(resources, from, |(_, position)| *position) {
         let _ = writeln!(
             output,
-            "Visible campfire fuel: {} {} at {}",
+            "{label}: {} {} at {}",
             name(registries, commodity),
             from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, position)),
             pos(position),
         );
     }
+}
+
+pub(super) fn campfire_fuel_sight_report(
+    registries: &Registries,
+    state: &AppState,
+    definition: &deep_hearth::energy::EnergyStoreDefinition,
+    output: &mut String,
+) {
+    matching_surface_sight_report(
+        registries,
+        state,
+        |commodity| definition.combustion_profile_for(commodity).is_some(),
+        "Visible campfire fuel",
+        output,
+    );
     output.push_str("Stand at a visible fuel source and inspect 'gather', or search with 'trek DIRECTION CELLS [rugged] find NAME'. Return to the fire and refresh 'fire' before fueling.\n");
 }
 

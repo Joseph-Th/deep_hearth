@@ -43,6 +43,10 @@ fn campfire_build_and_fuel_consume_local_stock_without_pack_round_trips() {
     let before = snapshot(&session);
     let catalog = run(&mut session, "fire");
     assert!(catalog.contains("build-fire from 1 | ready"), "{catalog}");
+    assert!(
+        !catalog.contains("Visible campfire construction material"),
+        "{catalog}"
+    );
     assert!(session.command("build-fire").is_err());
     assert!(session.command("build-fire from 99").is_err());
     assert_eq!(snapshot(&session), before);
@@ -104,11 +108,26 @@ fn campfire_build_and_fuel_consume_local_stock_without_pack_round_trips() {
     assert_eq!(run(&mut replay, &partial), report);
     assert_eq!(snapshot(&session), snapshot(&replay));
     let before = snapshot(&session);
+    let catalog = run(&mut session, "fire");
+    assert!(
+        catalog.contains(&format!(
+            "{fuel} 249.875 (capacity-limited top-up, 2.9985 MJ)"
+        )),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before);
+    assert!(session.command(&format!("{fuel} 249.876")).is_err());
     let error = session.command(&fuel).unwrap_err();
     assert!(error.contains("smaller charge"), "{error}");
     assert_eq!(snapshot(&session), before);
     let report = run(&mut session, &format!("{fuel} 249.875"));
     assert!(report.contains("24.000 MJ"), "{report}");
+    let full = run(&mut session, "fire");
+    assert!(!full.contains("capacity-limited top-up"), "{full}");
+    assert!(
+        full.contains("blocked: fire has 24.000 MJ stored"),
+        "{full}"
+    );
     assert_eq!(
         session
             .state

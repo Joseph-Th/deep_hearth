@@ -7,7 +7,7 @@ use deep_hearth::content::ENERGY_STONE_RING_CAMPFIRE;
 use deep_hearth::energy::{
     CombustionError, EnergyStoreAssemblyError, EnergyStoreDefinition, EnergyStoreId,
     ValidatedCombustion, validate_assemble_energy_store, validate_combust_stack_fuel,
-    validate_combust_stack_fuel_mass,
+    validate_combust_stack_fuel_fitting, validate_combust_stack_fuel_mass,
 };
 use deep_hearth::inventory::MaterialStackProjection;
 use deep_hearth::logistics::{PlayerStockpileProjection, project_player_inventory};
@@ -158,13 +158,20 @@ pub(super) fn append_fuel_choices(
                 Some(c) => format!("{c}:{}", index + 1),
                 None => (index + 1).to_string(),
             };
-            let choice = match validate_combust_stack_fuel(
+            let choice = match validate_combust_stack_fuel_fitting(
                 registries,
                 state,
                 id,
                 carried.stockpile(),
                 stack,
             ) {
+                Ok(charge) if charge.consumed_mass() < stack.mass().min(profile.fuel_mass()) => {
+                    format!(
+                        "{command_prefix} {stack_index} {} (capacity-limited top-up, {})",
+                        view::grams(charge.consumed_mass()),
+                        energy_label(charge.released_energy()),
+                    )
+                }
                 Ok(charge) => format!(
                     "{command_prefix} {stack_index} ({} g, {})",
                     view::grams(charge.consumed_mass()),
@@ -202,6 +209,11 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
     let mut output = String::new();
     let placement =
         validate_assemble_energy_store(registries, state, ENERGY_STONE_RING_CAMPFIRE, source);
+    let missing_material = match &placement {
+        Err(EnergyStoreAssemblyError::InsufficientMaterial { commodity, .. }) => Some(*commodity),
+        _ => None,
+    };
+    let mut ready = placement.is_ok();
     let _ = writeln!(
         output,
         "Campfire construction (build-fire): {}",
@@ -219,6 +231,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
         )
         .is_ok()
         {
+            ready = true;
             let _ = writeln!(output, "  build-fire from {} | ready", index + 1);
         }
     }
@@ -281,6 +294,20 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
     if count == 0 {
         output.push_str("  (none at your current location)\n");
         view::campfire_sight_report(registries, state, &mut output);
+        if !ready && let Some(commodity) = missing_material {
+            view::matching_surface_sight_report(
+                registries,
+                state,
+                |candidate| candidate == commodity,
+                "Visible campfire construction material",
+                &mut output,
+            );
+            let material = view::name(registries, commodity);
+            let _ = writeln!(
+                output,
+                "Stand at a visible {material} source and inspect 'gather', or search with 'trek DIRECTION CELLS [rugged] find {material}'."
+            );
+        }
         output.push_str("  Once built, the campfire accepts these fuel charges (actual admission depends on the stack and remaining capacity):\n");
         for profile in definition.combustion_profiles() {
             let material = view::name(registries, profile.fuel());

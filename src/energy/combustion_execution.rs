@@ -16,7 +16,7 @@ use crate::material::{CommodityKey, MAX_HAND_SAFE_MATERIAL_TEMPERATURE, Material
 use crate::player::{PlayerActionGuard, validate_optional_player_action};
 use crate::registry::Registries;
 
-use super::{EnergyStoreId, energy_store_occupancy};
+use super::{CombustionProfile, EnergyStoreId, energy_store_occupancy};
 
 mod errors;
 pub use errors::{CombustionCommitError, CombustionError};
@@ -155,7 +155,7 @@ pub fn validate_combust_stack_fuel(
         state,
         store,
         source,
-        FuelSelection::Stack(stack, None),
+        FuelSelection::Stack(stack, StackCharge::Default),
     )
 }
 
@@ -174,14 +174,76 @@ pub fn validate_combust_stack_fuel_mass(
         state,
         store,
         source,
-        FuelSelection::Stack(stack, Some(mass)),
+        FuelSelection::Stack(stack, StackCharge::Exact(mass)),
     )
+}
+
+/// Projects the largest single charge within the authored mass limit, exact stack
+/// and remaining thermal capacity. The returned token passes normal combustion
+/// admission; a zero-capacity or unrepresentable top-up still rejects.
+pub fn validate_combust_stack_fuel_fitting(
+    registries: &Registries,
+    state: &AppState,
+    store: EnergyStoreId,
+    source: StockpileId,
+    stack: &MaterialStackProjection,
+) -> Result<ValidatedCombustion, CombustionError> {
+    validate_combust_fuel_selected(
+        registries,
+        state,
+        store,
+        source,
+        FuelSelection::Stack(stack, StackCharge::FitCapacity),
+    )
+}
+
+enum StackCharge {
+    Default,
+    Exact(Mass),
+    FitCapacity,
 }
 
 enum FuelSelection<'a> {
     Default,
     Commodity(CommodityKey),
-    Stack(&'a MaterialStackProjection, Option<Mass>),
+    Stack(&'a MaterialStackProjection, StackCharge),
+}
+
+/// Shares the exact rounded-down heat conversion with capacity projection.
+fn charge_energy(profile: CombustionProfile, mass: Mass) -> Energy {
+    let full_mass = u128::from(profile.fuel_mass().milligrams());
+    let portion = u128::from(mass.milligrams());
+    let full_energy = profile.released_energy().nanojoules();
+    // Split the division before multiplying. Both products fit u128 when
+    // the portion is bounded by the authored charge mass.
+    Energy::from_nanojoules(
+        (full_energy / full_mass) * portion + ((full_energy % full_mass) * portion) / full_mass,
+    )
+}
+
+fn fitting_charge_mass(profile: CombustionProfile, maximum: Mass, remaining: Energy) -> Mass {
+    if charge_energy(profile, maximum) <= remaining {
+        return maximum;
+    }
+    // Exact integer bisection avoids an overflowing energy-times-mass
+    // product and preserves the same rounding as actual combustion.
+    let mut low = 0;
+    let mut high = maximum.milligrams();
+    while low < high {
+        let mid = low + (high - low).div_ceil(2);
+        if charge_energy(profile, Mass::from_milligrams(mid)) <= remaining {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    let fitting = Mass::from_milligrams(low);
+    if charge_energy(profile, fitting).is_zero() {
+        // Retain the original capacity rejection when no positive heat fits.
+        maximum
+    } else {
+        fitting
+    }
 }
 
 fn validate_combust_fuel_selected(
@@ -232,30 +294,30 @@ fn validate_combust_fuel_selected(
     // unusable fuel after the last whole charge. Commodity/default admission still
     // selects one full authored charge, so those paths never silently change size.
     let fuel_mass = match selected_fuel {
-        FuelSelection::Stack(_, Some(mass)) if mass > profile.fuel_mass() => {
+        FuelSelection::Stack(_, StackCharge::Exact(mass)) if mass > profile.fuel_mass() => {
             return Err(CombustionError::ChargeMassExceedsMaximum {
                 requested: mass,
                 maximum: profile.fuel_mass(),
             });
         }
-        FuelSelection::Stack(_, Some(mass)) => mass,
-        FuelSelection::Stack(stack, None) => stack.mass().min(profile.fuel_mass()),
+        FuelSelection::Stack(_, StackCharge::Exact(mass)) => mass,
+        FuelSelection::Stack(stack, StackCharge::Default) => stack.mass().min(profile.fuel_mass()),
+        FuelSelection::Stack(stack, StackCharge::FitCapacity) => fitting_charge_mass(
+            profile,
+            stack.mass().min(profile.fuel_mass()),
+            definition
+                .capacity()
+                .checked_sub(record.stored())
+                .unwrap_or(Energy::ZERO),
+        ),
         FuelSelection::Default | FuelSelection::Commodity(_) => profile.fuel_mass(),
     };
-    let full_mass = u128::from(profile.fuel_mass().milligrams());
-    let portion = u128::from(fuel_mass.milligrams());
-    let full_energy = profile.released_energy().nanojoules();
-    // Split the division before multiplying. Both products fit u128 even when
-    // an authored charge approaches the quantity limits, and truncation never
-    // grants extra heat for a fractional nanojoule.
-    let released =
-        (full_energy / full_mass) * portion + ((full_energy % full_mass) * portion) / full_mass;
-    if released == 0 {
+    let released_energy = charge_energy(profile, fuel_mass);
+    if released_energy.is_zero() {
         return Err(CombustionError::FractionalChargeTooSmall {
             available: fuel_mass,
         });
     }
-    let released_energy = Energy::from_nanojoules(released);
     let stored_after = record.stored().checked_add(released_energy).ok_or(
         CombustionError::InsufficientThermalCapacity {
             store,
