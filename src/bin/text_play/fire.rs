@@ -300,9 +300,13 @@ pub fn build(
         .map_err(|error| assembly_blocker(registries, error))?
         .commit(state)
         .map_err(|error| error.to_string())?;
+    let local_number = campfires(state, registries)
+        .iter()
+        .position(|&fire| fire == id)
+        .map(|index| format!(" (local fire {})", index + 1))
+        .unwrap_or_default();
     Ok(format!(
-        "Built a stone-ring campfire (store {}). Charge it with 'feed-fire FIRE STACK|C:STACK'.\n",
-        id.value(),
+        "Built a stone-ring campfire{local_number}. Use the listed 'feed-fire' choices below to charge it.\n"
     ))
 }
 
@@ -314,7 +318,7 @@ pub fn fuel(
 ) -> Result<String, String> {
     let store = *campfires(state, registries)
         .get(fire_index.checked_sub(1).ok_or("fire indices start at 1")?)
-        .ok_or("no local campfire at that index")?;
+        .ok_or("no local campfire at that index; use 'fire' for current local fire numbers")?;
     let inventory =
         project_player_inventory(registries, state).map_err(|error| error.to_string())?;
     let stack = storage::stack(&inventory, stack_index)?;

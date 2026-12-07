@@ -54,6 +54,12 @@ fn assembly_catalog(
         }
         if let Some(query) = query
             && !option.name().to_ascii_lowercase().contains(query)
+            && !option.inputs().iter().any(|input| {
+                registries
+                    .materials()
+                    .commodity_name(input.commodity())
+                    .is_some_and(|name| name.to_ascii_lowercase().contains(query))
+            })
         {
             continue;
         }

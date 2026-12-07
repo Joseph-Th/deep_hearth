@@ -128,6 +128,57 @@ fn natural_tree_sighting_offers_exact_aim_when_footing_is_higher() {
 }
 
 #[test]
+fn natural_flint_component_search_reveals_its_assembly_route() {
+    let mut session = Session::new_natural(4_756_008_237_565_420_688).unwrap();
+    for command in [
+        "trek w 6 rugged steady",
+        "trek n 1 rugged steady",
+        "begin gather 1 300",
+        "wait finish",
+        "craft 99",
+        "wait finish",
+    ] {
+        session.command(command).unwrap();
+    }
+    let before = snapshot(&session);
+    let catalog = session
+        .command("gear find KNAPPED FLINT CUTTING HEAD")
+        .unwrap()
+        .0;
+    assert!(
+        catalog.contains("58. hafted flint woodworking knife"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("needs 200 g wood handle (have 0 g)"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before);
+    for command in [
+        "trek w 5 rugged steady",
+        "trek n 1 steady",
+        "begin gather 1 3000",
+        "wait finish",
+        "craft 8",
+        "wait finish",
+    ] {
+        session.command(command).unwrap();
+    }
+    let before = snapshot(&session);
+    let catalog = session
+        .command("gear find knapped flint cutting head")
+        .unwrap()
+        .0;
+    assert!(
+        catalog.contains("58. hafted flint woodworking knife | 420 g | ready"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before);
+    let assembled = session.command("assemble 58").unwrap().0;
+    assert!(assembled.contains("Assembled hafted flint woodworking knife"));
+}
+
+#[test]
 fn natural_stone_adze_fells_reachable_tree_on_raised_ground() {
     let _ = natural_camp_after_felling();
 }
@@ -1511,6 +1562,40 @@ fn directional_jump_rebuilds_velocity_after_blocked_launch_and_matches_one_impul
             .unwrap();
     }
     assert_eq!(snapshot(&played), snapshot(&reference));
+}
+
+#[test]
+fn newly_built_fire_receipt_uses_local_fuel_selection_not_store_identity() {
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "trek e 1 steady",
+        "trek e 2 steady",
+        "begin gather 1 2000",
+        "wait finish",
+        "build-fire",
+        "trek w 1 steady",
+        "trek s 1 steady",
+        "begin gather 1 500",
+        "wait finish",
+    ] {
+        session.command(command).unwrap();
+    }
+    let built = session.command("build-fire").unwrap().0;
+    assert!(
+        built.contains("Built a stone-ring campfire (local fire 1)."),
+        "{built}"
+    );
+    assert!(built.contains("feed-fire 1 1 (500 g, 6.000 MJ)"), "{built}");
+    let before = snapshot(&session);
+    let error = session.command("feed-fire 2 1").unwrap_err();
+    assert!(
+        error.contains("use 'fire' for current local fire numbers"),
+        "{error}"
+    );
+    assert_eq!(snapshot(&session), before);
+    let fueled = session.command("feed-fire 1 1").unwrap().0;
+    assert!(fueled.contains("Burned 500 g timber log"), "{fueled}");
+    assert!(fueled.contains("6.000 MJ"), "{fueled}");
 }
 
 #[test]
