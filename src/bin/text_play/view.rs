@@ -520,7 +520,7 @@ fn water_sight_report(registries: &Registries, state: &AppState, output: &mut St
     }
 }
 
-fn mineral_sight_report(
+pub(super) fn mineral_sight_report(
     registries: &Registries,
     state: &AppState,
     from: Option<VoxelCoord>,
@@ -558,7 +558,7 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
     ) {
         let _ = writeln!(
             output,
-            "Copper-stained weathered rock {} at {} (survey from the site to assess ore)",
+            "Copper-stained weathered rock {} at {} (survey from the site to assess ore; inspect 'surveys')",
             from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, site)),
             pos(site),
         );

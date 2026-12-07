@@ -640,6 +640,12 @@ pub fn mining_catalog(registries: &Registries, state: &AppState) -> Result<Strin
         }
     }
     output.push_str("Requested mass is bounded by the tool and selected destination; actual extraction may be smaller. No live deposit reserve is shown.\n");
+    let mut terrain = String::new();
+    view::mineral_sight_report(registries, state, Some(region.min()), &mut terrain);
+    if !terrain.is_empty() {
+        output.push_str("Visible solid mineral faces use pointed block excavation, not surveyed deposit mining. Approach a face, inspect it with 'look at X Y Z', then 'break at X Y Z' with suitable equipped gear.\n");
+        output.push_str(&terrain);
+    }
     Ok(output)
 }
 

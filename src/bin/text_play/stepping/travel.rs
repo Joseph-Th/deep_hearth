@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use super::{Session, view};
+use deep_hearth::content::{FORM_ORE, MATERIAL_COPPER};
 use deep_hearth::fluid::FluidStoreId;
 use deep_hearth::geology::visible_weathered_copper_sites;
 use deep_hearth::logistics::{
@@ -147,9 +148,19 @@ fn matching_resource_sites(
     let mut sites: BTreeSet<_> = visible_resource_sites(session)
         .filter(|(_, commodity)| commodities.contains(commodity))
         .collect();
+    let copper_ore = CommodityKey::new(MATERIAL_COPPER, FORM_ORE);
+    if commodities.contains(&copper_ore) {
+        // The observation is only a stained-rock clue, not an assay or a
+        // loose gathering option. Keep matching independent of acquisition.
+        sites.extend(
+            visible_weathered_copper_sites(&session.registries, &session.state)
+                .into_iter()
+                .map(|position| (position, copper_ore)),
+        );
+    }
     if commodities
         .iter()
-        .any(|commodity| commodity.form() == deep_hearth::content::FORM_ORE)
+        .any(|commodity| commodity.form() == FORM_ORE)
     {
         sites.extend(
             deep_hearth::world::available_visible_mineral_faces(

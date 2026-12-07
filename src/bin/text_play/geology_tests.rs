@@ -26,6 +26,118 @@ fn carried_stack(session: &Session, material_name: &str) -> usize {
 }
 
 #[test]
+fn natural_copper_progression_unlocks_quartz_excavation_and_conserves_matter() {
+    let mut session = Session::new_natural(12_646_958_650_778_695_116).unwrap();
+    // Replay the observed natural route: gather stone and wood, assemble both
+    // tools, then walk to the weathered copper clue. No supplied starter gear.
+    move_along(
+        &mut session,
+        &[
+            "trek n 3 rugged steady",
+            "trek w 1 rugged steady",
+            "begin gather 1 max",
+            "wait finish",
+            "trek e 1 rugged steady",
+            "trek n 23 rugged steady",
+            "trek w 3 rugged steady",
+            "begin gather 1 max",
+            "wait finish",
+            "craft 7 2",
+            "wait finish",
+            "craft 8 2",
+            "wait finish",
+            "assemble 6",
+            "take 1",
+            "assemble 21",
+            "take 1",
+            "trek w 6 rugged steady",
+            "trek n 3 rugged steady",
+        ],
+    );
+    assert_eq!(
+        session.player_position().unwrap(),
+        deep_hearth::spatial::VoxelCoord::new(225, 2, 131)
+    );
+    assert!(run(&mut session, "mine").contains("No acquired evidence here"));
+    run(&mut session, "begin prospect copper 2 with 2");
+    assert!(finish_work(&mut session).contains("Prospecting finished"));
+    let before_dressing = calculate_matter_accounting(&session.state).unwrap().total();
+    assert!(
+        run(&mut session, "mine 3 200 with 1 using 1 repeat 2")
+            .contains("Mining repeat: 2 batches completed.")
+    );
+    let ore = carried_stack(&session, "copper ore");
+    assert!(
+        run(&mut session, &format!("dress 15 {ore} 100 repeat 4"))
+            .contains("Dressing repeat: 4 batches completed.")
+    );
+    let crushed = carried_stack(&session, "crushed copper ore");
+    assert!(
+        run(&mut session, &format!("dress 13 {crushed} 200 repeat 2"))
+            .contains("Dressing repeat: 2 batches completed.")
+    );
+    assert!(run(&mut session, "inventory").contains("native copper | 26 g"));
+    run(&mut session, "craft 10");
+    assert!(finish_work(&mut session).contains("Received 20 g copper reinforcement"));
+    move_along(
+        &mut session,
+        &["equip 1", "drop", "upgrade 1 8", "take 1", "equip 1"],
+    );
+    assert!(run(&mut session, "inventory").contains("copper-reinforced stone pick | 1020 g"));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        before_dressing
+    );
+    move_along(
+        &mut session,
+        &[
+            "trek s 3 rugged steady",
+            "trek e 9 rugged steady",
+            "trek s 18 rugged steady",
+            "trek e 1 rugged steady",
+        ],
+    );
+    assert_eq!(
+        session.player_position().unwrap(),
+        deep_hearth::spatial::VoxelCoord::new(235, 1, 152)
+    );
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let preview = run(&mut session, "look at 235 0 151");
+    assert!(
+        preview.contains("next cut 300 g in 11s to pack"),
+        "{preview}"
+    );
+    assert!(run(&mut session, "break at 235 0 151").contains("Block breaking started"));
+    let saved = snapshot(&session);
+    let mut restored = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let completed = finish_work(&mut session);
+    assert!(
+        completed.contains(
+            "300 g excavated at (235,0,151); 2649700 g remains; material entered your pack"
+        ),
+        "{completed}"
+    );
+    assert_eq!(completed, finish_work(&mut restored));
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    let inventory = run(&mut session, "inventory");
+    assert!(inventory.contains("quartz ore | 300 g"), "{inventory}");
+    assert!(inventory.contains("native copper | 6 g"), "{inventory}");
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn repeated_terrain_excavation_matches_authorized_batches_and_conserves_matter() {
     use deep_hearth::simulation::validate_pointed_terrain_excavation;
     use deep_hearth::spatial::ViewDirection;

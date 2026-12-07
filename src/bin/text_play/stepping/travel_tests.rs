@@ -91,7 +91,73 @@ fn resource_search_discovers_real_mineral_faces_and_not_buried_ore() {
         report.contains("Inspect 'gear find pick' for assembly routes"),
         "{report}"
     );
+    let mining = watched.command("mine").unwrap().0;
+    assert!(mining.contains("No acquired evidence here"), "{mining}");
+    assert!(
+        mining.contains(
+            "Visible solid mineral faces use pointed block excavation, not surveyed deposit mining."
+        ),
+        "{mining}"
+    );
+    assert!(mining.contains("'break at X Y Z'"), "{mining}");
+    assert!(
+        mining.contains("Visible mineral face: quartz ore 1 north, 1 down at (235,0,151)"),
+        "{mining}"
+    );
     assert_eq!(snapshot(&watched), before);
+}
+
+#[test]
+fn copper_ore_search_matches_visible_stained_rock_without_acquiring_evidence() {
+    let seed = 12_646_958_650_778_695_116;
+    let mut watched = Session::new_natural(seed).unwrap();
+    let mut manual = Session::new_natural(seed).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let site = VoxelCoord::new(225, 2, 131);
+    let report = watched
+        .command("trek n 32 rugged find COPPER ORE")
+        .unwrap()
+        .0;
+    assert!(
+        report.contains("A new matching resource is visible."),
+        "{report}"
+    );
+    assert!(report.contains("Trekked 24 of 32 cells"), "{report}");
+    assert!(
+        report.contains("Copper-stained weathered rock 9 west, 5 north, 3 up at (225,2,131)"),
+        "{report}"
+    );
+    for step in 1..=24 {
+        manual.command("trek n 1 rugged steady").unwrap();
+        assert_eq!(
+            visible_weathered_copper_sites(&manual.registries, &manual.state).contains(&site),
+            step == 24
+        );
+    }
+    assert_eq!(snapshot(&watched), snapshot(&manual));
+    for command in [
+        "trek n 2 rugged steady",
+        "trek w 9 rugged steady",
+        "trek n 3 rugged steady",
+    ] {
+        watched.command(command).unwrap();
+    }
+    assert_eq!(watched.player_position().unwrap(), site);
+    assert!(
+        watched
+            .command("mine")
+            .unwrap()
+            .0
+            .contains("No acquired evidence here")
+    );
+    deep_hearth::persistence::validate_persistable_state(&watched.registries, &watched.state)
+        .unwrap();
 }
 
 #[test]
