@@ -219,6 +219,27 @@ fn run_oxide_charge(
         residue_destination: w.exhaust,
     };
     let before = w.state.clone();
+    let inventory = crate::logistics::project_player_inventory(&w.reg, &w.state).unwrap();
+    let choices =
+        crate::ore_processing::player_reaction_choices(&w.reg, &w.state, &inventory, process);
+    let ready = choices
+        .iter()
+        .find(|choice| {
+            choice.request.equipment == w.furnace
+                && choice.request.energy_store == w.store
+                && choice.request.primary_destination == product
+                && choice.request.residue_destination == w.exhaust
+                && choice.request.ore == ore
+                && choice.request.reductant == reductant
+        })
+        .expect("projected oxide reduction route");
+    assert_eq!(ready.admission.as_ref().unwrap().required_energy, energy);
+    assert!(
+        !choices
+            .iter()
+            .any(|choice| choice.request.residue_destination == w.parts)
+    );
+    assert_eq!(w.state, before);
     for invalid in [
         PlayerReactionRequest {
             residue_destination: w.parts,

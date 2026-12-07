@@ -3,10 +3,11 @@ use super::{activity, command::parse_index, equipment, power, storage, view};
 use deep_hearth::content::{
     PROCESS_PRECIPITATE_LEAD_FROM_GALENA, PROCESS_REDUCE_CASSITERITE, PROCESS_REDUCE_HEMATITE,
 };
-use deep_hearth::logistics::project_player_inventory;
+use deep_hearth::inventory::MaterialStackProjection;
+use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::ore_processing::{
-    ChemicalReactionKind, PlayerReactionRequest, chemical_reaction_energy,
-    validate_start_player_reaction,
+    ChemicalReactionKind, PlayerReactionChoice, PlayerReactionRequest, chemical_reaction_energy,
+    player_reaction_choices, validate_start_player_reaction,
 };
 use deep_hearth::production::ProcessId;
 use deep_hearth::{AppState, Registries};
@@ -80,25 +81,128 @@ fn catalog(
     let mut found = false;
     for (index, stack) in storage::stacks(&inventory) {
         let commodity = stack.commodity();
-        if commodity == charge.ore || charge.matches_reductant(commodity) {
-            found = true;
+        let required = if commodity == charge.ore {
+            charge.ore_mass
+        } else if charge.matches_reductant(commodity) {
+            charge.reductant_mass
+        } else {
+            continue;
+        };
+        found = true;
+        let purity = if stack.composition().parts_per_million(commodity.material()) == 1_000_000 {
+            "pure"
+        } else {
+            "mixed; sort first"
+        };
+        let _ = writeln!(
+            out,
+            "  {index}: {} | {} g | {} C | {purity}",
+            name(commodity),
+            view::grams(stack.mass()),
+            view::celsius(stack.temperature()),
+        );
+        if stack.mass() < required {
             let _ = writeln!(
                 out,
-                "  {index}: {} | {} g | {}",
-                name(commodity),
-                view::grams(stack.mass()),
-                if stack.composition().parts_per_million(commodity.material()) == 1_000_000 {
-                    "pure"
-                } else {
-                    "mixed; sort first"
-                }
+                "     Needs {} g in this exact stack for one charge.",
+                view::grams(required)
             );
         }
     }
     if !found {
         out.push_str("  No matching reactant stacks.\n");
     }
+    append_reaction_choices(registries, state, &inventory, process, energy, &mut out);
     Ok(out)
+}
+
+fn append_reaction_choices(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    process: ProcessId,
+    required_energy: deep_hearth::core::quantity::Energy,
+    out: &mut String,
+) {
+    let choices = player_reaction_choices(registries, state, inventory, process);
+    out.push_str(
+        "Local charge routes (current admission; refresh indices after inventory changes):\n",
+    );
+    if choices.is_empty() {
+        out.push_str("  No complete local charge route. Both pure reactants must be in sufficient exact stacks in one stockpile, with compatible station, electrical capacity and both hot-output destinations.\n");
+        super::infrastructure::describe_missing_for_charge(
+            registries,
+            state,
+            process,
+            required_energy,
+            out,
+        );
+        return;
+    }
+    let metal = match process {
+        PROCESS_REDUCE_HEMATITE => "iron",
+        PROCESS_REDUCE_CASSITERITE => "tin",
+        _ => "lead",
+    };
+    let stations = equipment::local_stationary(state);
+    let stores = power::stores(registries, state);
+    for choice in choices {
+        append_choice(inventory, (&stations, &stores), metal, choice, out);
+    }
+}
+
+fn append_choice(
+    inventory: &PlayerInventoryProjection,
+    (stations, stores): (
+        &[deep_hearth::equipment::EquipmentId],
+        &[deep_hearth::energy::EnergyStoreId],
+    ),
+    metal: &str,
+    choice: PlayerReactionChoice<'_>,
+    out: &mut String,
+) {
+    let request = choice.request;
+    let stack_index = |stack: &MaterialStackProjection| {
+        storage::stacks(inventory)
+            .find(|(_, entry)| *entry == stack)
+            .expect("projected reaction stack")
+            .0
+    };
+    let destination = |id| {
+        inventory
+            .local_containers()
+            .iter()
+            .position(|pile| pile.stockpile() == id)
+            .expect("projected reaction destination")
+            + 1
+    };
+    let station = stations
+        .iter()
+        .position(|id| *id == request.equipment)
+        .expect("projected reaction station")
+        + 1;
+    let store = stores
+        .iter()
+        .position(|id| *id == request.energy_store)
+        .expect("projected reaction energy store")
+        + 1;
+    let status = choice.admission.map_or_else(
+        |error| format!("blocked: {}", super::errors::work_start_error(error)),
+        |preview| {
+            format!(
+                "{} | ready",
+                activity::gathering_duration(preview.duration.value())
+            )
+        },
+    );
+    let _ = writeln!(
+        out,
+        "  smelt {metal} {} {} {station} {store} {} {} | {status}",
+        stack_index(request.ore),
+        stack_index(request.reductant),
+        destination(request.primary_destination),
+        destination(request.residue_destination)
+    );
 }
 
 fn start(

@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use deep_hearth::core::quantity::Energy;
 use deep_hearth::energy::{EnergyCarrier, EnergyStoreDefinition};
 use deep_hearth::equipment::{EquipmentDefinition, EquipmentDefinitionId};
 use deep_hearth::production::ProcessId;
@@ -69,6 +70,18 @@ pub(super) fn describe_missing(
     process: ProcessId,
     out: &mut String,
 ) {
+    describe_missing_for_charge(registries, state, process, Energy::ZERO, out);
+}
+
+/// Fixed-size charges must fit the full nominal energy capacity, not merely
+/// match the carrier and transfer direction.
+pub(super) fn describe_missing_for_charge(
+    registries: &Registries,
+    state: &AppState,
+    process: ProcessId,
+    minimum_capacity: Energy,
+    out: &mut String,
+) {
     let Some(topology) = registries.process_topology(process) else {
         return;
     };
@@ -87,14 +100,19 @@ pub(super) fn describe_missing(
         }
     }
     let stores = topology.compatible_energy_stores();
-    if !state
-        .available_local_energy_stores()
-        .any(|record| stores.contains(&record.definition()))
-    {
+    if !state.available_local_energy_stores().any(|record| {
+        stores.contains(&record.definition())
+            && registries
+                .energy()
+                .get_store(record.definition())
+                .is_some_and(|definition| definition.capacity() >= minimum_capacity)
+    }) {
         let choices = stores
             .iter()
             .filter_map(|id| registries.energy().get_store(*id))
-            .filter(|definition| definition.assembly_profile().is_some())
+            .filter(|definition| {
+                definition.assembly_profile().is_some() && definition.capacity() >= minimum_capacity
+            })
             .map(store_label)
             .collect::<Vec<_>>()
             .join(" / ");

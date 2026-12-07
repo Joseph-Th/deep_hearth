@@ -10,6 +10,8 @@ use crate::core::time::TickSpan;
 use crate::energy::{EnergyStoreId, calculate_mass_specific_energy};
 use crate::equipment::EquipmentId;
 use crate::inventory::{MaterialStackProjection, MaterialStackProjectionError, StockpileId};
+use crate::logistics::PlayerInventoryProjection;
+use crate::material::MaterialPhase;
 use crate::production::{
     ProcessId, ProcessOutputRoute, ProcessOutputStreamId, StartPlayerProcessError,
     ValidatedStartProcess, validate_start_player_process_routed,
@@ -41,6 +43,164 @@ pub struct PlayerReactionRequest<'a> {
 pub struct PlayerReactionPreview {
     pub duration: TickSpan,
     pub required_energy: Energy,
+}
+
+/// A currently observable candidate, not an authorization. Both adapters
+/// obtain admission from the same exact-stack, routed production validator.
+pub struct PlayerReactionChoice<'a> {
+    pub request: PlayerReactionRequest<'a>,
+    pub admission: Result<PlayerReactionPreview, PlayerReactionError>,
+}
+
+struct ReactionRoutes {
+    stations: Vec<EquipmentId>,
+    stores: Vec<EnergyStoreId>,
+    products: Vec<StockpileId>,
+    residues: Vec<StockpileId>,
+}
+
+fn reaction_destinations(
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    phase: MaterialPhase,
+    temperature: crate::core::quantity::Temperature,
+) -> Vec<StockpileId> {
+    inventory
+        .local_containers()
+        .iter()
+        .map(|pile| pile.stockpile())
+        .filter(|id| {
+            state.inventory().get_stockpile(*id).is_some_and(|pile| {
+                let profile = pile.storage_profile();
+                profile.can_store_phase(phase) && profile.maximum_temperature() >= temperature
+            })
+        })
+        .collect()
+}
+
+fn pure(stack: &MaterialStackProjection) -> bool {
+    stack
+        .composition()
+        .parts_per_million(stack.commodity().material())
+        == 1_000_000
+}
+
+fn reaction_routes(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    definition: super::ChemicalReactionDefinition,
+) -> Option<ReactionRoutes> {
+    let topology = registries.process_topology(definition.process())?;
+    let energy = chemical_reaction_energy(registries, definition.process())?;
+    let charge = definition.charge();
+    let destinations = |commodity: crate::material::CommodityKey| {
+        reaction_destinations(
+            state,
+            inventory,
+            registries
+                .materials()
+                .get_form(commodity.form())
+                .expect("authored reaction form")
+                .phase(),
+            definition.operating_temperature(),
+        )
+    };
+    Some(ReactionRoutes {
+        stations: state
+            .available_local_equipment()
+            .filter(|record| {
+                !state.logistics().is_equipment_carried(record.id())
+                    && topology.nominal_providers().contains(&record.definition())
+            })
+            .map(|record| record.id())
+            .collect(),
+        stores: state
+            .available_local_energy_stores()
+            .filter(|record| {
+                topology
+                    .compatible_energy_stores()
+                    .contains(&record.definition())
+                    && registries
+                        .energy()
+                        .get_store(record.definition())
+                        .is_some_and(|store| store.capacity() >= energy)
+            })
+            .map(|record| record.id())
+            .collect(),
+        products: destinations(charge.primary),
+        residues: destinations(charge.residue),
+    })
+}
+
+fn append_reaction_choices<'a>(
+    registries: &Registries,
+    state: &AppState,
+    routes: &ReactionRoutes,
+    process: ProcessId,
+    (ore, reductant): (&'a MaterialStackProjection, &'a MaterialStackProjection),
+    choices: &mut Vec<PlayerReactionChoice<'a>>,
+) {
+    for &equipment in &routes.stations {
+        for &energy_store in &routes.stores {
+            for &primary_destination in &routes.products {
+                for &residue_destination in &routes.residues {
+                    let request = PlayerReactionRequest {
+                        equipment,
+                        energy_store,
+                        primary_destination,
+                        residue_destination,
+                        process,
+                        ore,
+                        reductant,
+                    };
+                    let admission = validate_start_player_reaction(registries, state, request)
+                        .map(|(preview, _)| preview);
+                    choices.push(PlayerReactionChoice { request, admission });
+                }
+            }
+        }
+    }
+}
+
+/// Enumerate complete pure charge pairs in one accessible stockpile and
+/// nominally suitable local infrastructure. Live reservations, wear, energy
+/// and temperature admission are checked separately on each route.
+pub fn player_reaction_choices<'a>(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &'a PlayerInventoryProjection,
+    process: ProcessId,
+) -> Vec<PlayerReactionChoice<'a>> {
+    let Some(definition) = registries.ore_processing().get_chemical_reaction(process) else {
+        return Vec::new();
+    };
+    let Some(routes) = reaction_routes(registries, state, inventory, definition) else {
+        return Vec::new();
+    };
+    let charge = definition.charge();
+    let mut choices = Vec::new();
+    for pile in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
+        for ore in pile.stacks().iter().filter(|stack| {
+            stack.commodity() == charge.ore && pure(stack) && stack.mass() >= charge.ore_mass
+        }) {
+            for reductant in pile.stacks().iter().filter(|stack| {
+                charge.matches_reductant(stack.commodity())
+                    && pure(stack)
+                    && stack.mass() >= charge.reductant_mass
+            }) {
+                append_reaction_choices(
+                    registries,
+                    state,
+                    &routes,
+                    process,
+                    (ore, reductant),
+                    &mut choices,
+                );
+            }
+        }
+    }
+    choices
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -102,12 +262,6 @@ pub fn validate_start_player_reaction(
     if request.reductant.stockpile() != source {
         return Err(PlayerReactionError::DifferentSources);
     }
-    let pure = |stack: &MaterialStackProjection| {
-        stack
-            .composition()
-            .parts_per_million(stack.commodity().material())
-            == 1_000_000
-    };
     if request.ore.commodity() != charge.ore || !pure(request.ore) {
         return Err(PlayerReactionError::WrongOreStack);
     }

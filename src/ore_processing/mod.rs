@@ -29,8 +29,8 @@ pub use player_powered_ore::{
     validate_start_player_powered_ore_option_routed,
 };
 pub use player_precipitation::{
-    PlayerReactionError, PlayerReactionPreview, PlayerReactionRequest, chemical_reaction_energy,
-    validate_start_player_reaction,
+    PlayerReactionChoice, PlayerReactionError, PlayerReactionPreview, PlayerReactionRequest,
+    chemical_reaction_energy, player_reaction_choices, validate_start_player_reaction,
 };
 pub use powered_physics::{PoweredOreBottleneck, PoweredOreJobValidationError};
 pub(crate) use precipitation_execution::validate_loaded_chemical_reaction_job;

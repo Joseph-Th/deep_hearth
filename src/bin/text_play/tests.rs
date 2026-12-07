@@ -61,18 +61,40 @@ fn smelting_catalog_exposes_requirements_without_mutating_world() {
     assert!(report.contains("106237.8"), "{report}");
     assert!(report.contains("build-power 18"), "{report}");
     assert!(report.contains("No matching reactant stacks"), "{report}");
+    assert!(
+        report.contains("No complete local charge route"),
+        "{report}"
+    );
+    assert!(!report.contains("| ready"), "{report}");
+    for undersized in ["build-power 10", "build-power 12", "build-power 15"] {
+        assert!(!report.contains(undersized), "{report}");
+    }
+    assert!(report.contains("build-power 19"), "{report}");
     assert!(session.command("smelt 1 2 1 1 1 2").is_err());
     let tin = session.command("smelt tin").unwrap().0;
     assert!(tin.contains("75.354 g"), "{tin}");
     assert!(tin.contains("235885.5"), "{tin}");
     assert!(tin.contains("build-power 19"), "{tin}");
     assert!(tin.contains("place-store 14"), "{tin}");
+    assert!(tin.contains("No complete local charge route"), "{tin}");
     assert!(session.command("smelt tin 1 2 1 1 1 2").is_err());
     let iron = session.command("smelt iron").unwrap().0;
     assert!(iron.contains("53.229 g pure crushed hematite"), "{iron}");
     assert!(iron.contains("37.23 g direct-reduced iron bloom"), "{iron}");
     assert!(iron.contains("176148"), "{iron}");
     assert!(iron.contains("open ground"), "{iron}");
+    assert!(iron.contains("No complete local charge route"), "{iron}");
+    for report in [&tin, &iron] {
+        for undersized in [
+            "build-power 10",
+            "build-power 12",
+            "build-power 15",
+            "build-power 18",
+        ] {
+            assert!(!report.contains(undersized), "{report}");
+        }
+        assert!(report.contains("build-power 19"), "{report}");
+    }
     assert!(session.command("smelt iron 1 2 1 1 1 2").is_err());
     assert_eq!(snapshot(&session), before);
 }

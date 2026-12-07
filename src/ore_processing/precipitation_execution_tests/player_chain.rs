@@ -9,9 +9,10 @@ use crate::energy::{validate_assemble_energy_store, validate_upgrade_energy_stor
 use crate::equipment::validate_assemble_equipment;
 use crate::inventory::project_material_stacks;
 use crate::labor::{ManualPowerRequest, validate_start_manual_power};
-use crate::logistics::validate_place_ground_stockpile;
+use crate::logistics::{project_player_inventory, validate_place_ground_stockpile};
 use crate::ore_processing::{
-    PlayerReactionRequest, chemical_reaction_energy, validate_start_player_reaction,
+    PlayerReactionRequest, chemical_reaction_energy, player_reaction_choices,
+    validate_start_player_reaction,
 };
 use crate::player::validate_admit_player;
 
@@ -128,6 +129,26 @@ fn assembled_double_rack_powers_player_lead_precipitation() {
             .stored_mass(),
         Mass::ZERO
     );
+    let before_charge = f.state.clone();
+    let inventory = project_player_inventory(&f.registries, &f.state).unwrap();
+    let choices = player_reaction_choices(
+        &f.registries,
+        &f.state,
+        &inventory,
+        PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
+    );
+    let local_route = |choice: &crate::ore_processing::PlayerReactionChoice<'_>| {
+        choice.request.equipment == furnace
+            && choice.request.energy_store == store
+            && choice.request.primary_destination == f.lead_destination
+            && choice.request.residue_destination == f.matte_destination
+    };
+    assert!(
+        choices
+            .iter()
+            .any(|choice| local_route(choice) && choice.admission.is_err())
+    );
+    assert_eq!(f.state, before_charge);
     let charging = validate_start_manual_power(
         &f.registries,
         &f.state,
@@ -159,6 +180,22 @@ fn assembled_double_rack_powers_player_lead_precipitation() {
         residue_destination: f.matte_destination,
     };
     let before = f.state.clone();
+    let inventory = project_player_inventory(&f.registries, &f.state).unwrap();
+    let choices = player_reaction_choices(
+        &f.registries,
+        &f.state,
+        &inventory,
+        PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
+    );
+    let ready = choices
+        .iter()
+        .find(|choice| local_route(choice))
+        .expect("local route");
+    let projected = ready.admission.as_ref().unwrap();
+    assert_eq!(projected.required_energy, energy);
+    assert_eq!(ready.request.ore, request.ore);
+    assert_eq!(ready.request.reductant, request.reductant);
+    assert_eq!(f.state, before);
     assert!(
         validate_start_player_reaction(
             &f.registries,

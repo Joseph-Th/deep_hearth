@@ -6,8 +6,8 @@ use deep_hearth::equipment::EquipmentId;
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::PlayerInventoryProjection;
 use deep_hearth::ore_processing::{
-    ChemicalReactionDefinition, ChemicalReactionKind, PlayerReactionRequest,
-    chemical_reaction_energy, validate_start_player_reaction,
+    ChemicalReactionDefinition, ChemicalReactionKind, PlayerReactionChoice, PlayerReactionRequest,
+    chemical_reaction_energy, player_reaction_choices, validate_start_player_reaction,
 };
 use deep_hearth::production::ProcessId;
 
@@ -50,75 +50,60 @@ impl SmeltAction {
     }
 }
 
-fn pure(stack: &MaterialStackProjection, material: deep_hearth::material::MaterialId) -> bool {
-    stack.commodity().material() == material
-        && stack.composition().parts_per_million(material) == 1_000_000
-}
-
-struct SmeltRoutes {
-    process: ProcessId,
-    pack: StockpileId,
-    stations: Vec<EquipmentId>,
-    stores: Vec<EnergyStoreId>,
-    products: Vec<StockpileId>,
-    residues: Vec<StockpileId>,
-}
-
-fn pair_rows(
+fn choice_row(
     scene: &Scene,
-    routes: &SmeltRoutes,
-    feed_label: &str,
-    ore: &MaterialStackProjection,
-    reductant: &MaterialStackProjection,
-    rows: &mut Vec<CraftRow>,
-) {
+    inventory: &PlayerInventoryProjection,
+    choice: PlayerReactionChoice<'_>,
+) -> CraftRow {
+    let request = choice.request;
+    let pack = inventory.carried().stockpile();
+    let pile = std::iter::once(inventory.carried())
+        .chain(inventory.local_containers())
+        .find(|pile| pile.stockpile() == request.ore.stockpile())
+        .expect("projected reaction source");
+    let label = |stack: &MaterialStackProjection| {
+        let index = pile
+            .stacks()
+            .iter()
+            .position(|entry| entry == stack)
+            .expect("projected reaction stack")
+            + 1;
+        if pile.stockpile() == pack {
+            format!("P{index}")
+        } else {
+            format!("#{}:{index}", pile.stockpile().value())
+        }
+    };
+    let feed_label = format!("{}+{}", label(request.ore), label(request.reductant));
     let name = scene
         .registries
         .materials()
-        .commodity_name(ore.commodity())
+        .commodity_name(request.ore.commodity())
         .unwrap_or("ore");
-    for &station in &routes.stations {
-        for &energy in &routes.stores {
-            for &primary in &routes.products {
-                for &residue in &routes.residues {
-                    let request = PlayerReactionRequest {
-                        process: routes.process,
-                        ore,
-                        reductant,
-                        equipment: station,
-                        energy_store: energy,
-                        primary_destination: primary,
-                        residue_destination: residue,
-                    };
-                    let result =
-                        validate_start_player_reaction(&scene.registries, &scene.state, request);
-                    let status = result
-                        .as_ref()
-                        .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
-                    rows.push(CraftRow {
-                        label: format!(
-                            "Smelt {name} {feed_label} E{} H{} > {} / {} | {status}",
-                            station.value(),
-                            energy.value(),
-                            destination_label(scene, routes.pack, primary),
-                            destination_label(scene, routes.pack, residue)
-                        ),
-                        icon: Icon::Material(ore.commodity()),
-                        action: result.ok().map(|_| {
-                            Action::Thermal(ThermalAction::Smelt(Box::new(SmeltAction {
-                                process: routes.process,
-                                ore: ore.clone(),
-                                reductant: reductant.clone(),
-                                station,
-                                energy,
-                                primary,
-                                residue,
-                            })))
-                        }),
-                    });
-                }
-            }
-        }
+    let status = choice
+        .admission
+        .as_ref()
+        .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
+    CraftRow {
+        label: format!(
+            "Smelt {name} {feed_label} E{} H{} > {} / {} | {status}",
+            request.equipment.value(),
+            request.energy_store.value(),
+            destination_label(scene, pack, request.primary_destination),
+            destination_label(scene, pack, request.residue_destination)
+        ),
+        icon: Icon::Material(request.ore.commodity()),
+        action: choice.admission.ok().map(|_| {
+            Action::Thermal(ThermalAction::Smelt(Box::new(SmeltAction {
+                process: request.process,
+                ore: request.ore.clone(),
+                reductant: request.reductant.clone(),
+                station: request.equipment,
+                energy: request.energy_store,
+                primary: request.primary_destination,
+                residue: request.residue_destination,
+            })))
+        }),
     }
 }
 
@@ -139,95 +124,18 @@ fn reaction_rows(
     rows: &mut Vec<CraftRow>,
 ) {
     let reg = &scene.registries;
-    let state = &scene.state;
     let process = definition.process();
-    let (Some(topology), Some(required)) = (
-        reg.process_topology(process),
-        chemical_reaction_energy(reg, process),
-    ) else {
+    let Some(required) = chemical_reaction_energy(reg, process) else {
         return;
     };
     let charge = definition.charge();
     let icon = Icon::Material(charge.ore);
     let before = rows.len();
-    let pack = inventory.carried().stockpile();
-    let destinations = |phase| {
-        inventory
-            .local_containers()
-            .iter()
-            .map(|pile| pile.stockpile())
-            .filter(|id| {
-                state.inventory().get_stockpile(*id).is_some_and(|pile| {
-                    let profile = pile.storage_profile();
-                    profile.can_store_phase(phase)
-                        && profile.maximum_temperature() >= definition.operating_temperature()
-                })
-            })
-            .collect::<Vec<_>>()
-    };
-    let routes = SmeltRoutes {
-        process,
-        pack,
-        stations: state
-            .available_local_equipment()
-            .filter(|r| topology.nominal_providers().contains(&r.definition()))
-            .map(|r| r.id())
-            .collect(),
-        stores: state
-            .available_local_energy_stores()
-            .filter(|r| {
-                topology
-                    .compatible_energy_stores()
-                    .contains(&r.definition())
-                    && reg
-                        .energy()
-                        .get_store(r.definition())
-                        .is_some_and(|d| d.capacity() >= required)
-            })
-            .map(|r| r.id())
-            .collect(),
-        products: destinations(
-            reg.materials()
-                .get_form(charge.primary.form())
-                .expect("authored product")
-                .phase(),
-        ),
-        residues: destinations(
-            reg.materials()
-                .get_form(charge.residue.form())
-                .expect("authored residue")
-                .phase(),
-        ),
-    };
-    for source in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
-        let label = |index| {
-            if source.stockpile() == pack {
-                format!("P{}", index + 1)
-            } else {
-                format!("#{}:{}", source.stockpile().value(), index + 1)
-            }
-        };
-        for (gi, ore) in source.stacks().iter().enumerate().filter(|(_, s)| {
-            s.commodity() == charge.ore
-                && pure(s, charge.ore.material())
-                && s.mass() >= charge.ore_mass
-        }) {
-            for (ii, reductant) in source.stacks().iter().enumerate().filter(|(_, s)| {
-                charge.matches_reductant(s.commodity())
-                    && pure(s, charge.reductant.material())
-                    && s.mass() >= charge.reductant_mass
-            }) {
-                pair_rows(
-                    scene,
-                    &routes,
-                    &format!("{}+{}", label(gi), label(ii)),
-                    ore,
-                    reductant,
-                    rows,
-                );
-            }
-        }
-    }
+    rows.extend(
+        player_reaction_choices(reg, &scene.state, inventory, process)
+            .into_iter()
+            .map(|choice| choice_row(scene, inventory, choice)),
+    );
     if rows.len() == before {
         let (metal, reductant, gear, product, residue) = match definition.kind() {
             ChemicalReactionKind::LeadPrecipitation => (
