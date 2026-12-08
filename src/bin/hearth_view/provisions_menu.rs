@@ -10,8 +10,9 @@ use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
 use deep_hearth::survival::{
     DrinkError, DrinkStoreToTargetError, EatError, EatStackToTargetError, FoodCategory,
-    FoodFreshness, assess_food_stack_freshness, assess_survival, available_local_drink_sources,
-    validate_drink_store_to_full, validate_eat_stack_to_full,
+    FoodFreshness, FoodStackPortion, assess_food_stack_freshness, assess_survival,
+    available_local_drink_sources, validate_drink, validate_drink_store_to_full,
+    validate_eat_stack_portions, validate_eat_stack_to_full,
 };
 
 pub(super) enum ProvisionAction {
@@ -23,6 +24,56 @@ pub(super) enum ProvisionAction {
 }
 
 impl ProvisionAction {
+    pub(super) fn exact_quantity(&self) -> super::ExactQuantity {
+        match self {
+            Self::Eat(_) => super::ExactQuantity::Grams,
+            Self::Drink { .. } => super::ExactQuantity::Milliliters,
+        }
+    }
+
+    pub(super) fn execute_exact_mass(
+        &self,
+        scene: &mut Scene,
+        mass: Mass,
+    ) -> Result<String, String> {
+        let Self::Eat(stack) = self else {
+            return Err("Select food".to_owned());
+        };
+        let outcome = validate_eat_stack_portions(
+            &scene.registries,
+            &scene.state,
+            &[FoodStackPortion::new(stack, mass)],
+        )
+        .map_err(|e| e.to_string())?
+        .commit(&mut scene.state)
+        .map_err(|e| e.to_string())?;
+        Ok(format!("Eating {} g", grams(outcome.total_mass())))
+    }
+
+    pub(super) fn execute_exact_volume(
+        &self,
+        scene: &mut Scene,
+        volume: Volume,
+    ) -> Result<String, String> {
+        let Self::Drink { store, contents } = self else {
+            return Err("Select water".to_owned());
+        };
+        if scene
+            .state
+            .fluid()
+            .get_store(*store)
+            .and_then(|s| s.contents())
+            != Some(*contents)
+        {
+            return Err("Water source changed; inspect it again".to_owned());
+        }
+        let outcome = validate_drink(&scene.registries, &scene.state, *store, volume)
+            .map_err(|e| e.to_string())?
+            .commit(&mut scene.state)
+            .map_err(|e| e.to_string())?;
+        Ok(format!("Drinking {} mL", ml(outcome.volume())))
+    }
+
     pub(super) fn execute(&self, scene: &mut Scene) -> Result<String, String> {
         let reg = &scene.registries;
         let state = &mut scene.state;
@@ -143,7 +194,6 @@ fn food_row(scene: &Scene, stack: &MaterialStackProjection, location: &str) -> O
         icon: Icon::Material(stack.commodity()),
         action: status
             .ok()
-            .flatten()
             .map(|_| Action::Provision(ProvisionAction::Eat(stack.clone()))),
     })
 }
@@ -179,7 +229,7 @@ fn water_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
                 celsius(source.temperature())
             ),
             icon,
-            action: status.ok().flatten().map(|_| {
+            action: status.ok().map(|_| {
                 Action::Provision(ProvisionAction::Drink {
                     store: source.store(),
                     contents,

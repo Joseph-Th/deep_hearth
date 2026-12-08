@@ -670,6 +670,7 @@ impl CraftRow {
                 Some(ExactQuantity::Grams)
             }
             Some(Action::PoweredOre(_)) => Some(ExactQuantity::Grams),
+            Some(Action::Provision(action)) => Some(action.exact_quantity()),
             Some(Action::Gather(..) | Action::Ore(_)) => Some(ExactQuantity::Grams),
             Some(Action::Geology(action)) if action.supports_exact_mass() => {
                 Some(ExactQuantity::Grams)
@@ -693,6 +694,11 @@ impl CraftRow {
                 Mass::from_milligrams(u64::try_from(value).map_err(|_| "Mass too large")?),
             ),
             (Some(Action::Storage(action)), Some(ExactQuantity::Milliliters)) => action
+                .execute_exact_volume(
+                    scene,
+                    Volume::from_microliters(u64::try_from(value).map_err(|_| "Volume too large")?),
+                ),
+            (Some(Action::Provision(action)), Some(ExactQuantity::Milliliters)) => action
                 .execute_exact_volume(
                     scene,
                     Volume::from_microliters(u64::try_from(value).map_err(|_| "Volume too large")?),
@@ -724,6 +730,7 @@ impl CraftRow {
             Some(Action::Gather(option, _)) => gather(scene, *option, mass),
             Some(Action::Geology(action)) => action.execute_exact_mass(scene, mass),
             Some(Action::Ore(action)) => action.execute_exact_mass(scene, mass),
+            Some(Action::Provision(action)) => action.execute_exact_mass(scene, mass),
             _ => Err("Select a solid quantity action".to_owned()),
         }
     }

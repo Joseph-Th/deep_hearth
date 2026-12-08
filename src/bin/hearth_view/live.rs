@@ -609,6 +609,7 @@ impl Live {
                     | Menu::PoweredCraft
                     | Menu::Gather
                     | Menu::Geology
+                    | Menu::Provisions
             )
         {
             if let Some((row, kind)) = rows

@@ -2,11 +2,70 @@
 
 use std::fmt::Write as _;
 
+use super::quantity::{parse_decimal_grams, parse_decimal_ml};
 use super::{Session, command::parse_index, stepping::AdmissionWatch, storage, view};
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::simulation::{PlayerDirectControlInput, SecondaryControlIntent};
+use deep_hearth::survival::{FoodStackPortion, validate_drink, validate_eat_stack_portions};
 
 impl Session {
+    pub(super) fn eat_command(&mut self, args: &[&str]) -> Result<String, String> {
+        match args {
+            [] => view::food_options(&self.registries, &self.state),
+            [stack, _]
+                if stack.contains(':') || stack.bytes().all(|byte| byte.is_ascii_digit()) =>
+            {
+                self.meal(args)
+            }
+            _ => self.eat(&args.join(" ")),
+        }
+    }
+
+    /// Exact portions use the ordinary scheduled-work boundary. Keep the
+    /// automatic direct-control action unchanged for the short eat/drink verbs.
+    pub(super) fn meal(&mut self, args: &[&str]) -> Result<String, String> {
+        if args.is_empty() || args.len() % 2 != 0 {
+            return Err("usage: meal STACK GRAMS [STACK GRAMS ...] (one stockpile)".to_owned());
+        }
+        let inventory = project_player_inventory(&self.registries, &self.state)
+            .map_err(|error| error.to_string())?;
+        let portions = args
+            .chunks_exact(2)
+            .map(|pair| {
+                Ok(FoodStackPortion::new(
+                    storage::stack(&inventory, pair[0])?,
+                    parse_decimal_grams(pair[1], "meal portion")?,
+                ))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let outcome = validate_eat_stack_portions(&self.registries, &self.state, &portions)
+            .map_err(|error| error.to_string())?
+            .commit(&mut self.state)
+            .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Eating {} g from selected portions.\n{}",
+            view::grams(outcome.total_mass()),
+            view::status(&self.registries, &self.state)
+        ))
+    }
+
+    pub(super) fn drink_exact(&mut self, index: &str, amount: &str) -> Result<String, String> {
+        let volume = parse_decimal_ml(amount, "drink portion")?;
+        let sources =
+            deep_hearth::survival::available_local_drink_sources(&self.registries, &self.state)
+                .collect::<Vec<_>>();
+        let store = sources[parse_index(index, sources.len())? - 1].store();
+        let outcome = validate_drink(&self.registries, &self.state, store, volume)
+            .map_err(|error| error.to_string())?
+            .commit(&mut self.state)
+            .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Drinking {} mL from selected source.\n{}",
+            view::milliliters(outcome.volume()),
+            view::status(&self.registries, &self.state)
+        ))
+    }
+
     pub(super) fn eat(&mut self, selection: &str) -> Result<String, String> {
         let inventory = project_player_inventory(&self.registries, &self.state)
             .map_err(|error| error.to_string())?;

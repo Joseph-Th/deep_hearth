@@ -115,6 +115,45 @@ fn natural_wilderness_reaches_portable_water_without_provisioned_resources() {
         remaining.contains("carried ceramic water jar | 750 / 1000 mL"),
         "{remaining}"
     );
+    primitive_command(&mut session, "wait boundary");
+    let before = snapshot(&session);
+    let conserved = calculate_fluid_volume_accounting(&session.state).unwrap();
+    for invalid in ["drink 1 249.999", "drink 1 750.001", "drink 1 250.0001"] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    assert!(primitive_command(&mut session, "drink 1 250.125").contains("Drinking 250.125 mL"));
+    let jar = session.state.logistics().carried_water_jar().unwrap();
+    assert_eq!(
+        session
+            .state
+            .fluid()
+            .get_store(jar)
+            .unwrap()
+            .stored_volume()
+            .microliters(),
+        499_875
+    );
+    let saved = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(
+        finish_primitive_work(&mut session),
+        finish_primitive_work(&mut replay)
+    );
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(
+        calculate_fluid_volume_accounting(&session.state)
+            .unwrap()
+            .total(),
+        conserved.total()
+    );
     assert!(primitive_command(&mut session, "status").contains("vitality 100%"));
     deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
         .unwrap();

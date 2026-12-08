@@ -17,6 +17,101 @@ fn play(session: &mut Session, command: &str) -> String {
 }
 
 #[test]
+fn exact_mixed_meal_uses_local_custody_and_replays_without_rounding() {
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "e 20",
+        "wait 10",
+        "gather 1 500",
+        "wait finish",
+        "e 20",
+        "wait 10",
+        "gather 1 500",
+        "wait finish",
+        "ground",
+        "stash 1 berries",
+        "wait boundary",
+    ] {
+        play(&mut session, command);
+    }
+    let berry = CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD);
+    let nut = CommodityKey::new(MATERIAL_WILD_NUTS, FORM_FOOD);
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    let pack = inv.carried().stockpile();
+    let cache = inv.local_containers()[0].stockpile();
+    let before = snapshot(&session);
+    assert!(session.command("meal 1:1 20 1 20").is_err());
+    assert_eq!(snapshot(&session), before);
+    play(&mut session, "stash 1 wild nuts");
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    let stacks = inv.local_containers()[0].stacks();
+    let berry_index = stacks.iter().position(|s| s.commodity() == berry).unwrap() + 1;
+    let nut_index = stacks.iter().position(|s| s.commodity() == nut).unwrap() + 1;
+    let mass = |s: &Session, key| {
+        s.state
+            .inventory()
+            .get_stockpile(cache)
+            .unwrap()
+            .get_mass(key)
+    };
+    let berry_before = mass(&session, berry);
+    let nut_before = mass(&session, nut);
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    for invalid in [
+        format!("meal 1:{berry_index} 500.001"),
+        format!("meal 1:{berry_index} 0.0001"),
+        format!("meal 1:{berry_index} 0"),
+        format!("meal 1:{berry_index} 300 1:{nut_index} 300"),
+    ] {
+        assert!(session.command(&invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let command = format!("meal 1:{berry_index} 25.125 1:{berry_index} 10 1:{nut_index} 40.375");
+    assert!(play(&mut session, &command).contains("Eating 75.5 g"));
+    assert_eq!(
+        mass(&session, berry),
+        berry_before
+            .checked_sub(Mass::from_milligrams(35_125))
+            .unwrap()
+    );
+    assert_eq!(
+        mass(&session, nut),
+        nut_before
+            .checked_sub(Mass::from_milligrams(40_375))
+            .unwrap()
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(nut),
+        Mass::ZERO
+    );
+    let saved = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(
+        play(&mut session, "wait finish"),
+        play(&mut replay, "wait finish")
+    );
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    validate_persistable_state(&session.registries, &session.state).unwrap();
+}
+
+#[test]
 fn intake_catalog_previews_the_actual_finite_portion_without_consuming_it() {
     let mut session = Session::new(42).unwrap();
     for command in ["trek e 1", "gather 1 max", "wait finish"] {

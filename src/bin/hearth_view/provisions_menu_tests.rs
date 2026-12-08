@@ -57,6 +57,27 @@ fn mass_at(scene: &Scene, id: deep_hearth::inventory::StockpileId, key: Commodit
         .get_mass(key)
 }
 
+fn exact_provision(live: &mut Live, scene: &mut Scene, name: &str, keys: &[KeyCode]) {
+    live.close_menu();
+    live.key(scene, KeyCode::KeyL);
+    live.key(scene, KeyCode::KeyB);
+    let labels = menu_labels(live, scene);
+    let index = labels
+        .iter()
+        .position(|row| row.contains(name))
+        .unwrap_or_else(|| panic!("missing provision {name}: {labels:?}"));
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    live.key(scene, KeyCode::KeyX);
+    for &key in keys {
+        live.key(scene, key);
+    }
+    live.key(scene, KeyCode::Enter);
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(scene.state.player_work().active().is_some());
+}
+
 #[test]
 fn graphical_provisions_gathers_preserves_stores_eats_and_drinks() {
     let mut scene = opening_scene("provisions");
@@ -184,6 +205,63 @@ fn graphical_provisions_gathers_preserves_stores_eats_and_drinks() {
     let after = snapshot(&scene);
     assert!(stale_drink.execute(&mut scene).is_err());
     assert_eq!(snapshot(&scene), after);
+    let nuts_before = mass_at(&scene, cache, nut);
+    exact_provision(
+        &mut live,
+        &mut scene,
+        "sorted shell-on wild nuts",
+        &[
+            KeyCode::Digit2,
+            KeyCode::Digit5,
+            KeyCode::Period,
+            KeyCode::Digit1,
+            KeyCode::Digit2,
+            KeyCode::Digit5,
+        ],
+    );
+    assert_eq!(live.notice, "Eating 25.125 g");
+    finish_work(&mut scene);
+    assert_eq!(
+        mass_at(&scene, cache, nut),
+        nuts_before
+            .checked_sub(Mass::from_milligrams(25_125))
+            .unwrap()
+    );
+    let before = scene
+        .state
+        .fluid()
+        .get_store(source.store())
+        .unwrap()
+        .stored_volume();
+    exact_provision(
+        &mut live,
+        &mut scene,
+        "Local water",
+        &[
+            KeyCode::Digit2,
+            KeyCode::Digit5,
+            KeyCode::Digit0,
+            KeyCode::Period,
+            KeyCode::Digit1,
+            KeyCode::Digit2,
+            KeyCode::Digit5,
+        ],
+    );
+    assert_eq!(live.notice, "Drinking 250.125 mL");
+    finish_work(&mut scene);
+    assert_eq!(
+        scene
+            .state
+            .fluid()
+            .get_store(source.store())
+            .unwrap()
+            .stored_volume(),
+        before
+            .checked_sub(deep_hearth::core::quantity::Volume::from_microliters(
+                250_125
+            ))
+            .unwrap()
+    );
     assert_eq!(
         calculate_matter_accounting(&scene.state).unwrap().total(),
         conserved
