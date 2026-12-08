@@ -520,6 +520,52 @@ fn resource_search_ignores_other_sightings_and_stops_at_new_matching_site() {
 }
 
 #[test]
+fn timber_search_discovers_mature_tree_without_treating_juveniles_as_timber() {
+    let seed = 9_763_642_500_226_466_864;
+    let mut watched = Session::new_natural(seed).unwrap();
+    let mut manual = Session::new_natural(seed).unwrap();
+    for command in [
+        "trek e 10 rugged steady",
+        "trek s 3 rugged steady",
+        "trek w 16 rugged steady",
+    ] {
+        watched.command(command).unwrap();
+        manual.command(command).unwrap();
+    }
+    let timber = BTreeSet::from([CommodityKey::new(MATERIAL_WOOD, FORM_LOG)]);
+    assert!(
+        available_visible_generated_trees(&watched.registries, &watched.state)
+            .any(|tree| tree.is_juvenile())
+    );
+    assert!(matching_tree_sites(&watched, &timber).is_empty());
+    let report = watched
+        .command("trek s 12 rugged find timber log")
+        .unwrap()
+        .0;
+    assert!(
+        report.contains("Trek stopped: A new mature tree is visible (timber felling)."),
+        "{report}"
+    );
+    assert!(report.contains("Trekked 2 of 12 cells"), "{report}");
+    assert!(report.contains("Visible pinyon pine"), "{report}");
+    let site = VoxelCoord::new(51, 0, -55);
+    assert!(matching_tree_sites(&watched, &timber).contains(&site));
+    manual.command("trek s 1 rugged steady").unwrap();
+    assert!(matching_tree_sites(&manual, &timber).is_empty());
+    manual.command("trek s 1 rugged steady").unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    assert_eq!(snapshot(&watched), snapshot(&manual));
+    let mut watch = DiscoveryWatch::capture(&watched, TrekAttention::ResourceSearch(timber));
+    assert_eq!(watch.observe(&watched), None);
+}
+
+#[test]
 fn final_cell_discovery_reports_arrival_instead_of_a_shortened_trek() {
     let seed = 16_920_304_271_126_549_897;
     let mut watched = Session::new_natural(seed).unwrap();

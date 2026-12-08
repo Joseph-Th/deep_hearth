@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use super::{Session, view};
-use deep_hearth::content::{FORM_ORE, MATERIAL_COPPER};
+use deep_hearth::content::{FORM_LOG, FORM_ORE, MATERIAL_COPPER, MATERIAL_WOOD};
 use deep_hearth::fluid::FluidStoreId;
 use deep_hearth::geology::visible_weathered_copper_sites;
 use deep_hearth::logistics::{
@@ -19,8 +19,9 @@ use deep_hearth::spatial::{HorizontalVelocity, VerticalVelocity, VoxelCoord, Wor
 use deep_hearth::surface::{AdjacentSurfaceResource, available_visible_surface_landmarks};
 use deep_hearth::survival::Vitality;
 use deep_hearth::world::{
-    ForageScentKind, assess_player_forage_scents, available_visible_generated_water,
-    available_visible_mineral_faces, available_visible_water_landmarks,
+    ForageScentKind, assess_player_forage_scents, available_visible_generated_trees,
+    available_visible_generated_water, available_visible_mineral_faces,
+    available_visible_water_landmarks,
 };
 
 const CENTER_TOLERANCE: i64 = 30_000_000;
@@ -180,6 +181,21 @@ fn matching_resource_sites(
     sites
 }
 
+// Standing timber is a clue to a distinct acquisition route, not a loose
+// parcel. Juveniles are transplant opportunities, not mature timber sources.
+fn matching_tree_sites(
+    session: &Session,
+    commodities: &BTreeSet<CommodityKey>,
+) -> BTreeSet<VoxelCoord> {
+    if !commodities.contains(&CommodityKey::new(MATERIAL_WOOD, FORM_LOG)) {
+        return BTreeSet::new();
+    }
+    available_visible_generated_trees(&session.registries, &session.state)
+        .filter(|tree| !tree.is_juvenile())
+        .map(|tree| tree.root())
+        .collect()
+}
+
 fn visible_mineral_sites(session: &Session) -> BTreeSet<(VoxelCoord, CommodityKey)> {
     available_visible_mineral_faces(&session.registries, &session.state)
         .into_iter()
@@ -249,6 +265,7 @@ enum DiscoveryWatch {
     Resource {
         commodities: BTreeSet<CommodityKey>,
         known: BTreeSet<(VoxelCoord, CommodityKey)>,
+        trees: BTreeSet<VoxelCoord>,
     },
     None,
 }
@@ -262,7 +279,12 @@ impl DiscoveryWatch {
             TrekAttention::ForageSearch => Self::Forage(ForageWatch::capture(session)),
             TrekAttention::ResourceSearch(commodities) => {
                 let known = matching_resource_sites(session, &commodities);
-                Self::Resource { commodities, known }
+                let trees = matching_tree_sites(session, &commodities);
+                Self::Resource {
+                    commodities,
+                    known,
+                    trees,
+                }
             }
             TrekAttention::Prospecting => Self::Prospecting {
                 copper: visible_weathered_copper_sites(&session.registries, &session.state)
@@ -296,11 +318,22 @@ impl DiscoveryWatch {
                 newly_visible.then_some("A new water source is visible.")
             }
             Self::Forage(watch) => watch.observe(ForageWatch::capture(session)),
-            Self::Resource { commodities, known } => {
+            Self::Resource {
+                commodities,
+                known,
+                trees,
+            } => {
                 let visible = matching_resource_sites(session, commodities);
                 let newly_visible = !visible.is_subset(known);
                 known.extend(visible);
-                newly_visible.then_some("A new matching resource is visible.")
+                let visible_trees = matching_tree_sites(session, commodities);
+                let new_tree = !visible_trees.is_subset(trees);
+                trees.extend(visible_trees);
+                if new_tree {
+                    Some("A new mature tree is visible (timber felling).")
+                } else {
+                    newly_visible.then_some("A new matching resource is visible.")
+                }
             }
             Self::None => None,
         }
