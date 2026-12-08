@@ -47,6 +47,63 @@ fn handbook_search_is_player_accessible_and_does_not_reveal_world_state() {
 }
 
 #[test]
+fn recipe_search_connects_storage_and_energy_construction_to_material_sources() {
+    let mut session = Session::new(24318).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&session);
+    for (query, route, input) in [
+        (
+            "refractory molten metal vessel",
+            "refractory molten metal vessel (place-store 13)",
+            "1600 g fired ceramic provisions crock body",
+        ),
+        (
+            "stone flywheel accumulator",
+            "stone flywheel accumulator (build-power 5)",
+            "900 g stone flywheel",
+        ),
+        (
+            "pit-kiln hearth",
+            "fueled stone pit-kiln hearth (build-heat 16)",
+            "500 g packed clay binder",
+        ),
+        (
+            "campfire",
+            "stone-ring campfire (build-fire)",
+            "1000 g stone",
+        ),
+    ] {
+        let report = session.command(&format!("recipes find {query}")).unwrap().0;
+        assert!(report.contains(route), "{report}");
+        assert!(report.contains(input), "{report}");
+        assert!(report.contains("sources: 'materials "), "{report}");
+        assert!(report.contains("current readiness"), "{report}");
+    }
+    let storage = session.command("storage all").unwrap().0;
+    assert!(
+        storage.contains("sources: 'materials fired ceramic provisions crock body'"),
+        "{storage}"
+    );
+    let power = session.command("power").unwrap().0;
+    assert!(
+        power.contains("sources: 'materials stone flywheel'"),
+        "{power}"
+    );
+    let thermal = session.command("thermal find crock").unwrap().0;
+    assert!(
+        thermal.contains("sources: 'materials packed clay binder'"),
+        "{thermal}"
+    );
+    assert_eq!(snapshot(&session), before);
+}
+
+#[test]
 fn handbook_exposes_excavation_and_edibility_without_world_access() {
     let registries = deep_hearth::build_registries();
     for block in registries.world().blocks() {

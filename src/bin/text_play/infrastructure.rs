@@ -2,9 +2,10 @@
 
 use std::fmt::Write as _;
 
-use deep_hearth::core::quantity::Energy;
+use deep_hearth::core::quantity::{Energy, Mass};
 use deep_hearth::energy::{EnergyCarrier, EnergyStoreDefinition};
 use deep_hearth::equipment::{EquipmentDefinition, EquipmentDefinitionId};
+use deep_hearth::material::CommodityKey;
 use deep_hearth::production::ProcessId;
 use deep_hearth::{AppState, Registries};
 
@@ -47,6 +48,9 @@ pub(super) fn equipment_acquisition_choices(
 }
 
 pub(super) fn store_label(definition: &EnergyStoreDefinition) -> String {
+    if definition.id() == deep_hearth::content::ENERGY_STONE_RING_CAMPFIRE {
+        return format!("{} (build-fire)", definition.name());
+    }
     if definition.assembly_profile().is_some() {
         let command = if definition.carrier() == EnergyCarrier::Thermal {
             "build-heat"
@@ -60,6 +64,62 @@ pub(super) fn store_label(definition: &EnergyStoreDefinition) -> String {
         )
     } else {
         definition.name().to_owned()
+    }
+}
+
+/// Requirements use the exact commodity name accepted by the authored handbook.
+pub(super) fn append_requirement(
+    registries: &Registries,
+    commodity: CommodityKey,
+    mass: Mass,
+    out: &mut String,
+) {
+    let name = super::view::name(registries, commodity);
+    let _ = writeln!(
+        out,
+        "     Requires {} g {name} | sources: 'materials {name}'",
+        super::view::grams(mass)
+    );
+}
+
+/// Discover construction routes by object name without implying local readiness.
+pub(super) fn append_build_search_matches(registries: &Registries, query: &str, out: &mut String) {
+    for definition in registries.storage().definitions() {
+        if !definition.name().to_ascii_lowercase().contains(query) {
+            continue;
+        }
+        let _ = writeln!(
+            out,
+            "Matching storage construction: {} (place-store {}). Inspect 'storage all' for current readiness.",
+            definition.name(),
+            definition.id().value()
+        );
+        for input in definition.assembly_profile().inputs() {
+            append_requirement(registries, input.commodity(), input.mass(), out);
+        }
+    }
+    for definition in registries.energy().definitions() {
+        let Some(assembly) = definition.assembly_profile() else {
+            continue;
+        };
+        if !definition.name().to_ascii_lowercase().contains(query) {
+            continue;
+        }
+        let catalog = if definition.id() == deep_hearth::content::ENERGY_STONE_RING_CAMPFIRE {
+            "fire"
+        } else if definition.carrier() == EnergyCarrier::Thermal {
+            "thermal"
+        } else {
+            "power"
+        };
+        let _ = writeln!(
+            out,
+            "Matching energy-store construction: {}. Inspect '{catalog}' for current readiness.",
+            store_label(definition)
+        );
+        for input in assembly.inputs() {
+            append_requirement(registries, input.commodity(), input.mass(), out);
+        }
     }
 }
 

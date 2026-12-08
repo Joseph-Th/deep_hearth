@@ -61,6 +61,20 @@ fn campfire_build_and_fuel_consume_local_stock_without_pack_round_trips() {
     let fuel = format!("feed-fire 1 1:{log_index}");
     assert!(run(&mut session, "fire").contains(&fuel));
     let checkpoint = snapshot(&session);
+    let stone_index = inventory.local_containers()[0]
+        .stacks()
+        .iter()
+        .position(|stack| stack.commodity() == stone)
+        .unwrap()
+        + 1;
+    let error = session
+        .command(&format!("feed-fire 1 1:{stone_index}"))
+        .unwrap_err();
+    assert!(
+        error.contains("selected stone is not accepted fuel"),
+        "{error}"
+    );
+    assert_eq!(snapshot(&session), checkpoint);
     let mut replay = super::super::Session {
         registries: deep_hearth::content::build_registries(),
         state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)

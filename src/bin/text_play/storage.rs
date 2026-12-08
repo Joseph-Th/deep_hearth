@@ -342,14 +342,11 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
         );
         if all {
             for input in definition.assembly_profile().inputs() {
-                let name = registries
-                    .materials()
-                    .commodity_name(input.commodity())
-                    .unwrap_or("unidentified material");
-                let _ = writeln!(
-                    output,
-                    "     Requires {} g {name}",
-                    view::grams(input.mass()),
+                super::infrastructure::append_requirement(
+                    registries,
+                    input.commodity(),
+                    input.mass(),
+                    &mut output,
                 );
             }
         }

@@ -1,4 +1,4 @@
-//! Physical sightings of stationary gear, storage and energy infrastructure, separate from custody.
+//! Physical sightings of stationary gear, storage, fluid and energy infrastructure, separate from custody.
 
 use crate::core::state::AppState;
 use crate::energy::EnergyStoreDefinitionId;
@@ -15,6 +15,7 @@ pub enum PlacedAssetKind {
     Storage(StorageDefinitionId),
     EnergyStore(EnergyStoreDefinitionId),
     OpenGround,
+    WaterJar,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,10 +38,11 @@ fn observable(
             && super::targeting::player_can_see_distant_cell(registries, state, position))
 }
 
-/// Find co-located and physically visible placed equipment, storage and energy infrastructure.
+/// Find co-located and physically visible placed equipment, storage, ceramic jars and energy infrastructure.
 /// Remote campfires have a separate flame-state projection; do not list them twice.
 /// A bare, empty ground designation cannot be seen from another cell.
-/// The carried pack and carried tools are absent from stationary indexes.
+/// The carried pack, carried tools and carried jar are absent from stationary indexes.
+/// Jar sightings disclose only the vessel, regardless of whether it contains water.
 #[must_use]
 pub fn available_placed_assets(registries: &Registries, state: &AppState) -> Vec<PlacedAsset> {
     let Some(from) = state.player_observation_position() else {
@@ -98,7 +100,19 @@ pub fn available_placed_assets(registries: &Registries, state: &AppState) -> Vec
                 kind: PlacedAssetKind::EnergyStore(record.definition()),
             })
         });
-    gear.chain(storage).chain(energy).collect()
+    let jars = state
+        .logistics()
+        .fluid_store_locations_near(from, radius)
+        .filter_map(|(id, position)| {
+            let record = state.fluid().get_store(id)?;
+            (record.is_water_jar() && observable(registries, state, from, position)).then_some(
+                PlacedAsset {
+                    position,
+                    kind: PlacedAssetKind::WaterJar,
+                },
+            )
+        });
+    gear.chain(storage).chain(energy).chain(jars).collect()
 }
 
 #[cfg(test)]

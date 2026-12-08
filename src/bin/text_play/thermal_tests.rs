@@ -232,6 +232,22 @@ fn thermal_fuel_accepts_exact_partial_charge() {
     let mut session = workshop();
     let log = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
     let index = stack_index(&session, log);
+    let green = stack_index(
+        &session,
+        CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK),
+    );
+    let before = snapshot(&session);
+    let error = session
+        .command(&format!("feed-heat 1 {green}"))
+        .unwrap_err();
+    assert!(error.contains("unfired clay crock greenware"), "{error}");
+    assert!(error.contains("not accepted fuel"), "{error}");
+    assert!(error.contains("'thermal'"), "{error}");
+    let error = session
+        .command(&format!("feed-heat 2 {index}"))
+        .unwrap_err();
+    assert!(error.contains("does not burn solid fuel"), "{error}");
+    assert_eq!(snapshot(&session), before);
     let report = primitive_command(&mut session, &format!("feed-heat 1 {index} 0.125"));
     assert!(
         report.contains("Charged heat store with 0.125 g fuel"),

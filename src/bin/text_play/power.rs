@@ -460,14 +460,11 @@ fn append_build_catalog(
             .expect("assemblable store")
             .inputs()
         {
-            let _ = writeln!(
+            super::infrastructure::append_requirement(
+                registries,
+                input.commodity(),
+                input.mass(),
                 out,
-                "     Requires {} g {}",
-                view::grams(input.mass()),
-                registries
-                    .materials()
-                    .commodity_name(input.commodity())
-                    .unwrap_or("material")
             );
         }
     }
@@ -514,6 +511,19 @@ fn append_local_catalog(
                     |_| "ready".to_owned()
                 )
             );
+            for input in target
+                .upgrade_profile()
+                .expect("matching upgrade")
+                .additions()
+                .inputs()
+            {
+                super::infrastructure::append_requirement(
+                    registries,
+                    input.commodity(),
+                    input.mass(),
+                    out,
+                );
+            }
             for (i, pile) in inventory.local_containers().iter().enumerate() {
                 if validate_upgrade_energy_store(
                     registries,

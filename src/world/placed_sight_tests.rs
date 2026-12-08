@@ -3,13 +3,14 @@
 use super::*;
 use crate::content::{
     BLOCK_STATE_STONE, ENERGY_STONE_CERAMIC_COOLING_BED, ENERGY_STONE_FLYWHEEL_DRIVE,
-    ENERGY_STONE_RING_CAMPFIRE, EQUIPMENT_STONE_PICK, FORM_FLYWHEEL, FORM_HANDLE, FORM_LUMP,
-    FORM_ROUGH_BOX_BODY, FORM_TOOL, MATERIAL_STONE, MATERIAL_WOOD, STORAGE_ROUGH_TIMBER_FIELD_BOX,
-    build_registries,
+    ENERGY_STONE_RING_CAMPFIRE, EQUIPMENT_STONE_PICK, FORM_FIRED_CROCK, FORM_FLYWHEEL, FORM_HANDLE,
+    FORM_LUMP, FORM_ROUGH_BOX_BODY, FORM_TOOL, MATERIAL_CLAY, MATERIAL_STONE, MATERIAL_WOOD,
+    STORAGE_ROUGH_TIMBER_FIELD_BOX, build_registries,
 };
 use crate::core::quantity::{Mass, Temperature};
 use crate::energy::{validate_assemble_energy_store, validate_disassemble_energy_store};
 use crate::equipment::validate_assemble_equipment;
+use crate::fluid::{WATER_JAR_BODY_MASS, WaterJarAction, validate_water_jar_action};
 use crate::inventory::{deposit_lot_for_test, validate_place_player_storage};
 use crate::logistics::{
     PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY, relocate_player_for_test,
@@ -74,6 +75,10 @@ fn placed_assets_respect_occlusion_range_and_custody() {
             CommodityKey::new(MATERIAL_WOOD, FORM_ROUGH_BOX_BODY),
             Mass::from_milligrams(3_200_000),
         ),
+        (
+            CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+            WATER_JAR_BODY_MASS,
+        ),
     ] {
         deposit_lot_for_test(
             &registries,
@@ -131,6 +136,14 @@ fn placed_assets_respect_occlusion_range_and_custody() {
         .unwrap()
         .commit(&mut state)
         .unwrap();
+    let jar = validate_water_jar_action(&registries, &state, WaterJarAction::Create)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let jar_landmark = PlacedAsset {
+        position: site,
+        kind: PlacedAssetKind::WaterJar,
+    };
     let expected = [
         PlacedAsset {
             position: site,
@@ -148,10 +161,12 @@ fn placed_assets_respect_occlusion_range_and_custody() {
             position: site,
             kind: PlacedAssetKind::EnergyStore(ENERGY_STONE_CERAMIC_COOLING_BED),
         },
+        jar_landmark,
     ];
     relocate_player_for_test(&mut state, observer);
     assert_eq!(available_placed_assets(&registries, &state), expected);
     assert!(validate_pickup_equipment(&registries, &state, pick).is_err());
+    assert!(validate_water_jar_action(&registries, &state, WaterJarAction::Pickup(jar)).is_err());
     assert!(validate_disassemble_energy_store(&registries, &state, flywheel, carried).is_err());
     assert_eq!(state.available_local_energy_stores().count(), 0);
     assert!(
@@ -184,6 +199,7 @@ fn placed_assets_respect_occlusion_range_and_custody() {
                 position: site,
                 kind: PlacedAssetKind::EnergyStore(ENERGY_STONE_RING_CAMPFIRE),
             },
+            jar_landmark,
         ]
     );
     validate_pickup_equipment(&registries, &state, pick)
@@ -201,6 +217,7 @@ fn placed_assets_respect_occlusion_range_and_custody() {
                 position: site,
                 kind: PlacedAssetKind::EnergyStore(ENERGY_STONE_RING_CAMPFIRE),
             },
+            jar_landmark,
         ]
     );
     let _ = validate_disassemble_energy_store(&registries, &state, flywheel, carried)
@@ -208,4 +225,9 @@ fn placed_assets_respect_occlusion_range_and_custody() {
         .commit(&mut state)
         .unwrap();
     assert!(!available_placed_assets(&registries, &state).contains(&expected[2]));
+    validate_water_jar_action(&registries, &state, WaterJarAction::Pickup(jar))
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert!(!available_placed_assets(&registries, &state).contains(&jar_landmark));
 }

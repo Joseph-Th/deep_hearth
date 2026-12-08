@@ -109,6 +109,16 @@ pub(super) fn fuel_blocker(registries: &Registries, error: CombustionError) -> S
         CombustionError::FractionalChargeTooSmall { available } if available.is_zero() => {
             "fuel charge must be greater than zero grams".to_owned()
         }
+        CombustionError::UnsupportedFuel { fuel, .. } => format!(
+            "selected {} is not accepted fuel for this store; use 'fire' to see eligible local and carried stacks for campfires, or 'thermal' for other stores",
+            view::name(registries, fuel)
+        ),
+        CombustionError::NoCombustionProfile { .. } => {
+            "selected store does not burn solid fuel; inspect 'thermal' for its role and select a fueled store".to_owned()
+        }
+        CombustionError::PlayerBusy => {
+            "finish active work with 'wait finish' before tending fuel".to_owned()
+        }
         CombustionError::ImpureFuel { fuel } => format!(
             "selected {} stack contains impurities; this fire needs pure fuel",
             registries
@@ -368,20 +378,6 @@ pub fn fuel(
         project_player_inventory(registries, state).map_err(|error| error.to_string())?;
     let stack = storage::stack(&inventory, stack_index)?;
     let commodity = stack.commodity();
-    let definition = state
-        .energy()
-        .get_store(store)
-        .and_then(|record| registries.energy().get_store(record.definition()))
-        .ok_or("local campfire has no definition")?;
-    definition.combustion_profile_for(commodity).ok_or_else(|| {
-        format!(
-            "stack {stack_index} contains {}, not campfire fuel; use 'fire' to see eligible local and carried stacks",
-            registries
-                .materials()
-                .commodity_name(commodity)
-                .unwrap_or("unidentified material")
-        )
-    })?;
     let material = registries
         .materials()
         .commodity_name(commodity)

@@ -54,6 +54,76 @@ fn natural_ceramic_workshop() -> Session {
 }
 
 #[test]
+fn empty_crafted_jar_is_a_visible_landmark_without_remote_custody() {
+    let mut session = natural_ceramic_workshop();
+    for command in [
+        "feed-heat 1 3",
+        "heat 102 auto 1 1",
+        "wait finish",
+        "heat 104 auto 1 2",
+        "wait finish",
+        "jar create",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let site = session.player_position().unwrap();
+    assert!(
+        primitive_command(&mut session, "look")
+            .contains("Placed ceramic water jar here (use 'water')")
+    );
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let volume = calculate_fluid_volume_accounting(&session.state).unwrap();
+    let jar = session
+        .state
+        .available_local_fluid_stores()
+        .find(|store| store.is_water_jar())
+        .unwrap()
+        .id();
+    primitive_command(&mut session, "trek s 1 rugged steady");
+    let before = snapshot(&session);
+    let visible = primitive_command(&mut session, "look");
+    assert!(
+        visible.contains("Visible ceramic water jar 1 north, 1 up at (-343,-2,97)"),
+        "{visible}"
+    );
+    assert!(!visible.contains("0 / 1000 mL"), "{visible}");
+    assert!(!primitive_command(&mut session, "water").contains("ground ceramic water jar"));
+    assert!(session.command("jar take 1").is_err());
+    assert_eq!(snapshot(&session), before);
+    primitive_command(&mut session, "trek n 1 rugged steady");
+    assert_eq!(session.player_position().unwrap(), site);
+    primitive_command(&mut session, "jar take 1");
+    assert!(!primitive_command(&mut session, "look").contains("Placed ceramic water jar"));
+    primitive_command(&mut session, "trek s 1 rugged steady");
+    assert!(!primitive_command(&mut session, "look").contains("Visible ceramic water jar"));
+    primitive_command(&mut session, "jar drop");
+    assert!(
+        primitive_command(&mut session, "look")
+            .contains("Placed ceramic water jar here (use 'water')")
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    let after = calculate_fluid_volume_accounting(&session.state).unwrap();
+    assert_eq!(
+        after.total().microliters() - after.rainwater_ingress().microliters(),
+        volume.total().microliters() - volume.rainwater_ingress().microliters()
+    );
+    assert_eq!(
+        session
+            .state
+            .fluid()
+            .get_store(jar)
+            .unwrap()
+            .stored_volume(),
+        Volume::ZERO
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_camp_collects_and_drinks_rain_from_a_crafted_jar() {
     let mut session = natural_ceramic_workshop();
     for command in [

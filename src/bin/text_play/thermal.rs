@@ -92,14 +92,11 @@ fn append_heat_build_catalog(
             .expect("ceramic store assembly")
             .inputs()
         {
-            let _ = writeln!(
+            super::infrastructure::append_requirement(
+                registries,
+                input.commodity(),
+                input.mass(),
                 out,
-                "     Requires {} g {}",
-                view::grams(input.mass()),
-                registries
-                    .materials()
-                    .commodity_name(input.commodity())
-                    .unwrap_or("unknown material")
             );
         }
     }
