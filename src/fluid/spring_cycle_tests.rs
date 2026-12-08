@@ -80,7 +80,13 @@ fn exchange_next_front(
     let current = state.tick().value() / WEATHER_FRONT_TICKS;
     let at = (1..=500)
         .map(|step| SimulationTick::new((current + step) * WEATHER_FRONT_TICKS))
-        .find(|at| spring_moisture_flux(registries, state, position, *at) == direction)
+        .find(|at| {
+            spring_moisture_flux(registries, state, position, *at) == direction
+                && state.fluid().spring_soil().all(|(_, soil)| {
+                    generated_air_at(registries, state, soil.position, *at)
+                        .is_none_or(|weather| rate(weather.precipitation()) == 0)
+                })
+        })
         .unwrap();
     crate::core::state::apply_clock_advance(state, at);
     let plan = decide_natural_water_cycle(registries, state, at).unwrap();
@@ -472,12 +478,77 @@ fn completely_drained_natural_spring_stays_inert_until_real_refill() {
 }
 
 #[test]
-fn seasonal_fronts_change_actual_pool_volume_without_changing_world_water() {
+fn exposed_drained_basin_refills_from_rain_and_replays_the_actual_tick() {
+    use crate::fluid::{add_fluid_store, validate_transfer_fluid_between_local_stores};
+    use crate::logistics::{relocate_player_for_test, validate_place_fluid_store};
+    use crate::world::Precipitation;
+
+    let (registries, mut state, pool, position) =
+        natural_pool_with(|reg, state, pos| has_open_sky(reg, state, pos));
+    relocate_player_for_test(&mut state, position);
+    let standing = state.fluid().get_store(pool).unwrap().stored_volume();
+    let vessel = add_fluid_store(&mut state, standing).unwrap();
+    validate_place_fluid_store(&state, vessel, position)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let _ =
+        validate_transfer_fluid_between_local_stores(&registries, &state, pool, vessel, standing)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+    assert_eq!(
+        state.fluid().get_store(pool).unwrap().stored_volume(),
+        Volume::ZERO
+    );
+    let front = (1..120)
+        .map(|index| SimulationTick::new(index * WEATHER_FRONT_TICKS))
+        .find(|at| {
+            generated_air_at(&registries, &state, position, *at)
+                .unwrap()
+                .precipitation()
+                == Precipitation::Rain
+        })
+        .expect("seeded regional rain");
+    let weather = generated_air_at(&registries, &state, position, front).unwrap();
+    crate::core::state::apply_clock_advance(&mut state, SimulationTick::new(front.value() - 1));
+    let baseline = calculate_fluid_volume_accounting(&state).unwrap();
+    let mut restored = restored_water_state(&registries, &state);
+    let mut covered = state.clone();
+    let roof = VoxelCoord::new(position.x(), position.y() + 3, position.z());
+    crate::world::set_generated_block_for_test(
+        registries.world(),
+        &mut covered,
+        roof,
+        BLOCK_STATE_STONE,
+    );
+    assert!(!has_open_sky(&registries, &covered, position));
+    for branch in [&mut state, &mut restored, &mut covered] {
+        let _ = advance_tick(&registries, branch).unwrap();
+        assert_accounted_rain(branch, &baseline);
+        assert_eq!(validate_loaded_state(&registries, branch), Ok(()));
+    }
+    assert_eq!(state, restored);
+    let recovered = state.fluid().get_store(pool).unwrap().contents().unwrap();
+    assert_eq!(
+        recovered.volume(),
+        Volume::from_microliters(100 * WEATHER_FRONT_TICKS)
+    );
+    assert_eq!(recovered.temperature(), weather.ambient_temperature());
+    assert_eq!(
+        covered.fluid().get_store(pool).unwrap().stored_volume(),
+        Volume::ZERO
+    );
+    assert_eq!(
+        state.fluid().rainwater_received_ul() - covered.fluid().rainwater_received_ul(),
+        u128::from(recovered.volume().microliters())
+    );
+}
+
+#[test]
+fn seasonal_fronts_change_actual_pool_volume_only_with_accounted_rainfall() {
     let (registries, mut state, id, _) = actual_natural_pool();
     let baseline = calculate_fluid_volume_accounting(&state).unwrap();
-    let original_heat = calculate_explicit_energy_accounting(&registries, &state)
-        .unwrap()
-        .fluid_material_thermal();
     let original = state.fluid().get_store(id).unwrap().stored_volume();
     let mut saw_loss = false;
     let mut saw_return = false;
@@ -503,17 +574,10 @@ fn seasonal_fronts_change_actual_pool_volume_without_changing_world_water() {
         saw_return,
         "cool calm fronts should return previously retained water"
     );
-    assert_eq!(
-        calculate_fluid_volume_accounting(&state).unwrap(),
-        baseline,
-        "surface-to-soil exchange must not create or delete water"
-    );
-    assert_eq!(
-        calculate_explicit_energy_accounting(&registries, &state)
-            .unwrap()
-            .fluid_material_thermal(),
-        original_heat,
-        "natural exchange must preserve the exact sensible and latent heat of soil water"
+    assert_accounted_rain(&state, &baseline);
+    assert!(
+        state.fluid().rainwater_received_ul() > 0,
+        "exercise a real wet front"
     );
     assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
 
@@ -527,12 +591,16 @@ fn seasonal_fronts_change_actual_pool_volume_without_changing_world_water() {
         let _ = advance_tick(&registries, &mut state).unwrap();
     }
     assert_eq!(loaded, state);
-    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), baseline);
+    assert_accounted_rain(&state, &baseline);
+}
+
+fn assert_accounted_rain(state: &AppState, baseline: &crate::fluid::FluidVolumeAccounting) {
+    let after = calculate_fluid_volume_accounting(state).unwrap();
     assert_eq!(
-        calculate_explicit_energy_accounting(&registries, &state)
-            .unwrap()
-            .fluid_material_thermal(),
-        original_heat
+        after.total().microliters(),
+        baseline.total().microliters() + after.rainwater_ingress().microliters()
+            - baseline.rainwater_ingress().microliters(),
+        "only admitted rain may increase natural water custody"
     );
 }
 

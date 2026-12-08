@@ -724,8 +724,14 @@ fn water_stored_beneath_a_dry_looking_spring_remains_available_to_roots() {
                         .ambient_temperature()
                         .millikelvin(),
                 )
+                && state.fluid().spring_soil().all(|(_, soil)| {
+                    matches!(
+                        weather_at(&registries, seed, soil.position, at).precipitation(),
+                        crate::world::Precipitation::Dry | crate::world::Precipitation::Snow
+                    )
+                })
         })
-        .expect("actual seeded weather should provide a drying front");
+        .expect("actual seeded weather should provide a drying front without liquid rainfall");
     let original_potential =
         RootMoistureSurvey::observe(&state).at(registries.world(), state.world(), location);
     let original_water = calculate_fluid_volume_accounting(&state).unwrap();

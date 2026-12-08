@@ -4,12 +4,14 @@ use crate::core::quantity::Volume;
 use crate::core::state::AppState;
 use crate::core::time::SimulationTick;
 use crate::registry::Registries;
-use crate::world::{SpringMoistureFlux, WEATHER_FRONT_TICKS, spring_moisture_flux};
+use crate::world::{
+    SpringMoistureFlux, WEATHER_FRONT_TICKS, generated_air_at, has_open_sky, spring_moisture_flux,
+};
 
 use super::catchment::CatchmentWater;
 #[cfg(test)]
 use super::catchment::largest_exact_mixing_exchange;
-use super::rain_collection::{RainfallPlan, decide_rainfall};
+use super::rain_collection::{RainfallPlan, decide_rainfall, rate};
 use super::soil_pores::{deep_soil_capacity, spring_soil_capacity};
 use super::state::SpringSoilExchange;
 
@@ -40,6 +42,44 @@ fn exchange_horizons(
     }
 }
 
+/// A discrete front pulse uses the final same-tick exposure and a separate
+/// effective 0.02 m² catchment aperture, not unbounded runoff. No historical
+/// catch-up for a basin that has not existed for the preceding interval.
+fn capture_front_rain(
+    registries: &Registries,
+    state: &AppState,
+    id: super::FluidStoreId,
+    water: &mut CatchmentWater,
+    at: SimulationTick,
+    received: u128,
+) -> Volume {
+    let Some(previous) = at.value().checked_sub(WEATHER_FRONT_TICKS) else {
+        return Volume::ZERO;
+    };
+    if state
+        .fluid()
+        .get_store(id)
+        .is_none_or(|store| store.created_at().value() > previous)
+        || !has_open_sky(registries, state, water.position)
+    {
+        return Volume::ZERO;
+    }
+    let Some(weather) = generated_air_at(registries, state, water.position, at) else {
+        return Volume::ZERO;
+    };
+    let maximum = u128::from(rate(weather.precipitation()) * WEATHER_FRONT_TICKS)
+        .min(u128::MAX - received) as u64;
+    if maximum == 0 {
+        return Volume::ZERO;
+    }
+    let shallow = spring_soil_capacity(registries.world(), state, water.position);
+    water.capture_rain(
+        Volume::from_microliters(maximum),
+        weather.ambient_temperature(),
+        shallow,
+    )
+}
+
 /// Checked finite-water exchange resolved against the final same-tick roof and world state.
 pub(crate) struct NaturalWaterCyclePlan {
     changes: Vec<SpringSoilExchange>,
@@ -57,18 +97,20 @@ pub(crate) fn decide_natural_water_cycle(
     state: &AppState,
     at: SimulationTick,
 ) -> Result<Option<NaturalWaterCyclePlan>, NaturalWaterCycleError> {
-    let rainfall = decide_rainfall(registries, state, at);
+    let mut rainfall = decide_rainfall(registries, state, at);
     let changes = if at.value().is_multiple_of(WEATHER_FRONT_TICKS) {
         state
             .fluid()
             .spring_soil()
             .filter_map(|(id, _)| {
                 let mut water = CatchmentWater::observe(state, id)?;
-                if water.is_empty() {
-                    return None;
-                }
                 let direction = spring_moisture_flux(registries, state, water.position, at);
-                exchange_horizons(registries, state, &mut water, direction).then(|| water.settle())
+                let exchanged = !water.is_empty()
+                    && exchange_horizons(registries, state, &mut water, direction);
+                let admitted =
+                    capture_front_rain(registries, state, id, &mut water, at, rainfall.received);
+                rainfall.received += u128::from(admitted.microliters());
+                (exchanged || !admitted.is_zero()).then(|| water.settle())
             })
             .collect::<Vec<_>>()
     } else {

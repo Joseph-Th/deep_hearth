@@ -227,7 +227,10 @@ fn generated_woodland_water_and_senescence_match_neutral_control_replay() {
         let Some(water_front) = (1..=100_u64)
             .map(|step| SimulationTick::new(step * WEATHER_FRONT_TICKS))
             .find(|&front| {
-                decide_natural_water_cycle(&registries, &natural, front)
+                natural.fluid().spring_soil().any(|(_, soil)| {
+                    crate::world::spring_moisture_flux(&registries, &natural, soil.position, front)
+                        == crate::world::SpringMoistureFlux::Drying
+                }) && decide_natural_water_cycle(&registries, &natural, front)
                     .unwrap()
                     .is_some()
             })
@@ -312,10 +315,13 @@ fn generated_woodland_water_and_senescence_match_neutral_control_replay() {
                     calculate_matter_accounting(&fast).unwrap().total(),
                     baseline
                 );
+                let water_after = calculate_fluid_volume_accounting(&fast).unwrap();
                 assert_eq!(
-                    calculate_fluid_volume_accounting(&fast).unwrap(),
-                    water_baseline,
-                    "spring water must remain conserved across fast and control paths"
+                    water_after.total().microliters(),
+                    water_baseline.total().microliters()
+                        + water_after.rainwater_ingress().microliters()
+                        - water_baseline.rainwater_ingress().microliters(),
+                    "spring water must remain conserved apart from accounted rainfall across fast and control paths"
                 );
                 if at + 1 == water_front.value() {
                     assert_ne!(

@@ -18,7 +18,7 @@ use super::{FluidContents, FluidStoreId, FluidStoreRecord};
 /// A 0.02 m² mouth intercepts 5 or 25 mm/hour over a 3.6-second tick.
 pub(super) const MAX_RAIN_PER_TICK_UL: u64 = 500;
 
-fn rate(kind: Precipitation) -> u64 {
+pub(super) fn rate(kind: Precipitation) -> u64 {
     match kind {
         Precipitation::Rain => 100,
         Precipitation::Downpour => MAX_RAIN_PER_TICK_UL,

@@ -133,7 +133,7 @@ pub(super) fn natural_spring_report(registries: &Registries, state: &AppState) -
 
 fn spring_supply_label(surface: Volume, resting_hydration_loss_per_tick: Volume) -> String {
     if surface.is_zero() {
-        return "Dry natural spring basin here: no surface water to drink. Moisture retained in its soil may return with weather, but a completely spent spring cannot replenish itself. Seek another source.\n".to_owned();
+        return "Dry natural spring basin here: no surface water to drink. Retained soil water may return on cool fronts, and exposed basins can catch limited rainfall. Do not count on immediate refilling; seek another source.\n".to_owned();
     }
     let rate = resting_hydration_loss_per_tick.microliters();
     if rate == 0 {
@@ -143,7 +143,7 @@ fn spring_supply_label(surface: Volume, resting_hydration_loss_per_tick: Volume)
         );
     }
     format!(
-        "Natural spring supply: {} mL, equivalent to {} of hydration loss at rest. This is finite water, not a daily yield; work uses more and soil-weather exchange can change the visible amount.\n",
+        "Natural spring supply: {} mL, equivalent to {} of hydration loss at rest. This is finite water, not a daily yield; work uses more. Soil exchange and exposed rainfall can change the visible amount.\n",
         milliliters(surface),
         runway_label(Some(surface.microliters() / rate)),
     )

@@ -113,6 +113,7 @@ pub(super) struct CatchmentWater {
     roots: Option<FluidContents>,
     deep: Option<FluidContents>,
     woodland_withdrawn_ul: u128,
+    rain_received: Option<FluidContents>,
 }
 
 impl CatchmentWater {
@@ -140,7 +141,37 @@ impl CatchmentWater {
             roots: soil.root_zone,
             deep: soil.deep_soil,
             woodland_withdrawn_ul: soil.woodland_withdrawn_ul,
+            rain_received: None,
         })
+    }
+
+    /// Admit a bounded external rainfall pulse to standing water, then retain
+    /// any exactly mixable remainder in the physical shallow soil pores.
+    pub(super) fn capture_rain(
+        &mut self,
+        maximum: Volume,
+        temperature: Temperature,
+        pore_capacity: Volume,
+    ) -> Volume {
+        let mut incoming = Some(FluidContents {
+            fluid: FLUID_WATER,
+            volume: maximum,
+            temperature,
+        });
+        let surface = exchange(&mut incoming, &mut self.surface, maximum, self.capacity);
+        let soil = exchange(
+            &mut incoming,
+            &mut self.soil,
+            maximum,
+            self.capacity.min(pore_capacity),
+        );
+        let admitted = surface.checked_add(soil).expect("bounded rain pulse");
+        self.rain_received = (!admitted.is_zero()).then_some(FluidContents {
+            fluid: FLUID_WATER,
+            volume: admitted,
+            temperature,
+        });
+        admitted
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -221,6 +252,7 @@ impl CatchmentWater {
             root_zone: self.roots,
             deep_soil: self.deep,
             woodland_withdrawn_ul: self.woodland_withdrawn_ul,
+            rain_received: self.rain_received,
         }
     }
 }

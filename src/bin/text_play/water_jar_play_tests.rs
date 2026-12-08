@@ -74,9 +74,7 @@ fn natural_camp_collects_and_drinks_rain_from_a_crafted_jar() {
         .unwrap()
         .id();
     let initial = snapshot(&session);
-    let before = calculate_fluid_volume_accounting(&session.state)
-        .unwrap()
-        .total();
+    let before = calculate_fluid_volume_accounting(&session.state).unwrap();
     for invalid in [
         "jar collect 1",
         "wait collect 1 0",
@@ -100,7 +98,10 @@ fn natural_camp_collects_and_drinks_rain_from_a_crafted_jar() {
     );
     assert_eq!(output, primitive_command(&mut replay, "wait collect 1 10"));
     assert_eq!(snapshot(&session), snapshot(&replay));
-    assert_eq!(session.state.fluid().rainwater_received_ul(), 10_000);
+    assert!(
+        session.state.fluid().rainwater_received_ul()
+            >= before.rainwater_ingress().microliters() + 10_000
+    );
     assert_eq!(
         session
             .state
@@ -116,7 +117,8 @@ fn natural_camp_collects_and_drinks_rain_from_a_crafted_jar() {
             .unwrap()
             .total()
             .microliters(),
-        before.microliters() + 10_000
+        before.total().microliters() + session.state.fluid().rainwater_received_ul()
+            - before.rainwater_ingress().microliters()
     );
     assert!(primitive_command(&mut session, "jar take 1").contains("paused while carried"));
     assert!(primitive_command(&mut session, "drink 1 10").contains("Drinking 10 mL"));
@@ -130,13 +132,17 @@ fn natural_camp_collects_and_drinks_rain_from_a_crafted_jar() {
             .stored_volume(),
         Volume::ZERO
     );
-    assert_eq!(session.state.fluid().rainwater_received_ul(), 10_000);
+    assert!(
+        session.state.fluid().rainwater_received_ul()
+            >= before.rainwater_ingress().microliters() + 10_000
+    );
     assert_eq!(
         calculate_fluid_volume_accounting(&session.state)
             .unwrap()
             .total()
             .microliters(),
-        before.microliters() + 10_000
+        before.total().microliters() + session.state.fluid().rainwater_received_ul()
+            - before.rainwater_ingress().microliters()
     );
     primitive_command(&mut session, "jar drop");
     primitive_command(&mut session, "jar stop-rain 1");

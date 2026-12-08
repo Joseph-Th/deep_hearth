@@ -1,7 +1,7 @@
 //! Regression tests for provisions readouts.
 
 #[test]
-fn natural_spring_readout_reports_finite_resting_supply_without_claiming_regeneration() {
+fn natural_spring_readout_reports_finite_resting_supply_without_promising_refill() {
     use deep_hearth::core::quantity::Volume;
 
     let rate = Volume::from_microliters(125);
@@ -18,7 +18,10 @@ fn natural_spring_readout_reports_finite_resting_supply_without_claiming_regener
     );
     let dry = super::spring_supply_label(Volume::ZERO, rate);
     assert!(dry.contains("Dry natural spring basin here"), "{dry}");
-    assert!(dry.contains("Seek another source"), "{dry}");
+    assert!(
+        dry.contains("limited rainfall") && dry.contains("seek another source"),
+        "{dry}"
+    );
     let no_drain = super::spring_supply_label(remaining, Volume::ZERO);
     assert!(
         no_drain.contains("1250 mL of finite surface water"),

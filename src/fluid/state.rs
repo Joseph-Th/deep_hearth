@@ -160,6 +160,61 @@ pub(crate) struct SpringSoilExchange {
     pub(crate) root_zone: Option<FluidContents>,
     pub(crate) deep_soil: Option<FluidContents>,
     pub(crate) woodland_withdrawn_ul: u128,
+    pub(super) rain_received: Option<FluidContents>,
+}
+
+fn water_volume(contents: Option<FluidContents>) -> u128 {
+    u128::from(
+        contents
+            .map_or(Volume::ZERO, FluidContents::volume)
+            .microliters(),
+    )
+}
+
+fn water_moment(contents: Option<FluidContents>) -> u128 {
+    contents.map_or(0, |water| {
+        u128::from(water.volume().microliters()) * u128::from(water.temperature().millikelvin())
+    })
+}
+
+/// Equal liquid identity and density make volume and volume-temperature
+/// moment sufficient to conserve both mass and sensible/latent heat.
+fn assert_spring_exchange(
+    record: &FluidStoreRecord,
+    soil: &SpringSoilWater,
+    change: &SpringSoilExchange,
+) {
+    let before = [
+        record.contents,
+        soil.root_zone,
+        soil.deep_soil,
+        soil.soaked_temperature.map(|temperature| FluidContents {
+            fluid: crate::content::FLUID_WATER,
+            volume: soil.soaked,
+            temperature,
+        }),
+        change.rain_received,
+    ];
+    let after = [
+        change.surface,
+        change.root_zone,
+        change.deep_soil,
+        change.soaked_temperature.map(|temperature| FluidContents {
+            fluid: crate::content::FLUID_WATER,
+            volume: change.soaked,
+            temperature,
+        }),
+    ];
+    assert_eq!(
+        before.into_iter().map(water_volume).sum::<u128>(),
+        after.into_iter().map(water_volume).sum::<u128>(),
+        "spring exchange must preserve custody plus rainfall"
+    );
+    assert_eq!(
+        before.into_iter().map(water_moment).sum::<u128>(),
+        after.into_iter().map(water_moment).sum::<u128>(),
+        "spring exchange must preserve exact water heat plus incoming rainfall heat"
+    );
 }
 
 /// Persistent owner for finite fluid stores and monotonic identity/revision cursors.
@@ -403,23 +458,28 @@ impl FluidState {
                 .expect("prechecked rain receipt headroom");
             record.contents = Some(contents);
         }
-        assert_eq!(received, admitted);
-        self.rainwater_received_ul = received;
         for change in changes {
+            admitted = admitted
+                .checked_add(water_volume(change.rain_received))
+                .expect("prechecked rainfall receipt");
             let soil = self
                 .spring_soil
                 .get_mut(&change.store)
                 .expect("preplanned natural source");
+            let record = self
+                .records
+                .get_mut(&change.store)
+                .expect("preplanned natural store");
+            assert_spring_exchange(record, soil, &change);
             soil.soaked = change.soaked;
             soil.soaked_temperature = change.soaked_temperature;
             soil.root_zone = change.root_zone;
             soil.deep_soil = change.deep_soil;
             soil.woodland_withdrawn_ul = change.woodland_withdrawn_ul;
-            self.records
-                .get_mut(&change.store)
-                .expect("preplanned natural store")
-                .contents = change.surface;
+            record.contents = change.surface;
         }
+        assert_eq!(received, admitted);
+        self.rainwater_received_ul = received;
         self.revision = next_revision;
     }
 

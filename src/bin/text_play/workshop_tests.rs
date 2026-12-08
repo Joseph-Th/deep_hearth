@@ -413,6 +413,11 @@ fn build_natural_electrical_foundry(session: &mut Session) {
         "build-heat 16",
     ] {
         run(session, command);
+        // A real local water change can interrupt a work watch while leaving
+        // its admitted operation active. Complete that work before trekking.
+        if command == "wait finish" && session.state.player_work().active().is_some() {
+            finish(session);
+        }
     }
     assert_eq!(session.state.survival().player().unwrap().wetness_ppm(), 0);
     let fire = session
