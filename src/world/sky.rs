@@ -121,11 +121,7 @@ pub(crate) fn is_generated_night(
 
 /// Physical sky opening independent of day phase: rock, built roofs, standing
 /// trunks, and absent world truth stop direct outdoor exposure even at night.
-pub(crate) fn has_open_sky(
-    registries: &Registries,
-    state: &AppState,
-    position: VoxelCoord,
-) -> bool {
+pub fn has_open_sky(registries: &Registries, state: &AppState, position: VoxelCoord) -> bool {
     if !(WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE).contains(&position.y()) {
         return false;
     }

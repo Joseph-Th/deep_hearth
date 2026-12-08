@@ -3,6 +3,30 @@
 use super::*;
 
 #[test]
+fn precipitation_softens_daylight_without_creating_sunlight_at_night() {
+    let clear = Daylight::at(0.375);
+    let rain = Daylight::at(0.375).with_precipitation(Precipitation::Rain);
+    let heavy = Daylight::at(0.375).with_precipitation(Precipitation::Downpour);
+    let snow = Daylight::at(0.375).with_precipitation(Precipitation::Snow);
+    assert!(clear.sun_intensity > rain.sun_intensity && rain.sun_intensity > heavy.sun_intensity);
+    assert!(snow.sun_intensity < clear.sun_intensity);
+    assert_eq!(clear.cloudiness, 0.0);
+    assert!(heavy.cloudiness > rain.cloudiness && rain.cloudiness > clear.cloudiness);
+    assert_eq!(clear.to_sun, rain.to_sun);
+    assert!(rain.zenith.z - rain.zenith.x < clear.zenith.z - clear.zenith.x);
+    for kind in [
+        Precipitation::Rain,
+        Precipitation::Downpour,
+        Precipitation::Snow,
+    ] {
+        let night = Daylight::at(0.875).with_precipitation(kind);
+        assert_eq!(night.sun_intensity, 0.0);
+        assert_eq!(night.sun_color, Vec3::ZERO);
+        assert_eq!(night.night, 1.0);
+    }
+}
+
+#[test]
 fn fractional_frames_accumulate_and_match_one_whole_interval() {
     let mut frames = DisplayClock::new(0.25);
     let mut whole = DisplayClock::new(0.25);

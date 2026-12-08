@@ -258,17 +258,21 @@ impl App {
             .live
             .as_ref()
             .map(|live| Hud::project(&self.scene, &self.camera, live, self.mouse_captured));
-        let daylight = Daylight::at(if self.scene.live {
-            self.scene.day_fraction()
-        } else {
-            self.clock.day_fraction()
-        });
+        let daylight = Daylight::for_scene(
+            &self.scene,
+            if self.scene.live {
+                self.scene.day_fraction()
+            } else {
+                self.clock.day_fraction()
+            },
+        );
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         gpu.renderer.render(
             &view,
             &FrameInput {
+                scene: &self.scene,
                 camera: &self.camera,
                 daylight: &daylight,
                 time_seconds: (now - self.started).as_secs_f32(),

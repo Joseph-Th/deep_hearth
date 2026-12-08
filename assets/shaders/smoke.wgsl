@@ -30,6 +30,21 @@ struct SmokeVertexOutput {
 @vertex
 fn smoke_vs(input: SmokeVertexInput) -> SmokeVertexOutput {
     var output: SmokeVertexOutput;
+    // Negative age tags denote precipitation; smoke retains its original
+    // lifetime expansion and turbulence. Rain uses the projected fall axis,
+    // and snow uses a compact camera-facing flake.
+    if (input.center_age.w < 0.0) {
+        let offset = dh_rotation_2d(input.size_rotation_seed.z) *
+            (input.corner * input.size_rotation_seed.xy);
+        let world_position = input.center_age.xyz +
+            smoke_frame.camera_right.xyz * offset.x + smoke_frame.camera_up.xyz * offset.y;
+        output.position = smoke_frame.view_projection * vec4<f32>(world_position, 1.0);
+        output.uv = input.corner * 0.5 + vec2<f32>(0.5);
+        output.world_position = world_position;
+        output.age_seed = vec2<f32>(input.center_age.w, input.size_rotation_seed.w);
+        output.color = input.color;
+        return output;
+    }
     let age = dh_saturate(input.center_age.w);
     let rotation = input.size_rotation_seed.z + age * (input.size_rotation_seed.w - 0.5) * 1.7;
     let rotated_corner = dh_rotation_2d(rotation) * input.corner;
@@ -54,6 +69,17 @@ fn smoke_fs(input: SmokeVertexOutput) -> @location(0) vec4<f32> {
     let centered = input.uv * 2.0 - vec2<f32>(1.0);
     let radial = dh_saturate(1.0 - dot(centered, centered));
     let age = input.age_seed.x;
+    if (age < 0.0) {
+        let snow = age < -1.5;
+        let streak = (1.0 - smoothstep(0.12, 1.0, abs(centered.x))) *
+            (1.0 - smoothstep(0.45, 1.0, abs(centered.y)));
+        let density = select(streak, smoothstep(0.0, 0.65, radial), snow);
+        let alpha = input.color.a * density;
+        let fog_distance = length(input.world_position - smoke_frame.camera_position_time.xyz);
+        let fog = 1.0 - exp(-fog_distance * smoke_frame.fog_color_density.w);
+        let color = mix(input.color.rgb, smoke_frame.fog_color_density.rgb, fog);
+        return vec4<f32>(color * alpha, alpha);
+    }
     let seed = input.age_seed.y;
     let age_fade = smoothstep(0.0, 0.10, age) * (1.0 - smoothstep(0.62, 1.0, age));
     if (radial <= 0.001 || age_fade <= 0.001) {

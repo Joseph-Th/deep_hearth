@@ -127,6 +127,7 @@ a running production job or admitted manual power/prospecting work; suspended an
 remain static. Charged mechanical flywheels rotate at a presentation rate proportional to the
 square root of their stored charge fraction (not measured RPM). Lit combustion sources animate
 their flame geometry, and smoke drift uses the source-local wind and shelter query.
+In live play, rain and downpour streaks and slower snowflakes share the depth-tested atmospheric billboard pass with smoke. Up to 882 falling particles are sampled from world-anchored columns near the camera, drift with the active front, and are rejected unless their conservative billboard footprint has real open sky. Overcast lighting softens the direct sun and sky colors. These are read-only visual effects; particles do not own water, change ground surfaces, or advance time. Free camera and gallery previews retain clear presentation.
 Only moving model meshes retain CPU vertices for per-frame posing; the same posed vertex buffer
 feeds both shadow and color passes, with conservative swept bounds for culling.
 

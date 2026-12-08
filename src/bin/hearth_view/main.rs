@@ -16,6 +16,7 @@ mod hud;
 mod icons;
 mod live;
 mod pipelines;
+mod precipitation;
 mod renderer;
 #[path = "../save_loading.rs"]
 mod save_loading;
@@ -78,11 +79,12 @@ fn run() -> Result<(), String> {
     let live = scene.live.then(|| live::Live::with_menu(options.menu));
     let scene = match &options.screenshot {
         Some(path) => {
-            let daylight = Daylight::at(scene.day_fraction());
+            let daylight = Daylight::for_scene(&scene, scene.day_fraction());
             let hud = live
                 .as_ref()
                 .map(|live| hud::Hud::project(&scene, &camera, live, false));
             let input = FrameInput {
+                scene: &scene,
                 camera: &camera,
                 daylight: &daylight,
                 time_seconds: options.animation_time,

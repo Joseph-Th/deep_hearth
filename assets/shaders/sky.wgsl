@@ -7,7 +7,7 @@ struct SkyFrame {
     horizon_color: vec4<f32>,
     cloud_coverage_speed: vec4<f32>,
     night_color_strength: vec4<f32>,
-    // xz render origin modulo 1024 m, cloud altitude relative to the render origin.
+    // xz render origin modulo 1024 m, relative cloud altitude, storm strength.
     cloud_origin_height: vec4<f32>,
 }
 
@@ -64,7 +64,9 @@ fn cloud_layer(ray: vec3<f32>, sun: vec3<f32>, night: f32) -> vec4<f32> {
     let toward_sun = pow(dh_saturate(dot(ray, sun)), 5.0);
     let bright = mix(vec3<f32>(0.93, 0.96, 0.98), vec3<f32>(0.78, 0.24, 0.13), twilight * (0.65 + toward_sun * 0.35));
     let shaded = mix(vec3<f32>(0.37, 0.48, 0.63), vec3<f32>(0.22, 0.12, 0.24), twilight);
-    let cloud_day = mix(bright, shaded, core * 0.64);
+    let storm = sky_frame.cloud_origin_height.w;
+    let cloud_day = mix(mix(bright, shaded, core * 0.64),
+        mix(vec3<f32>(0.43, 0.49, 0.56), vec3<f32>(0.24, 0.29, 0.35), core), storm);
     let moonward = pow(dh_saturate(dot(ray, -sun)), 12.0);
     let cloud_night = mix(vec3<f32>(0.010, 0.015, 0.028), vec3<f32>(0.005, 0.008, 0.018), core)
         + vec3<f32>(0.007, 0.011, 0.019) * moonward * (1.0 - core);
@@ -115,7 +117,8 @@ fn sky_fs(input: SkyVertexOutput) -> @location(0) vec4<f32> {
     var color = mix(sky_frame.horizon_color.rgb, sky_frame.zenith_color.rgb, gradient);
     // Sunset color is directional, not a flat orange wash around the horizon.
     let horizon_glow = pow(alignment, 6.0) * (1.0 - smoothstep(0.04, 0.52, elevation));
-    color += vec3<f32>(0.60, 0.115, 0.025) * twilight * horizon_glow;
+    let storm = sky_frame.cloud_origin_height.w;
+    color += vec3<f32>(0.60, 0.115, 0.025) * twilight * horizon_glow * (1.0 - storm);
     color = mix(color, sky_frame.night_color_strength.rgb, night * gradient * 0.35);
     let sun_disc = smoothstep(0.99955, 0.99992, alignment);
     color += sky_frame.sun_color.rgb * sky_frame.sun_direction_intensity.w *
@@ -123,7 +126,7 @@ fn sky_fs(input: SkyVertexOutput) -> @location(0) vec4<f32> {
 
     // Derivatives in starlight are evaluated uniformly, before the cloud branch.
     let star = starlight(ray);
-    color += (vec3<f32>(star) + moonlight(ray, -sun)) * night;
+    color += (vec3<f32>(star) + moonlight(ray, -sun)) * night * (1.0 - storm);
     let clouds = cloud_layer(ray, sun, night);
     color = mix(color, clouds.rgb, clouds.a);
     return vec4<f32>(color, 1.0);

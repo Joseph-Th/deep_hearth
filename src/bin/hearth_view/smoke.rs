@@ -1,4 +1,4 @@
-//! Soft, depth-tested smoke from the real combustion light projection.
+//! Shared depth-tested atmospheric billboards: combustion smoke and precipitation.
 //! Particle trajectories are deterministic presentation, not atmospheric state.
 
 use deep_hearth::content::SHADER_SMOKE;
@@ -16,13 +16,13 @@ const INSTANCE_BYTES: u64 = 48;
 const LIFETIME: f32 = 5.2;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Particle {
-    center_age: [f32; 4],
-    size_rotation_seed: [f32; 4],
-    color: [f32; 4],
+pub(super) struct Particle {
+    pub(super) center_age: [f32; 4],
+    pub(super) size_rotation_seed: [f32; 4],
+    pub(super) color: [f32; 4],
 }
 
-fn hash(n: u32) -> f32 {
+pub(super) fn hash(n: u32) -> f32 {
     let n = n.wrapping_mul(0x45d9f3b);
     let n = (n ^ (n >> 16)).wrapping_mul(0x45d9f3b);
     ((n ^ (n >> 16)) & 0xffff) as f32 / 65536.0
@@ -71,6 +71,11 @@ fn particles(sources: &[ModelLight], time: f32, camera: Vec3, sunlight: f32) -> 
             });
         }
     }
+    sort_particles(&mut result, camera);
+    result
+}
+
+fn sort_particles(result: &mut [Particle], camera: Vec3) {
     result.sort_by(|a, b| {
         let dist = |p: &Particle| {
             Vec3::from_array([p.center_age[0], p.center_age[1], p.center_age[2]])
@@ -78,7 +83,6 @@ fn particles(sources: &[ModelLight], time: f32, camera: Vec3, sunlight: f32) -> 
         };
         dist(b).total_cmp(&dist(a))
     });
-    result
 }
 
 fn instance_bytes(particles: &[Particle]) -> Vec<u8> {
@@ -202,13 +206,14 @@ impl SmokeRenderer {
         shaders: &BakedShaderSet,
         lights: &[ModelLight],
         depth: &wgpu::TextureView,
+        weather_enabled: bool,
     ) -> Result<Option<Self>, String> {
         let sources: Vec<_> = lights
             .iter()
             .copied()
             .filter(|source| source.combustion)
             .collect();
-        if sources.is_empty() {
+        if sources.is_empty() && !weather_enabled {
             return Ok(None);
         }
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -264,7 +269,13 @@ impl SmokeRenderer {
         });
         let instances = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("smoke instances"),
-            size: sources.len() as u64 * PARTICLES_PER_SOURCE as u64 * INSTANCE_BYTES,
+            size: (sources.len() * PARTICLES_PER_SOURCE
+                + if weather_enabled {
+                    crate::precipitation::MAX_PARTICLES
+                } else {
+                    0
+                }) as u64
+                * INSTANCE_BYTES,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -291,12 +302,16 @@ impl SmokeRenderer {
         input: SmokePass<'_>,
     ) {
         let frame = input.frame;
-        let particles = particles(
+        let mut particles = particles(
             &self.sources,
             frame.time_seconds,
             frame.camera.position,
             frame.daylight.sun_intensity,
         );
+        if frame.scene.live {
+            particles.extend(crate::precipitation::particles(frame));
+            sort_particles(&mut particles, frame.camera.position);
+        }
         if particles.is_empty() {
             return;
         }
@@ -326,7 +341,7 @@ impl SmokeRenderer {
             .collect();
         queue.write_buffer(&self.frame, 0, &bytes);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("combustion smoke"),
+            label: Some("atmospheric particles"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: input.color,
                 depth_slice: None,

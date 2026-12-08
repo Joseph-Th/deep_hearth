@@ -121,6 +121,7 @@ struct LightGrid {
 }
 
 pub struct FrameInput<'a> {
+    pub scene: &'a Scene,
     pub camera: &'a Camera,
     pub daylight: &'a Daylight,
     pub time_seconds: f32,
@@ -608,7 +609,8 @@ impl Renderer {
             ),
         };
         let targets = Self::create_targets(&device, &layouts, &linear_sampler, size);
-        let smoke = SmokeRenderer::new(&device, &scene.shaders, &lights, &targets.depth)?;
+        let smoke =
+            SmokeRenderer::new(&device, &scene.shaders, &lights, &targets.depth, scene.live)?;
         let hud = scene
             .live
             .then(|| HudRenderer::new(&device, display_format));
@@ -672,6 +674,7 @@ impl Renderer {
                 &scene.shaders,
                 &self.lights,
                 &self.targets.depth,
+                scene.live,
             )?;
         }
         Ok(())
@@ -833,13 +836,13 @@ impl Renderer {
             .vec4(extend(daylight.sun_color, 1.0))
             .vec4(extend(daylight.zenith, 1.0))
             .vec4(extend(daylight.horizon, 1.0))
-            .vec4([0.53, 0.42, 0.18, 0.96])
+            .vec4([0.53 - daylight.cloudiness * 0.31, 0.42, 0.18, 0.96])
             .vec4([0.008, 0.012, 0.030, daylight.night])
             .vec4([
                 self.terrain_origin[0],
                 self.terrain_origin[2],
                 self.cloud_height,
-                0.0,
+                daylight.cloudiness,
             ]);
         self.queue.write_buffer(&self.buffers.sky, 0, &sky.0);
         let water = Uniform::default()

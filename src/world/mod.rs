@@ -26,7 +26,7 @@ mod woodland_nutrients;
 mod woodland_population;
 mod woodland_water;
 
-pub(crate) use sky::{has_open_sky, living_canopy_shade_at};
+pub(crate) use sky::living_canopy_shade_at;
 
 pub use campfire_sight::{VisibleCampfire, available_visible_campfires};
 pub(crate) use decomposition::{
@@ -95,8 +95,8 @@ pub(crate) use local_visibility::{
     player_can_see_from_eye_at, within_manhattan_reach,
 };
 pub use placed_sight::{PlacedAsset, PlacedAssetKind, available_placed_assets};
-pub use sky::assess_generated_skylight;
 pub(crate) use sky::is_generated_night;
+pub use sky::{assess_generated_skylight, has_open_sky};
 pub(crate) use spring_identity::seeded_spring_matches;
 pub use spring_sight::{
     VisibleWaterSource, assess_player_local_natural_spring, available_visible_generated_water,
