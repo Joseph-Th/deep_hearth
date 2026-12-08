@@ -66,7 +66,7 @@ pub(crate) fn apply_kobold_scout_tick(
     });
     let pressured = pressured_by_player || pressured_by_noise || pressured_by_light || recently_hit;
     let care = settle_scout_visit_care(registries, state, from, next_tick, observer, pressured);
-    let pressured = pressured || care.heard_junk_alarm;
+    let pressured = pressured || care.heard_junk_alarm || care.escort_warned;
     // Finish a partial ration from usable water already reached before
     // departing or doing optional work. Threats still override drinking.
     let continue_local_drink = !pressured

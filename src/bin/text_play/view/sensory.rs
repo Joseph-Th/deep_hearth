@@ -72,6 +72,9 @@ fn sighting_condition(registries: &Registries, sighting: KoboldSighting) -> Stri
     if sighting.is_wary() {
         description.push_str(", wary");
     }
+    if sighting.is_escorting() {
+        description.push_str(", escorting");
+    }
     if sighting.is_defending() {
         description.push_str(", defending");
     }

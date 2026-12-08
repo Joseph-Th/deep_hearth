@@ -141,6 +141,9 @@ pub(in super::super) fn scout(event: deep_hearth::kobolds::KoboldScoutEvent) -> 
     if event.cleared_cache().is_some() {
         messages.push("A scout moved material out of its cache.".to_owned());
     }
+    if event.warned_by_watchman() {
+        messages.push("A watchman signaled its scout to withdraw.".to_owned());
+    }
     if event.fled_player() {
         messages.push("A scout retreated from a nearby threat.".to_owned());
     } else if event.fled_light() {

@@ -19,7 +19,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste); proportional 100 g batches also available. Fresh food only; routed waste, flint/copper tools, kiln, molds, maintenance. |
 | Power | Crank, treadle, flywheels, buffers (up to 240 kJ) and straight timber shafts (50 W; 20% loss/roller). No gears or electric networks. |
 | Processing | Ore dressing, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, PbS+Fe, sealed tin/hematite reduction, graphite-refractory iron casts (80 g), kiln firing and cooling. |
-| Opening wilderness acquisition | Scouts forage, drink, steal, warn; firelight/boxes deter theft. Recoverable loot, tracks, staggers; player-made metal tools enable counterstrokes and bounded armed patrol. |
+| Opening wilderness acquisition | Finite forage, theft, food-funded raid escorts, alarms, tracks, armed patrols and counterstrokes; light/boxes deter theft. |
 | Natural starts | Seeded hills, ore, raw matter, species/site-dependent trees, soil horizons, six wild foods (seasonal fungi); local tree/shrub transplanting; no guaranteed supplies. |
 | Structures | Timed posts, framing, 195 g grounded shaft rollers and 6.5 kg grounded or supported timber panels from carried or exact-local unmounted storage; activation on completion. |
 

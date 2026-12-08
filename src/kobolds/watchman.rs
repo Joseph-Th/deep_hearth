@@ -1,4 +1,4 @@
-//! A fixed second den resident undertakes short, food-funded physical watch patrols.
+//! A second den resident undertakes food-funded watch patrols and bounded raid escorts.
 //! No population growth or offscreen troop spawning is inferred from player progress.
 
 use crate::core::state::AppState;
@@ -27,7 +27,7 @@ impl KoboldColony {
         if self.watch_deployed_at.is_none() {
             self.route[0]
         } else if self.watch_leg == 1 {
-            self.route[2]
+            self.watch_raid_post.unwrap_or(self.route[2])
         } else {
             self.route[1]
         }
@@ -64,7 +64,8 @@ impl KoboldColony {
                 && self.watch_deployed_at.is_none()
                 && self.scout_step == 0)
             || self.watch_leg > 2
-            || (self.watch_deployed_at.is_none() && self.watch_leg != 0)
+            || (self.watch_deployed_at.is_none()
+                && (self.watch_leg != 0 || self.watch_raid_post.is_some()))
             || (self.watch_counterpatrol_pending
                 && (self.mobilized_at.is_none()
                     || ready == FIRST_SCOUT_TICK
@@ -95,6 +96,55 @@ impl KoboldColony {
     }
 }
 
+/// A paid watch can follow the first real side edge of a visible scout's
+/// outbound trip. The target itself need not be known to the watchman.
+fn observed_raid_post(
+    registries: &Registries,
+    state: &AppState,
+    colony: &KoboldColony,
+    at: SimulationTick,
+) -> Option<VoxelCoord> {
+    let post = colony.detour?;
+    (colony.watch_deployed_at.is_none()
+        && colony.scout_step == 2
+        && !colony.returning
+        && colony.detour_goal.is_some()
+        && post != colony.route[2]
+        && !colony.hungry
+        && at < colony.next_drink_at
+        && scout_visible_from(registries, state, colony.route[0], post))
+    .then_some(post)
+}
+
+/// On a paid escort, the guard follows the scout across the first side edge
+/// only while it sees the scout farther ahead, then clears each return cell
+/// in order. If the scout turns back early, vacate the junction immediately.
+fn plan_escort_step(
+    colony: &KoboldColony,
+    at: SimulationTick,
+    pressured: bool,
+    sees_scout: bool,
+) -> Option<(VoxelCoord, u8)> {
+    let post = colony.watch_raid_post?;
+    let start = colony.watch_deployed_at?;
+    match colony.watch_leg {
+        0 if !pressured
+            && sees_scout
+            && colony.scout_step == 3
+            && colony.detour == Some(post)
+            && at.value()
+                < start
+                    .value()
+                    .saturating_add(WATCH_DURATION_TICKS - SCOUT_STEP_TICKS) =>
+        {
+            Some((post, 1))
+        }
+        0 | 2 => Some((colony.route[0], 0)),
+        1 => Some((colony.route[1], 2)),
+        _ => None,
+    }
+}
+
 /// A reported player intrusion can fund one wider, two-edge picket on the
 /// next rationed sortie. Every leg follows the same authored traversal graph.
 /// The guard never abandons its post by teleporting through an obstructed leg.
@@ -102,10 +152,14 @@ fn plan_watch_step(
     colony: &KoboldColony,
     at: SimulationTick,
     pressured: bool,
+    sees_scout: bool,
 ) -> Option<(VoxelCoord, u8)> {
     let [den, junction, tip] = colony.route;
     if colony.is_staggered(super::KoboldRole::Watchman) {
         return None;
+    }
+    if colony.watch_raid_post.is_some() {
+        return plan_escort_step(colony, at, pressured, sees_scout);
     }
     match colony.watch_deployed_at {
         None if colony.mobilized_at.is_some()
@@ -135,24 +189,60 @@ fn plan_watch_step(
     }
 }
 
+/// Preserve an alarm until the residents meet at home or transmit it locally.
+fn record_watch_witness(state: &mut AppState, at: SimulationTick) {
+    let witness = state.kobold_state_mut().colony.as_mut().unwrap();
+    witness.watch_alarm_pending = true;
+    if witness.watch_deployed_at.is_none() {
+        witness.deliver_watch_alarm_at_den(at);
+    }
+}
+
+/// A calm watchman respects visible guards and illumination. A frightened
+/// resident can retreat into danger, but never through an occupied or blocked cell.
+fn watch_step_is_clear(
+    registries: &Registries,
+    state: &AppState,
+    destination: VoxelCoord,
+    retreating: bool,
+) -> bool {
+    let colony = state
+        .kobold_state()
+        .colony
+        .as_ref()
+        .expect("watch requires a colony");
+    let guard = colony.watch_position();
+    let player = state.logistics().player().map(|record| record.position());
+    state.logistics().has_traversal_edge(guard, destination)
+        && opening_patrol_edge_has_authority(state, guard, destination)
+        && opening_resident_can_depart(registries, state, guard)
+        && opening_resident_can_enter(registries, state, destination, player)
+        && (destination == colony.route[0] || colony.scout_position() != destination)
+        && (retreating || !scout_sees_guarded_cell(registries, state, guard, destination))
+        && (retreating
+            || assess_local_illumination(registries, state, destination).level()
+                < SCOUT_DETERRENT_LIGHT_LEVEL)
+}
+
 /// Called only on the existing 5-slow-tick resident cadence, after the scout's
-/// meal has had first claim on local food. A complete 20 g fresh den ration
-/// provides one patrol; no ration means no watchman deployment.
+/// meal has had first claim on local food. One complete 20 g fresh den ration
+/// pays for either a patrol or a raid escort. A direct warning requires real
+/// adjacency and sight between the two residents.
 pub(super) fn apply_watchman_tick(
     registries: &Registries,
     state: &mut AppState,
     at: SimulationTick,
-) -> (bool, Vec<KoboldAlarmPulse>) {
+) -> (bool, bool, Vec<KoboldAlarmPulse>) {
     let Some(colony) = state.kobold_state().colony.as_ref() else {
-        return (false, Vec::new());
+        return (false, false, Vec::new());
     };
     let den = colony.route[0];
     let guard = colony.watch_position();
     let player = state.logistics().player().map(|record| record.position());
     let player_nearby = living_player_deters_scout(registries, state, guard);
     // The permanent resident sees a living person at the edge of visual range,
-    // at home or on patrol. Knowledge reaches the scout only when the pair
-    // physically meets at the den, not across an offscreen telepathic link.
+    // at home or on patrol. Warnings require the shared den, a real alarm
+    // transmission, or a direct adjacent sightline during an escort.
     let player_seen = state
         .survival()
         .player()
@@ -166,17 +256,20 @@ pub(super) fn apply_watchman_tick(
     // of starting a fresh food-funded excursion. An already deployed sentry
     // uses the ordinary close-range deterrence and physical return rules.
     let holding_den = colony.watch_deployed_at.is_none() && player_seen;
-    let next = plan_watch_step(colony, at, pressured || holding_den);
     let scout_position = colony.scout_position();
-    // A witness retains the alarm even if a blocked return prevents reporting it.
+    let sees_scout = scout_visible_from(registries, state, guard, scout_position);
+    let escort = colony.watch_raid_post.is_some();
+    let escort_threat = escort && (pressured || player_seen);
+    let direct_warning = escort_threat && sees_scout && guard.is_face_adjacent_to(scout_position);
+    let next = plan_watch_step(
+        colony,
+        at,
+        pressured || holding_den || escort_threat,
+        sees_scout,
+    );
+    let raid_post = observed_raid_post(registries, state, colony, at);
     if player_seen {
-        let witness = state.kobold_state_mut().colony.as_mut().unwrap();
-        witness.watch_alarm_pending = true;
-        // At home the guard may tell a co-located scout immediately. When the
-        // scout is out, the report remains pending until its physical return.
-        if witness.watch_deployed_at.is_none() {
-            witness.deliver_watch_alarm_at_den(at);
-        }
+        record_watch_witness(state, at);
     }
     let pending_before_strike = state
         .kobold_state()
@@ -197,31 +290,16 @@ pub(super) fn apply_watchman_tick(
         signaled && outward_scout,
     );
     let Some((destination, next_leg)) = next else {
-        return (signaled, audible);
+        return (signaled, direct_warning, audible);
     };
-    if !opening_patrol_edge_has_authority(state, guard, destination)
-        || !opening_resident_can_depart(registries, state, guard)
-        || !opening_resident_can_enter(registries, state, destination, player)
-        || (destination != den && scout_position == destination)
-        // Coming home is a real physical step too. A player watching the den
-        // entrance can hold a calm sentry at its post, delaying both the
-        // report and its next sortie. Immediate flight from danger already
-        // at the sentry's position still takes precedence.
-        || (!pressured && scout_sees_guarded_cell(registries, state, guard, destination))
-        // Anticipating a bright post is useful while calm, but it must not
-        // trap an already frightened sentry on a lit position. Its emergency
-        // return still crosses one real edge; impassable and player-occupied
-        // destinations remain blocked above.
-        || (!pressured
-            && assess_local_illumination(registries, state, destination).level()
-                >= SCOUT_DETERRENT_LIGHT_LEVEL)
-    {
-        return (signaled, audible);
+    if !watch_step_is_clear(registries, state, destination, pressured || escort_threat) {
+        return (signaled, direct_warning, audible);
     }
     let moved = if destination == den {
         let watcher = state.kobold_state_mut().colony.as_mut().unwrap();
         watcher.watch_deployed_at = None;
         watcher.watch_leg = 0;
+        watcher.watch_raid_post = None;
         watcher.deliver_watch_alarm_at_den(at);
         true
     } else if state
@@ -242,6 +320,7 @@ pub(super) fn apply_watchman_tick(
         let watcher = state.kobold_state_mut().colony.as_mut().unwrap();
         watcher.watch_deployed_at = Some(at);
         watcher.watch_leg = 0;
+        watcher.watch_raid_post = raid_post;
         watcher.watch_ready_at = at
             .checked_add_span(TickSpan::new(WATCH_RECOVERY_TICKS))
             .expect("bounded watch cooldown cannot overflow");
@@ -250,7 +329,7 @@ pub(super) fn apply_watchman_tick(
         false
     };
     if moved {
-        let activity = if pressured {
+        let activity = if pressured || escort_threat {
             KoboldTrailKind::Fleeing
         } else {
             KoboldTrailKind::Walking
@@ -262,5 +341,5 @@ pub(super) fn apply_watchman_tick(
             .unwrap()
             .record_watch_track(guard, destination, at, activity);
     }
-    (signaled, audible)
+    (signaled, direct_warning, audible)
 }

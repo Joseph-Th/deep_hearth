@@ -183,7 +183,7 @@ impl KoboldColony {
         if self.watch_tracks.len() > MAX_RECENT_WATCH_TRACKS {
             return Err("kobold guard exceeds bounded physical trail history");
         }
-        let [den, junction, tip] = self.route;
+        let junction = self.route[1];
         let Some(reported_at) = self.mobilized_at else {
             return if self.watch_tracks.is_empty() {
                 Ok(())
@@ -204,10 +204,8 @@ impl KoboldColony {
                 || !(at - FIRST_SCOUT_TICK).is_multiple_of(SCOUT_STEP_TICKS)
                 || !matches!(
                     (mark.from, mark.toward),
-                    (a, b) if (a == den && b == junction)
-                        || (a == junction && b == den)
-                        || (a == junction && b == tip)
-                        || (a == tip && b == junction)
+                    (a, b) if (a == junction && a.is_face_adjacent_to(b))
+                        || (b == junction && b.is_face_adjacent_to(a))
                 )
                 || !state.logistics().has_traversal_edge(mark.from, mark.toward)
                 || previous.is_some_and(|prior| prior.at >= mark.at || prior.toward != mark.from)

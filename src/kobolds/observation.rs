@@ -47,6 +47,7 @@ pub struct KoboldSighting {
     mobilized: bool,
     scavenged_material: Option<(CommodityKey, Mass)>,
     carried_pry_head: Option<KoboldPryHeadKind>,
+    escorting: bool,
 }
 
 impl KoboldSighting {
@@ -108,6 +109,12 @@ impl KoboldSighting {
         self.mobilized
     }
 
+    /// A locally visible watchman on a food-funded raid escort.
+    #[must_use]
+    pub const fn is_escorting(self) -> bool {
+        self.escorting
+    }
+
     /// A visible, actually carried fitted implement, not stationary scrap or a hidden weapon.
     #[must_use]
     pub const fn carried_pry_head(self) -> Option<KoboldPryHeadKind> {
@@ -148,6 +155,7 @@ impl KoboldState {
                 is_defending: defense::scout_defends_visible_worksite(registries, state, colony),
                 balance_ppm: Some(colony.scout_balance_ppm),
                 mobilized: colony.mobilized_at.is_some(),
+                escorting: false,
                 carried_pry_head: carried_pry_tool(state, colony)
                     .filter(|tool| {
                         crate::world::player_can_see_from_eye(
@@ -192,6 +200,7 @@ impl KoboldState {
                     mobilized: colony.mobilized_at.is_some(),
                     scavenged_material: None,
                     carried_pry_head: None,
+                    escorting: colony.watch_raid_post.is_some(),
                 })
             }))
             .chain(
@@ -252,6 +261,7 @@ impl KoboldState {
                         mobilized: false,
                         scavenged_material: None,
                         carried_pry_head: None,
+                        escorting: false,
                     }),
             )
     }

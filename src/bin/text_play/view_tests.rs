@@ -1,6 +1,112 @@
 //! Regression tests for player-local text projection formatting.
 
 #[test]
+fn player_built_flywheel_and_open_cache_provoke_a_visible_paid_escort() {
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+
+    let mut session = super::super::Session::new(24318).unwrap();
+    for command in [
+        "trek e 1 steady",
+        "trek e 1 steady",
+        "trek e 1 steady",
+        "gather 1 2000",
+        "wait finish",
+        "trek w 1 steady",
+        "trek s 1 steady",
+        "gather 1 3000",
+        "wait finish",
+        "craft 9",
+        "wait finish",
+        "craft 8",
+        "wait finish",
+        "trek n 1 steady",
+        "build-power 5",
+        "trek w 1 steady",
+        "gather 1 200",
+        "wait finish",
+        "trek w 1 steady",
+        "ground",
+        "stash 1 1 500",
+        "trek w 1 rugged steady",
+    ] {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"));
+    }
+    let mut escorted = false;
+    for _ in 0..100 {
+        let (report, _) = session.command("wait 7200").unwrap();
+        if report.contains("escorting") {
+            assert!(
+                report.contains("A scout took 40 g from an exposed local cache."),
+                "{report}"
+            );
+            assert!(
+                report.contains("Visible scout 1 east, 1 up at (8,2,8)"),
+                "{report}"
+            );
+            assert!(
+                report
+                    .contains("Visible watchman 2 east, 1 up at (9,2,8); small stature, escorting"),
+                "{report}"
+            );
+            escorted = true;
+            break;
+        }
+    }
+    assert!(
+        escorted,
+        "a real generated opening must permit a paid raid escort"
+    );
+    let saved =
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap();
+    let mut replay = super::super::Session {
+        registries: deep_hearth::build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for command in [
+        "trek e 1 rugged steady",
+        "wait 10",
+        "inventory",
+        "storage",
+        "wait 360",
+    ] {
+        let first = session.command(command).unwrap();
+        let second = replay.command(command).unwrap();
+        assert_eq!(first, second, "{command}");
+        if command == "inventory" {
+            assert!(first.0.contains("stone | 540 g"), "{}", first.0);
+        }
+        if command == "storage" {
+            assert!(first.0.contains("stone | 40 g"), "{}", first.0);
+        }
+    }
+    let mut warned = false;
+    for _ in 0..4 {
+        let first = session.command("wait 360").unwrap();
+        assert_eq!(first, replay.command("wait 360").unwrap());
+        if first
+            .0
+            .contains("A watchman signaled its scout to withdraw.")
+        {
+            warned = true;
+            break;
+        }
+    }
+    assert!(warned, "the nearby escort must visibly warn its scout");
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap(),
+        serde_json::to_vec(&SaveEnvelope::new(&replay.registries, &replay.state)).unwrap()
+    );
+}
+
+#[test]
 fn player_made_kobold_pry_worksite_is_visible_and_recoverable() {
     use deep_hearth::kobolds::{KoboldPryHeadKind, available_nearby_kobold_scrap_lever};
     use deep_hearth::persistence::SaveEnvelope;

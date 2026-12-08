@@ -434,6 +434,195 @@ fn informed_scout_needs_three_real_steps_to_reach_and_extract_from_a_far_worksit
 }
 
 #[test]
+fn fed_watchman_escorts_far_stockpile_raid_and_warns_scout_at_a_real_post() {
+    use crate::content::{FORM_FOOD, MATERIAL_WILD_NUTS};
+    use crate::material::MaterialComposition;
+    use crate::surface::{
+        SurfaceResourceKind, SurfaceResourceSpec, validate_create_surface_resources,
+    };
+
+    let (registries, mut state, stockpile, _) = scenario_at(true, FAR);
+    advance_to(&registries, &mut state, 205);
+    assert_eq!(
+        state
+            .kobold_state()
+            .colony
+            .as_ref()
+            .unwrap()
+            .scout_position(),
+        SIDE
+    );
+    let mut unfunded = state.clone();
+    let ration = validate_create_surface_resources(
+        &registries,
+        &state,
+        [SurfaceResourceSpec::new(
+            SurfaceResourceKind::Drop,
+            DEN,
+            CommodityKey::new(MATERIAL_WILD_NUTS, FORM_FOOD),
+            SCOUT_MEAL_MASS,
+            Temperature::from_millikelvin(293_150),
+            MaterialComposition::pure(MATERIAL_WILD_NUTS),
+        )
+        .unwrap()],
+    )
+    .unwrap();
+    let ration_id = ration.first_resource_id();
+    ration.commit(&mut state).unwrap();
+    let total = calculate_matter_accounting(&state).unwrap().total();
+
+    advance_to(&registries, &mut state, 210);
+    advance_to(&registries, &mut unfunded, 210);
+    let colony = state.kobold_state().colony.as_ref().unwrap();
+    assert_eq!(colony.watch_raid_post, Some(SIDE));
+    assert_eq!(
+        (colony.watch_position(), colony.scout_position()),
+        (JUNCTION, FAR)
+    );
+    assert_eq!(
+        unfunded
+            .kobold_state()
+            .colony
+            .as_ref()
+            .unwrap()
+            .watch_position(),
+        DEN
+    );
+    assert_eq!(
+        state.surface().get(ration_id).unwrap().remaining_mass(),
+        Mass::ZERO
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(stockpile)
+            .unwrap()
+            .get_mass(COPPER),
+        STORED
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+
+    advance_to(&registries, &mut state, 215);
+    let colony = state.kobold_state().colony.as_ref().unwrap();
+    assert_eq!(
+        (colony.watch_position(), colony.scout_position()),
+        (SIDE, FAR)
+    );
+    assert_eq!(colony.watch_leg, 1);
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(stockpile)
+            .unwrap()
+            .get_mass(COPPER),
+        Mass::from_milligrams(100_000)
+    );
+    let parcel = state
+        .surface()
+        .available_resources_at(Some(FAR))
+        .find(|resource| resource.commodity() == COPPER)
+        .unwrap()
+        .id();
+    assert_eq!(
+        state.surface().get(parcel).unwrap().remaining_mass(),
+        STOLEN
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+
+    let saved = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_value::<LoadedSaveEnvelope>(saved.clone())
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    let mut forged = saved.clone();
+    forged["state"]["systems"]["kobolds"]["colony"]["watch_raid_post"] =
+        serde_json::to_value(TIP).unwrap();
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&registries)
+            .is_err()
+    );
+    let mut missing = saved;
+    missing["state"]["systems"]["kobolds"]["colony"]
+        .as_object_mut()
+        .unwrap()
+        .remove("watch_raid_post");
+    assert!(serde_json::from_value::<LoadedSaveEnvelope>(missing).is_err());
+
+    // The watcher sees a nearby threat that the scout at the far cache cannot see.
+    // Its direct adjacent warning must make the scout leave the actual parcel behind.
+    let mut threatened = state.clone();
+    let player = VoxelCoord::new(0, 0, -1);
+    validate_admit_player(&registries, &threatened, player)
+        .unwrap()
+        .commit(&mut threatened)
+        .unwrap();
+    assert!(super::super::patrol::living_player_deters_scout(
+        &registries,
+        &threatened,
+        SIDE
+    ));
+    assert!(!super::super::patrol::living_player_deters_scout(
+        &registries,
+        &threatened,
+        FAR
+    ));
+    assert!(!super::super::visibility::scout_visible_from(
+        &registries,
+        &threatened,
+        FAR,
+        player
+    ));
+    let visible = available_nearby_kobold_scouts(&registries, &threatened)
+        .find(|resident| resident.role() == KoboldRole::Watchman)
+        .unwrap();
+    assert!(visible.is_escorting());
+    advance_to(&registries, &mut threatened, 220);
+    let colony = threatened.kobold_state().colony.as_ref().unwrap();
+    assert_eq!(
+        (colony.watch_position(), colony.scout_position()),
+        (JUNCTION, SIDE)
+    );
+    assert!(
+        colony
+            .wary_until
+            .is_some_and(|until| until > threatened.tick())
+    );
+    assert_eq!(threatened.surface().get(parcel).unwrap().position(), FAR);
+    assert_eq!(
+        calculate_matter_accounting(&threatened).unwrap().total(),
+        total
+    );
+    assert_eq!(validate_loaded_state(&registries, &threatened), Ok(()));
+
+    // Calm group returns on separate real edges, clearing the rearward path.
+    for (at, watcher, scout) in [(220, JUNCTION, SIDE), (225, DEN, JUNCTION), (230, DEN, DEN)] {
+        advance_to(&registries, &mut state, at);
+        advance_to(&registries, &mut replay, at);
+        assert_eq!(state, replay);
+        let colony = state.kobold_state().colony.as_ref().unwrap();
+        assert_eq!(
+            (colony.watch_position(), colony.scout_position()),
+            (watcher, scout)
+        );
+        assert_eq!(state.surface().get(parcel).unwrap().position(), scout);
+        assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    }
+    assert!(
+        state
+            .kobold_state()
+            .colony
+            .as_ref()
+            .unwrap()
+            .watch_raid_post
+            .is_none()
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+}
+
+#[test]
 fn player_recovers_the_extracted_lot_before_it_can_be_hauled_away() {
     let (registries, mut state, stockpile, _) = scenario_at(true, FAR);
     let initial = calculate_matter_accounting(&state).unwrap().total();

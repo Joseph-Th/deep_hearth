@@ -622,6 +622,20 @@ deployment the feeding owner reserves every surface revision and checked
 per-material terminal-consumption ledger update. Insufficient fragments,
 spoilage, or exhausted revision capacity leave all den food untouched; the
 scout's outstanding meal keeps its earlier claim on the same finite custody.
+A ready watchman may spend that same ration on a bounded off-route escort
+instead of its stationary watch. It sees a fed scout on the first side cell of
+a two-edge outbound route, steps to the junction, then follows to the side
+post only while it sees the scout at the farther cell. The scout alone performs
+the ordinary finite stockpile extraction; the watchman clears the return
+edge before the scout hauls its parcel, then returns home. Both use distinct
+physical cells, real traversal, light and body clearance. If the scout turns
+back early the watcher vacates the junction; blocked returns wait rather than
+teleport. The escort's directly adjacent, unobstructed warning of a locally
+perceived threat makes the scout retreat and abandon cargo. No remote goal,
+threat, or cache content is disclosed by the locally visible escort posture.
+Save schema 147 persists the side post and requires a matching scout detour,
+paid watch schedule and exact departure tracks. The existing consumption
+ledger, 20 g ration and 100-tick recovery bound remain authoritative.
 The scout's short-range loose-food detours compare physically recoverable
 one-parcel servings with the **remaining** credited meal shortage, not an
 unconditional full 20 g ration. A sufficient nearby intact parcel avoids an

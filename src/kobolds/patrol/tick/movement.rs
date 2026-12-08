@@ -67,6 +67,7 @@ pub(super) fn settle_scout_movement(
         cleared_cache,
         observed_care,
         heard_junk_alarm,
+        escort_warned: _,
         alarm_pulses,
         water_deprived,
     } = care;

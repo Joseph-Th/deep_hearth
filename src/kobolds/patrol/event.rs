@@ -26,6 +26,7 @@ pub struct KoboldScoutEvent {
     pub(super) discarded_food: Option<SurfaceResourceId>,
     pub(super) cleared_cache: Option<SurfaceResourceId>,
     pub(super) heard_junk_alarm: bool,
+    pub(super) warned_by_watchman: bool,
     pub(super) defensive_contact: Option<(SurfaceResourceId, u32)>,
 }
 
@@ -36,6 +37,7 @@ impl KoboldScoutEvent {
             || self.drank_water.is_some()
             || self.discarded_food.is_some()
             || self.cleared_cache.is_some()
+            || self.warned_by_watchman
     }
 
     /// A stationary patrol work slot has no implied movement, cargo or material transfer.
@@ -58,6 +60,7 @@ impl KoboldScoutEvent {
             discarded_food: None,
             cleared_cache: None,
             heard_junk_alarm: false,
+            warned_by_watchman: false,
             defensive_contact: None,
         }
     }
@@ -164,6 +167,12 @@ impl KoboldScoutEvent {
     pub const fn heard_junk_alarm(self) -> bool {
         self.heard_junk_alarm
     }
+    /// The player witnessed an adjacent watchman signal its scout during a raid escort.
+    #[must_use]
+    pub const fn warned_by_watchman(self) -> bool {
+        self.warned_by_watchman
+    }
+
     /// The actual fitted head used and nonlethal vitality loss in ppm.
     #[must_use]
     pub const fn defensive_contact(self) -> Option<(SurfaceResourceId, u32)> {

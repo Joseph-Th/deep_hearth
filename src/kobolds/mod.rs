@@ -179,6 +179,9 @@ struct KoboldColony {
     watch_counterpatrol_pending: bool,
     /// 0 = junction, 1 = outer post, 2 = junction on actual return; home uses 0.
     watch_leg: u8,
+    /// A paid escort follows the scout's observed first off-route cell, not its hidden goal.
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    watch_raid_post: Option<VoxelCoord>,
     /// Only the latest real departed route steps; old traces expire on observation.
     tracks: Vec<KoboldTrack>,
     /// A separate small history of actual watchman steps, never invented idle spoor.
@@ -435,6 +438,7 @@ impl KoboldState {
             watch_alarm_pending: false,
             watch_counterpatrol_pending: false,
             watch_leg: 0,
+            watch_raid_post: None,
             tracks: Vec::new(),
             watch_tracks: Vec::new(),
             wary_until: None,

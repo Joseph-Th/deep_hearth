@@ -13,6 +13,7 @@ pub(super) struct ScoutVisitCare {
     pub(super) cleared_cache: Option<SurfaceResourceId>,
     pub(super) observed_care: KoboldScoutEvent,
     pub(super) heard_junk_alarm: bool,
+    pub(super) escort_warned: bool,
     pub(super) alarm_pulses: Vec<KoboldAlarmPulse>,
     pub(super) water_deprived: bool,
 }
@@ -39,7 +40,21 @@ pub(super) fn settle_scout_visit_care(
             .unwrap_or_else(|| unreachable!("active scout exists")),
         at,
     );
-    let (heard_junk_alarm, alarm_pulses) = apply_watchman_tick(registries, state, at);
+    let guard = state
+        .kobold_state()
+        .colony
+        .as_ref()
+        .unwrap()
+        .watch_position();
+    let warning_visible = observer.is_some_and(|player| {
+        crate::kobolds::visibility::player_sees_opening_resident_at(
+            registries, state, player, guard, at,
+        ) && crate::kobolds::visibility::player_sees_opening_resident_at(
+            registries, state, player, from, at,
+        )
+    });
+    let (heard_junk_alarm, escort_warned, alarm_pulses) =
+        apply_watchman_tick(registries, state, at);
     // Preserve the witnessed source even if the scout later moves out of sight.
     let care_visible = observer.is_some_and(|player| {
         crate::world::player_can_see_from_eye_at(registries, state, player, from, at)
@@ -62,6 +77,7 @@ pub(super) fn settle_scout_visit_care(
             })
     };
     let observed_care = KoboldScoutEvent {
+        warned_by_watchman: escort_warned && warning_visible,
         consumed_food: consumed_food.filter(|_| care_visible),
         drank_water: drank_water.filter(|_| care_visible),
         discarded_food: discarded_food.filter(released_parcel_visible),
@@ -74,6 +90,7 @@ pub(super) fn settle_scout_visit_care(
         cleared_cache,
         observed_care,
         heard_junk_alarm,
+        escort_warned,
         alarm_pulses,
         water_deprived,
     }

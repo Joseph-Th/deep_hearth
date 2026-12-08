@@ -319,6 +319,46 @@ fn validate_contact_history(
     Ok(())
 }
 
+/// An active escort can only reference the same real side approach its
+/// scout is traversing. The watcher must clear the junction before the scout
+/// can leave that route, so no detached or remote post can survive a save.
+fn validate_escort_route(state: &AppState, colony: &KoboldColony) -> Result<(), &'static str> {
+    let Some(post) = colony.watch_raid_post else {
+        return Ok(());
+    };
+    let [den, junction, _] = colony.route;
+    let invalid = "kobold escort lacks a physically possible shared raid route";
+    if colony.detour != Some(post)
+        || colony.detour_goal.is_none()
+        || colony.scout_step < 2
+        || colony.route.contains(&post)
+        || !state.logistics().has_traversal_edge(junction, post)
+    {
+        return Err(invalid);
+    }
+    let legs = [(den, junction), (junction, post), (post, junction)];
+    let count = usize::from(colony.watch_leg) + 1;
+    let marks = colony
+        .watch_tracks
+        .get(
+            colony
+                .watch_tracks
+                .len()
+                .checked_sub(count)
+                .ok_or(invalid)?..,
+        )
+        .ok_or(invalid)?;
+    if marks.first().map(|mark| mark.left_at()) != colony.watch_deployed_at
+        || !marks
+            .iter()
+            .zip(legs)
+            .all(|(mark, (from, toward))| mark.position() == from && mark.toward() == toward)
+    {
+        return Err("kobold escort lacks its paid physical departure history");
+    }
+    Ok(())
+}
+
 /// Full save-admission validation of persistent colony topology and patrol continuation.
 pub(crate) fn validate_loaded_kobolds(
     registries: &Registries,
@@ -392,6 +432,7 @@ pub(crate) fn validate_loaded_kobolds(
     colony.validate_mobilization(state.tick())?;
     scrap_tools::validate_pry_fitting(state, colony, state.tick())?;
     colony.validate_watchman(state.tick())?;
+    validate_escort_route(state, colony)?;
     validate_meal_accounting(colony, current, consumed_food)?;
     validate_resident_separation(colony)?;
     colony.validate_tracks(state)?;
