@@ -8,6 +8,7 @@ use crate::core::time::{SimulationTick, TickSpan};
 use crate::logistics::PlayerActiveSelection;
 use crate::material::CommodityKey;
 use crate::registry::Registries;
+use crate::spatial::VoxelCoord;
 use crate::surface::{
     SurfaceResourceId, SurfaceResourceKind, resource_reserved_for_player_gathering,
 };
@@ -20,7 +21,9 @@ use super::{
     visibility::{player_sees_opening_resident_at, scout_visible_from},
 };
 
+mod forage;
 mod haul;
+pub use forage::{DenForageStatus, DenForageTerms};
 pub use haul::{DenHaulStatus, DenHaulTerms};
 
 const PASSAGE_TICKS: u64 = 100;
@@ -36,6 +39,8 @@ pub(super) struct DenPassage {
     paid: Mass,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
     haul: Option<haul::DenHaul>,
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    forage: Option<forage::DenForage>,
 }
 
 impl DenPassage {
@@ -52,6 +57,7 @@ pub struct DenPassageTerms {
     paid: Mass,
     expires_at: SimulationTick,
     haul: Option<DenHaulTerms>,
+    forage: Option<DenForageTerms>,
 }
 
 impl DenPassageTerms {
@@ -70,6 +76,10 @@ impl DenPassageTerms {
     #[must_use]
     pub const fn haul(self) -> Option<DenHaulTerms> {
         self.haul
+    }
+    #[must_use]
+    pub const fn forage(self) -> Option<DenForageTerms> {
+        self.forage
     }
 }
 
@@ -102,6 +112,9 @@ pub fn available_den_passage(registries: &Registries, state: &AppState) -> Optio
         paid: agreement.paid,
         expires_at,
         haul: agreement.haul.and_then(|haul| haul.terms(state, colony)),
+        forage: agreement
+            .forage
+            .and_then(|forage| forage.terms(state, colony)),
     })
 }
 
@@ -130,6 +143,26 @@ fn plan_den_haul(
     let haul = haul::plan_haul(registries, state, colony)?;
     terms.haul = haul.terms(state, colony);
     agreement.haul = Some(haul);
+    Ok((agreement, terms))
+}
+
+/// Preview a paid gathering trip using the same admission and ration.
+pub fn assess_den_forage_offer(
+    registries: &Registries,
+    state: &AppState,
+) -> Result<DenPassageTerms, &'static str> {
+    plan_den_forage(registries, state).map(|(_, terms)| terms)
+}
+
+fn plan_den_forage(
+    registries: &Registries,
+    state: &AppState,
+) -> Result<(DenPassage, DenPassageTerms), &'static str> {
+    let (mut agreement, mut terms) = plan_den_passage(registries, state)?;
+    let colony = state.kobold_state().colony.as_ref().expect("planned den");
+    let forage = forage::plan_forage(registries, state, colony)?;
+    terms.forage = forage.terms(state, colony);
+    agreement.forage = Some(forage);
     Ok((agreement, terms))
 }
 
@@ -213,12 +246,14 @@ fn plan_den_passage(
             before,
             paid,
             haul: None,
+            forage: None,
         },
         DenPassageTerms {
             commodity,
             paid,
             expires_at,
             haul: None,
+            forage: None,
         },
     ))
 }
@@ -239,6 +274,15 @@ pub fn offer_den_haul(
     state: &mut AppState,
 ) -> Result<DenPassageTerms, &'static str> {
     let (agreement, terms) = plan_den_haul(registries, state)?;
+    accept_den_agreement(registries, state, agreement, terms)
+}
+
+/// Pay for an exact visible natural food gathering trip.
+pub fn offer_den_forage(
+    registries: &Registries,
+    state: &mut AppState,
+) -> Result<DenPassageTerms, &'static str> {
+    let (agreement, terms) = plan_den_forage(registries, state)?;
     accept_den_agreement(registries, state, agreement, terms)
 }
 
@@ -310,11 +354,16 @@ fn brandishing_at_den(registries: &Registries, state: &AppState, colony: &Kobold
 /// Before ordinary patrol work, honor the finite stand-down on every scout
 /// slot. The meal and water schedules remain untouched. Brandishing a melee
 /// weapon in direct sight or actual contact voids the agreement.
+pub(super) enum DenWorkReceipt {
+    Haul(VoxelCoord, SurfaceResourceId, Mass),
+    Forage(VoxelCoord, SurfaceResourceId, Mass),
+}
+
 pub(super) fn apply_den_passage_tick(
     registries: &Registries,
     state: &mut AppState,
     at: SimulationTick,
-) -> Option<Option<haul::HaulDelivery>> {
+) -> Option<Option<DenWorkReceipt>> {
     let colony = state.kobold_state().colony.as_ref()?;
     let agreement = colony.den_passage?;
     let end = agreement.expires_at().is_none_or(|expires| at >= expires)
@@ -331,7 +380,17 @@ pub(super) fn apply_den_passage_tick(
     colony.next_step_at = at
         .checked_add_span(TickSpan::new(SCOUT_STEP_TICKS))
         .expect("bounded stand-down cadence");
-    Some(haul::settle_haul(registries, state, agreement, at))
+    if agreement.forage.is_some() {
+        Some(
+            forage::settle_forage(registries, state, agreement, at)
+                .map(|(position, parcel, mass)| DenWorkReceipt::Forage(position, parcel, mass)),
+        )
+    } else {
+        Some(
+            haul::settle_haul(registries, state, agreement, at)
+                .map(|(position, parcel, mass)| DenWorkReceipt::Haul(position, parcel, mass)),
+        )
+    }
 }
 
 /// Active agreements must be funded by a real historical drop and food debit,
@@ -376,5 +435,9 @@ pub(super) fn validate_den_passage(
     {
         return Err(invalid);
     }
-    haul::validate_haul(registries, state, colony, agreement)
+    if agreement.forage.is_some() {
+        forage::validate_forage(registries, state, colony, agreement)
+    } else {
+        haul::validate_haul(registries, state, colony, agreement)
+    }
 }

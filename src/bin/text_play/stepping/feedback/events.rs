@@ -117,6 +117,12 @@ pub(in super::super) fn scout(event: deep_hearth::kobolds::KoboldScoutEvent) -> 
             view::grams(mass)
         ));
     }
+    if let Some((_, mass)) = event.contract_forage() {
+        messages.push(format!(
+            "A scout gathered and delivered {} g of wild food under the foraging agreement.",
+            view::grams(mass)
+        ));
+    }
     if event.relocated_drop().is_some() {
         messages.push("A scout carried a loose parcel away.".to_owned());
     }

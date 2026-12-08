@@ -24,11 +24,17 @@ pub(crate) fn apply_kobold_scout_tick(
     if let Some(delivery) =
         super::super::passage::apply_den_passage_tick(registries, state, next_tick)
     {
-        let event = delivery.and_then(|(position, parcel, mass)| {
+        let event = delivery.and_then(|receipt| {
+            use super::super::passage::DenWorkReceipt;
+            let (position, parcel, mass, forage) = match receipt {
+                DenWorkReceipt::Haul(position, parcel, mass) => (position, parcel, mass, false),
+                DenWorkReceipt::Forage(position, parcel, mass) => (position, parcel, mass, true),
+            };
             let player = super::super::living_player_observer(state)?;
             crate::world::player_can_see_from_eye_at(registries, state, player, position, next_tick)
                 .then_some(KoboldScoutEvent {
-                    contract_delivery: Some((parcel, mass)),
+                    contract_delivery: (!forage).then_some((parcel, mass)),
+                    contract_forage: forage.then_some((parcel, mass)),
                     ..KoboldScoutEvent::quiet_at(position)
                 })
         });

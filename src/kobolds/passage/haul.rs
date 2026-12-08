@@ -149,7 +149,12 @@ pub(super) fn plan_haul(
 
 pub(super) type HaulDelivery = (VoxelCoord, SurfaceResourceId, Mass);
 
-fn step_clear(registries: &Registries, state: &AppState, from: VoxelCoord, to: VoxelCoord) -> bool {
+pub(super) fn step_clear(
+    registries: &Registries,
+    state: &AppState,
+    from: VoxelCoord,
+    to: VoxelCoord,
+) -> bool {
     state.logistics().has_traversal_edge(from, to)
         && scout_can_traverse_edge(
             registries,
@@ -224,7 +229,7 @@ pub(super) fn settle_haul(
     delivery
 }
 
-fn has_delivery_track(
+pub(super) fn has_delivery_track(
     colony: &KoboldColony,
     at: SimulationTick,
     from: VoxelCoord,

@@ -71,6 +71,39 @@ pub(super) fn haul_terms(
     )
 }
 
+pub(super) fn forage_terms(
+    registries: &Registries,
+    terms: deep_hearth::kobolds::DenForageTerms,
+) -> String {
+    use deep_hearth::kobolds::DenForageStatus;
+    let status = match terms.status() {
+        DenForageStatus::Waiting => "waiting for a clear route and den space",
+        DenForageStatus::AtPatch => "scout at the wild-food source",
+        DenForageStatus::Delivered => "gathered and delivered",
+        DenForageStatus::Withdrawn => "withdrawn without delivery",
+    };
+    format!(
+        "Foraging task: {} g {} from {} to {}; {status}.\n",
+        grams(terms.mass()),
+        name(registries, terms.commodity()),
+        pos(terms.source()),
+        pos(terms.destination())
+    )
+}
+
+pub(super) fn den_work_terms(
+    registries: &Registries,
+    terms: deep_hearth::kobolds::DenPassageTerms,
+) -> String {
+    if let Some(haul) = terms.haul() {
+        haul_terms(registries, haul)
+    } else if let Some(forage) = terms.forage() {
+        forage_terms(registries, forage)
+    } else {
+        String::new()
+    }
+}
+
 /// Translate owner-reported construction constraints without exposing commodity IDs
 /// or losing the exact represented material mass.
 pub fn missing_construction_material(

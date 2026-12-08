@@ -130,8 +130,12 @@ impl Session {
 
     fn passage_command(&mut self, verb: &str, args: &[&str]) -> Result<String, String> {
         let output = match verb {
-            "parley" if args == ["haul"] => self.haul_command(false)?,
-            "offer" if args == ["haul"] => self.haul_command(true)?,
+            "parley" if args == ["haul"] || args == ["forage"] => {
+                self.den_work_command(args[0], false)?
+            }
+            "offer" if args == ["haul"] || args == ["forage"] => {
+                self.den_work_command(args[0], true)?
+            }
             "parley" if args.is_empty() => {
                 if let Some(terms) =
                     deep_hearth::kobolds::available_den_passage(&self.registries, &self.state)
@@ -139,10 +143,7 @@ impl Session {
                     format!(
                         "Den agreement: active through simulation tick {}. No unsolicited raids. Drawing a melee weapon in their sight ends the agreement.\n{}",
                         terms.expires_at().value(),
-                        terms
-                            .haul()
-                            .map(|haul| view::haul_terms(&self.registries, haul))
-                            .unwrap_or_default()
+                        view::den_work_terms(&self.registries, terms)
                     )
                 } else {
                     let terms = match deep_hearth::kobolds::assess_den_passage_offer(
@@ -157,7 +158,7 @@ impl Session {
                         Err(reason) => format!("Not ready: {reason}\n"),
                     };
                     format!(
-                        "Offer passage: leave fresh food at the den, step back with an empty hand and say 'offer passage' while both residents are visible. A hungry scout may accept the remainder of its 20 g meal in exchange for six minutes without patrols or theft. They can refuse. Use 'end passage' to end an active local agreement. 'parley haul' previews an optional paid delivery.\n{terms}"
+                        "Offer passage: leave fresh food at the den, step back with an empty hand and say 'offer passage' while both residents are visible. A hungry scout may accept the remainder of its 20 g meal in exchange for six minutes without patrols or theft. They can refuse. Use 'end passage' to end an active local agreement. 'parley haul' previews a paid delivery; 'parley forage' previews paid wild-food gathering.\n{terms}"
                     )
                 }
             }
@@ -179,7 +180,7 @@ impl Session {
             }
             _ => {
                 return Err(
-                    "Use 'parley', 'parley haul', 'offer passage', 'offer haul', or 'end passage'."
+                    "Use 'parley [haul|forage]', 'offer passage|haul|forage', or 'end passage'."
                         .to_owned(),
                 );
             }
@@ -187,28 +188,39 @@ impl Session {
         Ok(output)
     }
 
-    fn haul_command(&mut self, accept: bool) -> Result<String, String> {
-        use deep_hearth::kobolds::{assess_den_haul_offer, offer_den_haul};
-        let terms = if accept {
-            offer_den_haul(&self.registries, &mut self.state)
-        } else {
-            assess_den_haul_offer(&self.registries, &self.state)
+    fn den_work_command(&mut self, kind: &str, accept: bool) -> Result<String, String> {
+        use deep_hearth::kobolds::{
+            assess_den_forage_offer, assess_den_haul_offer, offer_den_forage, offer_den_haul,
+        };
+        let forage = kind == "forage";
+        let terms = match (forage, accept) {
+            (true, true) => offer_den_forage(&self.registries, &mut self.state),
+            (true, false) => assess_den_forage_offer(&self.registries, &self.state),
+            (false, true) => offer_den_haul(&self.registries, &mut self.state),
+            (false, false) => assess_den_haul_offer(&self.registries, &self.state),
+        };
+        let label = match (forage, accept) {
+            (true, true) => "Foraging agreement accepted",
+            (true, false) => "Proposed foraging payment",
+            (false, true) => "Hauling agreement accepted",
+            (false, false) => "Proposed hauling payment",
         };
         match terms {
             Ok(terms) => Ok(format!(
                 "{}: {} g {} for one delivery and stand-down until simulation tick {}. The scout may withdraw; food already eaten is not refunded.\n{}",
-                if accept {
-                    "Hauling agreement accepted"
-                } else {
-                    "Proposed hauling payment"
-                },
+                label,
                 view::grams(terms.paid()),
                 view::name(&self.registries, terms.commodity()),
                 terms.expires_at().value(),
-                view::haul_terms(&self.registries, terms.haul().expect("haul terms"))
+                view::den_work_terms(&self.registries, terms)
             )),
             Err(reason) if !accept => Ok(format!(
-                "Leave one cool nonfood drop of at most 1 kg and food at the den. Stand clear of the junction. Use 'offer haul' to agree to the preview.\nNot ready: {reason}\n"
+                "{}\nNot ready: {reason}\n",
+                if forage {
+                    "Leave fresh food at the den with room for the gathered parcel. Stand clear of the junction. Use 'offer forage' to accept the preview."
+                } else {
+                    "Leave one cool nonfood drop of at most 1 kg and food at the den. Stand clear of the junction. Use 'offer haul' to agree to the preview."
+                }
             )),
             Err(reason) => Err(reason.to_owned()),
         }

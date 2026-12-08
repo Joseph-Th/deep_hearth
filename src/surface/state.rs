@@ -284,6 +284,17 @@ impl SurfaceResourceRecord {
             .map_or(self.position, |movement| movement.from)
     }
 
+    /// The actual site at an earlier surface revision, even after a player
+    /// transplanted the depleted living source. This preserves contract provenance.
+    pub(crate) fn shrub_position_at_revision(&self, revision: u64) -> VoxelCoord {
+        let next = self
+            .shrub_moves
+            .partition_point(|movement| movement.revision <= revision);
+        self.shrub_moves
+            .get(next)
+            .map_or(self.position, |movement| movement.from)
+    }
+
     pub(crate) fn last_shrub_transplant_at(&self) -> Option<SimulationTick> {
         self.shrub_moves.last().map(|movement| movement.at)
     }

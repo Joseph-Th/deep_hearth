@@ -633,7 +633,7 @@ back early the watcher vacates the junction; blocked returns wait rather than
 teleport. The escort's directly adjacent, unobstructed warning of a locally
 perceived threat makes the scout retreat and abandon cargo. No remote goal,
 threat, or cache content is disclosed by the locally visible escort posture.
-Save schema 149 persists the paid den agreement (including optional hauling duty) and the escort side post. The escort requires a matching scout detour,
+Save schema 150 persists the paid den agreement (including optional hauling or foraging duty) and the escort side post. The escort requires a matching scout detour,
 paid watch schedule and exact departure tracks. The existing consumption
 ledger, 20 g ration and 100-tick recovery bound remain authoritative.
 A local empty-handed `offer_den_passage` requires a hungry scout, both existing
@@ -657,7 +657,16 @@ Neither cargo nor food is reserved from the player. The save binds the
 parcel, mass, cursor, and delivery/return times to actual ordered tracks;
 locally visible delivery emits a distinct receipt. Blocked returns wait,
 and agreement expiry or cancellation resumes ordinary patrol logic without
-teleporting the scout. This is not general recruitment or permanent friendship.
+teleporting the scout. `offer_den_forage` instead pays for a bounded fresh
+natural food harvest from the visible junction. It uses the existing harvest
+batch, recovery interval, cache capacity, route clearance and illumination.
+The scout walks outward, then returns with one exact recoverable portion via
+the surface owner's conserved forage transaction. Source depletion, reserved
+harvesting, lost cache space or unsafe light can cause empty-handed return.
+No source is reserved against the player. Trusted saves bind source revision,
+original site, harvest ledger, parcel identity, and real departure/return
+tracks; rooted crop ripening and transplantation preserve historical custody.
+These are not general recruitment or permanent friendship.
 The scout's short-range loose-food detours compare physically recoverable
 one-parcel servings with the **remaining** credited meal shortage, not an
 unconditional full 20 g ration. A sufficient nearby intact parcel avoids an
