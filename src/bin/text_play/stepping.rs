@@ -122,6 +122,10 @@ pub(super) enum TimedWaitMode {
     Work,
     QueuedAdmission,
     EnergyEmpty(deep_hearth::energy::EnergyStoreId),
+    RainCollection(
+        deep_hearth::fluid::FluidStoreId,
+        deep_hearth::core::quantity::Volume,
+    ),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -436,6 +440,22 @@ impl Session {
                 return Ok(Some(TimedStop::HorizonReached));
             }
         }
+        if let TimedWaitMode::RainCollection(store, target) = mode {
+            if self.player_position()? != starting_position
+                || self.state.logistics().fluid_store_position(store) != Some(starting_position)
+                || !self.state.fluid().collects_rain(store)
+            {
+                return Ok(Some(TimedStop::Interrupted));
+            }
+            if self
+                .state
+                .fluid()
+                .get_store(store)
+                .is_none_or(|record| record.stored_volume() >= target)
+            {
+                return Ok(Some(TimedStop::HorizonReached));
+            }
+        }
         Ok(None)
     }
 
@@ -448,6 +468,9 @@ impl Session {
         let current = view::local_cues(&self.registries, &self.state);
         let attention = match mode {
             TimedWaitMode::Ordinary | TimedWaitMode::EnergyEmpty(_) => previous.changed(&current),
+            TimedWaitMode::RainCollection(..) => {
+                previous.watch_attention(&current, self.player_position()?)
+            }
             TimedWaitMode::Work | TimedWaitMode::QueuedAdmission => {
                 previous.work_attention(&current, self.player_position()?, completed_surface)
             }

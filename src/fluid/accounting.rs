@@ -15,6 +15,7 @@ use super::definitions::FluidDefinitionId;
 pub struct FluidVolumeAccounting {
     by_fluid: BTreeMap<FluidDefinitionId, AggregateVolume>,
     total: AggregateVolume,
+    rainwater_ingress: AggregateVolume,
 }
 
 impl FluidVolumeAccounting {
@@ -24,6 +25,12 @@ impl FluidVolumeAccounting {
             .get(&fluid)
             .copied()
             .unwrap_or(AggregateVolume::ZERO)
+    }
+
+    /// Cumulative external input; not a second volume owner.
+    #[must_use]
+    pub const fn rainwater_ingress(&self) -> AggregateVolume {
+        self.rainwater_ingress
     }
 
     #[must_use]
@@ -108,5 +115,9 @@ pub fn calculate_fluid_volume_accounting(
             .checked_add(volume)
             .ok_or(FluidVolumeAccountingError::TotalVolumeOverflow)?;
     }
-    Ok(FluidVolumeAccounting { by_fluid, total })
+    Ok(FluidVolumeAccounting {
+        by_fluid,
+        total,
+        rainwater_ingress: AggregateVolume::from_microliters(state.fluid().rainwater_received_ul()),
+    })
 }

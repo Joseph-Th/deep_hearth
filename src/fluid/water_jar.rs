@@ -38,6 +38,8 @@ pub enum WaterJarAction {
     Drop,
     Dismantle(FluidStoreId),
     DismantleTo(FluidStoreId, StockpileId),
+    CollectRain(FluidStoreId),
+    StopRain(FluidStoreId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +54,8 @@ pub enum WaterJarError {
     NotLocalJar,
     NotLocalStockpile,
     JarNotEmpty,
+    RainCollectionUnchanged,
+    RainCollectionUnavailable,
     MissingBody {
         available: Mass,
     },
@@ -85,6 +89,8 @@ impl Display for WaterJarError {
                 f.write_str("select a ceramic water jar on the ground at your current position")
             }
             Self::NotLocalStockpile => f.write_str("select the pack or an unmounted stockpile at your current position"),
+            Self::RainCollectionUnchanged => f.write_str("jar already has the requested rain collection setting"),
+            Self::RainCollectionUnavailable => f.write_str("rain collection requires a generated outdoor world"),
             Self::JarNotEmpty => f.write_str("empty the jar before dismantling it"),
             Self::MissingBody { available } => write!(
                 f,
@@ -154,6 +160,7 @@ enum Plan {
     Pickup(ValidatedStockpileCapacityChange),
     Drop(ValidatedStockpileCapacityChange),
     Dismantle(ValidatedMaterialIngress),
+    RainCollection(bool),
 }
 
 #[must_use]
@@ -217,6 +224,15 @@ impl ValidatedWaterJarAction {
                     next_logistics,
                     self.store,
                     self.position,
+                );
+            }
+            Plan::RainCollection(enabled) => {
+                let at = state.tick();
+                state.fluid_state_mut().set_rain_collection(
+                    self.store,
+                    enabled,
+                    at,
+                    self.expected.fluid + 1,
                 );
             }
             Plan::Dismantle(ingress) => {
@@ -395,6 +411,8 @@ pub fn validate_water_jar_action(
                 | WaterJarAction::CreateFrom(_)
                 | WaterJarAction::Dismantle(_)
                 | WaterJarAction::DismantleTo(_, _)
+                | WaterJarAction::CollectRain(_)
+                | WaterJarAction::StopRain(_)
         ) && state.fluid().revision().checked_add(1).is_none())
     {
         return Err(WaterJarError::RevisionExhausted);
@@ -418,6 +436,17 @@ pub fn validate_water_jar_action(
                 .carried_water_jar()
                 .ok_or(WaterJarError::NoCarriedJar)?;
             (id, carry_plan(state, pack, false)?)
+        }
+        WaterJarAction::CollectRain(id) | WaterJarAction::StopRain(id) => {
+            local_jar(state, id, position)?;
+            let enabled = matches!(request, WaterJarAction::CollectRain(_));
+            if enabled && state.world().generation_profile().is_none() {
+                return Err(WaterJarError::RainCollectionUnavailable);
+            }
+            if enabled == state.fluid().collects_rain(id) {
+                return Err(WaterJarError::RainCollectionUnchanged);
+            }
+            (id, Plan::RainCollection(enabled))
         }
         WaterJarAction::Dismantle(id) => (
             id,

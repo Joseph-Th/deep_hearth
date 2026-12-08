@@ -81,6 +81,8 @@ impl WaterAction {
                     WaterJarAction::Create | WaterJarAction::CreateFrom(_) => "Created",
                     WaterJarAction::Pickup(_) => "Took",
                     WaterJarAction::Drop => "Placed",
+                    WaterJarAction::CollectRain(_) => "Enabled rain collection on",
+                    WaterJarAction::StopRain(_) => "Stopped rain collection on",
                     WaterJarAction::Dismantle(_) | WaterJarAction::DismantleTo(_, _) => {
                         "Recovered body of"
                     }
@@ -206,6 +208,20 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
                 WaterJarAction::Drop,
             ));
         } else {
+            let collecting = state.fluid().collects_rain(id);
+            rows.push(handling_row(
+                scene,
+                format!(
+                    "{} rain collection #{}",
+                    if collecting { "Stop" } else { "Enable" },
+                    id.value()
+                ),
+                if collecting {
+                    WaterJarAction::StopRain(id)
+                } else {
+                    WaterJarAction::CollectRain(id)
+                },
+            ));
             rows.push(handling_row(
                 scene,
                 format!("Take jar #{}", id.value()),

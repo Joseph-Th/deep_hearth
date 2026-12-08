@@ -9,6 +9,7 @@ use crate::world::{SpringMoistureFlux, WEATHER_FRONT_TICKS, spring_moisture_flux
 use super::catchment::CatchmentWater;
 #[cfg(test)]
 use super::catchment::largest_exact_mixing_exchange;
+use super::rain_collection::{RainfallPlan, decide_rainfall};
 use super::soil_pores::{deep_soil_capacity, spring_soil_capacity};
 use super::state::SpringSoilExchange;
 
@@ -42,6 +43,7 @@ fn exchange_horizons(
 /// Checked finite-water exchange resolved against the final same-tick roof and world state.
 pub(crate) struct NaturalWaterCyclePlan {
     changes: Vec<SpringSoilExchange>,
+    rainfall: RainfallPlan,
     next_revision: u64,
 }
 
@@ -55,22 +57,24 @@ pub(crate) fn decide_natural_water_cycle(
     state: &AppState,
     at: SimulationTick,
 ) -> Result<Option<NaturalWaterCyclePlan>, NaturalWaterCycleError> {
-    if !at.value().is_multiple_of(WEATHER_FRONT_TICKS) {
-        return Ok(None);
-    }
-    let changes = state
-        .fluid()
-        .spring_soil()
-        .filter_map(|(id, _)| {
-            let mut water = CatchmentWater::observe(state, id)?;
-            if water.is_empty() {
-                return None;
-            }
-            let direction = spring_moisture_flux(registries, state, water.position, at);
-            exchange_horizons(registries, state, &mut water, direction).then(|| water.settle())
-        })
-        .collect::<Vec<_>>();
-    if changes.is_empty() {
+    let rainfall = decide_rainfall(registries, state, at);
+    let changes = if at.value().is_multiple_of(WEATHER_FRONT_TICKS) {
+        state
+            .fluid()
+            .spring_soil()
+            .filter_map(|(id, _)| {
+                let mut water = CatchmentWater::observe(state, id)?;
+                if water.is_empty() {
+                    return None;
+                }
+                let direction = spring_moisture_flux(registries, state, water.position, at);
+                exchange_horizons(registries, state, &mut water, direction).then(|| water.settle())
+            })
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    if changes.is_empty() && rainfall.changes.is_empty() {
         return Ok(None);
     }
     let next_revision = state
@@ -80,15 +84,19 @@ pub(crate) fn decide_natural_water_cycle(
         .ok_or(NaturalWaterCycleError::RevisionExhausted)?;
     Ok(Some(NaturalWaterCyclePlan {
         changes,
+        rainfall,
         next_revision,
     }))
 }
 
 pub(crate) fn apply_natural_water_cycle(state: &mut AppState, plan: Option<NaturalWaterCyclePlan>) {
     if let Some(plan) = plan {
-        state
-            .fluid_state_mut()
-            .apply_spring_soil_exchange(plan.changes, plan.next_revision);
+        state.fluid_state_mut().apply_natural_water_exchange(
+            plan.changes,
+            plan.rainfall.changes,
+            plan.rainfall.received,
+            plan.next_revision,
+        );
     }
 }
 

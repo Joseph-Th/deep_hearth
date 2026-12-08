@@ -30,6 +30,24 @@ pub(crate) fn validate_loaded_fluid(
     for (key, record) in &state.records {
         validate_fluid_store(registry, materials, state, *key, record, current)?;
     }
+    for (id, at) in &state.rain_collectors {
+        if *at > current
+            || !state
+                .records
+                .get(id)
+                .is_some_and(|jar| jar.is_water_jar() && jar.created_at() <= *at)
+        {
+            return Err(FluidValidationError::InvalidRainCollector { store: *id });
+        }
+    }
+    let bound = u128::from(current.value())
+        .saturating_mul(u128::from(state.next_store_id().saturating_sub(1)))
+        .saturating_mul(u128::from(
+            super::super::rain_collection::MAX_RAIN_PER_TICK_UL,
+        ));
+    if state.rainwater_received_ul() > bound {
+        return Err(FluidValidationError::InvalidRainwaterReceipt);
+    }
     for (id, soil) in &state.spring_soil {
         let Some(store) = state.records.get(id) else {
             return Err(FluidValidationError::InvalidNaturalSpring { store: *id });
@@ -170,6 +188,11 @@ fn validate_water_jar_body(
 pub(crate) fn validate_loaded_water_jar_custody(
     state: &AppState,
 ) -> Result<(), FluidValidationError> {
+    if state.world().generation_profile().is_none()
+        && (state.fluid().has_rain_collectors() || state.fluid().rainwater_received_ul() != 0)
+    {
+        return Err(FluidValidationError::InvalidRainwaterReceipt);
+    }
     let carried = state.logistics().carried_water_jar();
     if let Some(store) = carried {
         if state.logistics().player().is_none()

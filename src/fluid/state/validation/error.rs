@@ -14,6 +14,10 @@ use super::super::FluidStoreId;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FluidValidationError {
     InvalidIdCursor,
+    InvalidRainCollector {
+        store: FluidStoreId,
+    },
+    InvalidRainwaterReceipt,
     InvalidWaterJar {
         store: FluidStoreId,
     },
@@ -82,6 +86,14 @@ pub enum FluidValidationError {
 impl Display for FluidValidationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::InvalidRainCollector { store } => write!(
+                formatter,
+                "rain collector {} does not identify a valid existing jar and activation time",
+                store.value()
+            ),
+            Self::InvalidRainwaterReceipt => {
+                formatter.write_str("rainwater receipt exceeds possible collection history")
+            }
             Self::InvalidNaturalSpring { store } => write!(
                 formatter,
                 "natural water pocket {} has invalid finite catchment custody or location",

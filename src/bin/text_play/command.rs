@@ -427,7 +427,10 @@ impl Session {
         match args {
             ["cool", index] => cooling::wait(self, index),
             ["empty", id] => power::wait_empty(self, id),
-            _ => Err("usage: wait cool CONTAINER | wait empty ID".to_owned()),
+            ["collect", index, target] => water::wait_collect(self, index, target),
+            _ => Err(
+                "usage: wait cool CONTAINER | wait empty ID | wait collect N ML|fill".to_owned(),
+            ),
         }
     }
 

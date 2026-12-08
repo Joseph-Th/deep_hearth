@@ -448,6 +448,20 @@ fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
         "{}",
         live.notice
     );
+    let jar = scene
+        .state
+        .available_local_fluid_stores()
+        .find(|s| s.is_water_jar())
+        .unwrap()
+        .id();
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Enable rain collection #") && row.ends_with("ready")
+    });
+    assert!(scene.state.fluid().collects_rain(jar));
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Stop rain collection #") && row.ends_with("ready")
+    });
+    assert!(!scene.state.fluid().collects_rain(jar));
     assert_eq!(
         scene
             .state

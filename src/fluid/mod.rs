@@ -8,6 +8,7 @@ mod egress;
 mod fixture_execution;
 mod generation;
 mod physics;
+mod rain_collection;
 mod soil_pores;
 mod spring_cycle;
 mod state;

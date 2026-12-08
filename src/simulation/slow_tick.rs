@@ -65,12 +65,14 @@ pub(super) fn advance_simulation_tick(
     // release this reservation before incidental vegetation is considered.
     let defer_natural_forage_cycle =
         weather_front && forage_cycle_deferred_for_surface_reservation(state);
-    if weather_front
-        && ((state.surface().perennial_resources().next().is_some()
+    let water_revision_at_limit = state.fluid().revision() == u64::MAX
+        && (state.fluid().has_rain_collectors()
+            || (weather_front && state.fluid().spring_soil().next().is_some()));
+    if water_revision_at_limit
+        || (weather_front
+            && state.surface().perennial_resources().next().is_some()
             && !state.can_spend_surface_revisions(1)
             && !defer_natural_forage_cycle)
-            || (state.fluid().revision() == u64::MAX
-                && state.fluid().spring_soil().next().is_some()))
     {
         let mut staged = state.snapshot_for_control_transaction();
         let outcome = advance_simulation_tick_unstaged(

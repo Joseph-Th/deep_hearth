@@ -172,6 +172,9 @@ pub struct FluidState {
     records: BTreeMap<FluidStoreId, FluidStoreRecord>,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_btree_map_no_duplicates")]
     pub(crate) spring_soil: BTreeMap<FluidStoreId, SpringSoilWater>,
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_btree_map_no_duplicates")]
+    pub(super) rain_collectors: BTreeMap<FluidStoreId, SimulationTick>,
+    rainwater_received_ul: u128,
     #[serde(skip)]
     stores_by_support: BTreeMap<StructuralElementId, BTreeSet<FluidStoreId>>,
 }
@@ -184,6 +187,8 @@ impl FluidState {
             next_store_id: 1,
             records: BTreeMap::new(),
             spring_soil: BTreeMap::new(),
+            rain_collectors: BTreeMap::new(),
+            rainwater_received_ul: 0,
             stores_by_support: BTreeMap::new(),
         }
     }
@@ -205,6 +210,42 @@ impl FluidState {
 
     pub fn stores(&self) -> impl Iterator<Item = &FluidStoreRecord> {
         self.records.values()
+    }
+
+    /// Total water admitted from the external precipitation boundary, not additional custody.
+    #[must_use]
+    pub const fn rainwater_received_ul(&self) -> u128 {
+        self.rainwater_received_ul
+    }
+
+    #[must_use]
+    pub fn collects_rain(&self, id: FluidStoreId) -> bool {
+        self.rain_collectors.contains_key(&id)
+    }
+
+    pub(crate) fn has_rain_collectors(&self) -> bool {
+        !self.rain_collectors.is_empty()
+    }
+
+    pub(super) fn set_rain_collection(
+        &mut self,
+        store: FluidStoreId,
+        enabled: bool,
+        at: SimulationTick,
+        next_revision: u64,
+    ) {
+        assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        assert!(
+            self.records
+                .get(&store)
+                .is_some_and(FluidStoreRecord::is_water_jar)
+        );
+        if enabled {
+            assert!(self.rain_collectors.insert(store, at).is_none());
+        } else {
+            assert!(self.rain_collectors.remove(&store).is_some());
+        }
+        self.revision = next_revision;
     }
 
     pub(crate) fn spring_soil(&self) -> impl Iterator<Item = (FluidStoreId, SpringSoilWater)> + '_ {
@@ -268,6 +309,8 @@ impl FluidState {
             && self.next_store_id == 1
             && self.records.is_empty()
             && self.spring_soil.is_empty()
+            && self.rain_collectors.is_empty()
+            && self.rainwater_received_ul == 0
     }
 
     /// Remove a prevalidated empty ceramic jar, retaining the monotonic ID cursor.
@@ -278,6 +321,7 @@ impl FluidState {
             record.is_water_jar() && record.contents.is_none() && record.supported_by.is_none()
         );
         assert!(!self.spring_soil.contains_key(&store));
+        let _ = self.rain_collectors.remove(&store);
         self.revision = next_revision;
     }
 
@@ -328,8 +372,39 @@ impl FluidState {
         changes: Vec<SpringSoilExchange>,
         next_revision: u64,
     ) {
-        assert!(!changes.is_empty());
+        self.apply_natural_water_exchange(
+            changes,
+            Vec::new(),
+            self.rainwater_received_ul,
+            next_revision,
+        );
+    }
+
+    pub(super) fn apply_natural_water_exchange(
+        &mut self,
+        changes: Vec<SpringSoilExchange>,
+        rainfall: Vec<(FluidStoreId, FluidContents)>,
+        received: u128,
+        next_revision: u64,
+    ) {
+        assert!(!changes.is_empty() || !rainfall.is_empty());
         assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        let mut admitted = self.rainwater_received_ul;
+        for (store, contents) in rainfall {
+            assert!(self.rain_collectors.contains_key(&store));
+            let record = self.records.get_mut(&store).expect("prechecked collector");
+            let increment = contents
+                .volume()
+                .checked_sub(record.stored_volume())
+                .expect("rain only adds water");
+            assert!(!increment.is_zero() && contents.volume() <= record.capacity());
+            admitted = admitted
+                .checked_add(u128::from(increment.microliters()))
+                .expect("prechecked rain receipt headroom");
+            record.contents = Some(contents);
+        }
+        assert_eq!(received, admitted);
+        self.rainwater_received_ul = received;
         for change in changes {
             let soil = self
                 .spring_soil

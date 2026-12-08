@@ -54,6 +54,99 @@ fn natural_ceramic_workshop() -> Session {
 }
 
 #[test]
+fn natural_camp_collects_and_drinks_rain_from_a_crafted_jar() {
+    let mut session = natural_ceramic_workshop();
+    for command in [
+        "feed-heat 1 3",
+        "heat 102 auto 1 1",
+        "wait finish",
+        "heat 104 auto 1 2",
+        "wait finish",
+        "jar create",
+        "jar collect 1",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let jar = session
+        .state
+        .available_local_fluid_stores()
+        .find(|s| s.is_water_jar())
+        .unwrap()
+        .id();
+    let initial = snapshot(&session);
+    let before = calculate_fluid_volume_accounting(&session.state)
+        .unwrap()
+        .total();
+    for invalid in [
+        "jar collect 1",
+        "wait collect 1 0",
+        "wait collect 1 1000.001",
+    ] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), initial);
+    }
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&initial)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let output = primitive_command(&mut session, "wait collect 1 10");
+    assert!(
+        output.contains("Rain collector: 10 / 10 mL (target reached)"),
+        "{output}"
+    );
+    assert_eq!(output, primitive_command(&mut replay, "wait collect 1 10"));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(session.state.fluid().rainwater_received_ul(), 10_000);
+    assert_eq!(
+        session
+            .state
+            .fluid()
+            .get_store(jar)
+            .unwrap()
+            .stored_volume()
+            .microliters(),
+        10_000
+    );
+    assert_eq!(
+        calculate_fluid_volume_accounting(&session.state)
+            .unwrap()
+            .total()
+            .microliters(),
+        before.microliters() + 10_000
+    );
+    assert!(primitive_command(&mut session, "jar take 1").contains("paused while carried"));
+    assert!(primitive_command(&mut session, "drink 1 10").contains("Drinking 10 mL"));
+    finish_primitive_work(&mut session);
+    assert_eq!(
+        session
+            .state
+            .fluid()
+            .get_store(jar)
+            .unwrap()
+            .stored_volume(),
+        Volume::ZERO
+    );
+    assert_eq!(session.state.fluid().rainwater_received_ul(), 10_000);
+    assert_eq!(
+        calculate_fluid_volume_accounting(&session.state)
+            .unwrap()
+            .total()
+            .microliters(),
+        before.microliters() + 10_000
+    );
+    primitive_command(&mut session, "jar drop");
+    primitive_command(&mut session, "jar stop-rain 1");
+    primitive_command(&mut session, "jar recover 1");
+    assert!(session.state.fluid().get_store(jar).is_none());
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_wilderness_reaches_portable_water_without_provisioned_resources() {
     let mut session = natural_ceramic_workshop();
     let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
