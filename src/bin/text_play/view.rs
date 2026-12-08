@@ -91,6 +91,20 @@ pub(super) fn forage_terms(
     )
 }
 
+pub(super) fn den_agreement_label(terms: deep_hearth::kobolds::DenPassageTerms) -> String {
+    if terms.provisioned() {
+        format!(
+            "Den agreement: renewable provision, next meal at simulation tick {}. One task per paid meal; water and food must remain available.",
+            terms.expires_at().value()
+        )
+    } else {
+        format!(
+            "Den agreement: stand-down through simulation tick {}.",
+            terms.expires_at().value()
+        )
+    }
+}
+
 pub(super) fn den_work_terms(
     registries: &Registries,
     terms: deep_hearth::kobolds::DenPassageTerms,
@@ -99,6 +113,8 @@ pub(super) fn den_work_terms(
         haul_terms(registries, haul)
     } else if let Some(forage) = terms.forage() {
         forage_terms(registries, forage)
+    } else if terms.provisioned() {
+        "One task available this meal cycle. 'parley request haul|forage' previews terms; 'request haul|forage' accepts.\n".to_owned()
     } else {
         String::new()
     }

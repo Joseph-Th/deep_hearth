@@ -26,6 +26,7 @@ use super::DenPassage;
 #[serde(deny_unknown_fields)]
 pub(super) struct DenHaul {
     parcel: SurfaceResourceId,
+    ordered_at: SimulationTick,
     mass: Mass,
     phase: HaulPhase,
 }
@@ -142,6 +143,7 @@ pub(super) fn plan_haul(
     }
     Ok(DenHaul {
         parcel: record.id(),
+        ordered_at: state.tick(),
         mass: record.remaining_mass(),
         phase: HaulPhase::Waiting,
     })
@@ -188,7 +190,11 @@ pub(super) fn settle_haul(
                 haul.phase = HaulPhase::Withdrawn;
             } else if at
                 .checked_add_span(TickSpan::new(SCOUT_STEP_TICKS))
-                .is_some_and(|return_at| agreement.expires_at().is_some_and(|end| return_at < end))
+                .is_some_and(|return_at| {
+                    agreement
+                        .work_deadline(colony)
+                        .is_some_and(|end| return_at < end)
+                })
                 && step_clear(registries, state, den, junction)
                 && [den, junction].into_iter().all(|cell| {
                     assess_local_illumination(registries, state, cell).level()
@@ -265,7 +271,10 @@ pub(super) fn validate_haul(
         || record.remaining_mass() > haul.mass
         || record.kind() != SurfaceResourceKind::Drop
         || record.automatic_pickup_delay_started_at().is_none()
-        || record.created_at() > agreement.accepted_at
+        || haul.ordered_at < agreement.accepted_at
+        || haul.ordered_at > state.tick()
+        || (!agreement.provisioned() && haul.ordered_at != agreement.accepted_at)
+        || record.created_at() > haul.ordered_at
         || registries.survival().get_food(record.commodity()).is_some()
         || colony.scavenged_drop.is_some()
         || colony.detour.is_some()
@@ -273,7 +282,7 @@ pub(super) fn validate_haul(
         return Err(invalid);
     }
     let delivered = |at: SimulationTick| {
-        at > agreement.accepted_at
+        at > haul.ordered_at
             && at <= state.tick()
             && record.position() == junction
             && has_delivery_track(colony, at, den, junction, KoboldTrailKind::Hauling)

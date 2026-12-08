@@ -633,7 +633,7 @@ back early the watcher vacates the junction; blocked returns wait rather than
 teleport. The escort's directly adjacent, unobstructed warning of a locally
 perceived threat makes the scout retreat and abandon cargo. No remote goal,
 threat, or cache content is disclosed by the locally visible escort posture.
-Save schema 150 persists the paid den agreement (including optional hauling or foraging duty) and the escort side post. The escort requires a matching scout detour,
+Save schema 151 persists the paid den agreement (including optional hauling or foraging duty and renewable supply authorization) and the escort side post. The escort requires a matching scout detour,
 paid watch schedule and exact departure tracks. The existing consumption
 ledger, 20 g ration and 100-tick recovery bound remain authoritative.
 A local empty-handed `offer_den_passage` requires a hungry scout, both existing
@@ -666,6 +666,18 @@ harvesting, lost cache space or unsafe light can cause empty-handed return.
 No source is reserved against the player. Trusted saves bind source revision,
 original site, harvest ledger, parcel identity, and real departure/return
 tracks; rooted crop ripening and transplantation preserve historical custody.
+A renewable `offer_den_provision` authorizes future 20 g scout meals from
+one exact player-dropped parcel, after the initial outstanding ration is paid.
+The existing aligned meal clock sets the renewal deadline. A real meal debit
+renews the agreement and opens one optional explicit haul or forage request;
+work must fit the next meal and drink deadlines, and is never an automatic
+order. Water due at the den uses the canonical full remaining drink withdrawal
+and temperature-dependent schedule; inadequate supply, unsafe care or an
+absent scout ends the agreement and returns to ordinary care/patrol logic.
+`authorize_den_supply` changes future consent to one other fresh player-dropped
+parcel with no immediate consumption, retaining the previous paid meal record.
+The save validates the authorization time, parcel identity, mass and original
+site, paid meal record and each separately ordered duty's time and tracks.
 These are not general recruitment or permanent friendship.
 The scout's short-range loose-food detours compare physically recoverable
 one-parcel servings with the **remaining** credited meal shortage, not an

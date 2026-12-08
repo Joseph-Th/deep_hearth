@@ -1,6 +1,129 @@
 //! Regression tests for player-local text projection formatting.
 
 #[test]
+fn provision_agreement_accepts_one_later_duty_and_ends_on_missing_water() {
+    use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    use deep_hearth::kobolds::{DenForageStatus, available_den_passage};
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+
+    let mut session = super::super::Session::new(24318).unwrap();
+    let run = |session: &mut super::super::Session, command: &str| {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"))
+            .0
+    };
+    let until = |session: &mut super::super::Session, tick: u64| {
+        let target = tick * CONTROL_TICKS_PER_SIMULATION_TICK;
+        let mut report = String::new();
+        for _ in 0..800 {
+            let remaining = target.saturating_sub(session.state.control_tick().value());
+            if remaining == 0 {
+                break;
+            }
+            report.push_str(&run(session, &format!("wait {}", remaining.min(7200))));
+        }
+        assert_eq!(session.state.control_tick().value(), target);
+        report
+    };
+    for command in [
+        "trek e 1 steady",
+        "gather 1 100",
+        "wait finish",
+        "trek e 1 steady",
+    ] {
+        run(&mut session, command);
+    }
+    until(&mut session, 580);
+    for command in [
+        "trek s 1 steady",
+        "select 1",
+        "drop",
+        "empty",
+        "trek n 1 steady",
+        "trek w 1 steady",
+    ] {
+        run(&mut session, command);
+    }
+    let saved =
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap();
+    let preview = run(&mut session, "parley provision");
+    assert!(
+        preview.contains("Proposed provision payment: 20 g berries now"),
+        "{preview}"
+    );
+    assert_eq!(
+        saved,
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
+    );
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let accepted = run(&mut session, "offer provision");
+    assert!(
+        accepted.contains("Next meal at simulation tick 980"),
+        "{accepted}"
+    );
+    until(&mut session, 600);
+    let saved =
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap();
+    let proposed = run(&mut session, "parley request forage");
+    assert!(
+        proposed.contains("Proposed duty: covered by this meal; no additional food taken"),
+        "{proposed}"
+    );
+    assert_eq!(
+        saved,
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
+    );
+    assert!(run(&mut session, "request forage").contains("Duty accepted"));
+    assert!(
+        session
+            .command("request haul")
+            .unwrap_err()
+            .contains("already paid for a task")
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+    let saved =
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap();
+    let mut replay = super::super::Session {
+        registries: deep_hearth::build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(until(&mut session, 610), until(&mut replay, 610));
+    assert_eq!(
+        available_den_passage(&session.registries, &session.state)
+            .unwrap()
+            .forage()
+            .unwrap()
+            .status(),
+        DenForageStatus::Delivered
+    );
+    assert_eq!(until(&mut session, 900), until(&mut replay, 900));
+    assert!(
+        run(&mut session, "look").contains("renewable provision, next meal at simulation tick 980")
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+    assert_eq!(until(&mut session, 980), until(&mut replay, 980));
+    assert!(available_den_passage(&session.registries, &session.state).is_none());
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn paid_scout_gathers_a_finite_visible_food_portion() {
     use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
     use deep_hearth::kobolds::{DenForageStatus, available_den_passage};

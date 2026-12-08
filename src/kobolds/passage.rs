@@ -23,8 +23,13 @@ use super::{
 
 mod forage;
 mod haul;
+mod provision;
 pub use forage::{DenForageStatus, DenForageTerms};
 pub use haul::{DenHaulStatus, DenHaulTerms};
+pub use provision::{
+    DenDuty, DenSupplyTerms, assess_den_duty, assess_den_provision_offer, assess_den_supply,
+    authorize_den_supply, offer_den_provision, request_den_duty,
+};
 
 const PASSAGE_TICKS: u64 = 100;
 
@@ -38,15 +43,27 @@ pub(super) struct DenPassage {
     before: Mass,
     paid: Mass,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    supply: Option<provision::SupplyAuthorization>,
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
     haul: Option<haul::DenHaul>,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
     forage: Option<forage::DenForage>,
 }
 
 impl DenPassage {
+    fn provisioned(self) -> bool {
+        self.supply.is_some()
+    }
+    fn work_deadline(self, colony: &KoboldColony) -> Option<SimulationTick> {
+        Some(self.expires_at()?.min(colony.next_drink_at))
+    }
     fn expires_at(self) -> Option<SimulationTick> {
-        self.accepted_at
-            .checked_add_span(TickSpan::new(PASSAGE_TICKS))
+        if self.provisioned() {
+            provision::renewal_at(self.accepted_at)
+        } else {
+            self.accepted_at
+                .checked_add_span(TickSpan::new(PASSAGE_TICKS))
+        }
     }
 }
 
@@ -56,6 +73,7 @@ pub struct DenPassageTerms {
     commodity: CommodityKey,
     paid: Mass,
     expires_at: SimulationTick,
+    provisioned: bool,
     haul: Option<DenHaulTerms>,
     forage: Option<DenForageTerms>,
 }
@@ -72,6 +90,10 @@ impl DenPassageTerms {
     #[must_use]
     pub const fn expires_at(self) -> SimulationTick {
         self.expires_at
+    }
+    #[must_use]
+    pub const fn provisioned(self) -> bool {
+        self.provisioned
     }
     #[must_use]
     pub const fn haul(self) -> Option<DenHaulTerms> {
@@ -111,6 +133,7 @@ pub fn available_den_passage(registries: &Registries, state: &AppState) -> Optio
         commodity: state.surface().get(agreement.source)?.commodity(),
         paid: agreement.paid,
         expires_at,
+        provisioned: agreement.provisioned(),
         haul: agreement.haul.and_then(|haul| haul.terms(state, colony)),
         forage: agreement
             .forage
@@ -166,6 +189,30 @@ fn plan_den_forage(
     Ok((agreement, terms))
 }
 
+fn check_peaceful_offer(
+    registries: &Registries,
+    state: &AppState,
+    colony: &KoboldColony,
+) -> Result<(), &'static str> {
+    if state.logistics().active_selection().is_some()
+        || state.combat().has_prepared_strike()
+        || state.player_work().active().is_some()
+        || state.logistics().has_pending_direct_action()
+    {
+        return Err("Offer with an empty hand and no active work or prepared attack.");
+    }
+    if colony.recently_shoved(KoboldRole::Scout, state.control_tick())
+        || colony.recently_shoved(KoboldRole::Watchman, state.control_tick())
+        || colony.is_staggered(KoboldRole::Scout)
+        || colony.is_staggered(KoboldRole::Watchman)
+        || colony.watch_alarm_pending
+        || !opening_resident_can_depart(registries, state, colony.route[0])
+    {
+        return Err("The residents refuse while threatened or unable to stand safely.");
+    }
+    Ok(())
+}
+
 fn plan_den_passage(
     registries: &Registries,
     state: &AppState,
@@ -178,13 +225,7 @@ fn plan_den_passage(
     if !visible_den(registries, state, colony) {
         return Err("Both den residents must be present and mutually visible.");
     }
-    if state.logistics().active_selection().is_some()
-        || state.combat().has_prepared_strike()
-        || state.player_work().active().is_some()
-        || state.logistics().has_pending_direct_action()
-    {
-        return Err("Offer with an empty hand and no active work or prepared attack.");
-    }
+    check_peaceful_offer(registries, state, colony)?;
     if colony.den_passage.is_some() {
         return Err("The den already agreed to a stand-down.");
     }
@@ -192,15 +233,7 @@ fn plan_den_passage(
     let expires_at = at
         .checked_add_span(TickSpan::new(PASSAGE_TICKS))
         .ok_or("Not enough simulation time for this agreement.")?;
-    if colony.recently_shoved(KoboldRole::Scout, state.control_tick())
-        || colony.recently_shoved(KoboldRole::Watchman, state.control_tick())
-        || colony.is_staggered(KoboldRole::Scout)
-        || colony.is_staggered(KoboldRole::Watchman)
-        || colony.watch_alarm_pending
-        || !opening_resident_can_depart(registries, state, colony.route[0])
-    {
-        return Err("The residents refuse while threatened or unable to stand safely.");
-    }
+
     if !colony.hungry {
         return Err("The scout does not need a meal right now and declines the offer.");
     }
@@ -245,6 +278,7 @@ fn plan_den_passage(
             source,
             before,
             paid,
+            supply: None,
             haul: None,
             forage: None,
         },
@@ -252,6 +286,7 @@ fn plan_den_passage(
             commodity,
             paid,
             expires_at,
+            provisioned: false,
             haul: None,
             forage: None,
         },
@@ -357,6 +392,11 @@ fn brandishing_at_den(registries: &Registries, state: &AppState, colony: &Kobold
 pub(super) enum DenWorkReceipt {
     Haul(VoxelCoord, SurfaceResourceId, Mass),
     Forage(VoxelCoord, SurfaceResourceId, Mass),
+    Provision {
+        position: VoxelCoord,
+        food: Option<(SurfaceResourceId, Mass)>,
+        water: Option<(crate::fluid::FluidStoreId, crate::core::quantity::Volume)>,
+    },
 }
 
 pub(super) fn apply_den_passage_tick(
@@ -366,7 +406,8 @@ pub(super) fn apply_den_passage_tick(
 ) -> Option<Option<DenWorkReceipt>> {
     let colony = state.kobold_state().colony.as_ref()?;
     let agreement = colony.den_passage?;
-    let end = agreement.expires_at().is_none_or(|expires| at >= expires)
+    let end = (!agreement.provisioned()
+        && agreement.expires_at().is_none_or(|expires| at >= expires))
         || brandishing_at_den(registries, state, colony);
     let colony = state.kobold_state_mut().colony.as_mut().unwrap();
     if end {
@@ -376,10 +417,30 @@ pub(super) fn apply_den_passage_tick(
     if at < colony.next_step_at {
         return Some(None);
     }
+    let care = if agreement.provisioned() {
+        match provision::maintain(registries, state, agreement, at) {
+            Ok(receipt) => receipt,
+            Err(()) => {
+                state
+                    .kobold_state_mut()
+                    .colony
+                    .as_mut()
+                    .unwrap()
+                    .den_passage = None;
+                return None;
+            }
+        }
+    } else {
+        None
+    };
+    let colony = state.kobold_state_mut().colony.as_mut().unwrap();
     colony.recover_balance();
     colony.next_step_at = at
         .checked_add_span(TickSpan::new(SCOUT_STEP_TICKS))
         .expect("bounded stand-down cadence");
+    if care.is_some() {
+        return Some(care);
+    }
     if agreement.forage.is_some() {
         Some(
             forage::settle_forage(registries, state, agreement, at)
@@ -419,7 +480,11 @@ pub(super) fn validate_den_passage(
         || colony.hungry
         || !colony.partial_meal.is_zero()
         || colony.next_meal_at < expires
-        || colony.next_drink_at < expires
+        || (!agreement.provisioned() && colony.next_drink_at < expires)
+        || (agreement.provisioned()
+            && (colony.next_meal_at != expires
+                || source.position() != colony.route[0]
+                || colony.next_drink_at <= state.tick()))
         || agreement.paid.is_zero()
         || agreement.paid > SCOUT_MEAL_MASS
         || agreement.before > source.initial_mass()
@@ -435,6 +500,7 @@ pub(super) fn validate_den_passage(
     {
         return Err(invalid);
     }
+    provision::validate_supply(registries, state, colony, agreement)?;
     if agreement.forage.is_some() {
         forage::validate_forage(registries, state, colony, agreement)
     } else {

@@ -16,6 +16,7 @@ pub struct KoboldScoutEvent {
     pub(super) relocated_drop: Option<SurfaceResourceId>,
     pub(super) contract_delivery: Option<(SurfaceResourceId, Mass)>,
     pub(super) contract_forage: Option<(SurfaceResourceId, Mass)>,
+    pub(super) provision_renewed: bool,
     pub(super) fled_player: bool,
     pub(super) fled_light: bool,
     pub(super) turned_back_at_barrier: bool,
@@ -52,6 +53,7 @@ impl KoboldScoutEvent {
             relocated_drop: None,
             contract_delivery: None,
             contract_forage: None,
+            provision_renewed: false,
             fled_player: false,
             fled_light: false,
             turned_back_at_barrier: false,
@@ -103,6 +105,12 @@ impl KoboldScoutEvent {
     #[must_use]
     pub const fn contract_forage(self) -> Option<(SurfaceResourceId, Mass)> {
         self.contract_forage
+    }
+
+    /// The scout ate a scheduled meal and renewed its voluntary cooperation.
+    #[must_use]
+    pub const fn provision_renewed(self) -> bool {
+        self.provision_renewed
     }
 
     /// A nearby living player forced this step to retreat rather than scavenge.

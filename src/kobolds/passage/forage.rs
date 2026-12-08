@@ -27,6 +27,7 @@ use super::{DenPassage, haul::step_clear};
 #[serde(deny_unknown_fields)]
 pub(super) struct DenForage {
     source: SurfaceResourceId,
+    ordered_at: SimulationTick,
     source_revision: u64,
     before: Mass,
     harvested_before: Mass,
@@ -152,6 +153,7 @@ pub(super) fn plan_forage(
     }
     Ok(DenForage {
         source,
+        ordered_at: state.tick(),
         source_revision: state.surface().revision(),
         before: record.remaining_mass(),
         harvested_before: record.perennial.map_or(Mass::ZERO, |plant| plant.harvested),
@@ -198,7 +200,9 @@ pub(super) fn settle_forage(
                 && at
                     .checked_add_span(TickSpan::new(SCOUT_STEP_TICKS))
                     .is_some_and(|return_at| {
-                        agreement.expires_at().is_some_and(|end| return_at < end)
+                        agreement
+                            .work_deadline(colony)
+                            .is_some_and(|end| return_at < end)
                     })
                 && step_clear(registries, state, den, patch)
                 && unlit_edge(registries, state, den, patch)
@@ -306,9 +310,13 @@ pub(super) fn validate_forage(
         || forage.mass.is_zero()
         || forage.mass > colony.forage_batch()
         || source.kind() != SurfaceResourceKind::Opportunity
-        || forage.source_revision >= state.surface().revision()
+        || forage.source_revision > state.surface().revision()
+        || (!agreement.provisioned() && forage.source_revision == state.surface().revision())
         || source.shrub_position_at_revision(forage.source_revision) != patch
-        || source.created_at() > agreement.accepted_at
+        || forage.ordered_at < agreement.accepted_at
+        || forage.ordered_at > state.tick()
+        || (!agreement.provisioned() && forage.ordered_at != agreement.accepted_at)
+        || source.created_at() > forage.ordered_at
         || forage.before < forage.mass
         || source.initial_mass() < forage.before
         || !valid_source_baseline(source, forage)
@@ -319,7 +327,7 @@ pub(super) fn validate_forage(
         return Err(invalid);
     }
     let track = |at: SimulationTick, from, to, kind| {
-        at > agreement.accepted_at
+        at > forage.ordered_at
             && at <= state.tick()
             && super::haul::has_delivery_track(colony, at, from, to, kind)
     };

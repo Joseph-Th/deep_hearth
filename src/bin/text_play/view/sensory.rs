@@ -115,11 +115,7 @@ pub(super) fn resident_report(registries: &Registries, state: &AppState, output:
         );
     }
     if let Some(terms) = deep_hearth::kobolds::available_den_passage(registries, state) {
-        let _ = writeln!(
-            output,
-            "Den agreement: stand-down through simulation tick {}.",
-            terms.expires_at().value()
-        );
+        let _ = writeln!(output, "{}", super::den_agreement_label(terms));
         output.push_str(&super::den_work_terms(registries, terms));
     } else if available_nearby_kobold_scouts(registries, state)
         .any(|sighting| sighting.role() == KoboldRole::Scout)

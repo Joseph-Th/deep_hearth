@@ -1,5 +1,206 @@
 //! Water destination choice must agree with the exact serving the fluid owner can withdraw.
 
+#[test]
+fn renewable_den_provision_requires_real_scheduled_food_and_water() {
+    use crate::inventory::deposit_bulk_for_test;
+    use crate::kobolds::{
+        assess_den_supply, authorize_den_supply, available_den_passage, offer_den_provision,
+    };
+    use crate::logistics::relocate_player_for_test;
+    use crate::simulation::advance_control_tick;
+    use crate::surface::validate_drop_player_material;
+
+    let (registries, mut state, [den, junction, _, _]) = water_route();
+    validate_admit_player(&registries, &state, junction)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let advance_to = |state: &mut AppState, tick: u64| {
+        while state.tick().value() < tick {
+            let _ = advance_control_tick(&registries, state).unwrap();
+        }
+    };
+    advance_to(&mut state, 580);
+    assert!(state.kobold_state().colony.as_ref().unwrap().hungry);
+    assert_eq!(state.kobold_state().colony.as_ref().unwrap().scout_step, 0);
+    relocate_player_for_test(&mut state, den);
+    let carried = state.logistics().player().unwrap().carried_stockpile();
+    let commodity = CommodityKey::new(MATERIAL_WILD_NUTS, FORM_FOOD);
+    deposit_bulk_for_test(
+        &registries,
+        &mut state,
+        carried,
+        commodity,
+        Mass::from_milligrams(100_000),
+    )
+    .unwrap();
+    let drop = validate_drop_player_material(&registries, &state, commodity)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let source = drop.resources()[0];
+    relocate_player_for_test(&mut state, junction);
+    let initial_matter = calculate_matter_accounting(&state).unwrap().total();
+    let agreement = offer_den_provision(&registries, &mut state).unwrap();
+    assert!(agreement.provisioned());
+    assert_eq!(agreement.expires_at(), SimulationTick::new(980));
+    assert_eq!(
+        state.surface().get(source).unwrap().remaining_mass(),
+        Mass::from_milligrams(80_000)
+    );
+    let mut dry = state.clone();
+
+    let water = place_water(&registries, &mut state, den, SCOUT_DRINK_VOLUME);
+    let initial_fluid = calculate_fluid_volume_accounting(&state).unwrap().total();
+    advance_to(&mut state, 979);
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    advance_to(&mut state, 980);
+    advance_to(&mut replay, 980);
+    assert_eq!(state, replay);
+    assert_eq!(
+        state.fluid().get_store(water).unwrap().stored_volume(),
+        Volume::ZERO
+    );
+    assert_eq!(
+        state.surface().get(source).unwrap().remaining_mass(),
+        Mass::from_milligrams(60_000)
+    );
+    assert_eq!(
+        available_den_passage(&registries, &state)
+            .unwrap()
+            .expires_at(),
+        SimulationTick::new(1380)
+    );
+    assert_eq!(
+        calculate_fluid_volume_accounting(&state).unwrap().total(),
+        initial_fluid
+    );
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        initial_matter
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+
+    // Replacing a supply changes authorization, not the paid meal or
+    // matter ledger. The original food must not fund the next renewal.
+    let mut resupplied = state.clone();
+    relocate_player_for_test(&mut resupplied, den);
+    deposit_bulk_for_test(
+        &registries,
+        &mut resupplied,
+        carried,
+        commodity,
+        Mass::from_milligrams(50_000),
+    )
+    .unwrap();
+    let replacement = validate_drop_player_material(&registries, &resupplied, commodity)
+        .unwrap()
+        .commit(&mut resupplied)
+        .unwrap()
+        .resources()[0];
+    relocate_player_for_test(&mut resupplied, junction);
+    let replacement_total = calculate_matter_accounting(&resupplied).unwrap().total();
+    let preview = assess_den_supply(&registries, &resupplied).unwrap();
+    assert_eq!(preview.mass(), Mass::from_milligrams(50_000));
+    assert_eq!(preview.next_meal(), SimulationTick::new(1380));
+    assert_eq!(
+        authorize_den_supply(&registries, &mut resupplied).unwrap(),
+        preview
+    );
+    assert_eq!(
+        resupplied
+            .surface()
+            .get(replacement)
+            .unwrap()
+            .remaining_mass(),
+        preview.mass()
+    );
+    assert_eq!(
+        resupplied.surface().get(source).unwrap().remaining_mass(),
+        Mass::from_milligrams(60_000)
+    );
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &resupplied)).unwrap();
+    let mut resupply_replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    advance_to(&mut resupplied, 1380);
+    advance_to(&mut resupply_replay, 1380);
+    assert_eq!(resupplied, resupply_replay);
+    assert_eq!(
+        resupplied
+            .surface()
+            .get(replacement)
+            .unwrap()
+            .remaining_mass(),
+        Mass::from_milligrams(30_000)
+    );
+    assert_eq!(
+        resupplied.surface().get(source).unwrap().remaining_mass(),
+        Mass::from_milligrams(60_000)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&resupplied).unwrap().total(),
+        replacement_total
+    );
+    assert_eq!(validate_loaded_state(&registries, &resupplied), Ok(()));
+
+    advance_to(&mut state, 1380);
+    assert_eq!(
+        state.surface().get(source).unwrap().remaining_mass(),
+        Mass::from_milligrams(40_000)
+    );
+    assert_eq!(
+        available_den_passage(&registries, &state)
+            .unwrap()
+            .expires_at(),
+        SimulationTick::new(1780)
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    advance_to(&mut state, 1780);
+    assert!(
+        state
+            .kobold_state()
+            .colony
+            .as_ref()
+            .unwrap()
+            .den_passage
+            .is_none()
+    );
+    assert_eq!(
+        calculate_fluid_volume_accounting(&state).unwrap().total(),
+        initial_fluid
+    );
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        initial_matter
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+
+    advance_to(&mut dry, 980);
+    assert!(
+        dry.kobold_state()
+            .colony
+            .as_ref()
+            .unwrap()
+            .den_passage
+            .is_none()
+    );
+    assert_eq!(
+        dry.kobold_state().colony.as_ref().unwrap().next_drink_at,
+        SimulationTick::new(980)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&dry).unwrap().total(),
+        initial_matter
+    );
+    assert_eq!(validate_loaded_state(&registries, &dry), Ok(()));
+}
+
 use super::*;
 use crate::content::{FORM_FOOD, MATERIAL_WILD_NUTS, build_registries};
 use crate::core::quantity::{Mass, Temperature};

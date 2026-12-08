@@ -136,7 +136,15 @@ pub(in super::super) fn scout(event: deep_hearth::kobolds::KoboldScoutEvent) -> 
         ));
     }
     if let Some((_, mass)) = event.consumed_food() {
-        messages.push(format!("A scout ate {} g of food.", view::grams(mass)));
+        let renewal = if event.provision_renewed() {
+            " and renewed the provision agreement"
+        } else {
+            ""
+        };
+        messages.push(format!(
+            "A scout ate {} g of food{renewal}.",
+            view::grams(mass)
+        ));
     }
     if let Some((_, volume)) = event.drank_water() {
         messages.push(format!(

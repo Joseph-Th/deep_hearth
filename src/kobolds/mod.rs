@@ -44,9 +44,11 @@ pub use junkworks::{
 };
 pub use observation::{KoboldRole, KoboldSighting, KoboldStature, available_nearby_kobold_scouts};
 pub use passage::{
-    DenForageStatus, DenForageTerms, DenHaulStatus, DenHaulTerms, DenPassageTerms,
-    assess_den_forage_offer, assess_den_haul_offer, assess_den_passage_offer,
+    DenDuty, DenForageStatus, DenForageTerms, DenHaulStatus, DenHaulTerms, DenPassageTerms,
+    DenSupplyTerms, assess_den_duty, assess_den_forage_offer, assess_den_haul_offer,
+    assess_den_passage_offer, assess_den_provision_offer, assess_den_supply, authorize_den_supply,
     available_den_passage, end_den_passage, offer_den_forage, offer_den_haul, offer_den_passage,
+    offer_den_provision, request_den_duty,
 };
 pub use patrol::KoboldScoutEvent;
 pub use scrap_tools::{

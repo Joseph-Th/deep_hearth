@@ -10,6 +10,38 @@ use care::settle_scout_visit_care;
 use ground_raid::execute_ground_raid;
 use movement::{ScoutMovementFrame, settle_scout_movement};
 
+fn observed_den_work(
+    registries: &Registries,
+    state: &AppState,
+    at: SimulationTick,
+    receipt: super::super::passage::DenWorkReceipt,
+) -> Option<KoboldScoutEvent> {
+    use super::super::passage::DenWorkReceipt;
+    let event = match receipt {
+        DenWorkReceipt::Haul(position, parcel, mass) => KoboldScoutEvent {
+            contract_delivery: Some((parcel, mass)),
+            ..KoboldScoutEvent::quiet_at(position)
+        },
+        DenWorkReceipt::Forage(position, parcel, mass) => KoboldScoutEvent {
+            contract_forage: Some((parcel, mass)),
+            ..KoboldScoutEvent::quiet_at(position)
+        },
+        DenWorkReceipt::Provision {
+            position,
+            food,
+            water,
+        } => KoboldScoutEvent {
+            consumed_food: food,
+            drank_water: water,
+            provision_renewed: food.is_some(),
+            ..KoboldScoutEvent::quiet_at(position)
+        },
+    };
+    let player = super::super::living_player_observer(state)?;
+    crate::world::player_can_see_from_eye_at(registries, state, player, event.position(), at)
+        .then_some(event)
+}
+
 /// Deterministic slow-tick patrol with finite, interruptible return-trip scavenging.
 ///
 /// The scout waits one visit before collecting an exposed drop. On retreat it takes one
@@ -24,20 +56,8 @@ pub(crate) fn apply_kobold_scout_tick(
     if let Some(delivery) =
         super::super::passage::apply_den_passage_tick(registries, state, next_tick)
     {
-        let event = delivery.and_then(|receipt| {
-            use super::super::passage::DenWorkReceipt;
-            let (position, parcel, mass, forage) = match receipt {
-                DenWorkReceipt::Haul(position, parcel, mass) => (position, parcel, mass, false),
-                DenWorkReceipt::Forage(position, parcel, mass) => (position, parcel, mass, true),
-            };
-            let player = super::super::living_player_observer(state)?;
-            crate::world::player_can_see_from_eye_at(registries, state, player, position, next_tick)
-                .then_some(KoboldScoutEvent {
-                    contract_delivery: (!forage).then_some((parcel, mass)),
-                    contract_forage: forage.then_some((parcel, mass)),
-                    ..KoboldScoutEvent::quiet_at(position)
-                })
-        });
+        let event =
+            delivery.and_then(|receipt| observed_den_work(registries, state, next_tick, receipt));
         return (event, Vec::new());
     }
     if state
