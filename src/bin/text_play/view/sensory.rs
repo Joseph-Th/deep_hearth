@@ -114,6 +114,20 @@ pub(super) fn resident_report(registries: &Registries, state: &AppState, output:
             sighting_condition(registries, sighting),
         );
     }
+    if let Some(terms) = deep_hearth::kobolds::available_den_passage(registries, state) {
+        let _ = writeln!(
+            output,
+            "Den agreement: stand-down through simulation tick {}.",
+            terms.expires_at().value()
+        );
+    } else if available_nearby_kobold_scouts(registries, state)
+        .any(|sighting| sighting.role() == KoboldRole::Scout)
+    {
+        let _ = writeln!(
+            output,
+            "Use 'parley' for possible food-backed passage terms."
+        );
+    }
     worksite_report(registries, state, from, output);
 }
 

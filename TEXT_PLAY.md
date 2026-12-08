@@ -36,6 +36,8 @@ When `crush`, `separate`, or `screen` has no feasible local batch, it lists play
 
 `gear` lists authored additive upgrade routes and required additions for carried tools. Equip and drop the tool on fixed ground, then inspect the stationary upgrade catalog for its actual admission and local command. A carried route does not promise upgrade readiness.
 
+`parley` previews a food-backed passage agreement with the visible den residents, including the exact meal payment and food type or the current refusal reason. Drop fresh food at their den and approach empty-handed; `offer passage` pays only the hungry scout's outstanding ration and keeps both residents home for six simulated minutes. The surplus is recoverable. `end passage`, a witnessed drawn melee weapon, or physical contact ends the agreement without refund. Neither permanent friendship nor recruitment is implied.
+
 Pointed `look` at a standing tree uses the felling owner's start validator to report the current blocker or scheduled work duration, without starting work. A missing or unsupported chopping tool directs the player to `gear find adze`; a ready preview still requires `break` with the same aim and revalidation on the action frame.
 
 Explicit `eat` and `drink` catalogs preview the finite amount the default selected-stack or selected-source action would consume at the current input frame, or report satisfaction or an admission blocker. These read-only previews use the same survival-owner validation as direct input; the subsequent numbered action revalidates after any intervening state change.

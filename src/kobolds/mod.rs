@@ -24,6 +24,7 @@ mod hydration;
 mod junkworks;
 mod mobilization;
 mod observation;
+mod passage;
 mod patrol;
 mod scavenging;
 mod scrap_tools;
@@ -42,6 +43,10 @@ pub use junkworks::{
     available_nearby_kobold_junk_rig,
 };
 pub use observation::{KoboldRole, KoboldSighting, KoboldStature, available_nearby_kobold_scouts};
+pub use passage::{
+    DenPassageTerms, assess_den_passage_offer, available_den_passage, end_den_passage,
+    offer_den_passage,
+};
 pub use patrol::KoboldScoutEvent;
 pub use scrap_tools::{
     KoboldPryHeadKind, KoboldPryWorkSighting, KoboldScrapLever, available_nearby_kobold_pry_work,
@@ -147,6 +152,9 @@ struct KoboldColony {
     /// Food actually eaten toward this outstanding 20 g ration. Required by
     /// persisted colony schema; missing values are rejected, never defaulted.
     partial_meal: Mass,
+    /// Paid local stand-down; required in the current save schema.
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    den_passage: Option<passage::DenPassage>,
     /// Remains overdue until the scout physically drinks.
     next_drink_at: SimulationTick,
     /// Actually consumed water credited toward one unfinished 60 mL serving.
@@ -427,6 +435,7 @@ impl KoboldState {
             next_meal_at: SimulationTick::new(FIRST_SCOUT_TICK + SCOUT_MEAL_INTERVAL_TICKS),
             hungry: false,
             partial_meal: Mass::ZERO,
+            den_passage: None,
             next_drink_at: SimulationTick::new(FIRST_SCOUT_TICK + SCOUT_DRINK_INTERVAL_TICKS),
             partial_drink: Volume::ZERO,
             last_partial_drink_at: None,
@@ -496,6 +505,7 @@ pub(crate) fn record_close_contact(state: &mut AppState, role: KoboldRole, impul
         .as_mut()
         .expect("validated opening resident");
     assert!((1..=500_000).contains(&impulse_ppm));
+    colony.den_passage = None;
     match role {
         KoboldRole::Scout => {
             colony.scout_shoved_at = Some(at);

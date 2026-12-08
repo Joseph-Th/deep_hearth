@@ -128,6 +128,54 @@ impl Session {
         }
     }
 
+    fn passage_command(&mut self, verb: &str, args: &[&str]) -> Result<String, String> {
+        let output = match verb {
+            "parley" if args.is_empty() => {
+                if let Some(terms) =
+                    deep_hearth::kobolds::available_den_passage(&self.registries, &self.state)
+                {
+                    format!(
+                        "Den agreement: active through simulation tick {}. Both residents stay home. Drawing a melee weapon in their sight ends the agreement.\n",
+                        terms.expires_at().value()
+                    )
+                } else {
+                    let terms = match deep_hearth::kobolds::assess_den_passage_offer(
+                        &self.registries,
+                        &self.state,
+                    ) {
+                        Ok(terms) => format!(
+                            "Proposed payment: {} g {}. 'offer passage' accepts these terms.\n",
+                            view::grams(terms.paid()),
+                            view::name(&self.registries, terms.commodity())
+                        ),
+                        Err(reason) => format!("Not ready: {reason}\n"),
+                    };
+                    format!(
+                        "Offer passage: leave fresh food at the den, step back with an empty hand and say 'offer passage' while both residents are visible. A hungry scout may accept the remainder of its 20 g meal in exchange for six minutes without patrols or theft. They can refuse. Use 'end passage' to end an active local agreement.\n{terms}"
+                    )
+                }
+            }
+            "offer" if args == ["passage"] => {
+                let terms =
+                    deep_hearth::kobolds::offer_den_passage(&self.registries, &mut self.state)
+                        .map_err(str::to_owned)?;
+                format!(
+                    "Agreement accepted: the scout ate {} g of the offered food. Both residents agree to stay home until simulation tick {}. No allegiance or protection is promised.\n",
+                    view::grams(terms.paid()),
+                    terms.expires_at().value()
+                )
+            }
+            "end" if args == ["passage"] => {
+                deep_hearth::kobolds::end_den_passage(&self.registries, &mut self.state)
+                    .map_err(str::to_owned)?;
+                "Den agreement ended; patrols may resume. Consumed food is not refunded.\n"
+                    .to_owned()
+            }
+            _ => return Err("Use 'parley', 'offer passage', or 'end passage'.".to_owned()),
+        };
+        Ok(output)
+    }
+
     pub fn command(&mut self, line: &str) -> Result<(String, bool), String> {
         let tokens = line.split_ascii_whitespace().collect::<Vec<_>>();
         let Some(&verb) = tokens.first() else {
@@ -154,6 +202,7 @@ impl Session {
             "inventory" | "inv" if args.is_empty() => {
                 view::inventory(&self.registries, &self.state)?
             }
+            "parley" | "offer" | "end" => self.passage_command(verb, args)?,
             "gather" => self.gather(args)?,
             "grove" if args.is_empty() => woodland::catalog(&self.registries, &self.state)?,
             "garden" if args.is_empty() => woodland::garden(&self.registries, &self.state)?,

@@ -156,12 +156,33 @@ pub(super) fn consume_den_meal(
     maximum_ration: Mass,
     minimum_ration: Mass,
 ) -> Option<(SurfaceResourceId, Mass)> {
+    consume_den_meal_from(
+        registries,
+        state,
+        den,
+        at,
+        maximum_ration,
+        minimum_ration,
+        None,
+    )
+}
+
+pub(super) fn consume_den_meal_from(
+    registries: &Registries,
+    state: &mut AppState,
+    den: VoxelCoord,
+    at: SimulationTick,
+    maximum_ration: Mass,
+    minimum_ration: Mass,
+    exact_source: Option<SurfaceResourceId>,
+) -> Option<(SurfaceResourceId, Mass)> {
     if !state.can_spend_surface_revisions(1) {
         return None;
     }
     let (source, material, mass, consumed_after, _) = state
         .surface()
         .available_resources_at(Some(den))
+        .filter(|resource| exact_source.is_none_or(|source| source == resource.id()))
         .filter_map(|resource| {
             if resource.kind() != SurfaceResourceKind::Drop
                 || resource_reserved_for_player_gathering(state, resource.id())

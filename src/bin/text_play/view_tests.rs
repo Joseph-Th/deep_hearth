@@ -1,6 +1,212 @@
 //! Regression tests for player-local text projection formatting.
 
 #[test]
+fn hungry_den_accepts_real_food_for_a_finite_stand_down() {
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    use deep_hearth::kobolds::{available_den_passage, available_nearby_kobold_scouts};
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use deep_hearth::spatial::VoxelCoord;
+
+    let mut session = super::super::Session::new(24318).unwrap();
+    let run = |session: &mut super::super::Session, command: &str| {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"))
+            .0
+    };
+    for command in [
+        "trek e 1 steady",
+        "gather 1 500",
+        "wait finish",
+        "trek e 1 steady",
+        "trek s 1 steady",
+        "gather 1 1000",
+        "wait finish",
+        "assemble 56",
+        "take 1",
+        "empty",
+        "trek n 1 steady",
+    ] {
+        run(&mut session, command);
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(10, 2, 8)
+    );
+    assert!(
+        session
+            .command("offer passage")
+            .unwrap_err()
+            .contains("does not need a meal")
+    );
+    let target = 580 * CONTROL_TICKS_PER_SIMULATION_TICK;
+    for _ in 0..800 {
+        let remaining = target.saturating_sub(session.state.control_tick().value());
+        if remaining == 0 {
+            break;
+        }
+        run(&mut session, &format!("wait {}", remaining.min(7200)));
+    }
+    assert_eq!(session.state.tick().value(), 580);
+    let before_refusal =
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap();
+    assert!(
+        session
+            .command("offer passage")
+            .unwrap_err()
+            .contains("Leave a fresh dropped food parcel")
+    );
+    assert_eq!(
+        before_refusal,
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
+    );
+    run(&mut session, "trek s 1 steady");
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(10, 2, 9)
+    );
+    run(&mut session, "select 1");
+    assert!(run(&mut session, "drop").contains("Dropped 500 g berries"));
+    run(&mut session, "empty");
+    run(&mut session, "trek n 1 steady");
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let at = session.state.tick();
+    let before_preview =
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap();
+    assert!(run(&mut session, "parley").contains("Proposed payment: 20 g berries"));
+    assert_eq!(
+        before_preview,
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
+    );
+    let accepted = run(&mut session, "offer passage");
+    assert!(
+        accepted.contains("Agreement accepted: the scout ate 20 g"),
+        "{accepted}"
+    );
+    let terms = available_den_passage(&session.registries, &session.state).unwrap();
+    assert_eq!(terms.paid(), Mass::from_milligrams(20_000));
+    assert_eq!(terms.expires_at().value(), at.value() + 100);
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    assert!(run(&mut session, "look").contains("Den agreement: stand-down"));
+    let saved =
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap();
+    let mut replay = super::super::Session {
+        registries: deep_hearth::build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let mut armed = super::super::Session {
+        registries: deep_hearth::build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut armed, "equip 1");
+    run(&mut armed, "wait 72");
+    assert!(available_den_passage(&armed.registries, &armed.state).is_none());
+    deep_hearth::persistence::validate_persistable_state(&armed.registries, &armed.state).unwrap();
+
+    let original = serde_json::from_slice::<serde_json::Value>(&saved).unwrap();
+    for (key, value) in [
+        (
+            "paid",
+            serde_json::to_value(Mass::from_milligrams(21_000)).unwrap(),
+        ),
+        ("source", serde_json::json!(999999)),
+        ("accepted_at", serde_json::json!(999999)),
+        (
+            "before",
+            serde_json::to_value(Mass::from_milligrams(1)).unwrap(),
+        ),
+    ] {
+        let mut forged = original.clone();
+        forged["state"]["systems"]["kobolds"]["colony"]["den_passage"][key] = value;
+        let decoded = serde_json::from_value::<LoadedSaveEnvelope>(forged).unwrap();
+        assert!(
+            decoded.into_state(&session.registries).is_err(),
+            "forged passage {key}"
+        );
+    }
+    // Duplicate payment is rejected; a player may leave the den and travel
+    // without the two existing residents starting another raid during the accord.
+    assert!(
+        session
+            .command("offer passage")
+            .unwrap_err()
+            .contains("already agreed")
+    );
+    for command in [
+        "trek s 1 steady",
+        "wait 20",
+        "inventory",
+        "trek n 1 steady",
+        "trek w 1 steady",
+        "trek w 1 steady",
+    ] {
+        let first = run(&mut session, command);
+        assert_eq!(first, run(&mut replay, command), "{command}");
+        if command == "inventory" {
+            assert!(first.contains("berries | 480 g"), "{first}");
+        }
+        if session.player_position().unwrap() == VoxelCoord::new(8, 2, 8) {
+            assert!(
+                available_den_passage(&session.registries, &session.state).is_none(),
+                "no remote diplomacy status"
+            );
+        }
+    }
+    // A weather or survival notice may interrupt a long wait; drive the
+    // actual clock rather than assuming that a requested duration elapsed.
+    let away_until = (at.value() + 70) * CONTROL_TICKS_PER_SIMULATION_TICK;
+    for _ in 0..100 {
+        let remaining = away_until.saturating_sub(session.state.control_tick().value());
+        if remaining == 0 {
+            break;
+        }
+        let command = format!("wait {}", remaining.min(7200));
+        assert_eq!(run(&mut session, &command), run(&mut replay, &command));
+    }
+    assert_eq!(session.state.control_tick().value(), away_until);
+    for command in ["trek e 1 steady", "trek e 1 steady", "look"] {
+        assert_eq!(run(&mut session, command), run(&mut replay, command));
+    }
+    assert!(available_den_passage(&session.registries, &session.state).is_some());
+    let residents =
+        available_nearby_kobold_scouts(&session.registries, &session.state).collect::<Vec<_>>();
+    assert_eq!(residents.len(), 2);
+    assert!(
+        residents
+            .iter()
+            .all(|resident| resident.position() == VoxelCoord::new(10, 2, 9))
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    let cancelled = run(&mut replay, "end passage");
+    assert!(cancelled.contains("Consumed food is not refunded"));
+    assert!(available_den_passage(&replay.registries, &replay.state).is_none());
+    let target = terms.expires_at().value() * CONTROL_TICKS_PER_SIMULATION_TICK;
+    while session.state.control_tick().value() < target {
+        let remaining = target - session.state.control_tick().value();
+        run(&mut session, &format!("wait {}", remaining.min(7200)));
+    }
+    assert!(available_den_passage(&session.registries, &session.state).is_none());
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn player_built_flywheel_and_open_cache_provoke_a_visible_paid_escort() {
     use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
 

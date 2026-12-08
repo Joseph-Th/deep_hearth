@@ -633,9 +633,21 @@ back early the watcher vacates the junction; blocked returns wait rather than
 teleport. The escort's directly adjacent, unobstructed warning of a locally
 perceived threat makes the scout retreat and abandon cargo. No remote goal,
 threat, or cache content is disclosed by the locally visible escort posture.
-Save schema 147 persists the side post and requires a matching scout detour,
+Save schema 148 persists the paid den agreement and the escort side post. The escort requires a matching scout detour,
 paid watch schedule and exact departure tracks. The existing consumption
 ledger, 20 g ration and 100-tick recovery bound remain authoritative.
+A local empty-handed `offer_den_passage` requires a hungry scout, both existing
+residents at the den, mutual physical sight, safe standing, and no recent assault.
+A fresh player-dropped food parcel at the visible den must finish the outstanding
+meal. The same feeding transaction debits the exact parcel into the existing
+consumed-matter ledger, then clears the meal credit and sets a paid stand-down.
+For 100 slow ticks the two residents hold their home positions while advancing
+normal scout cadence; the admission requires neither meal nor drink to be due
+before expiry. Drawn melee equipment in their direct sight, actual contact or
+explicit local termination ends it without refund. Trusted loads bind the
+agreement to its timestamp, historic source, debited mass, meal ledger, home
+positions and deadlines. Only a locally witnessed agreement is observable;
+this is not recruitment, general trade, or permanent faction friendship.
 The scout's short-range loose-food detours compare physically recoverable
 one-parcel servings with the **remaining** credited meal shortage, not an
 unconditional full 20 g ration. A sufficient nearby intact parcel avoids an

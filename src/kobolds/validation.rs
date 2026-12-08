@@ -434,6 +434,7 @@ pub(crate) fn validate_loaded_kobolds(
     colony.validate_watchman(state.tick())?;
     validate_escort_route(state, colony)?;
     validate_meal_accounting(colony, current, consumed_food)?;
+    super::passage::validate_den_passage(registries, state, colony)?;
     validate_resident_separation(colony)?;
     colony.validate_tracks(state)?;
     colony.validate_watch_tracks(state)?;
