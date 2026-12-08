@@ -63,6 +63,14 @@ pub fn food_options(registries: &Registries, state: &AppState) -> Result<String,
     }
     if count == 0 {
         output.push_str("  No carried or local stored food. Gather edible materials first.\n");
+        super::matching_surface_sight_report(
+            registries,
+            state,
+            |commodity| registries.survival().get_food(commodity).is_some(),
+            "Visible food-type resource",
+            &mut output,
+        );
+        output.push_str("Stand at a visible food resource and inspect 'gather', or search with 'trek DIRECTION CELLS [rugged] forage'.\n");
     }
     Ok(output)
 }

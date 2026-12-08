@@ -294,6 +294,8 @@ pub fn catalog(
         } else {
             output.push_str("  None available from carried or local stored materials. Use 'gear find NAME' or 'gear all' to inspect requirements.\n");
         }
+    } else if !show_all && query.is_none() {
+        output.push_str("  Assemblies without sufficient usable materials are hidden. Use 'gear find NAME' or 'gear all' to inspect requirements.\n");
     }
     output.push_str("Local stationary gear (take N, recover N [to CONTAINER]):\n");
     let local = local_stationary(state);

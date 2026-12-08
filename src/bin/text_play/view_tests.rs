@@ -11,6 +11,7 @@ fn empty_acquisition_catalogs_reuse_visible_landmarks_without_remote_access() {
     let (look, _) = session.command("look").unwrap();
     let (gather, _) = session.command("gather").unwrap();
     let (drink, _) = session.command("drink").unwrap();
+    let (eat, _) = session.command("eat").unwrap();
 
     assert!(gather.contains("No gatherable source at your current location."));
     assert!(gather.contains("berries 1 east at (9,2,8)"), "{gather}");
@@ -23,6 +24,23 @@ fn empty_acquisition_catalogs_reuse_visible_landmarks_without_remote_access() {
     );
     assert!(drink.contains("trek DIRECTION CELLS [rugged] water"));
     assert!(!drink.contains("mL available"), "{drink}");
+    assert!(eat.contains("No carried or local stored food"), "{eat}");
+    assert!(
+        eat.contains("Visible food-type resource: berries 1 east at (9,2,8)"),
+        "{eat}"
+    );
+    assert!(
+        eat.contains("Visible food-type resource: wild nuts 2 east at (10,2,8)"),
+        "{eat}"
+    );
+    assert!(
+        eat.contains("trek DIRECTION CELLS [rugged] forage"),
+        "{eat}"
+    );
+    assert!(
+        !eat.contains("timber log") && !eat.contains("g available"),
+        "{eat}"
+    );
     assert!(look.contains("berries 1 east at (9,2,8)"));
     assert!(look.contains("Visible water 1 east, 1 south at (9,2,9)"));
     assert_eq!(

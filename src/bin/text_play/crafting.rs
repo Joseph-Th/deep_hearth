@@ -452,6 +452,9 @@ pub fn catalog(
         out.push_str(
             "Material counts and one-batch time projections do not guarantee admission. Use 'craft PROCESS_ID [batches] [from STACK|C:STACK] [with TOOL | at STATION] [waste CONTAINER]' to attempt a recipe. A selected local stack receives the useful output in place.\n",
         );
+        if !show_all && query.is_none() {
+            out.push_str("Recipes without sufficient input are hidden. Use 'recipes find NAME' or 'recipes all' for the authored recipe book.\n");
+        }
     }
     if let Some(query) = &query {
         super::equipment::append_assembly_search_matches(registries, query, &mut out);

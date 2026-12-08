@@ -4040,6 +4040,8 @@ fn gathered_flint_can_be_crafted_through_ordinary_carried_recipe() {
     let (recipes, _) = session.command("recipes").unwrap();
     assert!(recipes.contains("99. knap flint cutting head"));
     assert!(recipes.contains("materials for 1 batch | by hand"));
+    assert!(recipes.contains("Recipes without sufficient input are hidden."));
+    assert!(recipes.contains("'recipes find NAME' or 'recipes all'"));
     assert!(recipes.contains("Projected work per batch: by hand: 1m 48s"));
     let before_rejection = snapshot(&session);
     let error = session.command("craft 99 2").unwrap_err();
@@ -4186,6 +4188,8 @@ fn flint_knife_assembly_local_pickup_and_disassembly_conserve_player_matter() {
     let before_catalog = snapshot(&session);
     let (ready, _) = session.command("gear").unwrap();
     assert!(ready.contains("58. hafted flint woodworking knife | 420 g | ready"));
+    assert!(ready.contains("Assemblies without sufficient usable materials are hidden."));
+    assert!(ready.contains("'gear find NAME' or 'gear all'"));
     assert_eq!(snapshot(&session), before_catalog);
     let (assembled, _) = session.command("assemble 58").unwrap();
     assert!(assembled.contains("Assembled hafted flint woodworking knife"));
