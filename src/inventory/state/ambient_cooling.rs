@@ -1,38 +1,41 @@
-//! Slow passive cooling of fired ware and selected solid reaction products in exposed stationary custody.
+//! Slow passive sensible cooling of solid material in exposed stationary custody.
 //!
 //! This is a bounded lumped-temperature model, not a heat diffusion solver. The
 //! environment is an unmodeled energy sink, like passive energy-store dissipation.
 //! No energy is credited to stores or to the player.
 
-use crate::content::{
-    FORM_FIRED_CROCK, FORM_FIRED_INGOT_MOLD, FORM_MATTE, FORM_REDUCED_BLOOM, MATERIAL_CLAY,
-    MATERIAL_IRON, MATERIAL_IRON_SULFIDE,
-};
 use crate::core::quantity::Temperature;
 use crate::core::state::AppState;
 use crate::core::time::{SimulationTick, TickSpan};
-use crate::material::{CommodityKey, MAX_HAND_SAFE_MATERIAL_TEMPERATURE};
+use crate::material::{CommodityKey, MAX_HAND_SAFE_MATERIAL_TEMPERATURE, MaterialPhase};
 use crate::registry::Registries;
 
 use super::{MaterialLotId, StockpileId};
 
 /// 20 slow ticks = 72 seconds. Reduce the positive temperature excess by
 /// 1/30 per interval (roughly 25 minutes half-life). Quantization rounds the
-/// decrement upward to one millikelvin near equilibrium, never below ambient.
+/// decrement upward to one millikelvin near equilibrium, never below the target.
 const INTERVAL: u64 = 20;
 const EXCESS_DIVISOR: u32 = 30;
+/// Raw gathering and ordinary production deliver nominal 20 C stock. This
+/// bounded excess-heat model stops at that baseline; general sub-ambient
+/// material heat exchange needs a two-way model and physical mixing rules.
+const NOMINAL_STOCK_TEMPERATURE: Temperature = Temperature::from_millikelvin(293_150);
 
-fn passively_cools(commodity: CommodityKey) -> bool {
-    matches!(
-        (commodity.material(), commodity.form()),
-        (MATERIAL_CLAY, FORM_FIRED_CROCK | FORM_FIRED_INGOT_MOLD)
-            | (MATERIAL_IRON, FORM_REDUCED_BLOOM)
-            | (MATERIAL_IRON_SULFIDE, FORM_MATTE)
-    )
+fn passively_cools(registries: &Registries, commodity: CommodityKey) -> bool {
+    registries
+        .materials()
+        .get_form(commodity.form())
+        .is_some_and(|form| form.phase() == MaterialPhase::Solid)
+}
+
+fn cooling_target(ambient: Temperature) -> Temperature {
+    ambient.max(NOMINAL_STOCK_TEMPERATURE)
 }
 
 fn cooled_temperature(current: Temperature, ambient: Temperature) -> Temperature {
-    let excess = current.millikelvin().saturating_sub(ambient.millikelvin());
+    let target = cooling_target(ambient);
+    let excess = current.millikelvin().saturating_sub(target.millikelvin());
     Temperature::from_millikelvin(current.millikelvin() - excess.div_ceil(EXCESS_DIVISOR))
 }
 
@@ -69,6 +72,12 @@ impl AmbientSolidCoolingProjection {
     pub const fn ambient(self) -> Temperature {
         self.ambient
     }
+
+    /// Lower bound of the one-way excess-heat cooling model, not a warming target.
+    #[must_use]
+    pub fn cooling_floor(self) -> Temperature {
+        cooling_target(self.ambient)
+    }
     #[must_use]
     pub const fn handling_horizon(self) -> Option<TickSpan> {
         self.handling_horizon
@@ -94,7 +103,7 @@ fn handling_horizon(
     Some(TickSpan::new(pulses * INTERVAL - at.value() % INTERVAL))
 }
 
-/// Observe supported passive-cooling commodities only in the standing player's open ground stockpile.
+/// Observe solids only in the standing player's open ground stockpile.
 pub fn project_player_ambient_solid_cooling(
     registries: &Registries,
     state: &AppState,
@@ -109,7 +118,7 @@ pub fn project_player_ambient_solid_cooling(
         .inventory()
         .lot_ids(stockpile)
         .filter_map(|id| state.inventory().get_lot(id))
-        .filter(|lot| passively_cools(lot.commodity()))
+        .filter(|lot| passively_cools(registries, lot.commodity()))
         .map(|lot| lot.temperature())
         .max()?;
     Some(AmbientSolidCoolingProjection {
@@ -128,7 +137,10 @@ fn changes(
         .inventory()
         .lots()
         .filter_map(|lot| {
-            if !passively_cools(lot.commodity()) || lot.latest_created_at() >= at {
+            if lot.temperature() <= NOMINAL_STOCK_TEMPERATURE
+                || !passively_cools(registries, lot.commodity())
+                || lot.latest_created_at() >= at
+            {
                 return None;
             }
             let ambient = ambient_at_ground(registries, state, lot.stockpile(), at)?;

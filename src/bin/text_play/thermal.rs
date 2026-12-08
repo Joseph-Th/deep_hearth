@@ -158,7 +158,7 @@ pub(super) fn catalog(
     let filter = query.map(str::to_ascii_lowercase);
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let mut out = String::from(
-        "Thermal workshop: use 'smelt lead', 'smelt tin' or 'smelt iron' for balanced chemical charges. Use 'thermal find NAME' to inspect a specific process or input, 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\nUse 'ground' to designate an open solid stockpile. Fire clay ware with 'heat ... to CONTAINER'; exposed fired ware, iron bloom and matte cool gradually in local ambient air. Finite-sink cooling is faster where supported. Wait until hot solids are safe to handle before withdrawing them.\n",
+        "Thermal workshop: use 'smelt lead', 'smelt tin' or 'smelt iron' for balanced chemical charges. Use 'thermal find NAME' to inspect a specific process or input, 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\nUse 'ground' to designate an open solid stockpile. Fire clay ware with 'heat ... to CONTAINER'; hot solid material on exposed open ground cools gradually toward local air or the nominal 20 C stock temperature, whichever is warmer. Finite-sink cooling is faster where supported. Wait until hot solids are safe to handle before withdrawing them.\n",
     );
     append_heat_build_catalog(registries, state, &inventory, &mut out);
     let local_stores = stores(registries, state);

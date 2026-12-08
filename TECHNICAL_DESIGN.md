@@ -1676,14 +1676,15 @@ explicit ingress, egress, reform, relocation, or reserved-output operations.
 Same-material reform may change form without changing phase and preserves temperature, composition, particle
 state, provenance, and storage history. Phase change belongs to thermal processing.
 
-Fired ceramic crock and ingot-mold lots in unsupported, unenclosed stationary stockpiles
+Solid lots of any authored material/form in unsupported, unenclosed stationary stockpiles
 at generated positions cool on each 20-slow-tick boundary (72 simulated seconds), excluding
 lots newly created on that boundary. The inventory owner subtracts the positive temperature
-excess over generated regional air divided by 30, rounded upward to a millikelvin, without
-crossing ambient. One inventory revision covers the batch, subject to reserved-work revision
+excess over the greater of generated regional air and the nominal stock temperature (293.15 K),
+divided by 30, rounded upward to a millikelvin, without crossing that floor. This bounds the
+model to excess-heat removal; nominal-temperature raw stock and ordinary production batches
+retain compatible temperature cohorts until two-way environmental exchange and mixing exist. One inventory revision covers the batch, subject to reserved-work revision
 headroom. Lot identity, mass, composition, and storage history do not change. Removed thermal
-energy leaves explicit accounting as environmental dissipation. This is a ceramic-only lumped
-model, not local radiant heat exchange, drying, or passive metal phase change. Exact-local
+energy leaves explicit accounting as environmental dissipation. This is a one-way lumped sensible-cooling model, not local radiant heat exchange, ambient warming, drying, or passive phase change. Carried, enclosed and supported lots, liquids, gases and loose surface drops do not use this path. Exact-local
 cooling estimates reuse the recurrence at constant air temperature and never authorize handling.
 
 Storage exposure is checkpointed when the effective preservation multiplier changes. Equivalent physical

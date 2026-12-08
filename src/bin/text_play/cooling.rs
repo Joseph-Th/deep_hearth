@@ -20,9 +20,10 @@ fn report(projection: AmbientSolidCoolingProjection) -> String {
         None => "ambient temperature is above the handling limit".to_owned(),
     };
     format!(
-        "hottest cooling solid {} C | air {} C | {readiness}",
+        "hottest cooling solid {} C | air {} C | cooling floor {} C | {readiness}",
         view::celsius(projection.hottest()),
-        view::celsius(projection.ambient())
+        view::celsius(projection.ambient()),
+        view::celsius(projection.cooling_floor())
     )
 }
 
@@ -42,7 +43,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     }
     if !found {
         out.push_str(
-            "  No fired ware, iron bloom or matte in local open ground custody. Use ground and route hot solid products there.\n",
+            "  No solid material in local open ground custody. Use ground and route hot solid products there.\n",
         );
     }
     Ok(out)
@@ -55,7 +56,7 @@ pub(super) fn wait(session: &mut Session, index: &str) -> Result<String, String>
     let stockpile = containers[parse_index(index, containers.len())? - 1].stockpile();
     let projection =
         project_player_ambient_solid_cooling(&session.registries, &session.state, stockpile)
-            .ok_or("select an open ground stockpile containing fired ware, iron bloom or matte")?;
+            .ok_or("select an open ground stockpile containing solid material")?;
     let horizon = projection
         .handling_horizon()
         .ok_or("current ambient air cannot cool the solids to hand-safe temperature")?;

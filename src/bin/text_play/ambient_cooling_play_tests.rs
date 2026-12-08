@@ -50,9 +50,7 @@ fn exposed_fired_crock_cools_on_real_ground_and_becomes_provisions_storage() {
         .unwrap()
         .local_containers()[0]
         .stockpile();
-    assert!(
-        primitive_command(&mut session, "cooling").contains("No fired ware, iron bloom or matte")
-    );
+    assert!(primitive_command(&mut session, "cooling").contains("No solid material"));
     assert!(session.command("wait cool 1").is_err());
     let fuel = format!(
         "feed-heat 1 {}",
