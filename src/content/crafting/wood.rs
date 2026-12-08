@@ -9,14 +9,17 @@ use crate::survival::SurvivalExertion;
 use crate::content::capabilities::{
     CAPABILITY_SAWING_FLOW, CAPABILITY_WOOD_TURNING_FLOW, CAPABILITY_WOODWORKING_FLOW,
 };
-use crate::content::crafted_parts::{TIMBER_FLYWHEEL_MASS, TIMBER_RIDDLE_PANEL_MASS};
+use crate::content::crafted_parts::{
+    TIMBER_BEDDING_TRAY_MASS, TIMBER_FLYWHEEL_MASS, TIMBER_RIDDLE_PANEL_MASS,
+};
 use crate::content::materials::{
-    FORM_BOARD, FORM_CHIP, FORM_FLYWHEEL, FORM_HANDLE, FORM_LOG, FORM_TIMBER_RIDDLE_PANEL,
-    MATERIAL_WOOD,
+    FORM_BEDDING_TRAY, FORM_BOARD, FORM_CHIP, FORM_FLYWHEEL, FORM_HANDLE, FORM_LOG,
+    FORM_TIMBER_RIDDLE_PANEL, MATERIAL_WOOD,
 };
 use crate::content::processes::{
-    PROCESS_CUT_BOARD_HANDLES, PROCESS_SAW_WOOD_BOARDS, PROCESS_SHAPE_TIMBER_FLYWHEEL,
-    PROCESS_SHAPE_TIMBER_RIDDLE_PANEL, PROCESS_SHAPE_WOOD_BOARDS, PROCESS_SHAPE_WOOD_HANDLE,
+    PROCESS_CUT_BOARD_HANDLES, PROCESS_SALVAGE_BEDDING_TRAY, PROCESS_SAW_WOOD_BOARDS,
+    PROCESS_SHAPE_BEDDING_TRAY, PROCESS_SHAPE_TIMBER_FLYWHEEL, PROCESS_SHAPE_TIMBER_RIDDLE_PANEL,
+    PROCESS_SHAPE_WOOD_BOARDS, PROCESS_SHAPE_WOOD_HANDLE,
 };
 
 mod recovery;
@@ -32,9 +35,46 @@ pub(super) fn definitions() -> Vec<ManualCraftDefinition> {
             cut_board_handles(),
             shape_timber_flywheel(),
             shape_timber_riddle_panel(),
+            shape_bedding_tray(),
+            salvage_bedding_tray(),
         ])
         .chain(recovery::definitions())
         .collect()
+}
+
+/// Shape retaining boards and shave the remaining timber into the contained fill.
+/// The whole tray is a consolidated part; loose chips are never equipment inputs.
+fn shape_bedding_tray() -> ManualCraftDefinition {
+    ManualCraftDefinition::new(
+        PROCESS_SHAPE_BEDDING_TRAY,
+        CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
+        TIMBER_BEDDING_TRAY_MASS,
+        TickSpan::new(120),
+        wood_exertion(),
+        vec![ManualCraftOutput::new(
+            CommodityKey::new(MATERIAL_WOOD, FORM_BEDDING_TRAY),
+            TIMBER_BEDDING_TRAY_MASS,
+        )],
+    )
+}
+
+/// Separate the tray into its recoverable retaining boards and loose fill.
+fn salvage_bedding_tray() -> ManualCraftDefinition {
+    let boards = Mass::from_milligrams(800_000);
+    let chips = TIMBER_BEDDING_TRAY_MASS
+        .checked_sub(boards)
+        .expect("tray contains fill");
+    ManualCraftDefinition::new(
+        PROCESS_SALVAGE_BEDDING_TRAY,
+        CommodityKey::new(MATERIAL_WOOD, FORM_BEDDING_TRAY),
+        TIMBER_BEDDING_TRAY_MASS,
+        TickSpan::new(40),
+        wood_exertion(),
+        vec![
+            ManualCraftOutput::new(CommodityKey::new(MATERIAL_WOOD, FORM_BOARD), boards),
+            ManualCraftOutput::new(CommodityKey::new(MATERIAL_WOOD, FORM_CHIP), chips),
+        ],
+    )
 }
 
 /// Turns a broad, single-piece timber wheel whose lighter rim trades material bulk for lower

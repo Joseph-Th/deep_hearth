@@ -132,6 +132,8 @@ pub const PROCESS_REDUCE_HEMATITE: ProcessId = ProcessId::new(115);
 pub const PROCESS_COOL_IRON_BLOOM: ProcessId = ProcessId::new(116);
 pub const PROCESS_SHAPE_GRAPHITE_REFRACTORY_BLOCK: ProcessId = ProcessId::new(117);
 pub const PROCESS_SALVAGE_GRAPHITE_REFRACTORY_BLOCK: ProcessId = ProcessId::new(118);
+pub const PROCESS_SHAPE_BEDDING_TRAY: ProcessId = ProcessId::new(119);
+pub const PROCESS_SALVAGE_BEDDING_TRAY: ProcessId = ProcessId::new(120);
 
 mod chemical;
 mod fabrication;

@@ -100,6 +100,7 @@ pub const FORM_FIRED_INGOT_MOLD: FormId = FormId::new(40);
 pub const FORM_WINTER_PROVISIONS: FormId = FormId::new(41);
 pub const FORM_CAPTURED_GAS: FormId = FormId::new(42);
 pub const FORM_REDUCED_BLOOM: FormId = FormId::new(43);
+pub const FORM_BEDDING_TRAY: FormId = FormId::new(44);
 
 fn consolidated_form(id: FormId, name: &'static str) -> FormDefinition {
     FormDefinition::new(
@@ -159,6 +160,7 @@ fn register_forms(registry: &mut MaterialRegistry) {
         .as_residual(),
         consolidated_form(FORM_HANDLE, "handle"),
         consolidated_form(FORM_BOARD, "board"),
+        consolidated_form(FORM_BEDDING_TRAY, "chip-filled bedding tray"),
         consolidated_form(FORM_CHEST_BODY, "timber chest body"),
         consolidated_form(FORM_DOUBLE_WALL_CHEST_BODY, "double-wall timber chest body"),
         consolidated_form(FORM_BULK_CRATE_BODY, "bulk timber crate body"),
@@ -547,6 +549,10 @@ fn register_commodities(registry: &mut MaterialRegistry) {
             "rough timber field box body",
         ),
         (CommodityKey::new(MATERIAL_WOOD, FORM_CHIP), "wood chips"),
+        (
+            CommodityKey::new(MATERIAL_WOOD, FORM_BEDDING_TRAY),
+            "chip-filled bedding tray",
+        ),
         (CommodityKey::new(MATERIAL_WOOD, FORM_SCRAP), "wood scrap"),
         (
             CommodityKey::new(MATERIAL_WOOD, FORM_TIMBER_RIDDLE_PANEL),

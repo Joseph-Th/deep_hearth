@@ -8,12 +8,24 @@ use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::simulation::{PlayerDirectControlInput, SecondaryControlIntent};
 use deep_hearth::survival::{FoodStackPortion, validate_drink, validate_eat_stack_portions};
 
-fn sleep_surface(state: &deep_hearth::AppState) -> &'static str {
-    if deep_hearth::labor::local_sleep_platform(state).is_some() {
-        "Timber sleeping platform here: restorative sleep removes three wake-debt ticks per tick."
-    } else {
-        "Bare ground: restorative sleep removes two wake-debt ticks per tick. Use 'gear find sleeping platform' to discover a bed."
-    }
+fn sleep_surface(state: &deep_hearth::AppState) -> String {
+    use deep_hearth::labor::{SleepSurface, local_sleep_surface};
+    let surface = local_sleep_surface(state);
+    let (name, hint) = match surface {
+        SleepSurface::Ground => (
+            "Bare ground",
+            " Use 'gear find sleeping platform' to discover a bed.",
+        ),
+        SleepSurface::Platform => (
+            "Timber sleeping platform here",
+            " Use 'gear find sleeping platform' to inspect the chip-bedded upgrade.",
+        ),
+        SleepSurface::BeddedPlatform => ("Chip-bedded sleeping platform here", ""),
+    };
+    format!(
+        "{name}: restorative sleep removes {} wake-debt ticks per tick.{hint}",
+        surface.recovery_rate()
+    )
 }
 
 impl Session {

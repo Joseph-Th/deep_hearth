@@ -300,13 +300,15 @@ fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         });
         return;
     }
-    let surface = if deep_hearth::labor::local_sleep_platform(state).is_some() {
-        "Platform 3x"
-    } else {
-        "Ground 2x"
+    use deep_hearth::labor::{SleepSurface, local_sleep_surface};
+    let surface = local_sleep_surface(state);
+    let name = match surface {
+        SleepSurface::Ground => "Ground",
+        SleepSurface::Platform => "Platform",
+        SleepSurface::BeddedPlatform => "Bedded platform",
     };
     rows.push(CraftRow {
-        label: format!("Rest recovery: {surface}"),
+        label: format!("Rest recovery: {name} {}x", surface.recovery_rate()),
         icon,
         action: None,
     });

@@ -83,6 +83,7 @@ pub(super) fn definitions() -> Vec<EquipmentDefinition> {
         foundry::clay_faced_stone_casting_bed(),
         foundry::four_cavity_stone_ingot_mold(),
         timber_sleep_platform(),
+        bedded_sleep_platform(),
     ]
 }
 
@@ -108,6 +109,40 @@ fn timber_sleep_platform() -> EquipmentDefinition {
         super::authoring::thresholds(),
     )
     .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_WOOD, FORM_BOARD))
+}
+
+/// Raised platform with a separately crafted tray holding resilient wood shavings.
+fn bedded_sleep_platform() -> EquipmentDefinition {
+    use super::authoring::EquipmentDefinitionAuthoringExt;
+    use crate::content::{
+        EQUIPMENT_BEDDED_SLEEP_PLATFORM, EQUIPMENT_TIMBER_SLEEP_PLATFORM, FORM_BEDDING_TRAY,
+        FORM_BOARD, FORM_LOG, MATERIAL_WOOD,
+    };
+    use crate::core::quantity::Mass;
+    let board = CommodityKey::new(MATERIAL_WOOD, FORM_BOARD);
+    let tray = MaterialInputSpec::pure(
+        CommodityKey::new(MATERIAL_WOOD, FORM_BEDDING_TRAY),
+        crate::content::crafted_parts::TIMBER_BEDDING_TRAY_MASS,
+    );
+    super::authoring::assembled_definition(
+        EQUIPMENT_BEDDED_SLEEP_PLATFORM,
+        "chip-bedded sleeping platform",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(board, Mass::from_milligrams(4_800_000)),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
+                Mass::from_milligrams(2_000_000),
+            ),
+            tray.clone(),
+        ]),
+        super::authoring::profile([]),
+        super::authoring::thresholds(),
+    )
+    .with_assembly_component_maintenance(board)
+    .with_upgrade_profile(EquipmentUpgradeProfile::new(
+        EQUIPMENT_TIMBER_SLEEP_PLATFORM,
+        MaterialAssemblyProfile::new(vec![tray]),
+    ))
 }
 
 fn copper_reinforcement_input() -> MaterialInputSpec {

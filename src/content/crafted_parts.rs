@@ -19,6 +19,7 @@ pub(super) const STONE_CRUSHER_BLOCK_MASS: Mass = Mass::from_milligrams(1_200_00
 pub(super) const STONE_GRINDSTONE_WHEEL_MASS: Mass = Mass::from_milligrams(1_400_000);
 pub(super) const TIMBER_FLYWHEEL_MASS: Mass = Mass::from_milligrams(2_000_000);
 pub(super) const TIMBER_RIDDLE_PANEL_MASS: Mass = Mass::from_milligrams(1_400_000);
+pub(super) const TIMBER_BEDDING_TRAY_MASS: Mass = Mass::from_milligrams(2_000_000);
 
 pub(super) const ROUGH_TIMBER_FIELD_BOX_BODY_MASS: Mass = Mass::from_milligrams(1_600_000);
 pub(super) const TIMBER_PROVISIONS_CHEST_BODY_MASS: Mass = Mass::from_milligrams(2_400_000);

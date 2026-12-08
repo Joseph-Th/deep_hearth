@@ -59,8 +59,10 @@ fn mass_at(scene: &Scene, id: deep_hearth::inventory::StockpileId, key: Commodit
 
 #[test]
 fn graphical_sleep_platform_assembled_from_gathered_wood_improves_rest() {
-    use deep_hearth::content::{FORM_BOARD, FORM_LOG, MATERIAL_WOOD};
-    use deep_hearth::labor::local_sleep_platform;
+    use deep_hearth::content::{
+        EQUIPMENT_BEDDED_SLEEP_PLATFORM, FORM_BEDDING_TRAY, FORM_BOARD, FORM_LOG, MATERIAL_WOOD,
+    };
+    use deep_hearth::labor::{SleepSurface, local_sleep_platform, local_sleep_surface};
     let mut scene = opening_scene("sleep-platform");
     let mut live = Live::default();
     for _ in 0..2 {
@@ -125,6 +127,66 @@ fn graphical_sleep_platform_assembled_from_gathered_wood_improves_rest() {
     assert!(after.hydration() < before.hydration());
     choose(&mut live, &mut scene, KeyCode::KeyL, "Wake from sleep");
     assert_eq!(local_sleep_platform(&scene.state), Some(bed));
+    if mass_at(&scene, pack, logs) < Mass::from_milligrams(2_000_000) {
+        work(&mut live, &mut scene, KeyCode::KeyH, "timber log | 5000 g");
+    }
+    let tray = CommodityKey::new(MATERIAL_WOOD, FORM_BEDDING_TRAY);
+    let log_mass = mass_at(&scene, pack, logs);
+    work(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "shape chip-filled bedding tray",
+    );
+    assert_eq!(
+        mass_at(&scene, pack, logs),
+        log_mass
+            .checked_sub(Mass::from_milligrams(2_000_000))
+            .unwrap()
+    );
+    assert_eq!(
+        mass_at(&scene, pack, tray),
+        Mass::from_milligrams(2_000_000)
+    );
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyG,
+        &format!("Upgrade E{} to chip-bedded sleeping platform", bed.value()),
+    );
+    assert_eq!(mass_at(&scene, pack, tray), Mass::ZERO);
+    assert_eq!(local_sleep_platform(&scene.state), Some(bed));
+    assert_eq!(
+        local_sleep_surface(&scene.state),
+        SleepSurface::BeddedPlatform
+    );
+    assert_eq!(
+        scene
+            .state
+            .equipment()
+            .get_equipment(bed)
+            .unwrap()
+            .definition(),
+        EQUIPMENT_BEDDED_SLEEP_PLATFORM
+    );
+    assert!(
+        crafting::rows(&scene, Menu::Provisions)
+            .iter()
+            .any(|row| row.label == "Rest recovery: Bedded platform 4x")
+    );
+    choose(&mut live, &mut scene, KeyCode::KeyL, "Sleep 1h | ready");
+    let before = *scene.state.survival().player().unwrap();
+    for _ in 0..72 {
+        step(&mut scene, 0, 0);
+    }
+    let after = *scene.state.survival().player().unwrap();
+    assert_eq!(after.wake_debt_ticks(), before.wake_debt_ticks() - 4);
+    assert!(after.hydration() < before.hydration());
+    choose(&mut live, &mut scene, KeyCode::KeyL, "Wake from sleep");
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
     deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
 }
 

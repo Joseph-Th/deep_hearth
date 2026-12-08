@@ -1,7 +1,8 @@
 //! Equipment-to-object appearance bindings for player-visible equipment identities.
 
 use crate::content::equipment::{
-    EQUIPMENT_CASTING_MOLD, EQUIPMENT_CLAY_FACED_STONE_CASTING_BED, EQUIPMENT_COPPER_HAND_SAW,
+    EQUIPMENT_BEDDED_SLEEP_PLATFORM, EQUIPMENT_CASTING_MOLD,
+    EQUIPMENT_CLAY_FACED_STONE_CASTING_BED, EQUIPMENT_COPPER_HAND_SAW,
     EQUIPMENT_COPPER_PLATE_SIZING_SCREEN, EQUIPMENT_COPPER_REINFORCED_GEOLOGICAL_HAMMER,
     EQUIPMENT_COPPER_REINFORCED_HAND_CRANK, EQUIPMENT_COPPER_REINFORCED_PICK,
     EQUIPMENT_COPPER_REINFORCED_STONE_CRUSHER, EQUIPMENT_COPPER_REINFORCED_STONE_QUARRY_PICK,
@@ -64,6 +65,10 @@ use super::super::{
 
 pub(in crate::content::textures) fn build_equipment_bindings() -> Vec<EquipmentAppearanceBinding> {
     vec![
+        EquipmentAppearanceBinding::new(
+            EQUIPMENT_BEDDED_SLEEP_PLATFORM,
+            OBJECT_TIMBER_SLEEP_PLATFORM,
+        ),
         EquipmentAppearanceBinding::new(
             EQUIPMENT_TIMBER_SLEEP_PLATFORM,
             OBJECT_TIMBER_SLEEP_PLATFORM,

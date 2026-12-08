@@ -202,6 +202,35 @@ fn wheel_part(m: &mut Model, a: Paint, b: Paint) {
     );
 }
 
+/// Shared shallow retaining tray and its visibly uneven wood-shaving fill.
+/// The same part appears loose and fitted to the sleeping platform.
+pub(super) fn bedding_tray(m: &mut Model, a: Paint, b: Paint, floor: f32) {
+    m.box_part([0.0, floor + 0.008, 0.0], [0.41, 0.008, 0.845], a);
+    for x in [-0.39, 0.39] {
+        m.box_part([x, floor + 0.055, 0.0], [0.025, 0.045, 0.84], a);
+    }
+    for z in [-0.82, 0.82] {
+        m.box_part([0.0, floor + 0.055, z], [0.39, 0.045, 0.025], a);
+    }
+    m.box_part([0.0, floor + 0.038, 0.0], [0.36, 0.03, 0.79], b.tint(1.15));
+    for i in 0..9 {
+        for j in 0..4 {
+            let x = -0.27 + j as f32 * 0.18 + ((i + j) % 3) as f32 * 0.008;
+            let z = -0.70 + i as f32 * 0.175 + ((2 * i + j) % 4) as f32 * 0.009;
+            let lift = ((i + 2 * j) % 3) as f32 * 0.005;
+            m.box_part(
+                [x, floor + 0.065 + lift, z],
+                [
+                    0.052 + (i % 3) as f32 * 0.006,
+                    0.012,
+                    0.063 + (j % 3) as f32 * 0.006,
+                ],
+                b.tint(0.92 + lift * 10.0),
+            );
+        }
+    }
+}
+
 fn hardware(m: &mut Model, key: CommodityKey, a: Paint, b: Paint) {
     match key.form() {
         FORM_ELECTRICAL_WINDING => {
@@ -338,6 +367,7 @@ pub fn commodity(
     match key.form() {
         FORM_LOG => logs(&mut m, a, b),
         FORM_BOARD => planks(&mut m, a, b),
+        FORM_BEDDING_TRAY => bedding_tray(&mut m, a, b, 0.0),
         FORM_FOOD | FORM_WINTER_PROVISIONS => food(&mut m, key, a, b),
         FORM_INGOT => ingots(&mut m, a, b),
         FORM_FLYWHEEL | FORM_GRINDSTONE_WHEEL => wheel_part(&mut m, a, b),

@@ -282,11 +282,7 @@ pub(super) fn resolve_live_player_tick(
             >= physiology.thermal_comfort().warning_below_ppm()
         && fall_vitality_loss_ppm == 0;
     let wake_debt = if restorative_sleep {
-        let rate = if crate::labor::local_sleep_platform(state).is_some() {
-            3
-        } else {
-            2
-        };
+        let rate = crate::labor::local_sleep_surface(state).recovery_rate();
         before.wake_debt_ticks().saturating_sub(rate)
     } else {
         before

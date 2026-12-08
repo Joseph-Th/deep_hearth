@@ -79,20 +79,61 @@ impl ValidatedSleepStart {
     }
 }
 
-/// The sleeping platform is useful only when actually placed at the player's
-/// fixed local floor, not merely carried or mounted above the player.
+/// Local sleep surface. Rates count recovered wake-debt ticks per restorative
+/// slow tick, not reduced food, hydration or heat requirements.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SleepSurface {
+    Ground,
+    Platform,
+    BeddedPlatform,
+}
+
+impl SleepSurface {
+    #[must_use]
+    pub const fn recovery_rate(self) -> u64 {
+        match self {
+            Self::Ground => 2,
+            Self::Platform => 3,
+            Self::BeddedPlatform => 4,
+        }
+    }
+
+    fn for_definition(definition: crate::equipment::EquipmentDefinitionId) -> Option<Self> {
+        match definition {
+            crate::content::EQUIPMENT_TIMBER_SLEEP_PLATFORM => Some(Self::Platform),
+            crate::content::EQUIPMENT_BEDDED_SLEEP_PLATFORM => Some(Self::BeddedPlatform),
+            _ => None,
+        }
+    }
+}
+
+/// Choose the best usable sleeping platform at the player's fixed local
+/// floor, never a carried, remote, occupied, failed or mounted platform.
 #[must_use]
 pub fn local_sleep_platform(state: &AppState) -> Option<crate::equipment::EquipmentId> {
     let position = state.player_observation_position()?;
     state
         .available_local_equipment()
-        .find(|record| {
-            record.definition() == crate::content::EQUIPMENT_TIMBER_SLEEP_PLATFORM
-                && record.condition() != crate::maintenance::Condition::FAILED
+        .filter(|record| {
+            record.condition() != crate::maintenance::Condition::FAILED
                 && record.supported_by().is_none()
                 && state.logistics().stationary_equipment_position(record.id()) == Some(position)
         })
-        .map(|record| record.id())
+        .filter_map(|record| {
+            let surface = SleepSurface::for_definition(record.definition())?;
+            Some((surface.recovery_rate(), std::cmp::Reverse(record.id())))
+        })
+        .max()
+        .map(|(_, std::cmp::Reverse(id))| id)
+}
+
+/// The same read-only recovery assessment used by physiology and both clients.
+#[must_use]
+pub fn local_sleep_surface(state: &AppState) -> SleepSurface {
+    local_sleep_platform(state)
+        .and_then(|id| state.equipment().get_equipment(id))
+        .and_then(|record| SleepSurface::for_definition(record.definition()))
+        .unwrap_or(SleepSurface::Ground)
 }
 
 /// Admit a bounded real sleep interval. Basal metabolism, thirst, weather,

@@ -119,8 +119,13 @@ fn smelting_catalog_exposes_requirements_without_mutating_world() {
 
 #[test]
 fn natural_camp_assembles_sleep_platform_and_recovers_it_after_rest() {
-    use deep_hearth::content::EQUIPMENT_TIMBER_SLEEP_PLATFORM;
-    use deep_hearth::labor::local_sleep_platform;
+    use deep_hearth::content::{
+        EQUIPMENT_BEDDED_SLEEP_PLATFORM, EQUIPMENT_TIMBER_SLEEP_PLATFORM, FORM_BEDDING_TRAY,
+        FORM_BOARD, FORM_CHIP, FORM_LOG, MATERIAL_WOOD,
+    };
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::labor::{SleepSurface, local_sleep_platform, local_sleep_surface};
+    use deep_hearth::material::CommodityKey;
     use deep_hearth::matter::calculate_matter_accounting;
 
     let mut session = natural_camp_after_felling();
@@ -198,8 +203,107 @@ fn natural_camp_assembles_sleep_platform_and_recovers_it_after_rest() {
         50 * 125
     );
     assert!(after.metabolic_energy() < before.metabolic_energy());
+
+    // A missing consolidated tray cannot be bypassed with loose chips,
+    // and a successful upgrade preserves the existing equipment identity.
+    let upgrade = format!("upgrade {index} 69");
+    let before_missing = snapshot(&session);
+    assert!(session.command(&upgrade).is_err());
+    assert_eq!(snapshot(&session), before_missing);
+    let pack = session
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    let logs = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    let tray = CommodityKey::new(MATERIAL_WOOD, FORM_BEDDING_TRAY);
+    let boards = CommodityKey::new(MATERIAL_WOOD, FORM_BOARD);
+    let chips = CommodityKey::new(MATERIAL_WOOD, FORM_CHIP);
+    let log_mass = session
+        .state
+        .inventory()
+        .get_stockpile(pack)
+        .unwrap()
+        .get_mass(logs);
+    assert!(
+        session
+            .command("recipes find bedding tray")
+            .unwrap()
+            .0
+            .contains("119")
+    );
+    session.command("begin craft 119").unwrap();
+    session.command("wait finish").unwrap();
+    session.command("wait boundary").unwrap();
+    let inventory = session.state.inventory().get_stockpile(pack).unwrap();
+    assert_eq!(
+        log_mass.checked_sub(inventory.get_mass(logs)),
+        Some(Mass::from_milligrams(2_000_000))
+    );
+    assert_eq!(inventory.get_mass(tray), Mass::from_milligrams(2_000_000));
+    session.command(&upgrade).unwrap();
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(tray),
+        Mass::ZERO
+    );
+    assert_eq!(local_sleep_platform(&session.state), Some(bed));
+    assert_eq!(
+        local_sleep_surface(&session.state),
+        SleepSurface::BeddedPlatform
+    );
+    let record = session.state.equipment().get_equipment(bed).unwrap();
+    assert_eq!(record.definition(), EQUIPMENT_BEDDED_SLEEP_PLATFORM);
+    assert_eq!(record.embodied_mass().milligrams(), 8_800_000);
+    assert!(
+        session
+            .command("sleep")
+            .unwrap()
+            .0
+            .contains("removes 4 wake-debt ticks per tick")
+    );
+    let before = *session.state.survival().player().unwrap();
+    assert!(before.wake_debt_ticks() >= 200);
+    session.command("sleep 3").unwrap();
+    let checkpoint = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for _ in 0..8 {
+        if session.state.player_work().active().is_none() {
+            break;
+        }
+        assert_eq!(
+            session.command("wait finish").unwrap(),
+            replay.command("wait finish").unwrap()
+        );
+    }
+    assert!(session.state.player_work().active().is_none());
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    let after = *session.state.survival().player().unwrap();
+    assert_eq!(after.wake_debt_ticks(), before.wake_debt_ticks() - 200);
+    assert_eq!(
+        before
+            .hydration()
+            .checked_sub(after.hydration())
+            .unwrap()
+            .microliters(),
+        50 * 125
+    );
+    assert!(after.metabolic_energy() < before.metabolic_energy());
     session.command(&format!("take {index}")).unwrap();
     assert!(local_sleep_platform(&session.state).is_none());
+    assert_eq!(local_sleep_surface(&session.state), SleepSurface::Ground);
     assert!(session.command("sleep").unwrap().0.contains("Bare ground"));
     // Placing the carried platform again restores the benefit; recovery then
     // returns the complete embodied input through ordinary equipment custody.
@@ -220,6 +324,22 @@ fn natural_camp_assembles_sleep_platform_and_recovers_it_after_rest() {
         + 1;
     session.command(&format!("recover {index}")).unwrap();
     assert!(local_sleep_platform(&session.state).is_none());
+    let inventory = session.state.inventory().get_stockpile(pack).unwrap();
+    assert_eq!(inventory.get_mass(tray), Mass::from_milligrams(2_000_000));
+    let board_mass = inventory.get_mass(boards);
+    let chip_mass = inventory.get_mass(chips);
+    session.command("begin craft 120").unwrap();
+    session.command("wait finish").unwrap();
+    let inventory = session.state.inventory().get_stockpile(pack).unwrap();
+    assert_eq!(inventory.get_mass(tray), Mass::ZERO);
+    assert_eq!(
+        inventory.get_mass(boards).checked_sub(board_mass),
+        Some(Mass::from_milligrams(800_000))
+    );
+    assert_eq!(
+        inventory.get_mass(chips).checked_sub(chip_mass),
+        Some(Mass::from_milligrams(1_200_000))
+    );
     assert_eq!(
         calculate_matter_accounting(&session.state).unwrap().total(),
         matter
