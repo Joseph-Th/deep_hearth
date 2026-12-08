@@ -1,6 +1,123 @@
 //! Regression tests for player-local text projection formatting.
 
 #[test]
+fn player_made_kobold_pry_worksite_is_visible_and_recoverable() {
+    use deep_hearth::kobolds::{KoboldPryHeadKind, available_nearby_kobold_scrap_lever};
+    use deep_hearth::persistence::SaveEnvelope;
+
+    let mut session = super::super::Session::new(24318).unwrap();
+    for command in [
+        "trek e 1 steady",
+        "trek e 1 steady",
+        "trek e 1 steady",
+        "gather 1 2000",
+        "wait finish",
+        "trek w 1 steady",
+        "trek s 1 steady",
+        "gather 1 2000",
+        "wait finish",
+        "craft 7",
+        "wait finish",
+        "craft 8",
+        "wait finish",
+        "trek w 1 steady",
+        "trek n 1 steady",
+        "select 6",
+        "drop",
+        "select 4",
+        "drop",
+        "empty",
+        "trek w 1 steady",
+        "trek w 1 rugged steady",
+        "build-fire",
+    ] {
+        session.command(command).unwrap();
+    }
+    for _ in 0..7 {
+        session.command("wait 7200").unwrap();
+    }
+    let (before, _) = session.command("look").unwrap();
+    assert!(!before.contains("Visible kobold worksite:"), "{before}");
+
+    session.command("wait 7200").unwrap();
+    let (distant, _) = session.command("look").unwrap();
+    assert!(
+        distant.contains("Distant visible resource: wood handle 3 east"),
+        "{distant}"
+    );
+    assert!(!distant.contains("Visible kobold worksite:"), "{distant}");
+    session.command("trek e 1 rugged steady").unwrap();
+    let lever = available_nearby_kobold_scrap_lever(&session.registries, &session.state)
+        .expect("the scout must have physically staged both player-made components");
+    assert_eq!(lever.kind(), KoboldPryHeadKind::StoneWedge);
+    let saved =
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap();
+    let (report, _) = session.command("look").unwrap();
+    assert!(
+        report.contains("Visible kobold worksite: stone-wedge pry lever 2 east at (10,2,8)"),
+        "{report}"
+    );
+    assert!(report.contains("recovering either interrupts this arrangement"));
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap(),
+        saved
+    );
+
+    for command in [
+        "trek e 1 rugged steady",
+        "trek e 1 rugged steady",
+        "wait 10",
+    ] {
+        session.command(command).unwrap();
+    }
+    let (inventory, _) = session.command("inventory").unwrap();
+    assert!(inventory.contains("wood handle | 200 g"), "{inventory}");
+    assert!(inventory.contains("stone chips | 200 g"), "{inventory}");
+    assert!(available_nearby_kobold_scrap_lever(&session.registries, &session.state).is_none());
+    let (report, _) = session.command("look").unwrap();
+    assert!(!report.contains("Visible kobold worksite:"), "{report}");
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
+fn visible_scout_shove_feedback_exposes_unsteady_footing_and_retreat() {
+    let mut session = super::super::Session::new(24318).unwrap();
+    for command in [
+        "trek e 1 steady",
+        "gather 1 500",
+        "wait finish",
+        "select 1",
+        "drop",
+        "empty",
+        "trek w 1 steady",
+        "trek w 1 rugged steady",
+        "wait 7200",
+        "wait 7200",
+        "wait 7200",
+        "trek e 1 rugged steady",
+    ] {
+        session.command(command).unwrap();
+    }
+    let (before, _) = session.command("look").unwrap();
+    assert!(
+        before.contains("Visible scout 1 east at (9,2,8); small stature"),
+        "{before}"
+    );
+    assert!(!before.contains("unsteady"), "{before}");
+    let (contact, _) = session.command("shove e").unwrap();
+    assert!(contact.contains("Shove startled a resident"), "{contact}");
+    let (after, _) = session.command("look").unwrap();
+    assert!(
+        after.contains("Visible scout 1 east at (9,2,8); small stature, wary, unsteady"),
+        "{after}"
+    );
+    let (retreat, _) = session.command("wait 360").unwrap();
+    assert!(retreat.contains("A scout retreated"), "{retreat}");
+    assert!(retreat.contains("scout hurried footprints"), "{retreat}");
+}
+
+#[test]
 fn empty_acquisition_catalogs_reuse_visible_landmarks_without_remote_access() {
     let mut session = super::super::Session::new(24318).unwrap();
     let before = serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(

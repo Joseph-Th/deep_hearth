@@ -15,10 +15,7 @@ pub use attention::{LocalCues, ResidentWatch, Urgency, local_cues, urgency};
 pub use condition::status;
 use deep_hearth::core::quantity::{Mass, Volume};
 use deep_hearth::core::time::{CONTROL_TICK_DURATION, CONTROL_TICKS_PER_SIMULATION_TICK, TickSpan};
-use deep_hearth::kobolds::{
-    available_nearby_kobold_footfalls, available_nearby_kobold_scouts,
-    available_nearby_kobold_tracks,
-};
+use deep_hearth::kobolds::{available_nearby_kobold_footfalls, available_nearby_kobold_tracks};
 use deep_hearth::logistics::{
     HorizontalControlInput, PlayerOverheadCoverAssessment, PlayerStockpileProjection,
     assess_player_overhead_cover, player_body_is_grounded, project_player_climb_target,
@@ -670,19 +667,7 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
             hint,
         );
     }
-    for sighting in available_nearby_kobold_scouts(registries, state) {
-        let _ = writeln!(
-            output,
-            "Visible {} {} at {}{}",
-            sensory::role(sighting.role()),
-            from.map_or_else(
-                || "unlocated".to_owned(),
-                |from| bearing(from, sighting.position())
-            ),
-            pos(sighting.position()),
-            sensory::sighting_condition(sighting),
-        );
-    }
+    sensory::resident_report(registries, state, &mut output);
     output.push_str(&nearby_structure_report(registries, state));
     for scent in assess_player_forage_scents(registries, state) {
         let _ = writeln!(
