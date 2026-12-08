@@ -10,9 +10,13 @@ use deep_hearth::content::{
     MATERIAL_WOOD, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
 };
 use deep_hearth::logistics::project_player_overhead_cover_footprint;
-use deep_hearth::simulation::{SecondaryActionOutcome, ValidatedTimberPlacement};
+use deep_hearth::simulation::{
+    SecondaryActionOutcome, ValidatedTimberPlacement, player_timber_placement_candidates,
+    validate_start_player_timber_at,
+};
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::structural::{
+    PlayerGroundedStructuralConstructionError, PlayerStructuralConstructionError,
     StructuralElementId, StructuralLifecycle, available_player_local_structural_members,
     calculate_prismatic_material_mass_ceiling, player_structural_support_options,
     validate_cancel_player_structural_plan, validate_start_player_structural_construction,
@@ -223,6 +227,7 @@ impl Session {
             view::grams(roller),
         );
         let mut found = false;
+        let candidates = player_timber_placement_candidates(&self.registries, &self.state);
         for (choice, stack) in crate::text_play::storage::stacks(&inventory) {
             let commodity = stack.commodity();
             if commodity.material() != MATERIAL_WOOD {
@@ -242,12 +247,63 @@ impl Session {
                 view::grams(stack.mass()),
                 stack.mass().milligrams() / required.milligrams()
             );
+            if stack.mass() >= required {
+                self.append_build_choices(&choice, stack, &candidates, &mut report);
+            }
         }
         if !found {
             report.push_str("  (none; gather timber logs or craft boards/handles)\n");
         }
         report.push_str("Use 'look' for your coordinates and nearby footing. Preview the exact clear, reachable destination with 'plan-at STACK X Y Z' before building; the preview checks material mass, support and work admission.\n");
         Ok(report)
+    }
+
+    fn append_build_choices(
+        &self,
+        choice: &str,
+        stack: &deep_hearth::inventory::MaterialStackProjection,
+        candidates: &std::collections::BTreeSet<VoxelCoord>,
+        report: &mut String,
+    ) {
+        if self
+            .state
+            .inventory()
+            .get_stockpile(stack.stockpile())
+            .is_some_and(|pile| pile.supported_by().is_some())
+        {
+            report.push_str("     Mounted supply: withdraw before building.\n");
+            return;
+        }
+        let mut listed = false;
+        for &position in candidates {
+            let status = match validate_start_player_timber_at(
+                &self.registries,
+                &self.state,
+                stack,
+                position,
+            ) {
+                Ok(_) => "ready".to_owned(),
+                Err(
+                    outcome @ SecondaryActionOutcome::StructuralPlacementRejected(
+                        PlayerGroundedStructuralConstructionError::Construction(
+                            PlayerStructuralConstructionError::Work(_),
+                        ),
+                    ),
+                ) => feedback::secondary(&self.registries, &outcome),
+                _ => continue,
+            };
+            listed = true;
+            let _ = writeln!(
+                report,
+                "     build-at {choice} {} {} {} | {status}",
+                position.x(),
+                position.y(),
+                position.z()
+            );
+        }
+        if !listed {
+            report.push_str("     No nearby candidate currently admits this stack. Inspect an exact cell with 'plan-at'.\n");
+        }
     }
 
     pub(in crate::text_play) fn build_at(
@@ -257,21 +313,17 @@ impl Session {
         preview: bool,
     ) -> Result<String, String> {
         let stack = self.construction_stack(choice)?;
-        let validated = deep_hearth::simulation::validate_start_player_timber_at(
-            &self.registries,
-            &self.state,
-            &stack,
-            position,
-        )
-        .map_err(|outcome| match outcome {
-            SecondaryActionOutcome::NoStructuralPlacementTarget => {
-                "destination is not a clear cell within pointing reach".to_owned()
-            }
-            SecondaryActionOutcome::MaterialNotContextual => {
-                "build-at requires a timber log, board or handle stack".to_owned()
-            }
-            _ => feedback::secondary(&self.registries, &outcome),
-        })?;
+        let validated =
+            validate_start_player_timber_at(&self.registries, &self.state, &stack, position)
+                .map_err(|outcome| match outcome {
+                    SecondaryActionOutcome::NoStructuralPlacementTarget => {
+                        "destination is not a clear cell within pointing reach".to_owned()
+                    }
+                    SecondaryActionOutcome::MaterialNotContextual => {
+                        "build-at requires a timber log, board or handle stack".to_owned()
+                    }
+                    _ => feedback::secondary(&self.registries, &outcome),
+                })?;
         let coordinates = format!("({},{},{})", position.x(), position.y(), position.z());
         let roller = stack.commodity().form() == FORM_HANDLE;
         if preview {

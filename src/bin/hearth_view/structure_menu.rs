@@ -9,8 +9,10 @@ use deep_hearth::content::{
 use deep_hearth::inventory::{MaterialStackChoice, StockpileId, resolve_material_stack_choice};
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
-use deep_hearth::simulation::{SecondaryActionOutcome, validate_start_player_timber_at};
-use deep_hearth::spatial::{CubeFace, VoxelCoord};
+use deep_hearth::simulation::{
+    SecondaryActionOutcome, player_timber_placement_candidates, validate_start_player_timber_at,
+};
+use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::structural::{
     PlayerGroundedStructuralConstructionError, PlayerStructuralConstructionError,
     PlayerSupportOption, StructuralElementId, StructuralLifecycle,
@@ -109,52 +111,13 @@ fn placement_blocker(outcome: &SecondaryActionOutcome) -> String {
     }
 }
 
-const SIDES: [CubeFace; 4] = [
-    CubeFace::North,
-    CubeFace::South,
-    CubeFace::East,
-    CubeFace::West,
-];
-
-/// Offer nearby ground cells, one-cell terraces and faces of reachable active
-/// supports. Every candidate still goes through the exact placement owner.
-fn local_build_candidates(
-    scene: &Scene,
-    player: VoxelCoord,
-) -> std::collections::BTreeSet<VoxelCoord> {
-    let mut candidates = std::collections::BTreeSet::new();
-    for neighbor in SIDES
-        .into_iter()
-        .filter_map(|face| face.adjacent_voxel(player))
-    {
-        candidates.insert(neighbor);
-        candidates.extend(
-            [CubeFace::Top, CubeFace::Bottom]
-                .into_iter()
-                .filter_map(|face| face.adjacent_voxel(neighbor)),
-        );
-    }
-    for member in available_player_local_structural_members(&scene.registries, &scene.state) {
-        if member.lifecycle() == StructuralLifecycle::Active {
-            let cell = member.bounds().min();
-            candidates.extend(
-                SIDES
-                    .into_iter()
-                    .chain([CubeFace::Top, CubeFace::Bottom])
-                    .filter_map(|face| face.adjacent_voxel(cell)),
-            );
-        }
-    }
-    candidates
-}
-
 fn append_build_rows(scene: &Scene, player: VoxelCoord, rows: &mut Vec<CraftRow>) {
     let reg = &scene.registries;
     let state = &scene.state;
     let Ok(inventory) = project_player_inventory(reg, state) else {
         return;
     };
-    let candidates = local_build_candidates(scene, player);
+    let candidates = player_timber_placement_candidates(reg, state);
     for pile in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
         for (index, stack) in pile.stacks().iter().enumerate() {
             let commodity = stack.commodity();

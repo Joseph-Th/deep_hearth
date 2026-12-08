@@ -1975,7 +1975,12 @@ fn natural_woodland_camp_builds_shelter_from_felled_and_hauled_timber() {
     );
     let original = calculate_matter_accounting(&session.state).unwrap().total();
     let before = snapshot(&session);
-    assert!(run(&mut session, "plan-at").contains("20000 g | enough mass for 6 whole pieces"));
+    let catalog = run(&mut session, "plan-at");
+    assert!(catalog.contains("20000 g | enough mass for 6 whole pieces"));
+    assert!(
+        catalog.contains("build-at 4 -101 -1 -356 | ready"),
+        "{catalog}"
+    );
     assert_eq!(snapshot(&session), before);
     for command in [
         "build-at 4 -101 -1 -356",
@@ -1996,6 +2001,10 @@ fn natural_woodland_camp_builds_shelter_from_felled_and_hauled_timber() {
     );
     assert!(
         catalog.contains("7200 g | enough mass for 1 whole pieces"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("build-at 5 -102 1 -356 | ready"),
         "{catalog}"
     );
     let before = snapshot(&session);

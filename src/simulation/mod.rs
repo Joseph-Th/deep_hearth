@@ -52,6 +52,50 @@ impl ValidatedTimberPlacement {
     }
 }
 
+/// Nearby candidate cells for the ordinary timber placement catalogs. These
+/// are not admission results: each selected stack/cell still requires the
+/// exact placement validator, including visibility, support and work checks.
+pub fn player_timber_placement_candidates(
+    registries: &crate::registry::Registries,
+    state: &crate::core::state::AppState,
+) -> std::collections::BTreeSet<crate::spatial::VoxelCoord> {
+    use crate::spatial::CubeFace;
+    use crate::structural::{StructuralLifecycle, available_player_local_structural_members};
+    const SIDES: [CubeFace; 4] = [
+        CubeFace::North,
+        CubeFace::South,
+        CubeFace::East,
+        CubeFace::West,
+    ];
+    let mut candidates = std::collections::BTreeSet::new();
+    let Some(player) = state.logistics().player().map(|player| player.position()) else {
+        return candidates;
+    };
+    for neighbor in SIDES
+        .into_iter()
+        .filter_map(|face| face.adjacent_voxel(player))
+    {
+        candidates.insert(neighbor);
+        candidates.extend(
+            [CubeFace::Top, CubeFace::Bottom]
+                .into_iter()
+                .filter_map(|face| face.adjacent_voxel(neighbor)),
+        );
+    }
+    for member in available_player_local_structural_members(registries, state) {
+        if member.lifecycle() == StructuralLifecycle::Active {
+            let cell = member.bounds().min();
+            candidates.extend(
+                SIDES
+                    .into_iter()
+                    .chain([CubeFace::Top, CubeFace::Bottom])
+                    .filter_map(|face| face.adjacent_voxel(cell)),
+            );
+        }
+    }
+    candidates
+}
+
 /// Validate exact destination placement of a grounded or supported timber post,
 /// grounded or supported timber panel, or grounded mechanical roller. All variants require a
 /// reachable visible air cell and the ordinary material, support and work checks.
