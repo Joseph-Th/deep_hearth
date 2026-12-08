@@ -63,6 +63,56 @@ pub enum WindCondition {
     Gusting,
 }
 
+/// Falling precipitation derived from the regional front. This represents
+/// thermal exposure, not stored or collectible water.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Precipitation {
+    Dry,
+    Rain,
+    Downpour,
+    Snow,
+}
+
+impl Precipitation {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Dry => "dry",
+            Self::Rain => "rain",
+            Self::Downpour => "downpour",
+            Self::Snow => "snow",
+        }
+    }
+
+    fn cooling_ppm(self, celsius: i32) -> u32 {
+        let maximum = match self {
+            Self::Dry => 0,
+            Self::Rain => 200_000,
+            Self::Downpour => 400_000,
+            Self::Snow => 150_000,
+        };
+        maximum * (22 - celsius).clamp(0, 12) as u32 / 12
+    }
+}
+
+fn precipitation_for_front(season: Season, hash: u64, celsius: i32) -> Precipitation {
+    let wet_fronts = match season {
+        Season::Spring => 4,
+        Season::Summer => 2,
+        Season::Autumn | Season::Winter => 3,
+    };
+    let roll = (hash >> 32) % 16;
+    if roll >= wet_fronts {
+        Precipitation::Dry
+    } else if celsius <= 0 {
+        Precipitation::Snow
+    } else if roll == 0 {
+        Precipitation::Downpour
+    } else {
+        Precipitation::Rain
+    }
+}
+
 /// A regional front's tendency to exchange finite water with a shallow
 /// catchment. This does not model new precipitation or create water.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +204,7 @@ pub struct PlayerWeather {
     ambient_temperature: Temperature,
     wind: WindCondition,
     wind_direction: Option<WindDirection>,
+    precipitation: Precipitation,
     cooling_multiplier_ppm: u32,
     changes_in: TickSpan,
 }
@@ -178,6 +229,10 @@ impl PlayerWeather {
     #[must_use]
     pub const fn wind_direction(self) -> Option<WindDirection> {
         self.wind_direction
+    }
+    #[must_use]
+    pub const fn precipitation(self) -> Precipitation {
+        self.precipitation
     }
     #[must_use]
     pub const fn cooling_multiplier_ppm(self) -> u32 {
@@ -223,7 +278,15 @@ impl PlayerWeather {
         registries: &Registries,
         state: &AppState,
     ) -> u32 {
-        self.cooling_multiplier_for_sheltered_levels(self.sheltered_body_levels(registries, state))
+        let exposed = self.precipitation != Precipitation::Dry
+            && !matches!(
+                crate::logistics::assess_player_overhead_cover(registries, state),
+                Some(crate::logistics::PlayerOverheadCoverAssessment::Covered)
+            );
+        self.cooling_multiplier_for_sheltered_levels(
+            self.sheltered_body_levels(registries, state),
+            exposed,
+        )
     }
 
     /// Counterfactual sky above the two body samples, retaining the actual
@@ -234,21 +297,30 @@ impl PlayerWeather {
         state: &AppState,
         open_sky: bool,
     ) -> u32 {
-        self.cooling_multiplier_for_sheltered_levels(self.sheltered_body_levels_with_sky(
-            registries,
-            state,
-            Some(open_sky),
-        ))
+        self.cooling_multiplier_for_sheltered_levels(
+            self.sheltered_body_levels_with_sky(registries, state, Some(open_sky)),
+            open_sky,
+        )
     }
 
-    pub(crate) fn cooling_multiplier_for_sheltered_levels(self, sheltered_levels: u8) -> u32 {
+    pub(crate) fn cooling_multiplier_for_sheltered_levels(
+        self,
+        sheltered_levels: u8,
+        precipitation_exposed: bool,
+    ) -> u32 {
         let wind = wind_cooling_ppm(self.wind);
         let exposed_levels = 2 - u32::from(sheltered_levels);
         let celsius = (i64::from(self.ambient_temperature.millikelvin()) - 273_150) / 1_000;
-        air_cooling_multiplier_ppm(
-            i32::try_from(celsius).expect("authored weather temperature fits i32 Celsius"),
-            wind * exposed_levels / 2,
-        )
+        let celsius =
+            i32::try_from(celsius).expect("authored weather temperature fits i32 Celsius");
+        let cooling = air_cooling_multiplier_ppm(celsius, wind * exposed_levels / 2);
+        if precipitation_exposed {
+            cooling
+                .saturating_add(self.precipitation.cooling_ppm(celsius))
+                .min(MAXIMUM_COOLING_PPM)
+        } else {
+            cooling
+        }
     }
 
     /// Earliest possible change from a new regional weather front or day phase.
@@ -326,7 +398,10 @@ pub(crate) fn weather_at(
             HabitatKind::DryScrub => 2,
         };
     let celsius = base_celsius + ((hash >> 20) % 5) as i32 - 2 + local_ground_delta;
-    let cooling = air_cooling_multiplier_ppm(celsius, wind_cooling_ppm(wind));
+    let precipitation = precipitation_for_front(date.season(), hash, celsius);
+    let cooling = air_cooling_multiplier_ppm(celsius, wind_cooling_ppm(wind))
+        .saturating_add(precipitation.cooling_ppm(celsius))
+        .min(MAXIMUM_COOLING_PPM);
     let front_in = WEATHER_FRONT_TICKS - at.value() % WEATHER_FRONT_TICKS;
     let phase_remaining = calendar.ticks_until_day_phase_end(at).value();
     PlayerWeather {
@@ -338,6 +413,7 @@ pub(crate) fn weather_at(
         ),
         wind,
         wind_direction,
+        precipitation,
         cooling_multiplier_ppm: cooling,
         changes_in: TickSpan::new(front_in.min(phase_remaining)),
     }

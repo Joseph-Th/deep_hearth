@@ -7,7 +7,7 @@ use crate::icons::{Icon, SIDE, Thumbnail};
 use crate::live::{Live, inventory_rows, selection_available, selection_name};
 use crate::scene::Scene;
 use deep_hearth::core::time::{DayPhase, Season};
-use deep_hearth::world::{WindCondition, WindDirection, assess_player_weather};
+use deep_hearth::world::{Precipitation, WindCondition, WindDirection, assess_player_weather};
 use std::rc::Rc;
 
 struct Entry {
@@ -156,7 +156,7 @@ struct Environment {
     date: String,
     phase: DayPhase,
     clock: String,
-    weather: Option<(i32, WindCondition, Option<WindDirection>)>,
+    weather: Option<(i32, WindCondition, Option<WindDirection>, Precipitation)>,
     bearing: u16,
 }
 
@@ -185,6 +185,7 @@ impl Environment {
                     celsius.round() as i32,
                     weather.wind(),
                     weather.wind_direction(),
+                    weather.precipitation(),
                 )
             }),
             bearing: compass_bearing(camera.yaw),
@@ -405,7 +406,7 @@ impl Canvas {
         self.mark(x + 12.0, 45.0, mark, GOLD);
         self.text(x + 32.0, 45.0, 1.6, phase, INK, 10);
         self.text(x + 32.0, 60.0, 1.3, &env.clock, MUTED, 20);
-        if let Some((temperature, wind, direction)) = env.weather {
+        if let Some((temperature, wind, direction, precipitation)) = env.weather {
             self.text(x + 174.0, 45.0, 1.7, &format!("{temperature} C"), INK, 7);
             let wind = match wind {
                 WindCondition::Calm => "CALM",
@@ -421,6 +422,7 @@ impl Canvas {
             };
             self.mark(x + 12.0, 79.0, WIND_MARK, [0.55, 0.76, 0.85, 1.0]);
             self.text(x + 32.0, 80.0, 1.6, &format!("{wind}{direction}"), INK, 22);
+            self.text(x + 32.0, 94.0, 1.3, precipitation.name(), MUTED, 22);
         } else {
             self.text(x + 12.0, 80.0, 1.5, "WEATHER UNKNOWN", MUTED, 22);
         }

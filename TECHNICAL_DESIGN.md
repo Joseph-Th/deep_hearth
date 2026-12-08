@@ -734,6 +734,7 @@ stance-dependent eye voxels, including when airborne, against the same
 physical-air rule used by footfalls and scent. Missing terrain proves neither
 an open airflow path nor a windbreak: sound and scent require confirmed airflow,
 while thermal cooling grants protection only for confirmed obstruction.
+Regional precipitation uses an independent slice of the existing twelve-minute front hash. Spring has four wet rolls out of sixteen, summer two, autumn and winter three. Wet air at or below freezing is snow; warmer roll zero is a downpour, otherwise rain. Falling rain, downpour and snow add up to 200,000, 400,000 and 150,000 ppm of cooling respectively, tapering to zero at 22 C and capped with total cooling at 2,500,000 ppm. Confirmed overhead cover removes the precipitation surcharge, independent of lateral wind shelter. The next settled survival tick and the conditional open/covered runway use the same rule. Precipitation is derived, not persisted; there is no water deposition, wetness storage, snowpack or recharge credit.
 The rule carries distant windborne berry and nut scent, while nearby food
 remains smellable through
 bounded face-connected air diffusion without revealing source coordinates.

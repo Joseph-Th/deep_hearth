@@ -16,8 +16,8 @@ use deep_hearth::survival::{
     available_local_drink_sources,
 };
 use deep_hearth::world::{
-    ForageScent, VisibleWaterSource, WindCondition, WindDirection, assess_player_forage_scents,
-    assess_player_weather, available_visible_generated_water,
+    ForageScent, Precipitation, VisibleWaterSource, WindCondition, WindDirection,
+    assess_player_forage_scents, assess_player_weather, available_visible_generated_water,
 };
 use deep_hearth::{AppState, Registries};
 
@@ -30,6 +30,7 @@ struct LocalWeatherCue {
     ambient_temperature: Temperature,
     wind: WindCondition,
     wind_direction: Option<WindDirection>,
+    precipitation: Precipitation,
 }
 
 /// Player-visible cues only. Routine patrol traces can interrupt ordinary short
@@ -338,6 +339,7 @@ pub fn local_cues(registries: &Registries, state: &AppState) -> LocalCues {
             ambient_temperature: weather.ambient_temperature(),
             wind: weather.wind(),
             wind_direction: weather.wind_direction(),
+            precipitation: weather.precipitation(),
         }),
     }
 }

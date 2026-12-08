@@ -17,9 +17,10 @@ pub(super) fn weather(weather: PlayerWeather) -> String {
         WindCondition::Gusting => wind_heading("gusting wind", weather.wind_direction()),
     };
     format!(
-        "{:?} {:?}, {celsius} C, {wind}",
+        "{:?} {:?}, {celsius} C, {wind}, {}",
         weather.season(),
-        weather.phase()
+        weather.phase(),
+        weather.precipitation().name()
     )
 }
 

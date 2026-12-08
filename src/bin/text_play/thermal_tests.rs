@@ -421,6 +421,8 @@ fn natural_wilderness_reaches_cast_copper_reinforcement() {
         "assemble 63",
         "heat 102 auto 1 1",
         "wait finish",
+        // A rain-only front interrupts this unattended firing watch.
+        "wait finish",
         "heat 104 auto 1 2",
         "wait finish",
         "place-store 13",

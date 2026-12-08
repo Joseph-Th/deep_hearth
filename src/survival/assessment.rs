@@ -238,9 +238,12 @@ pub fn assess_player_unheated_comfort_runway(
         weather.map(|weather| weather.projected_cooling_multiplier_ppm(registries, state, false));
     let if_open = runway(false, open_cooling);
     let if_covered = runway(true, covered_cooling);
-    let actual_cooling = weather
-        .zip(sheltered_levels)
-        .map(|(weather, levels)| weather.cooling_multiplier_for_sheltered_levels(levels));
+    let actual_cooling = weather.zip(sheltered_levels).map(|(weather, levels)| {
+        weather.cooling_multiplier_for_sheltered_levels(
+            levels,
+            cover != PlayerOverheadCoverAssessment::Covered,
+        )
+    });
     let current = match cover {
         PlayerOverheadCoverAssessment::Open if actual_cooling == open_cooling => if_open,
         PlayerOverheadCoverAssessment::Covered if actual_cooling == covered_cooling => if_covered,

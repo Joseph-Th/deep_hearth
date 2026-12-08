@@ -406,3 +406,32 @@ fn temperature_only_weather_front_is_observable_even_when_wind_is_unchanged() {
         "a changed ambient temperature affects cold exposure and must be visible to the player"
     );
 }
+
+#[test]
+fn precipitation_only_front_is_visible_without_interrupting_ordinary_work() {
+    use deep_hearth::world::Precipitation;
+    let session = super::super::super::Session::new(24318).unwrap();
+    let initial = super::local_cues(&session.registries, &session.state);
+    let old = initial.weather.unwrap();
+    let mut next = initial.clone();
+    next.weather = Some(super::LocalWeatherCue {
+        precipitation: if old.precipitation == Precipitation::Dry {
+            Precipitation::Rain
+        } else {
+            Precipitation::Dry
+        },
+        ..old
+    });
+    assert_eq!(
+        initial.changed(&next),
+        Some("The wind or weather has shifted.")
+    );
+    assert_eq!(
+        initial.work_attention(
+            &next,
+            session.state.logistics().player().unwrap().position(),
+            None
+        ),
+        None
+    );
+}

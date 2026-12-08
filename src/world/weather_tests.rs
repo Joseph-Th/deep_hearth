@@ -88,6 +88,103 @@ fn generated_player() -> (Registries, AppState, WorldGenerationSeed) {
 }
 
 #[test]
+fn precipitation_phase_and_season_have_bounded_deterministic_cooling() {
+    for season in [
+        Season::Spring,
+        Season::Summer,
+        Season::Autumn,
+        Season::Winter,
+    ] {
+        let counts = [10, -5].map(|temperature| {
+            (0..16)
+                .map(|roll| precipitation_for_front(season, roll << 32, temperature))
+                .filter(|kind| *kind != Precipitation::Dry)
+                .count()
+        });
+        let expected = match season {
+            Season::Spring => 4,
+            Season::Summer => 2,
+            _ => 3,
+        };
+        assert_eq!(counts, [expected; 2]);
+        assert_eq!(precipitation_for_front(season, 0, 0), Precipitation::Snow);
+        assert_eq!(
+            precipitation_for_front(season, 0, 1),
+            Precipitation::Downpour
+        );
+        assert_eq!(
+            precipitation_for_front(season, 1 << 32, 1),
+            Precipitation::Rain
+        );
+    }
+    assert_eq!(Precipitation::Rain.cooling_ppm(22), 0);
+    assert_eq!(Precipitation::Downpour.cooling_ppm(10), 400_000);
+    assert_eq!(Precipitation::Snow.cooling_ppm(-10), 150_000);
+}
+
+#[test]
+fn rainy_front_uses_real_roof_and_matches_forecast_and_save_continuation() {
+    use crate::core::state::apply_clock_advance;
+    use crate::logistics::PlayerOverheadCoverAssessment;
+    use crate::world::set_generated_block_for_test;
+    let (registries, mut open, seed) = generated_player();
+    let position = open.logistics().player().unwrap().position();
+    let front = (0..200)
+        .map(|index| SimulationTick::new(index * WEATHER_FRONT_TICKS))
+        .find(|&at| {
+            let w = weather_at(&registries, seed.value(), position, at);
+            w.wind() == WindCondition::Calm
+                && w.precipitation() != Precipitation::Dry
+                && w.ambient_temperature().millikelvin() < 289_150
+        })
+        .expect("cool calm precipitation front");
+    apply_clock_advance(&mut open, front);
+    let weather = assess_player_weather(&registries, &open).unwrap();
+    let mut covered = open.clone();
+    let roof = VoxelCoord::new(position.x(), position.y() + 3, position.z());
+    set_generated_block_for_test(registries.world(), &mut covered, roof, BLOCK_STATE_STONE);
+    let thermal = registries.survival().physiology().thermal_comfort();
+    let before = open.survival().player().unwrap().thermal_comfort_ppm();
+    let exposed_cooling = weather.felt_cooling_multiplier_ppm(&registries, &open);
+    let covered_cooling = weather.felt_cooling_multiplier_ppm(&registries, &covered);
+    assert!(exposed_cooling > covered_cooling);
+    assert_eq!(weather.cooling_multiplier_ppm(), exposed_cooling);
+    for (mut actor, is_covered, cooling) in [
+        (open, false, exposed_cooling),
+        (covered, true, covered_cooling),
+    ] {
+        let forecast = assess_player_unheated_comfort_runway(&registries, &actor).unwrap();
+        assert_eq!(
+            forecast.overhead_cover(),
+            if is_covered {
+                PlayerOverheadCoverAssessment::Covered
+            } else {
+                PlayerOverheadCoverAssessment::Open
+            }
+        );
+        let exposure = ThermalExposure::from_local_conditions(is_covered, Some(cooling));
+        assert_eq!(
+            forecast.current(),
+            thermal.ticks_until_unheated_discomfort(before, exposure)
+        );
+        let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &actor)).unwrap();
+        let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap();
+        for _ in 0..crate::core::time::CONTROL_TICKS_PER_SIMULATION_TICK {
+            let _ = advance_control_tick(&registries, &mut actor).unwrap();
+            let _ = advance_control_tick(&registries, &mut replay).unwrap();
+        }
+        assert_eq!(actor, replay);
+        assert_eq!(
+            actor.survival().player().unwrap().thermal_comfort_ppm(),
+            before - thermal.exposure_loss_ppm_per_tick(exposure)
+        );
+    }
+}
+
+#[test]
 fn unknown_upwind_terrain_does_not_provide_thermal_shelter() {
     use crate::core::state::apply_clock_advance;
     use crate::survival::PlayerWindShelter;

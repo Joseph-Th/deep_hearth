@@ -258,6 +258,12 @@ impl Session {
                 "Short work wait reached its six-minute limit before the scheduled deadline. Use 'wait finish' to continue.\n"
             });
         }
+        if report.stop == TimedStop::Interrupted
+            && (activity::remaining_work_control_ticks(&self.state).is_some()
+                || activity::remaining_local_production_control_ticks(&self.state).is_some())
+        {
+            report.output.push_str("Scheduled work is still running. Reassess the interruption before using 'wait finish' again.\n");
+        }
         Ok(report.output)
     }
 

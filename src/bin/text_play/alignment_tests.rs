@@ -118,7 +118,8 @@ fn begin_does_not_retarget_work_when_momentum_changes_the_work_location() {
 fn prepare_gather_row_shift_at_boundary() -> Session {
     let mut session = Session::new(24318).unwrap();
     let mut saved: serde_json::Value = serde_json::from_slice(&snapshot(&session)).unwrap();
-    let due = 66_600;
+    // A night boundary with unchanged wind, temperature and precipitation.
+    let due = 71_600;
     saved["state"]["clock"]["simulation_tick"] = serde_json::json!(due - 1);
     saved["state"]["clock"]["control_tick"] =
         serde_json::json!(due * CONTROL_TICKS_PER_SIMULATION_TICK - 1);
