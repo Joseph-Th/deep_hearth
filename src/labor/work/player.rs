@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::core::time::SimulationTick;
+use crate::labor::SleepWork;
 use crate::mining::MiningJobId;
 use crate::production::ProductionJobId;
 
@@ -43,6 +44,9 @@ pub enum PlayerWork {
     Drinking {
         work: DrinkingWork,
     },
+    Sleeping {
+        work: SleepWork,
+    },
     EquipmentMaintenance {
         work: EquipmentMaintenanceWork,
     },
@@ -77,6 +81,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralConstruction { .. }
@@ -97,6 +102,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralConstruction { .. }
@@ -123,6 +129,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StructuralConstruction { .. } => 0,
         }
@@ -142,6 +149,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralConstruction { .. }
@@ -162,6 +170,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralConstruction { .. }
@@ -187,6 +196,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralConstruction { .. }
             | Self::StructuralDismantling { .. } => 0,
@@ -207,6 +217,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StorageEnclosureDismantling { .. } => 0,
         }
@@ -224,6 +235,7 @@ impl PlayerWork {
             | Self::ManualPower { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralConstruction { .. }
@@ -243,6 +255,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralConstruction { .. }
@@ -261,6 +274,7 @@ impl PlayerWork {
             Self::Prospecting { work } => Some((work.started_at(), work.completes_at())),
             Self::Eating { work } => Some((work.started_at(), work.completes_at())),
             Self::Drinking { work } => Some((work.started_at(), work.completes_at())),
+            Self::Sleeping { work } => Some((work.started_at(), work.completes_at())),
             Self::EquipmentMaintenance { work } => Some((work.started_at(), work.completes_at())),
             Self::StorageEnclosureDismantling { work } => {
                 Some((work.started_at(), work.completes_at()))
@@ -286,6 +300,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralConstruction { .. } => None,
@@ -305,6 +320,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralConstruction { .. }
             | Self::StructuralDismantling { .. } => None,
@@ -324,6 +340,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StructuralConstruction { .. }
             | Self::StructuralDismantling { .. } => None,
@@ -343,6 +360,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralDismantling { .. } => None,
@@ -361,6 +379,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralConstruction { .. }
@@ -380,6 +399,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralConstruction { .. }
@@ -399,6 +419,7 @@ impl PlayerWork {
             | Self::Prospecting { .. }
             | Self::Eating { .. }
             | Self::Drinking { .. }
+            | Self::Sleeping { .. }
             | Self::EquipmentMaintenance { .. }
             | Self::StorageEnclosureDismantling { .. }
             | Self::StructuralConstruction { .. }

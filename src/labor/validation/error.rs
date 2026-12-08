@@ -24,6 +24,7 @@ pub enum PlayerWorkValidationError {
     TreeFellingScheduleInvalid,
     TreeFellingDurationMismatch,
     WorkWithoutPlayer,
+    SleepScheduleInvalid,
     PlayerAirborne,
     PlayerMoving,
     LifecycleRevisionMismatch,

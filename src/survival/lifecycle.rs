@@ -37,7 +37,8 @@ pub(crate) fn apply_kobold_worksite_contact_injury(
             before.nutrition(),
             before.vitality_recovery_remainder(),
             before.thermal_comfort_ppm(),
-        ),
+        )
+        .with_wake_debt(before.wake_debt_ticks()),
     );
     Some(actual)
 }

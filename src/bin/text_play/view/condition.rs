@@ -60,6 +60,18 @@ fn survival_status(registries: &Registries, state: &AppState) -> String {
                 survival.thermal_comfort_ppm() == 0,
             ),
         );
+        if let Some(player) = state.survival().player() {
+            let _ = writeln!(
+                output,
+                "Wake debt: {}{}",
+                activity::gathering_duration(player.wake_debt_ticks()),
+                if player.is_fatigued() {
+                    " | fatigued; natural vitality recovery requires restorative sleep"
+                } else {
+                    ""
+                }
+            );
+        }
         if survival.vitality() == Vitality::ZERO {
             output.push_str(
                 "You are dead. Use respawn to return; your old pack remains at the death cache.\n",

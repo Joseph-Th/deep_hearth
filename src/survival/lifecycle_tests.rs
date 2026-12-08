@@ -20,6 +20,73 @@ fn next_tick(state: &AppState) -> SimulationTick {
 use crate::persistence::{LoadedSaveEnvelope, SaveEnvelope};
 
 #[test]
+fn fatigue_suppresses_awake_recovery_and_only_adequate_sleep_repays_debt() {
+    use crate::core::time::TickSpan;
+    use crate::labor::{PlayerWorkStartError, SleepError, validate_start_player_sleep};
+    let registries = build_registries();
+    let physiology = registries.survival().physiology();
+    let mut state = AppState::new();
+    validate_admit_player(&registries, &state, VoxelCoord::new(0, 0, 0))
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let debt = crate::survival::WAKE_DEBT_WARNING_TICKS;
+    let vitality = Vitality::from_parts_per_million_unchecked(500_000);
+    // Controlled physiological boundary: hold the initial reserves fixed so
+    // only tiredness, sleep, and exposure distinguish the one-tick cases.
+    let prepare = |state: &mut AppState, warmth, water| {
+        let revision = state.survival().revision();
+        state.survival_state_mut().apply_player(
+            revision,
+            revision + 1,
+            player_record_with_thermal_comfort(
+                physiology.maximum_metabolic_energy(),
+                water,
+                vitality,
+                NutritionReserves::FULL,
+                0,
+                warmth,
+            )
+            .with_wake_debt(debt),
+        );
+    };
+    prepare(&mut state, 1_000_000, physiology.maximum_hydration());
+    let mut asleep = state.clone();
+    validate_start_player_sleep(&registries, &asleep, TickSpan::new(50))
+        .unwrap()
+        .commit(&mut asleep)
+        .unwrap();
+    let advance = |state: &mut AppState| {
+        let plan =
+            decide_survival_tick(&registries, state, SurvivalExertion::REST, next_tick(state))
+                .unwrap();
+        let _ = apply_survival_tick(state, plan).unwrap();
+        *state.survival().player().unwrap()
+    };
+    let awake = advance(&mut state);
+    let rested = advance(&mut asleep);
+    assert_eq!(awake.wake_debt_ticks(), debt + 1);
+    assert_eq!(awake.vitality(), vitality);
+    assert_eq!(rested.wake_debt_ticks(), debt - 2);
+    assert!(rested.vitality() > vitality);
+    assert_eq!(awake.hydration(), rested.hydration());
+    assert_eq!(awake.metabolic_energy(), rested.metabolic_energy());
+    prepare(&mut asleep, 0, physiology.maximum_hydration());
+    let cold = advance(&mut asleep);
+    assert_eq!(cold.wake_debt_ticks(), debt + 1);
+    assert!(cold.vitality() < vitality);
+    prepare(&mut state, 1_000_000, Volume::from_microliters(100_000));
+    let before = state.clone();
+    assert!(matches!(
+        validate_start_player_sleep(&registries, &state, TickSpan::new(8_000)),
+        Err(SleepError::Work(
+            PlayerWorkStartError::InsufficientHydration { .. }
+        ))
+    ));
+    assert_eq!(state, before);
+}
+
+#[test]
 fn work_exertion_adds_exactly_to_basal_survival_cost() {
     let registries = build_registries();
     let mut resting = AppState::new();
@@ -639,15 +706,15 @@ fn fractional_diet_recovery_accumulates_instead_of_creating_rate_cliffs() {
         ),
     );
 
-    let first_plan = decide_survival_tick(
-        &registries,
-        &state,
-        SurvivalExertion::REST,
-        next_tick(&state),
-    )
-    .unwrap_or_else(|error| panic!("first fractional recovery tick failed: {error:?}"));
-    let first = apply_survival_tick(&mut state, first_plan)
-        .unwrap_or_else(|| panic!("first fractional recovery assessment disappeared"));
+    // Save replay must use settled world time, not isolated survival plans.
+    let settle = |state: &mut AppState| {
+        let target = next_tick(state);
+        while state.tick() < target {
+            let _ = crate::simulation::advance_control_tick(&registries, state).unwrap();
+        }
+        assess_survival(&registries, state).unwrap()
+    };
+    let first = settle(&mut state);
     assert_eq!(first.vitality().parts_per_million(), 500_009);
     assert_eq!(first.diet_supported_vitality_recovery_ppm_per_tick(), 10);
     assert_eq!(
@@ -658,15 +725,7 @@ fn fractional_diet_recovery_accumulates_instead_of_creating_rate_cliffs() {
         Some(999_950)
     );
 
-    let second_plan = decide_survival_tick(
-        &registries,
-        &state,
-        SurvivalExertion::REST,
-        next_tick(&state),
-    )
-    .unwrap_or_else(|error| panic!("second fractional recovery tick failed: {error:?}"));
-    let second = apply_survival_tick(&mut state, second_plan)
-        .unwrap_or_else(|| panic!("second fractional recovery assessment disappeared"));
+    let second = settle(&mut state);
     assert_eq!(second.vitality().parts_per_million(), 500_019);
     assert_eq!(second.diet_supported_vitality_recovery_ppm_per_tick(), 10);
 

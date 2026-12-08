@@ -15,6 +15,7 @@ impl Display for PlayerWorkValidationError {
             Self::TreeFellingEquipmentTooWorn => formatter.write_str("active chopping equipment cannot survive its required work duration"),
             Self::TreeFellingScheduleInvalid => formatter.write_str("active tree felling has an invalid schedule"),
             Self::TreeFellingDurationMismatch => formatter.write_str("active tree felling duration disagrees with wood mass and equipment"),
+            Self::SleepScheduleInvalid => formatter.write_str("active sleep has an invalid schedule"),
             Self::WorkWithoutPlayer => formatter.write_str("player work exists without a player"),
             Self::PlayerAirborne => formatter.write_str(
                 "active player work requires the generated-world body to remain grounded",

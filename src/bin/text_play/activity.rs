@@ -51,6 +51,7 @@ pub fn label(registries: &Registries, state: &AppState, work: PlayerWork) -> Str
         PlayerWork::Drinking { work } => {
             format!("Drinking {} mL", view::milliliters(work.volume()))
         }
+        PlayerWork::Sleeping { .. } => "Sleeping".to_owned(),
         PlayerWork::EquipmentMaintenance { .. } => "Maintaining equipment".to_owned(),
         PlayerWork::StorageEnclosureDismantling { .. } => "Dismantling storage".to_owned(),
         PlayerWork::StructuralConstruction { .. } => "Building".to_owned(),

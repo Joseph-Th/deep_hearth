@@ -91,7 +91,7 @@ impl Menu {
             Self::Storage => "LOCAL STORAGE",
             Self::Garden => "LOCAL GARDEN",
             Self::Thermal => "THERMAL WORKSHOP",
-            Self::Provisions => "FOOD AND WATER",
+            Self::Provisions => "FOOD, WATER AND REST",
             Self::Geology => "FIELD GEOLOGY AND ORE",
             Self::Power => "POWER WORKSHOP",
             Self::PoweredOre => "POWERED ORE PROCESSING",
@@ -670,7 +670,7 @@ impl CraftRow {
                 Some(ExactQuantity::Grams)
             }
             Some(Action::PoweredOre(_)) => Some(ExactQuantity::Grams),
-            Some(Action::Provision(action)) => Some(action.exact_quantity()),
+            Some(Action::Provision(action)) => action.exact_quantity(),
             Some(Action::Gather(..) | Action::Ore(_)) => Some(ExactQuantity::Grams),
             Some(Action::Geology(action)) if action.supports_exact_mass() => {
                 Some(ExactQuantity::Grams)
@@ -743,13 +743,10 @@ impl CraftRow {
             Some(Action::Gear(action)) => action.needs_boundary(),
             Some(Action::Member(action)) => action.needs_boundary(),
             Some(Action::PoweredOre(_) | Action::PoweredCraft(_)) => true,
-            Some(
-                Action::Manual(_)
-                | Action::Gather(..)
-                | Action::Provision(_)
-                | Action::Geology(_)
-                | Action::Ore(_),
-            ) => true,
+            Some(Action::Provision(action)) => action.needs_boundary(),
+            Some(Action::Manual(_) | Action::Gather(..) | Action::Geology(_) | Action::Ore(_)) => {
+                true
+            }
             _ => false,
         }
     }

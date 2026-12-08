@@ -190,6 +190,14 @@ pub(crate) fn validate_loaded_player_work(
             available_energy,
             available_hydration,
         ),
+        PlayerWork::Sleeping { work } => validate_sleep_work(
+            registries,
+            state,
+            &active_jobs,
+            work,
+            available_energy,
+            available_hydration,
+        ),
         PlayerWork::Eating { work } => validate_eating_work(registries, state, &active_jobs, work),
         PlayerWork::Drinking { work } => {
             validate_drinking_work(registries, state, &active_jobs, work)
@@ -230,6 +238,34 @@ pub(crate) fn validate_loaded_player_work(
         ),
     }?;
     validate_direct_consumption_binding(state, Some(work))
+}
+
+fn validate_sleep_work(
+    registries: &Registries,
+    state: &AppState,
+    active_jobs: &ActivePlayerJobs,
+    work: super::SleepWork,
+    available_energy: Energy,
+    available_hydration: Volume,
+) -> Result<(), PlayerWorkValidationError> {
+    if active_jobs.has_any() {
+        return Err(PlayerWorkValidationError::MultiplePlayerJobs);
+    }
+    let schedule =
+        project_active_work_schedule(state.tick(), work.started_at(), work.completes_at())
+            .filter(|schedule| (1..=super::MAX_SLEEP_TICKS).contains(&schedule.duration.value()))
+            .filter(|_| {
+                crate::core::time::ControlTick::from_simulation_tick(work.completes_at()).is_some()
+            })
+            .ok_or(PlayerWorkValidationError::SleepScheduleInvalid)?;
+    validate_remaining_resources(
+        registries,
+        state,
+        available_energy,
+        available_hydration,
+        SurvivalExertion::REST,
+        schedule.remaining,
+    )
 }
 
 fn collect_active_player_jobs(registries: &Registries, state: &AppState) -> ActivePlayerJobs {

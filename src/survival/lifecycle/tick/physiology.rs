@@ -179,6 +179,7 @@ fn resolve_vitality(
     before: PlayerSurvivalRecord,
     resources: TickResourceResolution,
     fall_vitality_loss_ppm: u32,
+    recovery_allowed: bool,
 ) -> (Vitality, u32) {
     let mut vitality_loss = fall_vitality_loss_ppm;
     if resources.energy_deficit {
@@ -202,7 +203,8 @@ fn resolve_vitality(
             .vitality()
             .parts_per_million()
             .saturating_sub(vitality_loss)
-    } else if resources.after_intake.metabolic_energy() >= physiology.hungry_below()
+    } else if recovery_allowed
+        && resources.after_intake.metabolic_energy() >= physiology.hungry_below()
         && resources.after_intake.hydration() >= physiology.thirsty_below()
         && resources.after_intake.thermal_comfort_ppm()
             >= physiology.thermal_comfort().warning_below_ppm()
@@ -266,8 +268,32 @@ pub(super) fn resolve_live_player_tick(
         local_heat,
         thermal_exposure,
     )?;
-    let (vitality_after, recovery_remainder) =
-        resolve_vitality(physiology, before, resources, fall_vitality_loss_ppm);
+    let restorative_sleep = matches!(
+        state.player_work().active(),
+        Some(crate::labor::PlayerWork::Sleeping { .. })
+    ) && !resources.energy_deficit
+        && !resources.hydration_deficit
+        && !resources.thermal_deficit
+        && resources.after_intake.metabolic_energy() >= physiology.hungry_below()
+        && resources.after_intake.hydration() >= physiology.thirsty_below()
+        && resources.after_intake.thermal_comfort_ppm()
+            >= physiology.thermal_comfort().warning_below_ppm()
+        && fall_vitality_loss_ppm == 0;
+    let wake_debt = if restorative_sleep {
+        before.wake_debt_ticks().saturating_sub(2)
+    } else {
+        before
+            .wake_debt_ticks()
+            .saturating_add(1)
+            .min(crate::survival::MAX_WAKE_DEBT_TICKS)
+    };
+    let (vitality_after, recovery_remainder) = resolve_vitality(
+        physiology,
+        before,
+        resources,
+        fall_vitality_loss_ppm,
+        restorative_sleep || !before.is_fatigued(),
+    );
     let clear_pending_consumption = installment.completes() || vitality_after == Vitality::ZERO;
     let nutrition_after = resources
         .after_intake
@@ -280,7 +306,8 @@ pub(super) fn resolve_live_player_tick(
         nutrition_after,
         recovery_remainder,
         resources.after_intake.thermal_comfort_ppm(),
-    );
+    )
+    .with_wake_debt(wake_debt);
     Ok(LivePlayerTickResolution {
         after,
         clear_pending_consumption,

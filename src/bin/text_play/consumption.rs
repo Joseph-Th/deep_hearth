@@ -9,6 +9,42 @@ use deep_hearth::simulation::{PlayerDirectControlInput, SecondaryControlIntent};
 use deep_hearth::survival::{FoodStackPortion, validate_drink, validate_eat_stack_portions};
 
 impl Session {
+    pub(super) fn sleep(&mut self, args: &[&str]) -> Result<String, String> {
+        use deep_hearth::core::time::TickSpan;
+        use deep_hearth::labor::validate_start_player_sleep;
+        let [minutes] = args else {
+            if !args.is_empty() {
+                return Err("usage: sleep MINUTES (1-480)".to_owned());
+            }
+            return Ok(format!(
+                "{}\nSleep on fixed ground at a work boundary: sleep MINUTES (1-480); wait finish advances up to an hour, wake ends sleep. Warmth, food and water are required for restorative rest; all world systems keep running.\n",
+                view::status(&self.registries, &self.state)
+            ));
+        };
+        let minutes = minutes
+            .parse::<u64>()
+            .ok()
+            .filter(|n| (1..=480).contains(n))
+            .ok_or("sleep requires 1-480 whole minutes")?;
+        let duration = TickSpan::new((minutes * 50).div_ceil(3));
+        validate_start_player_sleep(&self.registries, &self.state, duration)
+            .map_err(|error| error.to_string())?
+            .commit(&mut self.state)
+            .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Sleeping for {}. Use 'wait finish' to advance, or 'wake' to stop.\n",
+            super::activity::gathering_duration(duration.value())
+        ))
+    }
+
+    pub(super) fn wake(&mut self) -> Result<String, String> {
+        deep_hearth::labor::wake_player(&mut self.state).map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Woke from sleep.\n{}",
+            view::status(&self.registries, &self.state)
+        ))
+    }
+
     pub(super) fn eat_command(&mut self, args: &[&str]) -> Result<String, String> {
         match args {
             [] => view::food_options(&self.registries, &self.state),

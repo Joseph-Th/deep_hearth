@@ -152,6 +152,7 @@ pub fn work(scene: &Scene) -> Option<Work> {
         PlayerWork::Prospecting { work } => timed!("Prospecting", work),
         PlayerWork::Eating { work } => timed!("Eating", work),
         PlayerWork::Drinking { work } => timed!("Drinking", work),
+        PlayerWork::Sleeping { work } => timed!("Sleeping", work),
         PlayerWork::EquipmentMaintenance { work } => timed!("Maintaining equipment", work),
         PlayerWork::StorageEnclosureDismantling { work } => timed!("Dismantling storage", work),
         PlayerWork::StructuralConstruction { work } => timed!("Building", work),

@@ -651,6 +651,7 @@ fn finish_direct_consumption(registries: &Registries, state: &mut AppState) -> u
         | PlayerWork::Mining { .. }
         | PlayerWork::ManualPower { .. }
         | PlayerWork::Prospecting { .. }
+        | PlayerWork::Sleeping { .. }
         | PlayerWork::EquipmentMaintenance { .. }
         | PlayerWork::StorageEnclosureDismantling { .. }
         | PlayerWork::StructuralConstruction { .. }

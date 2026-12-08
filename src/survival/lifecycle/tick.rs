@@ -154,7 +154,8 @@ pub(crate) fn decide_control_exertion_settlement(
         before.nutrition(),
         before.vitality_recovery_remainder(),
         before.thermal_comfort_ppm(),
-    );
+    )
+    .with_wake_debt(before.wake_debt_ticks());
     build_tick_plan(registries, state, after, false).map(Some)
 }
 
@@ -228,7 +229,8 @@ pub(crate) fn decide_melee_exertion(
         player.nutrition(),
         player.vitality_recovery_remainder(),
         player.thermal_comfort_ppm(),
-    );
+    )
+    .with_wake_debt(player.wake_debt_ticks());
     build_tick_plan(registries, state, after, false)
         .map_err(|_| MeleeExertionError::RevisionExhausted)
 }

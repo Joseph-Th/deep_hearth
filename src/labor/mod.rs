@@ -7,6 +7,7 @@ mod power_execution;
 mod power_physics;
 mod power_projection;
 mod prospecting_projection;
+mod sleep;
 mod state;
 mod validation;
 mod work;
@@ -32,6 +33,10 @@ pub use power_projection::{
 };
 pub use prospecting_projection::{
     ProspectingWorkProjection, ProspectingWorkProjectionError, project_prospecting_work,
+};
+pub use sleep::{
+    MAX_SLEEP_TICKS, SleepError, SleepWork, ValidatedSleepStart, validate_start_player_sleep,
+    wake_player,
 };
 pub use state::PlayerWorkState;
 pub use validation::PlayerWorkValidationError;

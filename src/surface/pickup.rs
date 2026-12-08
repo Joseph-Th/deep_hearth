@@ -197,6 +197,7 @@ fn work_may_release_at_next_boundary(state: &AppState, next: SimulationTick) -> 
         | PlayerWork::Prospecting { .. }
         | PlayerWork::Eating { .. }
         | PlayerWork::Drinking { .. }
+        | PlayerWork::Sleeping { .. }
         | PlayerWork::EquipmentMaintenance { .. }
         | PlayerWork::StorageEnclosureDismantling { .. }
         | PlayerWork::StructuralConstruction { .. }

@@ -22,6 +22,7 @@ impl Error for PlayerWorkValidationError {
             Self::BlockExcavationDestinationAccess(error) => Some(error),
             Self::BlockExcavationDestinationStorage(error) => Some(error),
             Self::WorkWithoutPlayer
+            | Self::SleepScheduleInvalid
             | Self::TreeFellingTargetMissing
             | Self::TreeFellingTargetRemote
             | Self::TreeFellingTargetSupportsFixedFooting

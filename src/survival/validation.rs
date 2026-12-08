@@ -139,6 +139,9 @@ pub(crate) fn validate_loaded_survival(
         return Ok(());
     };
     validate_player_reserves(registry.physiology(), player)?;
+    if player.wake_debt_ticks() > super::MAX_WAKE_DEBT_TICKS.min(current.value()) {
+        return Err(SurvivalValidationError::WakeDebtOutOfRange);
+    }
     validate_intake_history(registry, materials, fluids, state)?;
     validate_pending_consumption(registry, materials, fluids, state, current)
 }

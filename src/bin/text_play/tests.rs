@@ -117,6 +117,93 @@ fn smelting_catalog_exposes_requirements_without_mutating_world() {
     assert!(session.state.production().jobs().next().is_none());
 }
 
+#[test]
+fn natural_camp_sleep_spends_provisions_recovers_debt_and_replays() {
+    use deep_hearth::matter::calculate_matter_accounting;
+    let mut session = natural_camp_after_felling();
+    session.command("wait boundary").unwrap();
+    let before = *session.state.survival().player().unwrap();
+    assert!(before.wake_debt_ticks() > 100);
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let saved = snapshot(&session);
+    for command in ["sleep 0", "sleep 481", "wake"] {
+        assert!(session.command(command).is_err(), "{command}");
+        assert_eq!(snapshot(&session), saved);
+    }
+    let report = session.command("sleep 3").unwrap().0;
+    assert!(report.contains("Sleeping for 3m"), "{report}");
+    assert!(matches!(
+        session.state.player_work().active(),
+        Some(PlayerWork::Sleeping { .. })
+    ));
+    let checkpoint = snapshot(&session);
+    assert!(session.command("trek e 1").is_err());
+    assert_eq!(snapshot(&session), checkpoint);
+    let encoded: serde_json::Value = serde_json::from_slice(&checkpoint).unwrap();
+    let mut forged_debt = encoded.clone();
+    forged_debt["state"]["systems"]["survival"]["player"]["wake_debt_ticks"] =
+        serde_json::json!(deep_hearth::survival::MAX_WAKE_DEBT_TICKS + 1);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged_debt)
+            .unwrap()
+            .into_state(&session.registries)
+            .is_err()
+    );
+    let mut forged_schedule = encoded;
+    forged_schedule["state"]["systems"]["player_work"]["active"]["Sleeping"]["work"]["completes_at"] =
+        serde_json::json!(session.state.tick().value() + deep_hearth::labor::MAX_SLEEP_TICKS + 1);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged_schedule)
+            .unwrap()
+            .into_state(&session.registries)
+            .is_err()
+    );
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for _ in 0..8 {
+        if session.state.player_work().active().is_none() {
+            break;
+        }
+        assert_eq!(
+            session.command("wait finish").unwrap(),
+            replay.command("wait finish").unwrap()
+        );
+    }
+    assert!(session.state.player_work().active().is_none());
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    let after = *session.state.survival().player().unwrap();
+    assert_eq!(after.wake_debt_ticks(), before.wake_debt_ticks() - 100);
+    assert_eq!(
+        before
+            .hydration()
+            .checked_sub(after.hydration())
+            .unwrap()
+            .microliters(),
+        50 * 125
+    );
+    assert!(after.metabolic_energy() < before.metabolic_energy());
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    session.command("sleep 3").unwrap();
+    session.command("wait 72").unwrap();
+    let before_wake = *session.state.survival().player().unwrap();
+    let tick = session.state.control_tick();
+    session.command("wake").unwrap();
+    assert!(session.state.player_work().active().is_none());
+    assert_eq!(session.state.control_tick(), tick);
+    assert_eq!(*session.state.survival().player().unwrap(), before_wake);
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
 fn natural_camp_after_felling() -> Session {
     let mut session = Session::new_natural(2937288351431155260).unwrap();
     for command in [

@@ -48,7 +48,8 @@ pub use resource_cost::{
     project_survival_resource_budget,
 };
 pub use state::{
-    NUTRITION_PARTS_PER_MILLION, NutritionReserves, PlayerSurvivalRecord, SurvivalState, Vitality,
+    MAX_WAKE_DEBT_TICKS, NUTRITION_PARTS_PER_MILLION, NutritionReserves, PlayerSurvivalRecord,
+    SurvivalState, Vitality, WAKE_DEBT_WARNING_TICKS,
 };
 pub use validation::SurvivalValidationError;
 

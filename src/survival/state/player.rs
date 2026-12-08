@@ -100,6 +100,10 @@ impl NutritionReserves {
     }
 }
 
+/// Debt is measured in ordinary 3.6-second simulation ticks.
+pub const WAKE_DEBT_WARNING_TICKS: u64 = crate::content::DEFAULT_TICKS_PER_DAY * 2 / 3;
+pub const MAX_WAKE_DEBT_TICKS: u64 = crate::content::DEFAULT_TICKS_PER_DAY * 2;
+
 /// Persistent survival quantities for the single locally controlled player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,9 +114,26 @@ pub struct PlayerSurvivalRecord {
     nutrition: NutritionReserves,
     vitality_recovery_remainder: u32,
     thermal_comfort_ppm: u32,
+    wake_debt_ticks: u64,
 }
 
 impl PlayerSurvivalRecord {
+    #[must_use]
+    pub const fn wake_debt_ticks(self) -> u64 {
+        self.wake_debt_ticks
+    }
+
+    #[must_use]
+    pub const fn is_fatigued(self) -> bool {
+        self.wake_debt_ticks >= WAKE_DEBT_WARNING_TICKS
+    }
+
+    #[must_use]
+    pub(crate) const fn with_wake_debt(mut self, ticks: u64) -> Self {
+        self.wake_debt_ticks = ticks;
+        self
+    }
+
     #[must_use]
     pub const fn metabolic_energy(self) -> Energy {
         self.metabolic_energy
@@ -176,5 +197,6 @@ pub(crate) const fn player_record_with_thermal_comfort(
         nutrition,
         vitality_recovery_remainder,
         thermal_comfort_ppm,
+        wake_debt_ticks: 0,
     }
 }

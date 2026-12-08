@@ -15,7 +15,9 @@ pub(crate) use direct_consumption::{
     DirectConsumptionState, PendingConsumedFoodTrace, PendingConsumedMatterBaseline,
     PendingDirectConsumption, PendingDrinking, PendingEating,
 };
-pub use player::{NutritionReserves, PlayerSurvivalRecord, Vitality};
+pub use player::{
+    MAX_WAKE_DEBT_TICKS, NutritionReserves, PlayerSurvivalRecord, Vitality, WAKE_DEBT_WARNING_TICKS,
+};
 pub(crate) use player::{player_record, player_record_with_thermal_comfort};
 
 pub const NUTRITION_PARTS_PER_MILLION: u32 = crate::core::arithmetic::NORMALIZED_PARTS_PER_MILLION;

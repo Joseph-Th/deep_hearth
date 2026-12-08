@@ -179,6 +179,7 @@ pub(super) fn decide_player_death_effects(
         | PlayerWork::ManualProduction { .. }
         | PlayerWork::Eating { .. }
         | PlayerWork::Drinking { .. }
+        | PlayerWork::Sleeping { .. }
         | PlayerWork::StructuralConstruction { .. } => Ok(None),
     }
 }

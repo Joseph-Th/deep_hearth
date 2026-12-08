@@ -60,6 +60,7 @@ pub(super) fn validate_direct_consumption_binding(
             | PlayerWork::Mining { .. }
             | PlayerWork::ManualPower { .. }
             | PlayerWork::Prospecting { .. }
+            | PlayerWork::Sleeping { .. }
             | PlayerWork::EquipmentMaintenance { .. }
             | PlayerWork::StorageEnclosureDismantling { .. }
             | PlayerWork::StructuralConstruction { .. }
@@ -78,6 +79,7 @@ pub(super) fn validate_direct_consumption_binding(
             | PlayerWork::Mining { .. }
             | PlayerWork::ManualPower { .. }
             | PlayerWork::Prospecting { .. }
+            | PlayerWork::Sleeping { .. }
             | PlayerWork::EquipmentMaintenance { .. }
             | PlayerWork::StorageEnclosureDismantling { .. }
             | PlayerWork::StructuralConstruction { .. }

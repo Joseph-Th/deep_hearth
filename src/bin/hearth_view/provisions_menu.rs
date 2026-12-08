@@ -4,8 +4,10 @@ use super::{Action, CraftRow};
 use crate::{icons::Icon, scene::Scene};
 use deep_hearth::content::{FORM_FIRED_CROCK, FORM_FOOD, MATERIAL_BERRIES, MATERIAL_CLAY};
 use deep_hearth::core::quantity::{Mass, Temperature, Volume};
+use deep_hearth::core::time::TickSpan;
 use deep_hearth::fluid::{FluidContents, FluidStoreId};
 use deep_hearth::inventory::MaterialStackProjection;
+use deep_hearth::labor::{PlayerWork, validate_start_player_sleep, wake_player};
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
 use deep_hearth::survival::{
@@ -16,6 +18,8 @@ use deep_hearth::survival::{
 };
 
 pub(super) enum ProvisionAction {
+    Sleep(TickSpan),
+    Wake,
     Eat(MaterialStackProjection),
     Drink {
         store: FluidStoreId,
@@ -24,11 +28,16 @@ pub(super) enum ProvisionAction {
 }
 
 impl ProvisionAction {
-    pub(super) fn exact_quantity(&self) -> super::ExactQuantity {
+    pub(super) fn exact_quantity(&self) -> Option<super::ExactQuantity> {
         match self {
-            Self::Eat(_) => super::ExactQuantity::Grams,
-            Self::Drink { .. } => super::ExactQuantity::Milliliters,
+            Self::Eat(_) => Some(super::ExactQuantity::Grams),
+            Self::Drink { .. } => Some(super::ExactQuantity::Milliliters),
+            Self::Sleep(_) | Self::Wake => None,
         }
+    }
+
+    pub(super) fn needs_boundary(&self) -> bool {
+        !matches!(self, Self::Wake)
     }
 
     pub(super) fn execute_exact_mass(
@@ -78,6 +87,17 @@ impl ProvisionAction {
         let reg = &scene.registries;
         let state = &mut scene.state;
         match self {
+            Self::Sleep(duration) => {
+                let _ = validate_start_player_sleep(reg, state, *duration)
+                    .map_err(|e| e.to_string())?
+                    .commit(state)
+                    .map_err(|e| e.to_string())?;
+                Ok("Sleeping; open L to wake".to_owned())
+            }
+            Self::Wake => {
+                wake_player(state).map_err(|e| e.to_string())?;
+                Ok("Woke from sleep".to_owned())
+            }
             Self::Eat(stack) => {
                 let plan = validate_eat_stack_to_full(reg, state, stack)
                     .map_err(|e| meal_blocker(&e))?
@@ -239,6 +259,58 @@ fn water_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     }
 }
 
+fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    let state = &scene.state;
+    let Some(player) = state.survival().player() else {
+        return;
+    };
+    let icon = Icon::Material(CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD));
+    let minutes = player.wake_debt_ticks().saturating_mul(36).div_ceil(600);
+    rows.push(CraftRow {
+        label: format!(
+            "Wake debt {}h {}m{}",
+            minutes / 60,
+            minutes % 60,
+            if player.is_fatigued() {
+                " | fatigued"
+            } else {
+                ""
+            }
+        ),
+        icon,
+        action: None,
+    });
+    if matches!(
+        state.player_work().active(),
+        Some(PlayerWork::Sleeping { .. })
+    ) {
+        rows.push(CraftRow {
+            label: "Wake from sleep".to_owned(),
+            icon,
+            action: Some(Action::Provision(ProvisionAction::Wake)),
+        });
+        return;
+    }
+    for hours in [1, 4, 8] {
+        let duration = TickSpan::new(hours * 1000);
+        let status = validate_start_player_sleep(&scene.registries, state, duration);
+        let hint = match &status {
+            Ok(_) => "ready".to_owned(),
+            Err(deep_hearth::labor::SleepError::Work(
+                deep_hearth::labor::PlayerWorkStartError::SimulationBoundary(_),
+            )) => "press B to settle".to_owned(),
+            Err(error) => error.to_string(),
+        };
+        rows.push(CraftRow {
+            label: format!("Sleep {hours}h | {hint}"),
+            icon,
+            action: status
+                .ok()
+                .map(|_| Action::Provision(ProvisionAction::Sleep(duration))),
+        });
+    }
+}
+
 pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) else {
         return Vec::new();
@@ -284,5 +356,6 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
         }
     }
     water_rows(scene, &mut rows);
+    sleep_rows(scene, &mut rows);
     rows
 }

@@ -165,6 +165,8 @@ impl Session {
             }
             "eat" => self.eat_command(args)?,
             "meal" => self.meal(args)?,
+            "sleep" => self.sleep(args)?,
+            "wake" if args.is_empty() => self.wake()?,
             "drink" if args.is_empty() => view::drink_options(&self.registries, &self.state),
             "drink" if args.len() == 1 => self.drink(args[0])?,
             "drink" if args.len() == 2 => self.drink_exact(args[0], args[1])?,

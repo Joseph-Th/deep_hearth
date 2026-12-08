@@ -145,6 +145,8 @@ pub(crate) fn player_work_exertion(
                 panic!("runtime invariant broken: structural dismantling has no authored method")
             })
             .exertion(),
-        PlayerWork::Eating { work: _ } | PlayerWork::Drinking { work: _ } => SurvivalExertion::REST,
+        PlayerWork::Eating { .. } | PlayerWork::Drinking { .. } | PlayerWork::Sleeping { .. } => {
+            SurvivalExertion::REST
+        }
     }
 }

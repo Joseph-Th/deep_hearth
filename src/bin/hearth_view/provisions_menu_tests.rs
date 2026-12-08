@@ -57,6 +57,42 @@ fn mass_at(scene: &Scene, id: deep_hearth::inventory::StockpileId, key: Commodit
         .get_mass(key)
 }
 
+#[test]
+fn graphical_sleep_menu_starts_and_wakes_the_same_attention_hold() {
+    let mut scene = opening_scene("sleep");
+    let mut live = Live::default();
+    for _ in 0..144 {
+        step(&mut scene, 0, 0);
+    }
+    let before = *scene.state.survival().player().unwrap();
+    choose(&mut live, &mut scene, KeyCode::KeyL, "Sleep 1h | ready");
+    assert!(matches!(
+        scene.state.player_work().active(),
+        Some(deep_hearth::labor::PlayerWork::Sleeping { .. })
+    ));
+    for _ in 0..73 {
+        step(&mut scene, 0, 0);
+    }
+    let after = *scene.state.survival().player().unwrap();
+    assert!(after.wake_debt_ticks() < before.wake_debt_ticks());
+    assert!(after.hydration() < before.hydration());
+    let tick = scene.state.control_tick();
+    live.key(&mut scene, KeyCode::KeyL);
+    let labels = menu_labels(&live, &scene);
+    let index = labels
+        .iter()
+        .position(|label| label == "Wake from sleep")
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert_eq!(live.notice, "Woke from sleep");
+    assert!(scene.state.player_work().active().is_none());
+    assert_eq!(scene.state.control_tick(), tick);
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
 fn exact_provision(live: &mut Live, scene: &mut Scene, name: &str, keys: &[KeyCode]) {
     live.close_menu();
     live.key(scene, KeyCode::KeyL);

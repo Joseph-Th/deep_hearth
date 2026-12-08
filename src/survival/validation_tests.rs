@@ -28,6 +28,7 @@ fn finish_pending_consumption(registries: &Registries, state: &mut AppState) {
         | PlayerWork::Mining { .. }
         | PlayerWork::ManualPower { .. }
         | PlayerWork::Prospecting { .. }
+        | PlayerWork::Sleeping { .. }
         | PlayerWork::EquipmentMaintenance { .. }
         | PlayerWork::StorageEnclosureDismantling { .. }
         | PlayerWork::StructuralConstruction { .. }

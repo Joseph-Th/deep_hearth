@@ -2214,6 +2214,8 @@ weighted equally. Missing one category slows natural vitality recovery instead o
 balanced intake retains the highest benefit. Fractional vitality-recovery carry persists so
 continuation does not depend on tick partitioning.
 
+Wake debt is persisted in the player survival record, measured in slow ticks and bounded to 48 hours. Each awake or non-restorative sleep tick adds one; restorative sleep removes two, saturating at zero. Sleep is a scheduled exclusive attention hold of at most eight hours, admitted at the same settled boundary with the ordinary resting resource budget and fixed-floor constraint. Every elapsed tick pays unchanged basal costs and resolves normal temperature, nutrition and world effects. A sleep tick is restorative only if the actor has no resource/thermal deficit or falling injury and remains above the ordinary hunger, thirst and warmth thresholds after settlement. At 16 hours of debt, diet-supported vitality recovery is suppressed while awake or poorly resting; restorative sleep permits the ordinary recovery rate. Waking releases the hold without refund or extra recovery. Respawn resets debt. Trusted loading validates debt against its cap and elapsed world time, and validates sleep schedule, resource commitments and exclusive attention. The new persistent field requires save schema 143. There is no bed, sleep-specific body geometry or time teleport.
+
 ### Energy and fluids
 
 Energy stores own carrier, capacity, directional power limits, stored energy, revision, optional embodied traces,

@@ -208,6 +208,7 @@ fn active_work_releases_now(
         PlayerWork::Prospecting { work } => work.completes_at() == next_tick,
         PlayerWork::Eating { work } => work.completes_at() == next_tick,
         PlayerWork::Drinking { work } => work.completes_at() == next_tick,
+        PlayerWork::Sleeping { work } => work.completes_at() == next_tick,
         PlayerWork::EquipmentMaintenance { work } => work.completes_at() == next_tick,
         PlayerWork::StorageEnclosureDismantling { work } => work.completes_at() == next_tick,
         PlayerWork::StructuralConstruction { work } => work.completes_at() == next_tick,
