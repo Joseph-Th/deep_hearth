@@ -488,9 +488,13 @@ fn target_blocker(
 ) -> String {
     let name = material_name(registries, material);
     match error {
-        MiningTargetResolutionError::NoEvidence { .. } => format!(
-            "No acquired evidence for {name} here. Inspect 'surveys' and prospect a visible clue."
-        ),
+        MiningTargetResolutionError::NoEvidence { .. } => {
+            let mut report = format!(
+                "No acquired evidence for {name} here. Inspect 'surveys' and prospect a visible clue. A survey may yield no target."
+            );
+            append_refinement_guidance(&mut report, registries, state, region, material);
+            report
+        }
         MiningTargetResolutionError::SpatiallyIncomparableEvidence { .. } => format!(
             "Acquired {name} evidence covers disjoint localities. Inspect 'knowledge' and survey the intended site."
         ),
@@ -510,6 +514,28 @@ fn target_blocker(
             );
             append_refinement_guidance(&mut report, registries, state, region, material);
             report
+        }
+    }
+}
+
+/// Guide the player from a local clue to acquisition or use of existing evidence.
+pub(super) fn append_local_survey_guidance(
+    output: &mut String,
+    registries: &Registries,
+    state: &AppState,
+    material: MaterialId,
+) {
+    if let Ok(region) = region(state, 1) {
+        let map = build_geological_knowledge_map(state.geological_knowledge(), region);
+        if map
+            .assessments()
+            .iter()
+            .any(|assessment| assessment.material() == material)
+        {
+            output.push_str(" Acquired evidence here: inspect 'knowledge' and 'mine'.");
+        } else {
+            output.push_str(" A survey may yield no mining target.");
+            append_refinement_guidance(output, registries, state, region, material);
         }
     }
 }
@@ -694,6 +720,13 @@ pub fn mining_catalog(registries: &Registries, state: &AppState) -> Result<Strin
         }
     }
     output.push_str("Requested mass is bounded by the tool and selected destination; actual extraction may be smaller. No live deposit reserve is shown.\n");
+    if !map
+        .assessments()
+        .iter()
+        .any(|assessment| assessment.material() == deep_hearth::content::MATERIAL_COPPER)
+    {
+        view::copper_sight_report(registries, state, Some(region.min()), &mut output);
+    }
     let mut terrain = String::new();
     view::mineral_sight_report(registries, state, Some(region.min()), &mut terrain);
     if !terrain.is_empty() {

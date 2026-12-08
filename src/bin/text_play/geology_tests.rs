@@ -61,6 +61,14 @@ fn natural_copper_progression_unlocks_quartz_excavation_and_conserves_matter() {
     assert!(run(&mut session, "mine").contains("No acquired evidence here"));
     run(&mut session, "begin prospect copper 2 with 2");
     assert!(finish_work(&mut session).contains("Prospecting finished"));
+    let surveyed = snapshot(&session);
+    let report = run(&mut session, "look");
+    assert!(
+        report.contains("Acquired evidence here: inspect 'knowledge' and 'mine'."),
+        "{report}"
+    );
+    assert!(!report.contains("Finest nominal hand survey"), "{report}");
+    assert_eq!(snapshot(&session), surveyed);
     let before_dressing = calculate_matter_accounting(&session.state).unwrap().total();
     assert!(
         run(&mut session, "mine 3 200 with 1 using 1 repeat 2")

@@ -167,6 +167,11 @@ fn copper_ore_search_matches_visible_stained_rock_without_acquiring_evidence() {
         report.contains("Copper-stained weathered rock 9 west, 5 north, 3 up at (225,2,131)"),
         "{report}"
     );
+    assert!(
+        report.contains("'begin prospect copper METHOD'"),
+        "{report}"
+    );
+    assert!(!report.contains("Finest nominal hand survey"), "{report}");
     for step in 1..=24 {
         manual.command("trek n 1 rugged steady").unwrap();
         assert_eq!(
@@ -183,13 +188,18 @@ fn copper_ore_search_matches_visible_stained_rock_without_acquiring_evidence() {
         watched.command(command).unwrap();
     }
     assert_eq!(watched.player_position().unwrap(), site);
-    assert!(
-        watched
-            .command("mine")
-            .unwrap()
-            .0
-            .contains("No acquired evidence here")
-    );
+    let before = snapshot(&watched);
+    for command in ["look", "mine"] {
+        let report = watched.command(command).unwrap().0;
+        assert!(report.contains("'begin prospect copper 4'"), "{report}");
+        assert!(
+            report.contains("A survey may yield no mining target"),
+            "{report}"
+        );
+    }
+    let report = watched.command("mine").unwrap().0;
+    assert!(report.contains("No acquired evidence here"), "{report}");
+    assert_eq!(snapshot(&watched), before);
     deep_hearth::persistence::validate_persistable_state(&watched.registries, &watched.state)
         .unwrap();
 }

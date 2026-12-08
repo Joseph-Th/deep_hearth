@@ -587,6 +587,35 @@ pub(super) fn mineral_sight_report(
     }
 }
 
+pub(super) fn copper_sight_report(
+    registries: &Registries,
+    state: &AppState,
+    from: Option<VoxelCoord>,
+    output: &mut String,
+) {
+    for site in nearest_first(
+        deep_hearth::geology::visible_weathered_copper_sites(registries, state),
+        from,
+        |site| *site,
+    ) {
+        let _ = write!(
+            output,
+            "Copper-stained weathered rock {} at {} (stand at the site and use 'begin prospect copper METHOD'; inspect 'surveys' for methods)",
+            from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, site)),
+            pos(site),
+        );
+        if from == Some(site) {
+            super::geology::append_local_survey_guidance(
+                output,
+                registries,
+                state,
+                deep_hearth::content::MATERIAL_COPPER,
+            );
+        }
+        output.push('\n');
+    }
+}
+
 pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection>) -> String {
     let mut output = status(registries, state);
     output.push_str(&adjacent_footing_report(registries, state));
@@ -594,18 +623,7 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
     campfire_sight_report(registries, state, &mut output);
     placed_asset_report(registries, state, &mut output);
     let from = state.logistics().player().map(|player| player.position());
-    for site in nearest_first(
-        deep_hearth::geology::visible_weathered_copper_sites(registries, state),
-        from,
-        |site| *site,
-    ) {
-        let _ = writeln!(
-            output,
-            "Copper-stained weathered rock {} at {} (survey from the site to assess ore; inspect 'surveys')",
-            from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, site)),
-            pos(site),
-        );
-    }
+    copper_sight_report(registries, state, from, &mut output);
     mineral_sight_report(registries, state, from, &mut output);
     water_sight_report(registries, state, &mut output);
     // Exact-local access is not a sight ray. A roof or darkness can hide
