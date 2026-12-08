@@ -124,7 +124,7 @@ Current integration frontier. Implemented wilderness slices and their limits are
 Remaining construction work: broader panels/walls/joints, general terrain-support physics,
 dependent demolition, general enclosures, and insulation.
 
-Remaining survival and wilderness work: snow accumulation and weather beyond deterministic fronts,
+Remaining survival and wilderness work: terrain snow and weather beyond deterministic fronts,
 sleep posture, bedding and an all-need branch that actually requires water. Broader exploration and ecology still
 need route generation/pathfinding, hydrology/flow/recharge, and world discovery.
 

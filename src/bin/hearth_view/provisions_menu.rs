@@ -222,6 +222,15 @@ fn water_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     let reg = &scene.registries;
     let state = &scene.state;
     let icon = Icon::Material(CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK));
+    if let Some(snow) =
+        deep_hearth::world::assess_player_local_snowpack(state).filter(|snow| !snow.is_zero())
+    {
+        rows.push(CraftRow {
+            label: format!("Basin snow {}mL equiv | frozen", ml(snow)),
+            icon,
+            action: None,
+        });
+    }
     for source in available_local_drink_sources(reg, state) {
         let record = state
             .fluid()

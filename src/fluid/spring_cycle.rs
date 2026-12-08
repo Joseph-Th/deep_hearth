@@ -5,7 +5,8 @@ use crate::core::state::AppState;
 use crate::core::time::SimulationTick;
 use crate::registry::Registries;
 use crate::world::{
-    SpringMoistureFlux, WEATHER_FRONT_TICKS, generated_air_at, has_open_sky, spring_moisture_flux,
+    Precipitation, SpringMoistureFlux, WEATHER_FRONT_TICKS, generated_air_at, has_open_sky,
+    spring_moisture_flux,
 };
 
 use super::catchment::CatchmentWater;
@@ -17,6 +18,7 @@ use super::state::SpringSoilExchange;
 
 const WATER_PER_FRONT: Volume = Volume::from_microliters(250_000);
 const DEEP_WATER_PER_FRONT: Volume = Volume::from_microliters(62_500);
+pub(super) const SNOW_PER_FRONT: Volume = Volume::from_microliters(20_000);
 
 fn exchange_horizons(
     registries: &Registries,
@@ -80,6 +82,41 @@ fn capture_front_rain(
     )
 }
 
+/// Sampled phase exchange. Snow is represented at its melting point; a
+/// positive air-temperature excess provides a bounded latent-heat budget.
+fn settle_snow(
+    registries: &Registries,
+    state: &AppState,
+    id: super::FluidStoreId,
+    water: &mut CatchmentWater,
+    at: SimulationTick,
+) -> bool {
+    let Some(weather) = generated_air_at(registries, state, water.position, at) else {
+        return false;
+    };
+    if weather.precipitation() == Precipitation::Snow {
+        let Some(previous) = at.value().checked_sub(WEATHER_FRONT_TICKS) else {
+            return false;
+        };
+        if state
+            .fluid()
+            .get_store(id)
+            .is_none_or(|store| store.created_at().value() > previous)
+            || !has_open_sky(registries, state, water.position)
+        {
+            return false;
+        }
+        return !water.capture_snow(SNOW_PER_FRONT).is_zero();
+    }
+    let excess = weather
+        .ambient_temperature()
+        .millikelvin()
+        .saturating_sub(crate::content::WATER_MELTING_POINT.millikelvin());
+    let maximum = Volume::from_microliters((u64::from(excess) * 20).min(100_000));
+    let shallow = spring_soil_capacity(registries.world(), state, water.position);
+    !water.melt_snow(maximum, shallow).is_zero()
+}
+
 /// Checked finite-water exchange resolved against the final same-tick roof and world state.
 pub(crate) struct NaturalWaterCyclePlan {
     changes: Vec<SpringSoilExchange>,
@@ -110,7 +147,8 @@ pub(crate) fn decide_natural_water_cycle(
                 let admitted =
                     capture_front_rain(registries, state, id, &mut water, at, rainfall.received);
                 rainfall.received += u128::from(admitted.microliters());
-                (exchanged || !admitted.is_zero()).then(|| water.settle())
+                let snow_changed = settle_snow(registries, state, id, &mut water, at);
+                (exchanged || !admitted.is_zero() || snow_changed).then(|| water.settle())
             })
             .collect::<Vec<_>>()
     } else {

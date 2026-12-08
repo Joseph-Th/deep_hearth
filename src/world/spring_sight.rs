@@ -33,6 +33,21 @@ impl VisibleWaterSource {
 /// or hidden subsurface reserve is disclosed.
 #[must_use]
 pub fn assess_player_local_natural_spring(state: &AppState) -> Option<Volume> {
+    let id = local_spring_id(state)?;
+    state
+        .fluid()
+        .get_store(id)
+        .map(|record| record.stored_volume())
+}
+
+/// Water equivalent of the frozen reserve in the local basin, not drinkable.
+#[must_use]
+pub fn assess_player_local_snowpack(state: &AppState) -> Option<Volume> {
+    let id = local_spring_id(state)?;
+    state.fluid().spring_soil.get(&id).map(|soil| soil.snowpack)
+}
+
+fn local_spring_id(state: &AppState) -> Option<FluidStoreId> {
     let player = state.logistics().player()?;
     if state
         .survival()
@@ -46,12 +61,6 @@ pub fn assess_player_local_natural_spring(state: &AppState) -> Option<Volume> {
         .logistics()
         .fluid_stores_at(player.position())
         .find(|store| state.fluid().is_natural_spring(*store))
-        .and_then(|store| {
-            state
-                .fluid()
-                .get_store(store)
-                .map(|record| record.stored_volume())
-        })
 }
 
 #[must_use]

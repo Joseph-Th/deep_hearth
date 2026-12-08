@@ -146,6 +146,10 @@ pub(crate) struct SpringSoilWater {
     /// Liquid retained in the actual second soil horizon below the basin.
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
     pub(crate) deep_soil: Option<FluidContents>,
+    /// Frozen water equivalent at the melting point, unavailable to drinking or roots.
+    pub(crate) snowpack: Volume,
+    /// Cumulative admitted snowfall. The difference from snowpack is cumulative melt.
+    pub(crate) snow_received_ul: u128,
     /// Cumulative liquid withdrawals funding woodland growth, not another volume owner.
     pub(crate) woodland_withdrawn_ul: u128,
 }
@@ -161,6 +165,9 @@ pub(crate) struct SpringSoilExchange {
     pub(crate) deep_soil: Option<FluidContents>,
     pub(crate) woodland_withdrawn_ul: u128,
     pub(super) rain_received: Option<FluidContents>,
+    pub(super) snowpack: Volume,
+    pub(super) snow_received_ul: u128,
+    pub(super) snow_melted: Volume,
 }
 
 fn water_volume(contents: Option<FluidContents>) -> u128 {
@@ -184,6 +191,15 @@ fn assert_spring_exchange(
     soil: &SpringSoilWater,
     change: &SpringSoilExchange,
 ) {
+    let snowfall = change
+        .snow_received_ul
+        .checked_sub(soil.snow_received_ul)
+        .expect("snow receipts are monotonic");
+    assert_eq!(
+        u128::from(soil.snowpack.microliters()) + snowfall,
+        u128::from(change.snowpack.microliters()) + u128::from(change.snow_melted.microliters()),
+        "snow custody must balance"
+    );
     let before = [
         record.contents,
         soil.root_zone,
@@ -194,6 +210,11 @@ fn assert_spring_exchange(
             temperature,
         }),
         change.rain_received,
+        (!change.snow_melted.is_zero()).then_some(FluidContents {
+            fluid: crate::content::FLUID_WATER,
+            volume: change.snow_melted,
+            temperature: crate::content::WATER_MELTING_POINT,
+        }),
     ];
     let after = [
         change.surface,
@@ -410,6 +431,8 @@ impl FluidState {
                             root_zone: None,
                             deep_soil: None,
                             woodland_withdrawn_ul: 0,
+                            snowpack: Volume::ZERO,
+                            snow_received_ul: 0,
                         },
                     )
                     .is_none()
@@ -476,6 +499,8 @@ impl FluidState {
             soil.root_zone = change.root_zone;
             soil.deep_soil = change.deep_soil;
             soil.woodland_withdrawn_ul = change.woodland_withdrawn_ul;
+            soil.snowpack = change.snowpack;
+            soil.snow_received_ul = change.snow_received_ul;
             record.contents = change.surface;
         }
         assert_eq!(received, admitted);

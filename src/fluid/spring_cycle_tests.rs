@@ -546,6 +546,193 @@ fn exposed_drained_basin_refills_from_rain_and_replays_the_actual_tick() {
 }
 
 #[test]
+fn exposed_snow_stays_frozen_until_a_warm_front_supplies_melt_heat() {
+    use crate::core::quantity::{Energy, PreciseEnergy};
+    use crate::fluid::{add_fluid_store, validate_transfer_fluid_between_local_stores};
+    use crate::logistics::{relocate_player_for_test, validate_place_fluid_store};
+    let (reg, mut state, pool, position) =
+        natural_pool_with(|reg, state, pos| has_open_sky(reg, state, pos));
+    relocate_player_for_test(&mut state, position);
+    let standing = state.fluid().get_store(pool).unwrap().stored_volume();
+    let vessel = add_fluid_store(&mut state, standing).unwrap();
+    validate_place_fluid_store(&state, vessel, position)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let _ = validate_transfer_fluid_between_local_stores(&reg, &state, pool, vessel, standing)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let all_dry_or_snow = |state: &AppState, at| {
+        state.fluid().spring_soil().all(|(_, soil)| {
+            rate(
+                generated_air_at(&reg, state, soil.position, at)
+                    .unwrap()
+                    .precipitation(),
+            ) == 0
+        })
+    };
+    let front = (1..=crate::content::DEFAULT_TICKS_PER_DAY * 360 / WEATHER_FRONT_TICKS)
+        .map(|n| SimulationTick::new(n * WEATHER_FRONT_TICKS))
+        .find(|&at| {
+            generated_air_at(&reg, &state, position, at)
+                .unwrap()
+                .precipitation()
+                == Precipitation::Snow
+                && all_dry_or_snow(&state, at)
+        })
+        .expect("seeded snowy front");
+    crate::core::state::apply_clock_advance(&mut state, SimulationTick::new(front.value() - 1));
+    let baseline = calculate_fluid_volume_accounting(&state).unwrap();
+    let heat = |state: &AppState| {
+        calculate_explicit_energy_accounting(&reg, state)
+            .unwrap()
+            .fluid_material_thermal()
+    };
+    let before_heat = heat(&state);
+    let mut covered = state.clone();
+    crate::world::set_generated_block_for_test(
+        reg.world(),
+        &mut covered,
+        VoxelCoord::new(position.x(), position.y() + 3, position.z()),
+        BLOCK_STATE_STONE,
+    );
+    for branch in [&mut state, &mut covered] {
+        let _ = advance_tick(&reg, branch).unwrap();
+        assert_accounted_rain(branch, &baseline);
+    }
+    assert_eq!(
+        state.fluid().get_store(pool).unwrap().stored_volume(),
+        Volume::ZERO
+    );
+    assert_eq!(
+        crate::world::assess_player_local_snowpack(&state),
+        Some(SNOW_PER_FRONT)
+    );
+    assert_eq!(
+        crate::world::assess_player_local_snowpack(&covered),
+        Some(Volume::ZERO)
+    );
+    let frozen = calculate_fluid_volume_accounting(&state).unwrap();
+    assert!(frozen.snowwater_ingress().microliters() >= u128::from(SNOW_PER_FRONT.microliters()));
+    assert_eq!(frozen.snowwater_melted().microliters(), 0);
+    // Water's modeled sensible heat at 273.15 K; frozen water has no latent heat.
+    let sensible = frozen.snowwater_ingress().microliters() * 273_150 * 4_184;
+    assert_eq!(
+        heat(&state),
+        before_heat
+            .checked_add(PreciseEnergy::from_energy(Energy::from_nanojoules(
+                sensible
+            )))
+            .unwrap()
+    );
+    let saved = serde_json::to_value(SaveEnvelope::new(&reg, &state)).unwrap();
+    let mut forged = saved.clone();
+    forged["state"]["systems"]["fluid"]["spring_soil"][pool.value().to_string()]["snowpack"] =
+        serde_json::json!(u64::MAX);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&reg)
+            .is_err()
+    );
+    let mut replay = restored_water_state(&reg, &state);
+    let warm = (1..18000)
+        .map(|n| SimulationTick::new(front.value() + n * WEATHER_FRONT_TICKS))
+        .find(|&at| {
+            let air = generated_air_at(&reg, &state, position, at).unwrap();
+            air.ambient_temperature().millikelvin() >= 274_150
+                && state.fluid().spring_soil().all(|(_, soil)| {
+                    generated_air_at(&reg, &state, soil.position, at)
+                        .unwrap()
+                        .precipitation()
+                        == Precipitation::Dry
+                })
+        })
+        .expect("seeded dry thaw");
+    let before_thaw = heat(&state);
+    for branch in [&mut state, &mut replay] {
+        crate::core::state::apply_clock_advance(branch, SimulationTick::new(warm.value() - 1));
+        let _ = advance_tick(&reg, branch).unwrap();
+        assert_eq!(validate_loaded_state(&reg, branch), Ok(()));
+        assert_accounted_rain(branch, &baseline);
+    }
+    assert_eq!(state, replay);
+    assert_eq!(
+        crate::world::assess_player_local_snowpack(&state),
+        Some(Volume::ZERO)
+    );
+    let melt = state.fluid().get_store(pool).unwrap().contents().unwrap();
+    assert_eq!(melt.volume(), SNOW_PER_FRONT);
+    assert_eq!(melt.temperature(), crate::content::WATER_MELTING_POINT);
+    let after = calculate_fluid_volume_accounting(&state).unwrap();
+    assert_eq!(after.total(), frozen.total());
+    let latent = after.snowwater_melted().microliters() * 1000 * 333_550;
+    assert_eq!(
+        heat(&state),
+        before_thaw
+            .checked_add(PreciseEnergy::from_energy(Energy::from_nanojoules(latent)))
+            .unwrap()
+    );
+}
+
+#[test]
+fn frozen_reserve_respects_capacity_and_only_melts_into_real_space() {
+    let (reg, mut state, pool, _) = actual_natural_pool();
+    let capacity = state.fluid().get_store(pool).unwrap().capacity();
+    let mut catchment = CatchmentWater::observe(&state, pool).unwrap();
+    assert_eq!(catchment.capture_snow(capacity), capacity);
+    assert_eq!(catchment.capture_snow(SNOW_PER_FRONT), Volume::ZERO);
+    assert_eq!(
+        catchment.melt_snow(SNOW_PER_FRONT, Volume::ZERO),
+        Volume::ZERO
+    );
+    let frozen = catchment.settle();
+    assert_eq!(frozen.snowpack, capacity);
+    assert_eq!(frozen.snow_melted, Volume::ZERO);
+    assert_eq!(frozen.snow_received_ul, u128::from(capacity.microliters()));
+    // Owner settlement retains the frozen reserve; an actual shallow pore
+    // receives the next thaw without spilling into the full standing store.
+    let at = SimulationTick::new(
+        capacity
+            .microliters()
+            .div_ceil(SNOW_PER_FRONT.microliters())
+            * WEATHER_FRONT_TICKS,
+    );
+    crate::core::state::apply_clock_advance(&mut state, at);
+    let revision = state.fluid().revision() + 1;
+    state
+        .fluid_state_mut()
+        .apply_spring_soil_exchange(vec![frozen], revision);
+    let mut catchment = CatchmentWater::observe(&state, pool).unwrap();
+    let shallow = spring_soil_capacity(reg.world(), &state, catchment.position);
+    assert!(shallow >= SNOW_PER_FRONT);
+    assert_eq!(catchment.melt_snow(SNOW_PER_FRONT, shallow), SNOW_PER_FRONT);
+    let thawed = catchment.settle();
+    assert_eq!(thawed.soaked, SNOW_PER_FRONT);
+    assert_eq!(
+        thawed.soaked_temperature,
+        Some(crate::content::WATER_MELTING_POINT)
+    );
+    assert_eq!(
+        thawed.snowpack,
+        capacity.checked_sub(SNOW_PER_FRONT).unwrap()
+    );
+    let before = calculate_fluid_volume_accounting(&state).unwrap();
+    let revision = state.fluid().revision() + 1;
+    state
+        .fluid_state_mut()
+        .apply_spring_soil_exchange(vec![thawed], revision);
+    let after = calculate_fluid_volume_accounting(&state).unwrap();
+    assert_eq!(after.total(), before.total());
+    assert_eq!(
+        after.snowwater_melted().microliters(),
+        u128::from(SNOW_PER_FRONT.microliters())
+    );
+    assert_eq!(validate_loaded_state(&reg, &state), Ok(()));
+}
+
+#[test]
 fn seasonal_fronts_change_actual_pool_volume_only_with_accounted_rainfall() {
     let (registries, mut state, id, _) = actual_natural_pool();
     let baseline = calculate_fluid_volume_accounting(&state).unwrap();
@@ -599,8 +786,10 @@ fn assert_accounted_rain(state: &AppState, baseline: &crate::fluid::FluidVolumeA
     assert_eq!(
         after.total().microliters(),
         baseline.total().microliters() + after.rainwater_ingress().microliters()
-            - baseline.rainwater_ingress().microliters(),
-        "only admitted rain may increase natural water custody"
+            - baseline.rainwater_ingress().microliters()
+            + after.snowwater_ingress().microliters()
+            - baseline.snowwater_ingress().microliters(),
+        "only admitted precipitation may increase natural water custody"
     );
 }
 

@@ -48,6 +48,7 @@ pub(crate) use generation::{
 };
 pub(crate) use physics::{
     FluidMassProjectionError, project_fluid_material_mass, project_retained_spring_water,
+    project_spring_snow,
 };
 pub(crate) use soil_pores::{pore_capacity_for_mass, spring_pore_cut_blocker};
 pub(crate) use spring_cycle::{

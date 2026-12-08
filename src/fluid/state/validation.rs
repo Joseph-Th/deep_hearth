@@ -52,7 +52,14 @@ pub(crate) fn validate_loaded_fluid(
         let Some(store) = state.records.get(id) else {
             return Err(FluidValidationError::InvalidNaturalSpring { store: *id });
         };
-        if soil.soaked > store.capacity
+        let max_snow = u128::from(
+            current.value().saturating_sub(store.created_at.value())
+                / crate::world::WEATHER_FRONT_TICKS,
+        ) * u128::from(super::super::spring_cycle::SNOW_PER_FRONT.microliters());
+        if soil.snowpack > store.capacity
+            || u128::from(soil.snowpack.microliters()) > soil.snow_received_ul
+            || soil.snow_received_ul > max_snow
+            || soil.soaked > store.capacity
             || store.supported_by.is_some()
             || store.created_at > current
             || soil.soaked.is_zero() != soil.soaked_temperature.is_none()

@@ -23,6 +23,23 @@ pub(crate) fn project_retained_spring_water(
     })
 }
 
+/// Frozen basin reserves share water's reference density and modeled heat
+/// capacity, but contain no liquid latent heat and cannot be withdrawn.
+pub(crate) fn project_spring_snow(
+    state: &FluidState,
+) -> impl Iterator<Item = (FluidStoreId, FluidContents)> + '_ {
+    state.spring_soil().filter_map(|(id, soil)| {
+        (!soil.snowpack.is_zero()).then_some((
+            id,
+            FluidContents {
+                fluid: crate::content::FLUID_WATER,
+                volume: soil.snowpack,
+                temperature: crate::content::WATER_MELTING_POINT,
+            },
+        ))
+    })
+}
+
 /// A homogeneous fluid may mix only when the resulting absolute temperature is
 /// exactly representable in millikelvin. No implicit environmental heat sink
 /// absorbs a fractional remainder.

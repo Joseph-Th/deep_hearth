@@ -114,6 +114,9 @@ pub(super) struct CatchmentWater {
     deep: Option<FluidContents>,
     woodland_withdrawn_ul: u128,
     rain_received: Option<FluidContents>,
+    snowpack: Volume,
+    snow_received_ul: u128,
+    snow_melted: Volume,
 }
 
 impl CatchmentWater {
@@ -142,12 +145,30 @@ impl CatchmentWater {
             deep: soil.deep_soil,
             woodland_withdrawn_ul: soil.woodland_withdrawn_ul,
             rain_received: None,
+            snowpack: soil.snowpack,
+            snow_received_ul: soil.snow_received_ul,
+            snow_melted: Volume::ZERO,
         })
     }
 
     /// Admit a bounded external rainfall pulse to standing water, then retain
     /// any exactly mixable remainder in the physical shallow soil pores.
     pub(super) fn capture_rain(
+        &mut self,
+        maximum: Volume,
+        temperature: Temperature,
+        pore_capacity: Volume,
+    ) -> Volume {
+        let admitted = self.capture_liquid(maximum, temperature, pore_capacity);
+        self.rain_received = (!admitted.is_zero()).then_some(FluidContents {
+            fluid: FLUID_WATER,
+            volume: admitted,
+            temperature,
+        });
+        admitted
+    }
+
+    fn capture_liquid(
         &mut self,
         maximum: Volume,
         temperature: Temperature,
@@ -165,13 +186,39 @@ impl CatchmentWater {
             maximum,
             self.capacity.min(pore_capacity),
         );
-        let admitted = surface.checked_add(soil).expect("bounded rain pulse");
-        self.rain_received = (!admitted.is_zero()).then_some(FluidContents {
-            fluid: FLUID_WATER,
-            volume: admitted,
-            temperature,
-        });
-        admitted
+        surface.checked_add(soil).expect("bounded water pulse")
+    }
+
+    /// A separate bounded solid reserve, expressed in liquid-equivalent volume.
+    pub(super) fn capture_snow(&mut self, maximum: Volume) -> Volume {
+        let space = self
+            .capacity
+            .checked_sub(self.snowpack)
+            .expect("validated snow capacity");
+        let headroom = u64::try_from(u128::MAX - self.snow_received_ul).unwrap_or(u64::MAX);
+        let amount = maximum.min(space).min(Volume::from_microliters(headroom));
+        self.snowpack = self
+            .snowpack
+            .checked_add(amount)
+            .expect("bounded snow accumulation");
+        self.snow_received_ul += u128::from(amount.microliters());
+        amount
+    }
+
+    /// Atmospheric heat supplies the latent heat of exactly the admitted melt.
+    /// Unmixable water remains frozen, rather than being rounded or discarded.
+    pub(super) fn melt_snow(&mut self, maximum: Volume, pore_capacity: Volume) -> Volume {
+        let amount = self.capture_liquid(
+            maximum.min(self.snowpack),
+            crate::content::WATER_MELTING_POINT,
+            pore_capacity,
+        );
+        self.snowpack = self
+            .snowpack
+            .checked_sub(amount)
+            .expect("bounded snow melt");
+        self.snow_melted = amount;
+        amount
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -253,6 +300,9 @@ impl CatchmentWater {
             deep_soil: self.deep,
             woodland_withdrawn_ul: self.woodland_withdrawn_ul,
             rain_received: self.rain_received,
+            snowpack: self.snowpack,
+            snow_received_ul: self.snow_received_ul,
+            snow_melted: self.snow_melted,
         }
     }
 }

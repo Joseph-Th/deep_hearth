@@ -16,6 +16,8 @@ pub struct FluidVolumeAccounting {
     by_fluid: BTreeMap<FluidDefinitionId, AggregateVolume>,
     total: AggregateVolume,
     rainwater_ingress: AggregateVolume,
+    snowwater_ingress: AggregateVolume,
+    snowwater_melted: AggregateVolume,
 }
 
 impl FluidVolumeAccounting {
@@ -31,6 +33,18 @@ impl FluidVolumeAccounting {
     #[must_use]
     pub const fn rainwater_ingress(&self) -> AggregateVolume {
         self.rainwater_ingress
+    }
+
+    /// Cumulative snowfall admitted as water equivalent, already in total.
+    #[must_use]
+    pub const fn snowwater_ingress(&self) -> AggregateVolume {
+        self.snowwater_ingress
+    }
+
+    /// Cumulative melt, whose latent heat came from the external atmosphere.
+    #[must_use]
+    pub const fn snowwater_melted(&self) -> AggregateVolume {
+        self.snowwater_melted
     }
 
     #[must_use]
@@ -81,6 +95,7 @@ pub fn calculate_fluid_volume_accounting(
     let catchments = state.fluid().spring_soil().flat_map(|(_, moisture)| {
         [
             moisture.soaked,
+            moisture.snowpack,
             moisture.deep_soil.map_or(
                 crate::core::quantity::Volume::ZERO,
                 super::FluidContents::volume,
@@ -115,7 +130,26 @@ pub fn calculate_fluid_volume_accounting(
             .checked_add(volume)
             .ok_or(FluidVolumeAccountingError::TotalVolumeOverflow)?;
     }
+    let (snowwater_ingress, snowwater_melted) = state.fluid().spring_soil().try_fold(
+        (AggregateVolume::ZERO, AggregateVolume::ZERO),
+        |(received, melted), (_, soil)| {
+            let delta = soil
+                .snow_received_ul
+                .checked_sub(u128::from(soil.snowpack.microliters()))
+                .ok_or(FluidVolumeAccountingError::TotalVolumeOverflow)?;
+            Ok::<_, FluidVolumeAccountingError>((
+                received
+                    .checked_add(AggregateVolume::from_microliters(soil.snow_received_ul))
+                    .ok_or(FluidVolumeAccountingError::TotalVolumeOverflow)?,
+                melted
+                    .checked_add(AggregateVolume::from_microliters(delta))
+                    .ok_or(FluidVolumeAccountingError::TotalVolumeOverflow)?,
+            ))
+        },
+    )?;
     Ok(FluidVolumeAccounting {
+        snowwater_ingress,
+        snowwater_melted,
         by_fluid,
         total,
         rainwater_ingress: AggregateVolume::from_microliters(state.fluid().rainwater_received_ul()),

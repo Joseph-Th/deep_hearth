@@ -125,10 +125,20 @@ pub(super) fn natural_spring_report(registries: &Registries, state: &AppState) -
     let Some(surface) = assess_player_local_natural_spring(state) else {
         return String::new();
     };
-    spring_supply_label(
+    let mut report = spring_supply_label(
         surface,
         registries.survival().physiology().hydration_loss_per_tick(),
-    )
+    );
+    if let Some(snow) =
+        deep_hearth::world::assess_player_local_snowpack(state).filter(|snow| !snow.is_zero())
+    {
+        let _ = writeln!(
+            report,
+            "Frozen basin snow: {} mL water equivalent | not drinkable until thaw.",
+            milliliters(snow)
+        );
+    }
+    report
 }
 
 fn spring_supply_label(surface: Volume, resting_hydration_loss_per_tick: Volume) -> String {

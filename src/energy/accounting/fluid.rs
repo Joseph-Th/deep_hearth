@@ -5,7 +5,7 @@ use crate::core::quantity::{Energy, PreciseEnergy};
 use crate::core::state::AppState;
 use crate::fluid::{
     FluidContents, FluidMassProjectionError, FluidStoreId, project_fluid_material_mass,
-    project_retained_spring_water,
+    project_retained_spring_water, project_spring_snow,
 };
 use crate::registry::Registries;
 
@@ -30,6 +30,7 @@ fn calculate_fluid_thermal_energy(
     registries: &Registries,
     store: FluidStoreId,
     contents: FluidContents,
+    liquid: bool,
 ) -> Result<PreciseEnergy, ExplicitEnergyAccountingError> {
     let mass =
         project_fluid_material_mass(registries, store, contents).map_err(|error| match error {
@@ -68,7 +69,7 @@ fn calculate_fluid_thermal_energy(
             .unwrap_or_else(|| {
                 unreachable!("normalized fluid thermal remainder is below one nanojoule")
             });
-    if let Some(fusion) = material.properties().thermal().fusion() {
+    if let Some(fusion) = material.properties().thermal().fusion().filter(|_| liquid) {
         let latent_nanojoules = mass
             .micrograms()
             .checked_mul(u128::from(fusion.latent_heat_j_per_kg()))
@@ -87,13 +88,15 @@ pub(super) fn account_fluid_material(
     state: &AppState,
     accounting: &mut ExplicitEnergyAccounting,
 ) -> Result<(), ExplicitEnergyAccountingError> {
-    for (store, contents) in state
+    let liquids = state
         .fluid()
         .stores()
         .filter_map(|store| store.contents().map(|contents| (store.id(), contents)))
         .chain(project_retained_spring_water(state.fluid()))
-    {
-        let thermal = calculate_fluid_thermal_energy(registries, store, contents)?;
+        .map(|(store, contents)| (store, contents, true));
+    let snow = project_spring_snow(state.fluid()).map(|(store, contents)| (store, contents, false));
+    for (store, contents, liquid) in liquids.chain(snow) {
+        let thermal = calculate_fluid_thermal_energy(registries, store, contents, liquid)?;
         accounting.fluid_material_thermal = accounting
             .fluid_material_thermal
             .checked_add(thermal)
