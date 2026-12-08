@@ -12,15 +12,22 @@ use crate::inventory::{
     StockpileId, StockpileSupportCommitError, StockpileSupportError,
     ValidatedStockpileSupportChange, validate_mount_stockpile, validate_unmount_stockpile,
 };
+use crate::labor::validate_player_attention;
 use crate::player::validate_player_action;
 use crate::registry::Registries;
 
-use super::{StructuralDamageEvent, StructuralElementId, StructuralLifecycle};
+use super::structural_execution::{validate_link_support, validate_remove_support};
+use super::{
+    StructuralCommitError, StructuralDamageEvent, StructuralElementId, StructuralLifecycle,
+    StructuralMutationError, ValidatedStructuralMutation,
+    available_player_local_structural_members, bounds_are_within_player_reach,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlayerSupportTarget {
     Equipment(EquipmentId),
     Stockpile(StockpileId),
+    Member(StructuralElementId),
 }
 
 impl Display for PlayerSupportTarget {
@@ -28,6 +35,7 @@ impl Display for PlayerSupportTarget {
         match self {
             Self::Equipment(id) => write!(f, "equipment #{}", id.value()),
             Self::Stockpile(id) => write!(f, "storage #{}", id.value()),
+            Self::Member(id) => write!(f, "member #{}", id.value()),
         }
     }
 }
@@ -47,6 +55,10 @@ pub enum PlayerSupportBlocker {
     Unavailable,
     Equipment(EquipmentSupportError),
     Stockpile(StockpileSupportError),
+    Structural(StructuralMutationError),
+    MemberAttentionRequired,
+    PendingInteraction,
+    MemberChangeWouldDamage(Vec<StructuralDamageEvent>),
 }
 
 impl Display for PlayerSupportBlocker {
@@ -55,6 +67,18 @@ impl Display for PlayerSupportBlocker {
             Self::Unavailable => f.write_str("support choice is no longer local or current"),
             Self::Equipment(error) => error.fmt(f),
             Self::Stockpile(error) => error.fmt(f),
+            Self::Structural(error) => error.fmt(f),
+            Self::MemberAttentionRequired => f.write_str(
+                "stand still on fixed footing, finish work and lower any prepared strike",
+            ),
+            Self::PendingInteraction => f.write_str("resolve the queued interaction first"),
+            Self::MemberChangeWouldDamage(events) => {
+                f.write_str("blocked: support change would damage")?;
+                for event in events {
+                    write!(f, " member #{}", event.element().value())?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -65,6 +89,7 @@ pub enum PlayerSupportExecutionError {
     ObservationChanged,
     Equipment(EquipmentSupportCommitError),
     Stockpile(StockpileSupportCommitError),
+    Structural(StructuralCommitError),
 }
 
 impl Display for PlayerSupportExecutionError {
@@ -76,6 +101,7 @@ impl Display for PlayerSupportExecutionError {
             }
             Self::Equipment(error) => error.fmt(f),
             Self::Stockpile(error) => error.fmt(f),
+            Self::Structural(error) => error.fmt(f),
         }
     }
 }
@@ -86,6 +112,7 @@ impl std::error::Error for PlayerSupportBlocker {}
 enum SupportPlan {
     Equipment(ValidatedEquipmentSupportChange),
     Stockpile(ValidatedStockpileSupportChange),
+    Member(ValidatedStructuralMutation),
 }
 
 impl SupportPlan {
@@ -93,6 +120,7 @@ impl SupportPlan {
         match self {
             Self::Equipment(plan) => plan.structural_analysis(),
             Self::Stockpile(plan) => plan.structural_analysis(),
+            Self::Member(plan) => Some(plan.analysis()),
         }
         .map_or(&[], super::StructuralAnalysis::damage_events)
     }
@@ -107,6 +135,10 @@ impl SupportPlan {
                 .commit(state)
                 .map(|_| ())
                 .map_err(PlayerSupportExecutionError::Stockpile),
+            Self::Member(plan) => plan
+                .commit(state)
+                .map(|_| ())
+                .map_err(PlayerSupportExecutionError::Structural),
         }
     }
 }
@@ -190,14 +222,22 @@ impl PlayerSupportOption {
                     .map(SupportPlan::Stockpile)
                     .map_err(PlayerSupportBlocker::Stockpile)
             }
+            PlayerSupportTarget::Member(id) => {
+                plan_member_support_change(registries, state, id, self.member, self.mounting)
+                    .map(SupportPlan::Member)
+            }
         }
     }
 }
 
 impl Display for PlayerSupportOption {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        let verb = if self.mounting { "Mount" } else { "Unmount" };
-        let preposition = if self.mounting { "on" } else { "from" };
+        let (verb, preposition) = match (self.target, self.mounting) {
+            (PlayerSupportTarget::Member(_), true) => ("Link", "to"),
+            (PlayerSupportTarget::Member(_), false) => ("Detach", "from"),
+            (_, true) => ("Mount", "on"),
+            (_, false) => ("Unmount", "from"),
+        };
         write!(
             f,
             "{verb} {} {preposition} member #{} | ",
@@ -222,8 +262,8 @@ impl Display for PlayerSupportOption {
     }
 }
 
-/// Discover only co-located stationary custody and structural members covering
-/// the player's voxel. A failed support remains discoverable for unloading.
+/// Discover co-located stationary custody and reachable member load paths.
+/// Failed supports remain discoverable for unloading and detachment.
 pub fn player_structural_support_options(
     registries: &Registries,
     state: &AppState,
@@ -265,7 +305,88 @@ pub fn player_structural_support_options(
             }
         }
     }
+    append_member_support_options(registries, state, &mut options);
     options
+}
+
+/// Reconfigure only an existing, reachable face contact. Neither movement
+/// of a member nor creation of a new joint material is modeled here.
+/// Reject predicted damage rather than implicitly demolishing a load path.
+fn plan_member_support_change(
+    registries: &Registries,
+    state: &AppState,
+    element: StructuralElementId,
+    support: StructuralElementId,
+    linking: bool,
+) -> Result<ValidatedStructuralMutation, PlayerSupportBlocker> {
+    let _ = validate_player_attention(registries, state)
+        .map_err(|_| PlayerSupportBlocker::MemberAttentionRequired)?;
+    if state.logistics().has_pending_direct_action() {
+        return Err(PlayerSupportBlocker::PendingInteraction);
+    }
+    let structures = state.structures();
+    let target = structures
+        .get_element(element)
+        .ok_or(PlayerSupportBlocker::Unavailable)?;
+    let bearing = structures
+        .get_element(support)
+        .ok_or(PlayerSupportBlocker::Unavailable)?;
+    if target.lifecycle() != StructuralLifecycle::Active
+        || target.is_grounded()
+        || (linking && bearing.lifecycle() != StructuralLifecycle::Active)
+        || !bounds_are_within_player_reach(registries, state, target.bounds())
+        || !bounds_are_within_player_reach(registries, state, bearing.bounds())
+    {
+        return Err(PlayerSupportBlocker::Unavailable);
+    }
+    if !state.can_spend_structure_revisions(1) {
+        return Err(PlayerSupportBlocker::Structural(
+            StructuralMutationError::RevisionExhausted,
+        ));
+    }
+    let plan = if linking {
+        validate_link_support(registries, state, element, support)
+    } else {
+        validate_remove_support(registries, state, element, support)
+    }
+    .map_err(PlayerSupportBlocker::Structural)?;
+    if !plan.analysis().damage_events().is_empty() {
+        return Err(PlayerSupportBlocker::MemberChangeWouldDamage(
+            plan.analysis().damage_events().to_vec(),
+        ));
+    }
+    Ok(plan)
+}
+
+fn append_member_support_options(
+    registries: &Registries,
+    state: &AppState,
+    options: &mut Vec<PlayerSupportOption>,
+) {
+    let local = available_player_local_structural_members(registries, state);
+    for target in local
+        .iter()
+        .filter(|member| member.lifecycle() == StructuralLifecycle::Active && !member.is_grounded())
+    {
+        for support in &local {
+            if support.id() == target.id() || !target.bounds().has_face_contact(support.bounds()) {
+                continue;
+            }
+            let linked = state
+                .structures()
+                .supports(target.id())
+                .is_some_and(|mut ids| ids.any(|id| id == support.id()));
+            if linked || support.lifecycle() == StructuralLifecycle::Active {
+                options.push(observe(
+                    registries,
+                    state,
+                    PlayerSupportTarget::Member(target.id()),
+                    support.id(),
+                    !linked,
+                ));
+            }
+        }
+    }
 }
 
 fn observe(

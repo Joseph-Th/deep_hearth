@@ -11,12 +11,10 @@ use super::StructuralCommitError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum StructuralMutation {
-    #[cfg(test)]
     LinkSupport {
         element: StructuralElementId,
         support: StructuralElementId,
     },
-    #[cfg(test)]
     RemoveSupport {
         element: StructuralElementId,
         support: StructuralElementId,
@@ -61,7 +59,6 @@ impl ValidatedStructuralMutation {
         }
     }
 
-    #[cfg(test)]
     #[must_use]
     pub(crate) const fn analysis(&self) -> &StructuralAnalysis {
         &self.analysis
@@ -290,11 +287,9 @@ pub(super) fn validate_operation_commit_state(
     operation: StructuralMutation,
 ) -> Result<(), StructuralCommitError> {
     match operation {
-        #[cfg(test)]
         StructuralMutation::LinkSupport { element, support } => {
             validate_support_edge_state(structures, element, support, false)?
         }
-        #[cfg(test)]
         StructuralMutation::RemoveSupport { element, support } => {
             validate_support_edge_state(structures, element, support, true)?
         }
@@ -321,7 +316,6 @@ fn validate_element_exists(
     Ok(())
 }
 
-#[cfg(test)]
 fn validate_support_edge_state(
     structures: &StructureState,
     element: StructuralElementId,
@@ -365,11 +359,9 @@ fn validate_element_removal_state(
 
 fn apply_operation_unchecked(structures: &mut StructureState, operation: StructuralMutation) {
     match operation {
-        #[cfg(test)]
         StructuralMutation::LinkSupport { element, support } => {
             structures.link_support(element, support);
         }
-        #[cfg(test)]
         StructuralMutation::RemoveSupport { element, support } => {
             structures.unlink_support(element, support);
         }

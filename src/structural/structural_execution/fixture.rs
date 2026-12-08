@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 
 #[cfg(test)]
 use crate::core::quantity::Force;
-#[cfg(any(test, feature = "test-gameplay"))]
 use crate::core::state::AppState;
 use crate::registry::Registries;
 
@@ -53,11 +52,9 @@ fn build_plan(
         }
     })?;
     let overlay = match operation {
-        #[cfg(test)]
         StructuralMutation::LinkSupport { element, support } => {
             StructuralAnalysisOverlay::link_support(element, support)
         }
-        #[cfg(test)]
         StructuralMutation::RemoveSupport { element, support } => {
             StructuralAnalysisOverlay::remove_support(element, support)
         }
@@ -74,7 +71,6 @@ fn build_plan(
         } => StructuralAnalysisOverlay::set_load(element, kind, load),
     };
     let seeds = match operation {
-        #[cfg(test)]
         StructuralMutation::LinkSupport { element, support }
         | StructuralMutation::RemoveSupport { element, support } => {
             BTreeSet::from([element, support])
@@ -111,7 +107,6 @@ fn build_plan(
 }
 
 /// Validates adding a deterministic load path from one member to another.
-#[cfg(test)]
 pub(crate) fn validate_link_support(
     registries: &Registries,
     state: &AppState,
@@ -158,7 +153,6 @@ pub(crate) fn validate_link_support(
 }
 
 /// Validates removal of one load path; unsupported dependents fail in the same eventual commit.
-#[cfg(test)]
 pub(crate) fn validate_remove_support(
     registries: &Registries,
     state: &AppState,

@@ -12,13 +12,10 @@ use crate::structural::state::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RelationChange {
-    #[cfg(test)]
     Insert(StructuralElementId),
-    #[cfg(test)]
     Remove(StructuralElementId),
 }
 
-#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum StructuralSupportOverlay {
     Link {
@@ -34,7 +31,6 @@ enum StructuralSupportOverlay {
 /// One-operation read overlay used to analyze a proposed mutation without cloning structural state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StructuralAnalysisOverlay {
-    #[cfg(test)]
     support: Option<StructuralSupportOverlay>,
     lifecycle: Option<(StructuralElementId, StructuralLifecycle)>,
     loads: BTreeMap<(StructuralElementId, StructuralLoadKind), Force>,
@@ -43,7 +39,6 @@ pub(crate) struct StructuralAnalysisOverlay {
 
 impl StructuralAnalysisOverlay {
     #[must_use]
-    #[cfg(test)]
     pub(crate) fn link_support(element: StructuralElementId, support: StructuralElementId) -> Self {
         Self {
             support: Some(StructuralSupportOverlay::Link { element, support }),
@@ -54,7 +49,6 @@ impl StructuralAnalysisOverlay {
     }
 
     #[must_use]
-    #[cfg(test)]
     pub(crate) fn remove_support(
         element: StructuralElementId,
         support: StructuralElementId,
@@ -70,7 +64,6 @@ impl StructuralAnalysisOverlay {
     #[must_use]
     pub(crate) fn activate(element: StructuralElementId) -> Self {
         Self {
-            #[cfg(test)]
             support: None,
             lifecycle: Some((element, StructuralLifecycle::Active)),
             loads: BTreeMap::new(),
@@ -86,7 +79,6 @@ impl StructuralAnalysisOverlay {
         load: Force,
     ) -> Self {
         Self {
-            #[cfg(test)]
             support: None,
             lifecycle: None,
             loads: BTreeMap::from([((element, kind), load)]),
@@ -99,7 +91,6 @@ impl StructuralAnalysisOverlay {
         loads: BTreeMap<(StructuralElementId, StructuralLoadKind), Force>,
     ) -> Self {
         Self {
-            #[cfg(test)]
             support: None,
             lifecycle: None,
             loads,
@@ -147,11 +138,9 @@ impl StructuralAnalysisOverlay {
 
         let mut owned = base.clone();
         match changed_neighbor {
-            #[cfg(test)]
             Some(RelationChange::Insert(neighbor)) => {
                 owned.insert(neighbor);
             }
-            #[cfg(test)]
             Some(RelationChange::Remove(neighbor)) => {
                 owned.remove(&neighbor);
             }
@@ -172,7 +161,6 @@ impl StructuralAnalysisOverlay {
         state: &'state StructureState,
         element: StructuralElementId,
     ) -> Cow<'state, BTreeSet<StructuralElementId>> {
-        #[cfg(test)]
         let changed_neighbor = match self.support {
             Some(StructuralSupportOverlay::Link {
                 element: changed,
@@ -184,8 +172,6 @@ impl StructuralAnalysisOverlay {
             }) if changed == element => Some(RelationChange::Remove(support)),
             Some(_) | None => None,
         };
-        #[cfg(not(test))]
-        let changed_neighbor = None;
         self.overlay_relation(state.support_set(element), element, changed_neighbor)
     }
 
@@ -194,7 +180,6 @@ impl StructuralAnalysisOverlay {
         state: &'state StructureState,
         support: StructuralElementId,
     ) -> Cow<'state, BTreeSet<StructuralElementId>> {
-        #[cfg(test)]
         let changed_neighbor = match self.support {
             Some(StructuralSupportOverlay::Link {
                 element,
@@ -206,8 +191,6 @@ impl StructuralAnalysisOverlay {
             }) if changed == support => Some(RelationChange::Remove(element)),
             Some(_) | None => None,
         };
-        #[cfg(not(test))]
-        let changed_neighbor = None;
         self.overlay_relation(state.dependent_set(support), support, changed_neighbor)
     }
 

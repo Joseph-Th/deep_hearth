@@ -384,7 +384,6 @@ impl StructureState {
         );
     }
 
-    #[cfg(test)]
     pub(super) fn unlink_support(
         &mut self,
         element: StructuralElementId,

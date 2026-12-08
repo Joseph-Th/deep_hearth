@@ -465,6 +465,116 @@ fn natural_post_mounts_equipment_and_storage_with_conserved_loads() {
 }
 
 #[test]
+fn natural_camp_reconfigures_supports_and_recovers_redundant_post() {
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::structural::{
+        PlayerSupportTarget, StructuralElementId, StructuralLifecycle,
+        player_structural_support_options,
+    };
+
+    let mut session = natural_camp_after_felling();
+    for command in [
+        "trek w 1 steady",
+        "gather 1 5000 repeat 4",
+        "wait boundary",
+        "build-at 2 -309 0 -109",
+        "wait finish",
+        "build-at 2 -308 0 -108",
+        "wait finish",
+        "build-at 2 -309 0 -108",
+        "wait finish",
+    ] {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"));
+    }
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let first = StructuralElementId::new(1);
+    let second = StructuralElementId::new(2);
+    let joint = StructuralElementId::new(3);
+    let supports = |session: &Session| {
+        session
+            .state
+            .structures()
+            .supports(joint)
+            .unwrap()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(supports(&session), vec![first, second]);
+    assert!(session.command("dismantle-member 1").is_err());
+    let option = |session: &Session, bearing, linking| {
+        player_structural_support_options(&session.registries, &session.state)
+            .into_iter()
+            .enumerate()
+            .find(|(_, option)| {
+                option.target() == PlayerSupportTarget::Member(joint)
+                    && option.member() == bearing
+                    && option.mounting() == linking
+            })
+            .unwrap_or_else(|| panic!("missing load path: {bearing:?}, link={linking}"))
+    };
+    let before = snapshot(&session);
+    let catalog = session.command("structures").unwrap().0;
+    assert!(
+        catalog.contains("Detach member #3 from member #1 | ready"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before);
+    let (index, stale) = option(&session, first, false);
+    session.command(&format!("support {}", index + 1)).unwrap();
+    assert_eq!(supports(&session), vec![second]);
+    let detached = snapshot(&session);
+    assert!(
+        stale
+            .execute(&session.registries, &mut session.state)
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), detached);
+    let (index, blocked) = option(&session, second, false);
+    assert!(blocked.assessment().is_err());
+    assert!(session.command(&format!("support {}", index + 1)).is_err());
+    assert_eq!(snapshot(&session), detached);
+    let (index, relink) = option(&session, first, true);
+    assert!(relink.assessment().is_ok());
+    session.command(&format!("support {}", index + 1)).unwrap();
+    assert_eq!(supports(&session), vec![first, second]);
+    let (index, _) = option(&session, first, false);
+    session.command(&format!("support {}", index + 1)).unwrap();
+    let saved = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    session.command("dismantle-member 1").unwrap();
+    replay.command("dismantle-member 1").unwrap();
+    let report = session.command("wait finish").unwrap().0;
+    assert!(report.contains("Recovered 3250 g"), "{report}");
+    assert_eq!(report, replay.command("wait finish").unwrap().0);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert!(session.state.structures().get_element(first).is_none());
+    assert_eq!(supports(&session), vec![second]);
+    assert_eq!(
+        session
+            .state
+            .structures()
+            .get_element(joint)
+            .unwrap()
+            .lifecycle(),
+        StructuralLifecycle::Active
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_camp_builds_and_recovers_grounded_board_panel() {
     use deep_hearth::core::quantity::Mass;
     use deep_hearth::logistics::project_player_standing_space;

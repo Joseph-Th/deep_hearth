@@ -22,11 +22,9 @@ pub use errors::{StructuralCommitError, StructuralMutationError};
 #[cfg(any(test, feature = "test-gameplay"))]
 pub(crate) use fixture::validate_activate_structural_element;
 pub(crate) use fixture::validate_activate_structural_element_in;
+pub(crate) use fixture::{validate_link_support, validate_remove_support};
 #[cfg(test)]
-pub(crate) use fixture::{
-    validate_link_support, validate_remove_structural_element, validate_remove_support,
-    validate_set_structural_load,
-};
+pub(crate) use fixture::{validate_remove_structural_element, validate_set_structural_load};
 pub(crate) use transaction::ValidatedStructuralMutation;
 pub(crate) use transaction::{
     StructuralMutationOutcome, ValidatedStructuralLoadBatch, ValidatedStructuralLoadChange,

@@ -93,10 +93,10 @@ impl Session {
                 }
             }
         }
-        out.push_str("Local structural attachments (support N):\n");
+        out.push_str("Local structural attachments and member load paths (support N):\n");
         let options = player_structural_support_options(reg, state);
         if options.is_empty() {
-            out.push_str("  No co-located equipment or storage attachment choices. Stand at a member with a stationary load.\n");
+            out.push_str("  No attachment or member-link choices. Approach two touching active members, or stand at a member with a stationary load.\n");
         }
         for (index, option) in options.iter().enumerate() {
             let _ = writeln!(out, "  support {} | {option}", index + 1);
