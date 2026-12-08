@@ -10,7 +10,6 @@ use crate::core::time::SimulationTick;
 use crate::spatial::VoxelCoord;
 
 use super::WorldRegistry;
-#[cfg(test)]
 use crate::core::state::AppState;
 
 use super::{
@@ -697,6 +696,27 @@ impl WorldState {
         remaining_mass: Mass,
         at: SimulationTick,
     ) {
+        self.apply_timed_cell_mass_change(
+            expected_revision,
+            next_revision,
+            voxel,
+            expected_state,
+            default_mass,
+            remaining_mass,
+            at,
+        );
+    }
+
+    fn apply_timed_cell_mass_change(
+        &mut self,
+        expected_revision: u64,
+        next_revision: u64,
+        voxel: VoxelCoord,
+        expected_state: BlockStateId,
+        default_mass: Mass,
+        remaining_mass: Mass,
+        at: SimulationTick,
+    ) {
         assert_eq!(self.revision, expected_revision);
         assert_eq!(expected_revision.checked_add(1), Some(next_revision));
         let coord = ChunkCoord::containing(voxel);
@@ -740,6 +760,111 @@ impl WorldState {
         }
         self.revision = next_revision;
     }
+}
+
+/// A manually re-seated copper patch in an existing temple housing.
+/// This restores represented shell material, not machine function or power.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TempleDriveService {
+    target: VoxelCoord,
+    source: crate::surface::SurfaceResourceId,
+    mass: Mass,
+}
+
+impl TempleDriveService {
+    #[must_use]
+    pub const fn target(self) -> VoxelCoord {
+        self.target
+    }
+
+    #[must_use]
+    pub const fn source(self) -> crate::surface::SurfaceResourceId {
+        self.source
+    }
+
+    #[must_use]
+    pub const fn mass(self) -> Mass {
+        self.mass
+    }
+}
+
+/// One resident work slot can seat at most 100 g of recoverable copper scrap
+/// against the surviving housing. A destroyed shell cannot be reconstructed
+/// by this operation. The caller owns the resident's real stance and labor slot.
+pub(crate) fn reseat_temple_drive_scrap(
+    registries: &crate::Registries,
+    state: &mut AppState,
+    worker: VoxelCoord,
+    at: SimulationTick,
+) -> Option<TempleDriveService> {
+    use crate::content::{BLOCK_STATE_TEMPLE_DRIVE, FORM_SCRAP, MATERIAL_COPPER};
+    use crate::material::CommodityKey;
+    use crate::surface::{SurfaceResourceKind, resource_reserved_for_player_gathering};
+
+    let route = super::temple_warden_route_at(registries, state, worker)?;
+    let center = route[2];
+    if worker != VoxelCoord::new(center.x().checked_add(4)?, center.y(), center.z()) {
+        return None;
+    }
+    let target = VoxelCoord::new(worker.x().checked_add(1)?, worker.y(), worker.z());
+    if state.world().block_at(target) != Some(BLOCK_STATE_TEMPLE_DRIVE)
+        || state.structures().blocks_full_cell(target)
+        || state
+            .player_work()
+            .active()
+            .and_then(|work| work.block_excavation())
+            .is_some_and(|work| work.target() == target)
+        || !state.can_spend_world_revisions(1)
+        || !state.can_spend_surface_revisions(1)
+    {
+        return None;
+    }
+    let full = registries
+        .world()
+        .represented_mass_for_state(BLOCK_STATE_TEMPLE_DRIVE)?;
+    let before = state
+        .world()
+        .represented_mass_at(registries.world(), target)?;
+    let missing = full.checked_sub(before)?;
+    let maximum = missing.min(Mass::from_milligrams(100_000));
+    if maximum.is_zero() || before.is_zero() {
+        return None;
+    }
+    let (source, mass) = state
+        .surface()
+        .available_resources_at(Some(worker))
+        .filter(|drop| {
+            drop.kind() == SurfaceResourceKind::Drop
+                && drop.commodity() == CommodityKey::new(MATERIAL_COPPER, FORM_SCRAP)
+                && drop.composition().pure_material() == Some(MATERIAL_COPPER)
+                && drop.temperature()
+                    <= crate::core::quantity::Temperature::from_millikelvin(333_150)
+                && !resource_reserved_for_player_gathering(state, drop.id())
+        })
+        .map(|drop| (drop.id(), maximum.min(drop.remaining_mass())))
+        .min_by_key(|(source, _)| *source)?;
+    let after = before.checked_add(mass)?;
+    let surface_revision = state.surface().revision() + 1;
+    let world_revision = state.world().revision();
+    // Both revisions, the exact source and the housing deficit were checked
+    // against the same snapshot. Neither write can fail after this boundary.
+    state
+        .surface_state_mut()
+        .apply_gathering(source, mass, at, surface_revision);
+    state.world_state_mut().apply_timed_cell_mass_change(
+        world_revision,
+        world_revision + 1,
+        target,
+        BLOCK_STATE_TEMPLE_DRIVE,
+        full,
+        after,
+        at,
+    );
+    Some(TempleDriveService {
+        target,
+        source,
+        mass,
+    })
 }
 
 fn section_y(y: i64) -> i64 {

@@ -102,13 +102,15 @@ pub use spring_sight::{
     VisibleWaterSource, assess_player_local_natural_spring, assess_player_local_snowpack,
     available_visible_generated_water, available_visible_water_landmarks,
 };
+pub(crate) use state::reseat_temple_drive_scrap;
 #[cfg(test)]
 pub(crate) use state::set_generated_block_for_test;
 pub use state::{
-    CHUNK_SIDE, ChunkCoord, SECTION_CELL_COUNT, SECTION_SIDE, WORLD_MAX_Y_EXCLUSIVE, WORLD_MIN_Y,
-    WorldChunk, WorldSection, WorldState,
+    CHUNK_SIDE, ChunkCoord, SECTION_CELL_COUNT, SECTION_SIDE, TempleDriveService,
+    WORLD_MAX_Y_EXCLUSIVE, WORLD_MIN_Y, WorldChunk, WorldSection, WorldState,
 };
 pub use targeting::LANDMARK_SIGHT_HORIZONTAL_RADIUS;
+pub(crate) use targeting::player_sees_temple_service_face;
 pub use targeting::{
     PlayerBlockTarget, PlayerBlockTargetError, aim_player_at_voxel,
     available_visible_mineral_faces, player_eye_position, raycast_player_block,

@@ -20,7 +20,6 @@ pub(crate) fn apply_kobold_scout_tick(
     state: &mut AppState,
     next_tick: SimulationTick,
 ) -> (Option<KoboldScoutEvent>, Vec<KoboldAlarmPulse>) {
-    super::super::temple_guard::apply_temple_warden_tick(registries, state, next_tick);
     super::super::temple_archivist::apply_temple_archivist_tick(registries, state, next_tick);
     if state
         .kobold_state()

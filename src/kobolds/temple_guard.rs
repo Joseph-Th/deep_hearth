@@ -303,16 +303,17 @@ fn plan_warden_step(
 /// existing sparse scout clock. A living, visible intruder draws the guardian
 /// forward; otherwise a locally simulated, unseen resident may make a brief
 /// scheduled inspection, or withdraw one cell toward its ancestral post.
-pub(super) fn apply_temple_warden_tick(
+pub(crate) fn apply_temple_warden_tick(
     registries: &Registries,
     state: &mut AppState,
     at: SimulationTick,
-) {
+) -> Vec<crate::world::TempleDriveService> {
+    let mut observed_service = Vec::new();
     if !at.value().is_multiple_of(SCOUT_STEP_TICKS) {
-        return;
+        return observed_service;
     }
     let Some(player) = state.logistics().player().map(|actor| actor.position()) else {
-        return;
+        return observed_service;
     };
     // Ordinary homebound defenders remain implicit. Only an actually displaced
     // defender continues its return after the player leaves its chunk. Iterating
@@ -340,6 +341,21 @@ pub(super) fn apply_temple_warden_tick(
         let step = state.kobold_state().temple_warden_step(chunk);
         let current = warden_position(route, step).expect("trusted patrol has a valid cursor");
         if !clear_standing_cell(registries, state, current) {
+            continue;
+        }
+        // Maintenance takes the entire patrol slot and cannot occur while
+        // confronting a nearby threat or outside the local simulation radius.
+        if let Some(service) = service_drive_at_post(registries, state, step, current, player, at) {
+            if crate::world::player_can_see_from_eye_at(registries, state, player, current, at)
+                && crate::world::player_sees_temple_service_face(
+                    registries,
+                    state,
+                    service.target(),
+                    current,
+                )
+            {
+                observed_service.push(service);
+            }
             continue;
         }
         let next_step = plan_warden_step(registries, state, route, step, player, at);
@@ -376,6 +392,29 @@ pub(super) fn apply_temple_warden_tick(
             ),
         }
     }
+    observed_service
+}
+
+/// Only the real engine-tour endpoint can seat a patch. The warden must
+/// have a living nearby observer to be locally simulated. A directly
+/// threatening player prevents service; more distant observation is permitted.
+fn service_drive_at_post(
+    registries: &Registries,
+    state: &mut AppState,
+    step: u8,
+    current: VoxelCoord,
+    player: VoxelCoord,
+    at: SimulationTick,
+) -> Option<crate::world::TempleDriveService> {
+    if step != 7
+        || !within_manhattan_reach(current, player, TEMPLE_INSPECTION_LOCAL_REACH)
+        || super::living_player_observer(state).is_none()
+        || super::patrol::living_player_deters_scout(registries, state, current)
+        || crate::logistics::player_body_occupies_voxel(registries, state, current)
+    {
+        return None;
+    }
+    crate::world::reseat_temple_drive_scrap(registries, state, current, at)
 }
 
 /// A saved displacement is only a possible step along one real generated

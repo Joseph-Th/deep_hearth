@@ -372,6 +372,7 @@ pub struct TickOutcome {
     pub(super) field_prospecting: Option<FieldProspectingOutcome>,
     pub(super) kobold_scout: Option<KoboldScoutEvent>,
     pub(super) kobold_alarm_pulses: Vec<KoboldAlarmPulse>,
+    pub(super) temple_drive_services: Vec<crate::world::TempleDriveService>,
     pub(super) survival: Option<SurvivalAssessment>,
 }
 
@@ -493,6 +494,11 @@ impl TickOutcome {
         &self.kobold_alarm_pulses
     }
 
+    /// Locally witnessed finite repair work on existing temple drive housings.
+    pub fn temple_drive_services(&self) -> &[crate::world::TempleDriveService] {
+        &self.temple_drive_services
+    }
+
     /// Returns how many discrete observable event categories fired during this tick.
     ///
     /// The committed tick itself and the continuous survival assessment are not discrete events.
@@ -519,6 +525,7 @@ impl TickOutcome {
             field_prospecting,
             kobold_scout,
             kobold_alarm_pulses,
+            temple_drive_services,
             survival: _,
         } = self;
         [
@@ -539,6 +546,7 @@ impl TickOutcome {
             field_prospecting.is_some(),
             kobold_scout.is_some(),
             !kobold_alarm_pulses.is_empty(),
+            !temple_drive_services.is_empty(),
         ]
         .into_iter()
         .filter(|present| *present)

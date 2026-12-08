@@ -52,6 +52,7 @@ pub use tracks::{KoboldTrack, KoboldTrailKind, available_nearby_kobold_tracks};
 pub(crate) use patrol::apply_kobold_scout_tick;
 #[cfg(test)]
 use scavenging::den_cache_space;
+pub(crate) use temple_guard::apply_temple_warden_tick;
 pub(crate) use validation::validate_loaded_kobolds;
 
 /// Kobold sensory and event receipts require an actual living survival actor.

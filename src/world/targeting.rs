@@ -76,6 +76,30 @@ pub(crate) fn player_can_see_distant_cell(
         && clear_landmark_ray(registries, state, eye, target, |_| true)
 }
 
+/// A service event may identify the installed shell only if the player's
+/// actual eye ray reaches its serviced face from the worker's clear cell.
+pub(crate) fn player_sees_temple_service_face(
+    registries: &Registries,
+    state: &AppState,
+    target: VoxelCoord,
+    worker: VoxelCoord,
+) -> bool {
+    let Some(player) = state.logistics().player() else {
+        return false;
+    };
+    let Ok(eye) = player_eye_origin(
+        player.body().foot_position(),
+        player.body().stance(),
+        registries.survival().physiology().locomotion(),
+    ) else {
+        return false;
+    };
+    landmark_cell_is_lit(registries, state, worker)
+        && clear_landmark_ray(registries, state, eye, target, |face| {
+            face.and_then(|face| face.adjacent_voxel(target)) == Some(worker)
+        })
+}
+
 fn landmark_cell_is_lit(registries: &Registries, state: &AppState, cell: VoxelCoord) -> bool {
     super::sky::assess_generated_skylight_at(registries, state, cell, state.tick()) > 0
         || crate::energy::assess_local_illumination(registries, state, cell).level() > 0

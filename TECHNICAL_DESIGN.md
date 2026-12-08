@@ -1448,8 +1448,18 @@ the semantic save schema, without migrating older saves. A warden follows a fixe
 three-cell, face-adjacent defensive route on the existing five-tick kobold clock.
 During quiet local presence it makes a 120-slow-tick inner-gallery inspection.
 Every third inspection continues through the actual supported engine passage,
-ending beside the dormant copper drive without operating it. If the actual
-housing block is absent and exposed as air, a locally attended guard holds
+ending beside the dormant copper drive without operating it. At the actual
+engine-tour endpoint, a supported warden may spend its work interval reseating
+up to 100 g of pure, safely cool loose copper scrap from its own cell into a
+partially excavated surviving drive housing. A living player must be within
+eight cells, but a close visible threat interrupts service. Active excavation,
+reserved gathering, blocked clearance and exhausted revision capacity prevent
+the transfer. Existing surface custody and the world mass override settle
+exactly the same mass, capped at the original housing mass; no extra machine
+state or save fields are introduced. Intact or fully removed housings cannot
+receive this patch. A lit worker and serviced face visible from the player's
+actual eye position produce a local service receipt. This restores housing
+material, not engine operation. If the actual housing block is absent and exposed as air, a locally attended guard holds
 that position instead of returning; replacing it with opaque stone cannot
 reveal a breach. At the central threshold, a warden seeing the real archivist
 at its missing-archive vigil holds its ground instead of turning east. Both
@@ -1504,7 +1514,7 @@ A warden checks both occupied body cells before moving into the player's space.
 Ordinary player admission, trusted-state validation and the respawn anchor also check
 that same occupied volume. Local sightings expose defensive posture and moving
 position, not an implicit attack. Combat, general pursuit/pathfinding, physiology,
-relic restoration and interpretation remain absent.
+functional relic restoration and interpretation remain absent.
 
 This table is intentionally ordered exactly as the fields in `SystemState`; the documentation checker rejects
 owner additions, removals, or drift until the atlas is updated. A top-level directory absent from this table is

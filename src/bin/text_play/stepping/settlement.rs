@@ -180,6 +180,16 @@ impl Session {
         for pulse in simulation.kobold_alarm_pulses() {
             interrupt |= note_text(output, "Heard alarm", Some(feedback::alarm(*pulse)));
         }
+        for service in simulation.temple_drive_services() {
+            interrupt |= note_text(
+                output,
+                "Temple service",
+                Some(format!(
+                    "A warden seated {} g of loose copper scrap into the surviving drive housing.",
+                    view::grams(service.mass())
+                )),
+            );
+        }
         (interrupt, batch)
     }
 }

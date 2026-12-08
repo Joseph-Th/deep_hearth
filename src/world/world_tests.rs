@@ -719,6 +719,172 @@ fn direct_player_excavation_of_a_real_temple_drive_triggers_the_guard_watch() {
 }
 
 #[test]
+fn temple_warden_reseats_actual_player_excavated_copper_on_its_engine_round() {
+    use crate::content::{BLOCK_STATE_TEMPLE_DRIVE, FORM_SCRAP, MATERIAL_COPPER};
+    use crate::logistics::relocate_player_for_test;
+    use crate::surface::validate_drop_player_material;
+
+    let registries = build_registries();
+    let mut state = AppState::new();
+    validate_generate_chunk(
+        &registries,
+        &state,
+        WorldGenerationSeed::new(0x0054_454D_504C_4553),
+        ChunkCoord::new(0, 0),
+        BLOCK_STATE_STONE,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let route = temple_warden_route_at(&registries, &state, VoxelCoord::new(8, -19, 8)).unwrap();
+    let center = route[2];
+    let worker = VoxelCoord::new(center.x() + 4, center.y(), center.z());
+    let drive = VoxelCoord::new(worker.x() + 1, worker.y(), worker.z());
+    let observer = VoxelCoord::new(center.x() + 2, center.y(), center.z());
+    let away = VoxelCoord::new(center.x() - 4, center.y(), center.z());
+    let pick = assemble_iron_pick_at(&registries, &mut state, observer);
+    place_observable_temple_light(&registries, &mut state, center, false);
+    validate_admit_player(&registries, &state, observer)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    validate_pickup_equipment(&registries, &state, pick)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    validate_set_active_selection(
+        &registries,
+        &state,
+        Some(PlayerActiveSelection::equipment(pick)),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+
+    let total = calculate_matter_accounting(&state).unwrap().total();
+    let full = state
+        .world()
+        .represented_mass_at(registries.world(), drive)
+        .unwrap();
+    let aim = ViewDirection::new(928_477, -371_391, 0).unwrap();
+    let control = advance_control_tick_with_direct_input(
+        &registries,
+        &mut state,
+        PlayerDirectControlInput::NEUTRAL.with_primary(PrimaryControlIntent::break_target(aim)),
+    )
+    .unwrap();
+    let Some(PrimaryActionOutcome::BlockExcavationStarted(started)) = control.primary_action()
+    else {
+        panic!(
+            "physical drive excavation failed: {:?}",
+            control.primary_action()
+        );
+    };
+    assert_eq!(started.target(), drive);
+    while state.control_tick() < started.completes_at() {
+        let _ = advance_control_tick(&registries, &mut state).unwrap();
+    }
+    let damaged = state
+        .world()
+        .represented_mass_at(registries.world(), drive)
+        .unwrap();
+    let removed = full.checked_sub(damaged).unwrap();
+    assert!(removed >= Mass::from_milligrams(200_000));
+    assert!(!damaged.is_zero());
+    assert_eq!(
+        state.world().block_at(drive),
+        Some(BLOCK_STATE_TEMPLE_DRIVE)
+    );
+
+    // Controlled locomotion setup only: actual mining and drop operations
+    // produce the exact physical patch supply, not fixture-created copper.
+    relocate_player_for_test(&mut state, worker);
+    let drop = validate_drop_player_material(
+        &registries,
+        &state,
+        CommodityKey::new(MATERIAL_COPPER, FORM_SCRAP),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    assert_eq!(drop.dropped_mass(), removed);
+    let source = drop.resources()[0];
+    relocate_player_for_test(&mut state, away);
+    let round = ((state.tick().value() / 360) + 1) * 360;
+    while state.tick().value() < round + 25 {
+        let _ = advance_control_tick(&registries, &mut state).unwrap();
+    }
+    assert_eq!(
+        state.surface().get(source).unwrap().remaining_mass(),
+        removed
+    );
+    assert_eq!(
+        state.world().represented_mass_at(registries.world(), drive),
+        Some(damaged)
+    );
+
+    // The same post, same copper and same time; a close intruder cancels
+    // work, while a two-cell observer can see the actual serviced face.
+    let mut threatened = state.clone();
+    relocate_player_for_test(
+        &mut threatened,
+        VoxelCoord::new(worker.x() - 1, worker.y(), worker.z()),
+    );
+    while threatened.tick().value() < round + 30 {
+        let _ = advance_control_tick(&registries, &mut threatened).unwrap();
+    }
+    assert_eq!(
+        threatened.surface().get(source).unwrap().remaining_mass(),
+        removed
+    );
+    assert_eq!(
+        threatened
+            .world()
+            .represented_mass_at(registries.world(), drive),
+        Some(damaged)
+    );
+
+    relocate_player_for_test(&mut state, observer);
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    let mut receipts = Vec::new();
+    while state.tick().value() < round + 35 {
+        let first = advance_control_tick(&registries, &mut state).unwrap();
+        assert_eq!(
+            first,
+            advance_control_tick(&registries, &mut replay).unwrap()
+        );
+        if let Some(tick) = first.simulation() {
+            receipts.extend_from_slice(tick.temple_drive_services());
+        }
+    }
+    let patch = Mass::from_milligrams(200_000);
+    assert_eq!(
+        state.world().represented_mass_at(registries.world(), drive),
+        damaged.checked_add(patch)
+    );
+    assert_eq!(
+        state.surface().get(source).unwrap().remaining_mass(),
+        removed.checked_sub(patch).unwrap()
+    );
+    assert_eq!(receipts.len(), 2);
+    assert!(receipts.iter().all(|service| service.target() == drive
+        && service.source() == source
+        && service.mass() == Mass::from_milligrams(100_000)));
+    assert_eq!(state, replay);
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+    assert_eq!(
+        calculate_matter_accounting(&threatened).unwrap().total(),
+        total
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    assert_eq!(validate_loaded_state(&registries, &threatened), Ok(()));
+}
+
+#[test]
 fn direct_player_excavation_of_the_generated_archive_causes_a_real_caste_vigil() {
     let registries = build_registries();
     let mut state = AppState::new();

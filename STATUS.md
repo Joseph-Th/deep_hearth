@@ -65,8 +65,9 @@ Canonical execution after controlled setup, not ordinary acquisition.
 | Surface | Evaluated capability |
 | --- | --- |
 | Workshop | Industrial machinery under finite stored work, survival pressure, wear, maintenance, support, suspension, and recovery. |
-| Ore preparation | Finite crushing, grinding, concentration and cassiterite/galena tailings scavenging. Magnetite needs an electric separator; deep mining and transport remain player work. |
-| Foundry | Industrial copper heating, melting, casting, remelting, finite energy, phase boundaries, heat recovery, and sink loss. |
+| Ore preparation | Finite crushing, grinding, concentration and cassiterite/galena tailings scavenging; magnetite needs electric separation. |
+| Foundry | Copper heating, melting, casting, remelting, finite energy and heat recovery. |
+| Temple | Warden patrol and conserved copper housing patches. |
 
 ## Absent scope
 
@@ -81,7 +82,7 @@ Canonical execution after controlled setup, not ordinary acquisition.
 | Maintenance/structures | Maintenance tools, broader panels/shapes, cascade salvage, bending/shear/torsion/buckling, and terrain support. |
 | Power networks | Shaft branches, belts, gearing, electrical distribution/protection, steam and transmission beyond straight contiguous timber roller runs. |
 | Hydrology | General fluid transport, surface/ground water, channels, pumps, irrigation, wastewater, sanitation, chemical blending/contamination, and pressure-dependent behavior. |
-| Ecology and society | Seed planting, dynamic soil nutrients and moisture, tree reproduction, agriculture, lethal combat, mobile armed pursuit, temple physiology, relics, recruitment, settlements, trade, migration, breached enclosures and extended raids. |
+| Ecology and society | Seed planting, dynamic soil nutrients and moisture, tree reproduction, agriculture, lethal combat, mobile armed pursuit, temple physiology, functional relics, surface-to-temple messengers, recruitment, settlements, trade, migration, breached enclosures and extended raids. |
 | Industrial acquisition | Ordinary acquisition for industrial machinery, industrial energy systems, and supporting infrastructure. |
 | General save storage adapters | Beyond shared JSON save/load: save browser, atomic durability, compression and cloud storage. |
 

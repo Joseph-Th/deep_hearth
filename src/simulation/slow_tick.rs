@@ -19,7 +19,7 @@ use crate::equipment::{apply_equipment_maintenance_tick, decide_equipment_mainte
 use crate::fluid::{NaturalWaterCycleError, apply_natural_water_cycle, decide_natural_water_cycle};
 use crate::geology::{apply_field_prospecting_tick, decide_field_prospecting_tick};
 use crate::inventory::apply_storage_enclosure_dismantling_tick;
-use crate::kobolds::apply_kobold_scout_tick;
+use crate::kobolds::{apply_kobold_scout_tick, apply_temple_warden_tick};
 use crate::labor::{
     apply_manual_power_tick, apply_player_work_tick, decide_manual_power_tick,
     decide_player_work_tick, player_work_exertion,
@@ -407,6 +407,7 @@ fn advance_simulation_tick_unstaged(
     crate::world::apply_natural_woodland_hydric_cycle(registries, state, next_tick);
     crate::world::apply_natural_woodland_population_cycle(registries, state, next_tick);
     crate::world::apply_natural_woodland_light_cycle(registries, state, next_tick);
+    let temple_drive_services = apply_temple_warden_tick(registries, state, next_tick);
     let (kobold_scout, kobold_alarm_pulses) = apply_kobold_scout_tick(registries, state, next_tick);
     if player_dead_after_tick {
         // Raised weapons cannot survive a fatal survival transition or grant a charged respawn hit.
@@ -443,6 +444,7 @@ fn advance_simulation_tick_unstaged(
         field_prospecting,
         kobold_scout,
         kobold_alarm_pulses,
+        temple_drive_services,
         survival,
     })
 }

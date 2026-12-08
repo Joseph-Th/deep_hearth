@@ -350,7 +350,9 @@ its connected cells. A warden that finds the actual copper drive housing
 empty guards its approach, while a warden seeing an archivist's breach vigil
 holds the central hall rather than completing its routine machinery round.
 Stone screens block that caste signal; remote or absent intruders do not hold
-the guards at their posts. Neither inspection operates or restores machinery.
+the guards at their posts. At the engine-tour endpoint, a supported warden can
+reseat finite local copper scrap into a surviving damaged housing when not
+closely threatened. This service repairs shell mass, not engine function.
 Their visible defensive posture and position survive save/load, and displaced
 wardens complete their physical retreat even when the player
 leaves the temple chunk. Heavy wardens now obstruct the player's continuous walking footprint,
