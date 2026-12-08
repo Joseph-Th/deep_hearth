@@ -11,7 +11,8 @@ use crate::survival::{SurvivalExertion, Vitality};
 
 mod physiology;
 
-use physiology::{LiveTickExposure, resolve_live_player_tick};
+pub(crate) use physiology::SurvivalTickEnvironment;
+use physiology::resolve_live_player_tick;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SurvivalTickError {
@@ -67,9 +68,12 @@ pub(crate) fn decide_survival_tick(
         state,
         exertion,
         next_tick,
-        Energy::ZERO,
-        crate::survival::ThermalExposure::Open,
-        0,
+        SurvivalTickEnvironment {
+            local_heat: Energy::ZERO,
+            thermal_exposure: crate::survival::ThermalExposure::Open,
+            precipitation: crate::world::Precipitation::Dry,
+            fall_vitality_loss_ppm: 0,
+        },
     )
 }
 
@@ -78,9 +82,7 @@ pub(crate) fn decide_survival_tick_with_local_heat(
     state: &AppState,
     exertion: SurvivalExertion,
     next_tick: SimulationTick,
-    local_heat: Energy,
-    thermal_exposure: crate::survival::ThermalExposure,
-    fall_vitality_loss_ppm: u32,
+    environment: SurvivalTickEnvironment,
 ) -> Result<Option<SurvivalTickPlan>, SurvivalTickError> {
     let Some(before) = state.survival().player().copied() else {
         return Ok(None);
@@ -94,18 +96,8 @@ pub(crate) fn decide_survival_tick_with_local_heat(
         // no refund and no duplication: the intake is wasted, matching death during a meal.
         return build_tick_plan(registries, state, before, true).map(Some);
     }
-    let resolved = resolve_live_player_tick(
-        registries,
-        state,
-        before,
-        exertion,
-        next_tick,
-        LiveTickExposure {
-            local_heat,
-            thermal_exposure,
-            fall_vitality_loss_ppm,
-        },
-    )?;
+    let resolved =
+        resolve_live_player_tick(registries, state, before, exertion, next_tick, environment)?;
     build_tick_plan(
         registries,
         state,
@@ -155,7 +147,8 @@ pub(crate) fn decide_control_exertion_settlement(
         before.vitality_recovery_remainder(),
         before.thermal_comfort_ppm(),
     )
-    .with_wake_debt(before.wake_debt_ticks());
+    .with_wake_debt(before.wake_debt_ticks())
+    .with_wetness(before.wetness_ppm());
     build_tick_plan(registries, state, after, false).map(Some)
 }
 
@@ -230,7 +223,8 @@ pub(crate) fn decide_melee_exertion(
         player.vitality_recovery_remainder(),
         player.thermal_comfort_ppm(),
     )
-    .with_wake_debt(player.wake_debt_ticks());
+    .with_wake_debt(player.wake_debt_ticks())
+    .with_wetness(player.wetness_ppm());
     build_tick_plan(registries, state, after, false)
         .map_err(|_| MeleeExertionError::RevisionExhausted)
 }

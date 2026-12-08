@@ -31,8 +31,8 @@ use crate::registry::Registries;
 use crate::structural::{apply_structural_construction_tick, apply_structural_dismantling_tick};
 use crate::surface::apply_surface_gathering_tick;
 use crate::survival::{
-    SurvivalExertion, ThermalExposure, apply_survival_tick, assess_survival,
-    decide_survival_tick_with_local_heat,
+    SurvivalExertion, SurvivalTickEnvironment, ThermalExposure, apply_survival_tick,
+    assess_survival, decide_survival_tick_with_local_heat,
 };
 use crate::world::{
     NaturalForageCycleError, apply_block_excavation_tick, apply_natural_forage_cycle,
@@ -205,19 +205,27 @@ fn advance_simulation_tick_unstaged(
         assess_player_overhead_cover(registries, state),
         Some(PlayerOverheadCoverAssessment::Covered)
     );
+    let weather = assess_player_weather_at(registries, state, next_tick);
     let thermal_exposure = ThermalExposure::from_local_conditions(
         covered,
-        assess_player_weather_at(registries, state, next_tick)
-            .map(|weather| weather.felt_cooling_multiplier_ppm(registries, state)),
+        weather.map(|weather| weather.felt_cooling_multiplier_ppm(registries, state)),
     );
+    let precipitation = weather
+        .filter(|_| !covered)
+        .map_or(crate::world::Precipitation::Dry, |weather| {
+            weather.precipitation()
+        });
     let survival_plan = decide_survival_tick_with_local_heat(
         registries,
         state,
         exertion,
         next_tick,
-        local_warmth,
-        thermal_exposure,
-        fall_vitality_loss_ppm,
+        SurvivalTickEnvironment {
+            local_heat: local_warmth,
+            thermal_exposure,
+            precipitation,
+            fall_vitality_loss_ppm,
+        },
     )?;
     // Player attention uses the projected survival result so fatality, work release, and direct-
     // consumption cancellation become authoritative on the same tick without reading partially

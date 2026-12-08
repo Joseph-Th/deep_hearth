@@ -150,9 +150,12 @@ fn active_work_turns_paid_metabolic_effort_into_bounded_warmth() {
             state,
             exertion,
             next_tick(state),
-            Energy::ZERO,
-            exposure,
-            0,
+            super::SurvivalTickEnvironment {
+                local_heat: Energy::ZERO,
+                thermal_exposure: exposure,
+                precipitation: crate::world::Precipitation::Dry,
+                fall_vitality_loss_ppm: 0,
+            },
         )
         .unwrap();
         apply_survival_tick(state, plan).unwrap()
@@ -270,9 +273,12 @@ fn zero_cooling_weather_does_not_injure_an_already_cold_player() {
             &state,
             SurvivalExertion::REST,
             next_tick(&state),
-            Energy::ZERO,
-            exposure,
-            0,
+            super::SurvivalTickEnvironment {
+                local_heat: Energy::ZERO,
+                thermal_exposure: exposure,
+                precipitation: crate::world::Precipitation::Dry,
+                fall_vitality_loss_ppm: 0,
+            },
         )
         .unwrap();
         let mut settled = state.clone();
@@ -291,9 +297,12 @@ fn zero_cooling_weather_does_not_injure_an_already_cold_player() {
         &state,
         SurvivalExertion::REST,
         next_tick(&state),
-        Energy::ZERO,
-        ThermalExposure::Open,
-        0,
+        super::SurvivalTickEnvironment {
+            local_heat: Energy::ZERO,
+            thermal_exposure: ThermalExposure::Open,
+            precipitation: crate::world::Precipitation::Dry,
+            fall_vitality_loss_ppm: 0,
+        },
     )
     .unwrap();
     let chilled = apply_survival_tick(&mut state, plan).unwrap();
@@ -338,9 +347,12 @@ fn cold_player_needs_net_warming_to_stop_cold_injury() {
             state,
             SurvivalExertion::REST,
             next_tick(state),
-            heat,
-            ThermalExposure::Open,
-            0,
+            super::SurvivalTickEnvironment {
+                local_heat: heat,
+                thermal_exposure: ThermalExposure::Open,
+                precipitation: crate::world::Precipitation::Dry,
+                fall_vitality_loss_ppm: 0,
+            },
         )
         .unwrap();
         apply_survival_tick(state, plan).unwrap()

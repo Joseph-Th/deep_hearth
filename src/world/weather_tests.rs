@@ -163,10 +163,15 @@ fn rainy_front_uses_real_roof_and_matches_forecast_and_save_continuation() {
             }
         );
         let exposure = ThermalExposure::from_local_conditions(is_covered, Some(cooling));
-        assert_eq!(
-            forecast.current(),
-            thermal.ticks_until_unheated_discomfort(before, exposure)
-        );
+        let dry_runway = thermal.ticks_until_unheated_discomfort(before, exposure);
+        if is_covered {
+            assert_eq!(forecast.current(), dry_runway);
+        } else {
+            assert!(
+                forecast.current().map_or(u64::MAX, TickSpan::value)
+                    <= dry_runway.map_or(u64::MAX, TickSpan::value)
+            );
+        }
         let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &actor)).unwrap();
         let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
             .unwrap()
@@ -177,11 +182,77 @@ fn rainy_front_uses_real_roof_and_matches_forecast_and_save_continuation() {
             let _ = advance_control_tick(&registries, &mut replay).unwrap();
         }
         assert_eq!(actor, replay);
+        let player = actor.survival().player().unwrap();
         assert_eq!(
-            actor.survival().player().unwrap().thermal_comfort_ppm(),
+            player.thermal_comfort_ppm(),
             before - thermal.exposure_loss_ppm_per_tick(exposure)
         );
+        assert_eq!(
+            player.wetness_ppm(),
+            if is_covered {
+                0
+            } else {
+                match weather.precipitation() {
+                    Precipitation::Rain => 1000,
+                    Precipitation::Downpour => 2500,
+                    Precipitation::Snow => 500,
+                    Precipitation::Dry => unreachable!(),
+                }
+            }
+        );
     }
+}
+
+#[test]
+fn retained_dampness_survives_save_and_drains_under_a_real_roof() {
+    use crate::core::state::apply_clock_advance;
+    use crate::world::set_generated_block_for_test;
+    let (registries, mut actor, seed) = generated_player();
+    let position = actor.logistics().player().unwrap().position();
+    let front = (0..200)
+        .map(|index| SimulationTick::new(index * WEATHER_FRONT_TICKS))
+        .find(|&at| {
+            weather_at(&registries, seed.value(), position, at).precipitation()
+                == Precipitation::Rain
+        })
+        .unwrap();
+    apply_clock_advance(&mut actor, front);
+    let settle = |state: &mut AppState, count| {
+        for _ in 0..count * crate::core::time::CONTROL_TICKS_PER_SIMULATION_TICK {
+            let _ = advance_control_tick(&registries, state).unwrap();
+        }
+    };
+    settle(&mut actor, 30);
+    assert_eq!(actor.survival().player().unwrap().wetness_ppm(), 30_000);
+    let encoded = serde_json::to_value(SaveEnvelope::new(&registries, &actor)).unwrap();
+    let mut forged = encoded.clone();
+    forged["state"]["systems"]["survival"]["player"]["wetness_ppm"] = serde_json::json!(1_000_001);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&registries)
+            .is_err()
+    );
+    let mut replay = serde_json::from_value::<LoadedSaveEnvelope>(encoded)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    for state in [&mut actor, &mut replay] {
+        let roof = VoxelCoord::new(position.x(), position.y() + 3, position.z());
+        set_generated_block_for_test(registries.world(), state, roof, BLOCK_STATE_STONE);
+        settle(state, 5);
+        assert_eq!(state.survival().player().unwrap().wetness_ppm(), 22_500);
+        assert_eq!(
+            assess_player_weather(&registries, state)
+                .unwrap()
+                .precipitation(),
+            Precipitation::Rain
+        );
+        settle(state, 15);
+        assert_eq!(state.survival().player().unwrap().wetness_ppm(), 0);
+    }
+    assert_eq!(actor, replay);
+    assert_eq!(validate_loaded_state(&registries, &actor), Ok(()));
 }
 
 #[test]

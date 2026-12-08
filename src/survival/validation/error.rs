@@ -15,6 +15,7 @@ pub enum SurvivalValidationError {
     VitalityExceedsMaximum,
     ThermalComfortExceedsMaximum,
     WakeDebtOutOfRange,
+    WetnessExceedsMaximum,
     VitalityRecoveryRemainderOutOfRange { value: u32 },
     VitalityRecoveryRemainderAtMaximum { value: u32 },
     NutritionExceedsMaximum { category: FoodCategory, value: u32 },
@@ -56,6 +57,7 @@ impl Display for SurvivalValidationError {
                 formatter.write_str("player vitality exceeds normalized maximum")
             }
             Self::WakeDebtOutOfRange => formatter.write_str("player wake debt exceeds its bounded history"),
+            Self::WetnessExceedsMaximum => formatter.write_str("player wetness exceeds normalized maximum"),
             Self::ThermalComfortExceedsMaximum => {
                 formatter.write_str("player thermal comfort exceeds normalized maximum")
             }

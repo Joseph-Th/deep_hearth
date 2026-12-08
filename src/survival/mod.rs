@@ -7,6 +7,7 @@ mod lifecycle;
 mod resource_cost;
 mod state;
 mod validation;
+mod wetness;
 
 pub(crate) use consumption::{
     assess_drink_store_to_full_admission, validate_drink_store_to_full_control_rate,
@@ -60,7 +61,7 @@ pub(crate) use lifecycle::initialize_player_survival;
 pub(crate) use lifecycle::validate_player_survival_initialization_with_reserves;
 pub(crate) use lifecycle::{
     InitializeSurvivalError, MeleeExertionError, PlayerSurvivalInitializationCommitError,
-    RespawnSurvivalError, SurvivalTickError, SurvivalTickPlan,
+    RespawnSurvivalError, SurvivalTickEnvironment, SurvivalTickError, SurvivalTickPlan,
     ValidatedPlayerSurvivalInitialization, ValidatedPlayerSurvivalRespawn, apply_survival_tick,
     can_admit_melee_exertion, decide_control_exertion_settlement, decide_melee_exertion,
     decide_survival_tick_with_local_heat, validate_player_survival_initialization,

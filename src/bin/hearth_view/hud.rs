@@ -47,6 +47,7 @@ pub struct Hud {
     slots: Vec<Entry>,
     active: usize,
     reserves: [u8; 4],
+    wetness_ppm: u32,
     environment: Environment,
     load: String,
     inventory: Option<(Menu, usize, Vec<Entry>)>,
@@ -137,6 +138,11 @@ impl Hud {
             slots,
             active: scene.state.logistics().active_quick_access_slot().index(),
             reserves,
+            wetness_ppm: scene
+                .state
+                .survival()
+                .player()
+                .map_or(0, |player| player.wetness_ppm()),
             environment: Environment::project(scene, camera),
             load,
             inventory,
@@ -258,6 +264,7 @@ fn glyph(c: char) -> [u8; 7] {
         '!' => [4, 4, 4, 4, 4, 0, 4],
         '+' => [0, 4, 4, 31, 4, 4, 0],
         '>' => [16, 8, 4, 2, 4, 8, 16],
+        '<' => [1, 2, 4, 8, 4, 2, 1],
         '(' => [2, 4, 8, 8, 8, 4, 2],
         ')' => [8, 4, 2, 2, 2, 4, 8],
         '_' => [0, 0, 0, 0, 0, 0, 31],
@@ -372,7 +379,24 @@ impl Canvas {
         for (i, (label, mark, color)) in rows.into_iter().enumerate() {
             self.reserve(48.0 + i as f32 * 18.0, label, hud.reserves[i], color, mark);
         }
-        self.text(28.0, 123.0, 1.6, &hud.load, MUTED, 24);
+        self.text(28.0, 123.0, 1.4, &hud.load, MUTED, 24);
+        let dampness = if hud.wetness_ppm > 0 && hud.wetness_ppm < 10_000 {
+            "DAMP <1%".to_owned()
+        } else {
+            format!("DAMP {}%", hud.wetness_ppm / 10_000)
+        };
+        self.text(
+            182.0,
+            123.0,
+            1.4,
+            &dampness,
+            if hud.wetness_ppm == 0 {
+                MUTED
+            } else {
+                [0.55, 0.76, 0.85, 1.0]
+            },
+            10,
+        );
     }
     fn combat(&mut self, hud: &Hud) {
         self.panel(16.0, 156.0, 380.0, 54.0);

@@ -227,9 +227,16 @@ pub fn assess_player_unheated_comfort_runway(
                 },
             });
     let runway = |covered, cooling| {
-        comfort.ticks_until_unheated_discomfort(
+        super::wetness::unheated_runway(
+            comfort,
             player.thermal_comfort_ppm(),
+            player.wetness_ppm(),
             ThermalExposure::from_local_conditions(covered, cooling),
+            weather
+                .filter(|_| !covered)
+                .map_or(crate::world::Precipitation::Dry, |weather| {
+                    weather.precipitation()
+                }),
         )
     };
     let open_cooling =
@@ -299,6 +306,8 @@ pub struct SurvivalAssessment {
     hydration_state: HydrationState,
     thermal_comfort_ppm: u32,
     thermal_comfort_state: ThermalComfortState,
+    wetness_ppm: u32,
+    fatigued: bool,
 }
 
 impl SurvivalAssessment {
@@ -388,6 +397,16 @@ impl SurvivalAssessment {
     }
 
     #[must_use]
+    pub const fn wetness_ppm(self) -> u32 {
+        self.wetness_ppm
+    }
+
+    #[must_use]
+    pub const fn is_fatigued(self) -> bool {
+        self.fatigued
+    }
+
+    #[must_use]
     pub const fn thermal_comfort_ppm(self) -> u32 {
         self.thermal_comfort_ppm
     }
@@ -454,6 +473,8 @@ pub(super) fn assess_record(
         hydration_state,
         thermal_comfort_ppm: player.thermal_comfort_ppm(),
         thermal_comfort_state,
+        wetness_ppm: player.wetness_ppm(),
+        fatigued: player.is_fatigued(),
     }
 }
 

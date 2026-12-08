@@ -29,6 +29,9 @@ pub(crate) fn validate_player_reserves(
     if player.thermal_comfort_ppm() > crate::core::arithmetic::NORMALIZED_PARTS_PER_MILLION {
         return Err(SurvivalValidationError::ThermalComfortExceedsMaximum);
     }
+    if player.wetness_ppm() > crate::core::arithmetic::NORMALIZED_PARTS_PER_MILLION {
+        return Err(SurvivalValidationError::WetnessExceedsMaximum);
+    }
     let recovery_remainder = player.vitality_recovery_remainder();
     if recovery_remainder >= NUTRITION_PARTS_PER_MILLION {
         return Err(

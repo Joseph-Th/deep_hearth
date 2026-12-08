@@ -239,10 +239,11 @@ fn resolve_vitality(
 
 /// Physical effects resolved together at the same authoritative slow tick.
 #[derive(Clone, Copy)]
-pub(super) struct LiveTickExposure {
-    pub(super) local_heat: Energy,
-    pub(super) thermal_exposure: crate::survival::ThermalExposure,
-    pub(super) fall_vitality_loss_ppm: u32,
+pub(crate) struct SurvivalTickEnvironment {
+    pub(crate) local_heat: Energy,
+    pub(crate) thermal_exposure: crate::survival::ThermalExposure,
+    pub(crate) precipitation: crate::world::Precipitation,
+    pub(crate) fall_vitality_loss_ppm: u32,
 }
 
 pub(super) fn resolve_live_player_tick(
@@ -251,11 +252,12 @@ pub(super) fn resolve_live_player_tick(
     before: PlayerSurvivalRecord,
     exertion: SurvivalExertion,
     next_tick: SimulationTick,
-    exposure: LiveTickExposure,
+    exposure: SurvivalTickEnvironment,
 ) -> Result<LivePlayerTickResolution, SurvivalTickError> {
-    let LiveTickExposure {
+    let SurvivalTickEnvironment {
         local_heat,
         thermal_exposure,
+        precipitation,
         fall_vitality_loss_ppm,
     } = exposure;
     let physiology = registries.survival().physiology();
@@ -266,7 +268,7 @@ pub(super) fn resolve_live_player_tick(
         exertion,
         installment,
         local_heat,
-        thermal_exposure,
+        crate::survival::wetness::with_wetness(thermal_exposure, before.wetness_ppm()),
     )?;
     let restorative_sleep = matches!(
         state.player_work().active(),
@@ -307,7 +309,13 @@ pub(super) fn resolve_live_player_tick(
         recovery_remainder,
         resources.after_intake.thermal_comfort_ppm(),
     )
-    .with_wake_debt(wake_debt);
+    .with_wake_debt(wake_debt)
+    .with_wetness(crate::survival::wetness::settle_wetness(
+        before.wetness_ppm(),
+        precipitation,
+        local_heat,
+        physiology.thermal_comfort(),
+    ));
     Ok(LivePlayerTickResolution {
         after,
         clear_pending_consumption,

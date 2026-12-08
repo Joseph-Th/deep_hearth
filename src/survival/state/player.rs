@@ -115,12 +115,24 @@ pub struct PlayerSurvivalRecord {
     vitality_recovery_remainder: u32,
     thermal_comfort_ppm: u32,
     wake_debt_ticks: u64,
+    wetness_ppm: u32,
 }
 
 impl PlayerSurvivalRecord {
     #[must_use]
     pub const fn wake_debt_ticks(self) -> u64 {
         self.wake_debt_ticks
+    }
+
+    #[must_use]
+    pub const fn wetness_ppm(self) -> u32 {
+        self.wetness_ppm
+    }
+
+    #[must_use]
+    pub(crate) const fn with_wetness(mut self, wetness_ppm: u32) -> Self {
+        self.wetness_ppm = wetness_ppm;
+        self
     }
 
     #[must_use]
@@ -198,5 +210,6 @@ pub(crate) const fn player_record_with_thermal_comfort(
         vitality_recovery_remainder,
         thermal_comfort_ppm,
         wake_debt_ticks: 0,
+        wetness_ppm: 0,
     }
 }

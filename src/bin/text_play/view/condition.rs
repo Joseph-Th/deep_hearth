@@ -60,6 +60,19 @@ fn survival_status(registries: &Registries, state: &AppState) -> String {
                 survival.thermal_comfort_ppm() == 0,
             ),
         );
+        let _ = writeln!(
+            output,
+            "Dampness: {}%{}",
+            reserve_label(
+                (survival.wetness_ppm() / 10_000) as u8,
+                survival.wetness_ppm() == 0
+            ),
+            if survival.wetness_ppm() > 0 {
+                " | retained moisture increases cold exposure; shelter and local heat dry you"
+            } else {
+                ""
+            }
+        );
         if let Some(player) = state.survival().player() {
             let _ = writeln!(
                 output,
@@ -128,6 +141,8 @@ fn injury_recovery_report(
         || survival.thermal_comfort_state() != ThermalComfortState::Comfortable
     {
         output.push_str("Injury recovery paused: maintain food, water and warmth above their warning thresholds.\n");
+    } else if survival.is_fatigued() {
+        output.push_str("Injury recovery requires restorative sleep while fatigued.\n");
     } else if let Some(duration) = survival.recovery_duration_at_current_diet(registries) {
         let _ = writeln!(
             output,

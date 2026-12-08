@@ -11,7 +11,12 @@ use deep_hearth::matter::calculate_matter_accounting;
 fn run(session: &mut Session, command: &str) -> String {
     session
         .command(command)
-        .unwrap_or_else(|error| panic!("{command}: {error}"))
+        .unwrap_or_else(|error| {
+            panic!(
+                "{command}: {error}\n{}",
+                super::view::status(&session.registries, &session.state)
+            )
+        })
         .0
 }
 
@@ -393,6 +398,11 @@ fn build_natural_electrical_foundry(session: &mut Session) {
         "trek s 32 rugged steady",
         "wait boundary",
         "dress 15 14 100 with 3 repeat 10",
+        // A local fire fueled from the staged chips keeps this prolonged
+        // sorting session warm and dries the player through the downpour.
+        "build-fire",
+        "feed-fire 1 1:3 400",
+        "feed-fire 1 1:3 400",
         "dress 13 14 200 repeat 5",
         "craft 10 2",
         "wait finish",
@@ -401,6 +411,21 @@ fn build_natural_electrical_foundry(session: &mut Session) {
         "assemble 42",
         "assemble 61",
         "build-heat 16",
+    ] {
+        run(session, command);
+    }
+    assert_eq!(session.state.survival().player().unwrap().wetness_ppm(), 0);
+    let fire = session
+        .state
+        .available_local_energy_stores()
+        .find(|record| record.definition() == deep_hearth::content::ENERGY_STONE_RING_CAMPFIRE)
+        .unwrap()
+        .id();
+    let recovery = run(session, "recover-energy");
+    assert!(recovery.contains(&format!("{}. stone-ring campfire", fire.value())));
+    run(session, &format!("wait empty {}", fire.value()));
+    run(session, &format!("recover-energy {}", fire.value()));
+    for command in [
         "build-heat 17",
         "feed-heat 2 2",
         "heat 102 auto 3 2",
