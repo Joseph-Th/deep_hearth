@@ -491,6 +491,21 @@ fn drawbench(m: &mut Model, p: Parts, flywheel: bool) {
     }
 }
 
+fn sleep_platform(m: &mut Model, p: Parts) {
+    // Four short legs, two rails, and individual wooden slats.
+    for x in [-0.33, 0.33] {
+        for z in [-0.72, 0.72] {
+            m.box_part([x, 0.11, z], [0.045, 0.11, 0.045], p.a);
+        }
+        m.box_part([x, 0.23, 0.0], [0.045, 0.055, 0.88], p.a);
+    }
+    for index in 0..12 {
+        let z = -0.825 + index as f32 * 0.15;
+        m.box_part([0.0, 0.31, z], [0.41, 0.025, 0.065], p.b);
+    }
+    m.box_part([0.0, 0.41, -0.84], [0.41, 0.075, 0.035], p.a);
+}
+
 fn misc(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
     match id {
         EQUIPMENT_STONE_MORTAR_AND_PESTLE => {
@@ -596,6 +611,7 @@ fn shape(m: &mut Model, p: Parts, id: EquipmentDefinitionId) -> Option<()> {
         EQUIPMENT_TIMBER_WIRE_DRAWBENCH | EQUIPMENT_FLYWHEEL_WIRE_DRAWBENCH => {
             drawbench(m, p, id == EQUIPMENT_FLYWHEEL_WIRE_DRAWBENCH)
         }
+        EQUIPMENT_TIMBER_SLEEP_PLATFORM => sleep_platform(m, p),
         EQUIPMENT_STONE_MORTAR_AND_PESTLE
         | EQUIPMENT_TIMBER_DRESSING_BENCH
         | EQUIPMENT_TIMBER_CHANNEL_SAMPLING_FRAME

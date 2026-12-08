@@ -82,7 +82,32 @@ pub(super) fn definitions() -> Vec<EquipmentDefinition> {
         foundry::expanded_fueled_copper_crucible(),
         foundry::clay_faced_stone_casting_bed(),
         foundry::four_cavity_stone_ingot_mold(),
+        timber_sleep_platform(),
     ]
+}
+
+/// Raised slatted sleeping platform assembled from ordinary sawn timber.
+fn timber_sleep_platform() -> EquipmentDefinition {
+    use super::authoring::EquipmentDefinitionAuthoringExt;
+    use crate::content::{EQUIPMENT_TIMBER_SLEEP_PLATFORM, FORM_BOARD, FORM_LOG, MATERIAL_WOOD};
+    use crate::core::quantity::Mass;
+    super::authoring::assembled_definition(
+        EQUIPMENT_TIMBER_SLEEP_PLATFORM,
+        "timber sleeping platform",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                Mass::from_milligrams(4_800_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
+                Mass::from_milligrams(2_000_000),
+            ),
+        ]),
+        super::authoring::profile([]),
+        super::authoring::thresholds(),
+    )
+    .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_WOOD, FORM_BOARD))
 }
 
 fn copper_reinforcement_input() -> MaterialInputSpec {

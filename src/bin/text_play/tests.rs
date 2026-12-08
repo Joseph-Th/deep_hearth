@@ -118,6 +118,117 @@ fn smelting_catalog_exposes_requirements_without_mutating_world() {
 }
 
 #[test]
+fn natural_camp_assembles_sleep_platform_and_recovers_it_after_rest() {
+    use deep_hearth::content::EQUIPMENT_TIMBER_SLEEP_PLATFORM;
+    use deep_hearth::labor::local_sleep_platform;
+    use deep_hearth::matter::calculate_matter_accounting;
+
+    let mut session = natural_camp_after_felling();
+    for command in [
+        "trek w 1 steady",
+        "gather 1 5000 repeat 4",
+        "begin craft 14 6 with 1",
+        "wait finish",
+        "wait boundary",
+    ] {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"));
+    }
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let catalog = session.command("gear find sleeping platform").unwrap().0;
+    assert!(
+        catalog.contains("68. timber sleeping platform"),
+        "{catalog}"
+    );
+    session.command("assemble 68").unwrap();
+    let bed = local_sleep_platform(&session.state).expect("assembled bed is placed");
+    let record = session.state.equipment().get_equipment(bed).unwrap();
+    assert_eq!(record.definition(), EQUIPMENT_TIMBER_SLEEP_PLATFORM);
+    assert_eq!(record.embodied_mass().milligrams(), 6_800_000);
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    let index = super::equipment::local_stationary(&session.state)
+        .iter()
+        .position(|id| *id == bed)
+        .unwrap()
+        + 1;
+    let saved = snapshot(&session);
+    assert!(
+        session
+            .command("sleep")
+            .unwrap()
+            .0
+            .contains("Timber sleeping platform here")
+    );
+    assert_eq!(snapshot(&session), saved);
+    let before = *session.state.survival().player().unwrap();
+    assert!(before.wake_debt_ticks() >= 150);
+    session.command("sleep 3").unwrap();
+    let checkpoint = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for _ in 0..8 {
+        if session.state.player_work().active().is_none() {
+            break;
+        }
+        assert_eq!(
+            session.command("wait finish").unwrap(),
+            replay.command("wait finish").unwrap()
+        );
+    }
+    assert!(session.state.player_work().active().is_none());
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    let after = *session.state.survival().player().unwrap();
+    assert_eq!(after.wake_debt_ticks(), before.wake_debt_ticks() - 150);
+    assert_eq!(
+        before
+            .hydration()
+            .checked_sub(after.hydration())
+            .unwrap()
+            .microliters(),
+        50 * 125
+    );
+    assert!(after.metabolic_energy() < before.metabolic_energy());
+    session.command(&format!("take {index}")).unwrap();
+    assert!(local_sleep_platform(&session.state).is_none());
+    assert!(session.command("sleep").unwrap().0.contains("Bare ground"));
+    // Placing the carried platform again restores the benefit; recovery then
+    // returns the complete embodied input through ordinary equipment custody.
+    let carried = session
+        .state
+        .logistics()
+        .carried_equipment()
+        .position(|id| id == bed)
+        .unwrap()
+        + 1;
+    session.command(&format!("equip {carried}")).unwrap();
+    session.command("drop").unwrap();
+    assert_eq!(local_sleep_platform(&session.state), Some(bed));
+    let index = super::equipment::local_stationary(&session.state)
+        .iter()
+        .position(|id| *id == bed)
+        .unwrap()
+        + 1;
+    session.command(&format!("recover {index}")).unwrap();
+    assert!(local_sleep_platform(&session.state).is_none());
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_camp_sleep_spends_provisions_recovers_debt_and_replays() {
     use deep_hearth::matter::calculate_matter_accounting;
     let mut session = natural_camp_after_felling();

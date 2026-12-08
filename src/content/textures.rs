@@ -231,6 +231,8 @@ pub const OBJECT_FIRED_CERAMIC_INGOT_MOLD: ObjectAppearanceId = ObjectAppearance
 pub const OBJECT_FUELED_COPPER_CRUCIBLE: ObjectAppearanceId = ObjectAppearanceId::new(133);
 pub const OBJECT_EXPANDED_FUELED_COPPER_CRUCIBLE: ObjectAppearanceId = ObjectAppearanceId::new(134);
 
+pub const OBJECT_TIMBER_SLEEP_PLATFORM: ObjectAppearanceId = ObjectAppearanceId::new(135);
+
 pub(crate) fn build_texture_registry() -> TextureRegistry {
     TextureRegistry::new(
         build_palette_ramps(),

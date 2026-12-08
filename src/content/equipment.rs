@@ -103,6 +103,8 @@ pub const EQUIPMENT_SEALED_OXIDE_REDUCTION_FURNACE: EquipmentDefinitionId =
 pub const EQUIPMENT_GRAPHITE_ARC_FURNACE: EquipmentDefinitionId = EquipmentDefinitionId::new(66);
 pub const EQUIPMENT_GRAPHITE_INGOT_MOLD: EquipmentDefinitionId = EquipmentDefinitionId::new(67);
 
+pub const EQUIPMENT_TIMBER_SLEEP_PLATFORM: EquipmentDefinitionId = EquipmentDefinitionId::new(68);
+
 pub(crate) fn build_equipment_registry() -> EquipmentRegistry {
     EquipmentRegistry::new(
         industrial::definitions()

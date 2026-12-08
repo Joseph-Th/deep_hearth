@@ -79,6 +79,22 @@ impl ValidatedSleepStart {
     }
 }
 
+/// The sleeping platform is useful only when actually placed at the player's
+/// fixed local floor, not merely carried or mounted above the player.
+#[must_use]
+pub fn local_sleep_platform(state: &AppState) -> Option<crate::equipment::EquipmentId> {
+    let position = state.player_observation_position()?;
+    state
+        .available_local_equipment()
+        .find(|record| {
+            record.definition() == crate::content::EQUIPMENT_TIMBER_SLEEP_PLATFORM
+                && record.condition() != crate::maintenance::Condition::FAILED
+                && record.supported_by().is_none()
+                && state.logistics().stationary_equipment_position(record.id()) == Some(position)
+        })
+        .map(|record| record.id())
+}
+
 /// Admit a bounded real sleep interval. Basal metabolism, thirst, weather,
 /// world events and the usual physical attention constraints still apply.
 pub fn validate_start_player_sleep(

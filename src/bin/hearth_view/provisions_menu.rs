@@ -291,6 +291,16 @@ fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         });
         return;
     }
+    let surface = if deep_hearth::labor::local_sleep_platform(state).is_some() {
+        "Platform 3x"
+    } else {
+        "Ground 2x"
+    };
+    rows.push(CraftRow {
+        label: format!("Rest recovery: {surface}"),
+        icon,
+        action: None,
+    });
     for hours in [1, 4, 8] {
         let duration = TickSpan::new(hours * 1000);
         let status = validate_start_player_sleep(&scene.registries, state, duration);

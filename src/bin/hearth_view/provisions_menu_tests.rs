@@ -58,6 +58,77 @@ fn mass_at(scene: &Scene, id: deep_hearth::inventory::StockpileId, key: Commodit
 }
 
 #[test]
+fn graphical_sleep_platform_assembled_from_gathered_wood_improves_rest() {
+    use deep_hearth::content::{FORM_BOARD, FORM_LOG, MATERIAL_WOOD};
+    use deep_hearth::labor::local_sleep_platform;
+    let mut scene = opening_scene("sleep-platform");
+    let mut live = Live::default();
+    for _ in 0..2 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    walk_cell(&mut scene, 0, 1_000_000);
+    let pack = scene
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    let boards = CommodityKey::new(MATERIAL_WOOD, FORM_BOARD);
+    let logs = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    for _ in 0..6 {
+        if mass_at(&scene, pack, logs) < Mass::from_milligrams(1_000_000) {
+            work(&mut live, &mut scene, KeyCode::KeyH, "timber log | 5000 g");
+        }
+        work(&mut live, &mut scene, KeyCode::KeyF, "shape timber boards");
+    }
+    if mass_at(&scene, pack, logs) < Mass::from_milligrams(2_000_000) {
+        work(&mut live, &mut scene, KeyCode::KeyH, "timber log | 5000 g");
+    }
+    let matter = calculate_matter_accounting(&scene.state).unwrap().total();
+    let board_mass = mass_at(&scene, pack, boards);
+    let log_mass = mass_at(&scene, pack, logs);
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyG,
+        "timber sleeping platform",
+    );
+    let bed = local_sleep_platform(&scene.state).expect("placed bed");
+    assert_eq!(
+        mass_at(&scene, pack, boards),
+        board_mass
+            .checked_sub(Mass::from_milligrams(4_800_000))
+            .unwrap()
+    );
+    assert_eq!(
+        mass_at(&scene, pack, logs),
+        log_mass
+            .checked_sub(Mass::from_milligrams(2_000_000))
+            .unwrap()
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+    assert!(
+        crafting::rows(&scene, Menu::Provisions)
+            .iter()
+            .any(|row| row.label == "Rest recovery: Platform 3x")
+    );
+    choose(&mut live, &mut scene, KeyCode::KeyL, "Sleep 1h | ready");
+    let before = *scene.state.survival().player().unwrap();
+    for _ in 0..72 {
+        step(&mut scene, 0, 0);
+    }
+    let after = *scene.state.survival().player().unwrap();
+    assert_eq!(after.wake_debt_ticks(), before.wake_debt_ticks() - 3);
+    assert!(after.hydration() < before.hydration());
+    choose(&mut live, &mut scene, KeyCode::KeyL, "Wake from sleep");
+    assert_eq!(local_sleep_platform(&scene.state), Some(bed));
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn graphical_sleep_menu_starts_and_wakes_the_same_attention_hold() {
     let mut scene = opening_scene("sleep");
     let mut live = Live::default();

@@ -35,8 +35,8 @@ pub use prospecting_projection::{
     ProspectingWorkProjection, ProspectingWorkProjectionError, project_prospecting_work,
 };
 pub use sleep::{
-    MAX_SLEEP_TICKS, SleepError, SleepWork, ValidatedSleepStart, validate_start_player_sleep,
-    wake_player,
+    MAX_SLEEP_TICKS, SleepError, SleepWork, ValidatedSleepStart, local_sleep_platform,
+    validate_start_player_sleep, wake_player,
 };
 pub use state::PlayerWorkState;
 pub use validation::PlayerWorkValidationError;

@@ -8,6 +8,14 @@ use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::simulation::{PlayerDirectControlInput, SecondaryControlIntent};
 use deep_hearth::survival::{FoodStackPortion, validate_drink, validate_eat_stack_portions};
 
+fn sleep_surface(state: &deep_hearth::AppState) -> &'static str {
+    if deep_hearth::labor::local_sleep_platform(state).is_some() {
+        "Timber sleeping platform here: restorative sleep removes three wake-debt ticks per tick."
+    } else {
+        "Bare ground: restorative sleep removes two wake-debt ticks per tick. Use 'gear find sleeping platform' to discover a bed."
+    }
+}
+
 impl Session {
     pub(super) fn sleep(&mut self, args: &[&str]) -> Result<String, String> {
         use deep_hearth::core::time::TickSpan;
@@ -17,8 +25,9 @@ impl Session {
                 return Err("usage: sleep MINUTES (1-480)".to_owned());
             }
             return Ok(format!(
-                "{}\nSleep on fixed ground at a work boundary: sleep MINUTES (1-480); wait finish advances up to an hour, wake ends sleep. Warmth, food and water are required for restorative rest; all world systems keep running.\n",
-                view::status(&self.registries, &self.state)
+                "{}\nSleep on fixed ground at a work boundary: sleep MINUTES (1-480); wait finish advances up to an hour, wake ends sleep. Warmth, food and water are required for restorative rest; all world systems keep running. {}\n",
+                view::status(&self.registries, &self.state),
+                sleep_surface(&self.state)
             ));
         };
         let minutes = minutes
@@ -32,8 +41,9 @@ impl Session {
             .commit(&mut self.state)
             .map_err(|error| error.to_string())?;
         Ok(format!(
-            "Sleeping for {}. Use 'wait finish' to advance, or 'wake' to stop.\n",
-            super::activity::gathering_duration(duration.value())
+            "Sleeping for {}. Use 'wait finish' to advance, or 'wake' to stop. {}\n",
+            super::activity::gathering_duration(duration.value()),
+            sleep_surface(&self.state)
         ))
     }
 
