@@ -20,6 +20,7 @@ pub enum FluidTransferError {
     DestinationAccess(PlayerFluidStoreAccessError),
     DownhillRequiresCarriedJar,
     DownhillRequiresFooting,
+    ScoopRequiresNaturalSpring,
     InvalidDownhillRoute {
         source_position: VoxelCoord,
         destination_position: VoxelCoord,
@@ -111,17 +112,18 @@ impl Display for FluidTransferError {
                 "destination fluid store is not locally accessible: {error}"
             ),
             Self::DownhillRequiresCarriedJar => {
-                formatter.write_str("a terrace pour requires a carried water jar")
+                formatter.write_str("a terrace transfer requires a carried water jar")
             }
-            Self::DownhillRequiresFooting => {
-                formatter.write_str("stand on fixed ground before pouring over a terrace edge")
-            }
+            Self::DownhillRequiresFooting => formatter
+                .write_str("stand on fixed ground before transferring water over a terrace edge"),
+            Self::ScoopRequiresNaturalSpring => formatter
+                .write_str("scooping requires an accessible natural spring below the carried jar"),
             Self::InvalidDownhillRoute {
                 source_position,
                 destination_position,
             } => write!(
                 formatter,
-                "terrace pour must go to a cardinal neighbor one voxel lower than ({},{},{}); destination is ({},{},{})",
+                "terrace transfer requires a cardinal neighbor one voxel lower than ({},{},{}); lower store is ({},{},{})",
                 source_position.x(),
                 source_position.y(),
                 source_position.z(),
@@ -131,14 +133,14 @@ impl Display for FluidTransferError {
             ),
             Self::BlockedDownhillPath { position } => write!(
                 formatter,
-                "downhill pour path is obstructed at ({},{},{})",
+                "terrace transfer path is obstructed at ({},{},{})",
                 position.x(),
                 position.y(),
                 position.z()
             ),
             Self::UnknownDownhillPath { position } => write!(
                 formatter,
-                "downhill pour path has unavailable terrain at ({},{},{})",
+                "terrace transfer path has unavailable terrain at ({},{},{})",
                 position.x(),
                 position.y(),
                 position.z()
@@ -273,6 +275,7 @@ impl Error for FluidTransferError {
             | Self::PreparedStrikeActive
             | Self::DownhillRequiresCarriedJar
             | Self::DownhillRequiresFooting
+            | Self::ScoopRequiresNaturalSpring
             | Self::InvalidDownhillRoute { .. }
             | Self::BlockedDownhillPath { .. }
             | Self::UnknownDownhillPath { .. }

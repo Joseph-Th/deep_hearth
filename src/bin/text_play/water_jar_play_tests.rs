@@ -329,6 +329,107 @@ fn natural_wilderness_reaches_portable_water_without_provisioned_resources() {
 }
 
 #[test]
+fn natural_terrace_scoop_fills_a_gathered_jar_from_a_lower_spring() {
+    let mut session = natural_ceramic_workshop();
+    for command in [
+        "feed-heat 1 3",
+        "heat 102 auto 1 1",
+        "wait finish",
+        "heat 104 auto 1 2",
+        "wait finish",
+        "jar create",
+        "jar take 1",
+        "trek n 25 rugged steady",
+        "trek n 15 rugged steady",
+        "trek n 1 rugged steady",
+        "center",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(-343, -5, 56)
+    );
+    let before = snapshot(&session);
+    let water = primitive_command(&mut session, "water");
+    assert!(
+        water.contains("Scoop 1. lower natural spring at (-343,-6,57)"),
+        "{water}"
+    );
+    assert!(
+        water.contains("2257.087 mL available | 1000 mL ready"),
+        "{water}"
+    );
+    assert!(!water.contains("Down 1."), "{water}");
+    for invalid in [
+        "scoop 1 1000.001",
+        "scoop 1 0",
+        "scoop 2 fill",
+        "pour-down 1 fill",
+    ] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let volume = calculate_fluid_volume_accounting(&session.state).unwrap();
+    let heat = calculate_explicit_energy_accounting(&session.registries, &session.state)
+        .unwrap()
+        .total()
+        .unwrap();
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for (command, expected) in [
+        ("scoop 1 250.125", "Scooped 250.125 mL from lower spring"),
+        ("scoop 1 fill", "Scooped 749.875 mL from lower spring"),
+    ] {
+        let output = primitive_command(&mut session, command);
+        assert!(output.contains(expected), "{output}");
+        assert_eq!(output, primitive_command(&mut replay, command));
+        assert_eq!(snapshot(&session), snapshot(&replay));
+    }
+    let jar = session.state.logistics().carried_water_jar().unwrap();
+    assert_eq!(
+        session
+            .state
+            .fluid()
+            .get_store(jar)
+            .unwrap()
+            .stored_volume(),
+        WATER_JAR_CAPACITY
+    );
+    assert_eq!(
+        calculate_fluid_volume_accounting(&session.state).unwrap(),
+        volume
+    );
+    assert_eq!(
+        calculate_explicit_energy_accounting(&session.registries, &session.state)
+            .unwrap()
+            .total()
+            .unwrap(),
+        heat
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    primitive_command(&mut session, "trek n 1 rugged steady");
+    assert!(!primitive_command(&mut session, "water").contains("Scoop 1."));
+    assert!(session.command("scoop 1 fill").is_err());
+    assert!(
+        primitive_command(&mut session, "drink")
+            .contains("1000 mL available | 20 C | carried ceramic jar")
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_terrace_pour_fills_a_second_gathered_jar() {
     use deep_hearth::fluid::{PlayerFluidTransferRoute, player_fluid_transfer_routes};
 

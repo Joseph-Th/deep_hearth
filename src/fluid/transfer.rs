@@ -278,10 +278,11 @@ enum TransferGeometry {
     Local,
     Gravity,
     Terrace,
+    TerraceScoop,
 }
 
-/// A portable jar can be tipped over one adjacent lower terrace. Both the
-/// horizontal reach cell and the lower receiving cell must be known clear.
+/// A carried jar can be tipped or dipped over one adjacent lower terrace.
+/// Both the horizontal reach cell and the lower store cell must be known clear.
 fn validate_terrace_path(
     registries: &Registries,
     state: &AppState,
@@ -340,11 +341,23 @@ fn validate_transfer_geometry(
     destination: FluidStoreId,
     geometry: TransferGeometry,
 ) -> Result<(), FluidTransferError> {
+    // Scooping touches the carried jar at the player's voxel and a lower
+    // natural basin through the same bounded path as a terrace pour.
+    if matches!(geometry, TransferGeometry::TerraceScoop) {
+        validate_player_fluid_store_access(state, destination)
+            .map_err(FluidTransferError::DestinationAccess)?;
+        validate_terrace_path(registries, state, destination, source)?;
+        if !state.fluid().is_natural_spring(source) {
+            return Err(FluidTransferError::ScoopRequiresNaturalSpring);
+        }
+        return Ok(());
+    }
     validate_player_fluid_store_access(state, source).map_err(FluidTransferError::SourceAccess)?;
     match geometry {
         TransferGeometry::Local => validate_player_fluid_store_access(state, destination)
             .map_err(FluidTransferError::DestinationAccess),
         TransferGeometry::Terrace => validate_terrace_path(registries, state, source, destination),
+        TransferGeometry::TerraceScoop => unreachable!("scoop geometry is admitted above"),
         TransferGeometry::Gravity => {
             let source_position = state.logistics().fluid_store_position(source).ok_or(
                 FluidTransferError::SourceAccess(
@@ -481,14 +494,17 @@ fn validate_transfer_fluid(
         });
     }
     // This is unprotected pouring, not an industrial ladle or pump. The source
-    // is always held; a same-voxel receiver is handled as well. Gravity feeding
-    // a vessel one voxel below does not require touching that receiver.
-    // No heat is silently discarded in either route.
+    // is always touched; a same-voxel receiver or carried scoop jar is
+    // handled as well. A gravity or terrace pour need not touch the receiver.
+    // No heat is silently discarded in any route.
     for (store, contents) in [
         (source, Some(before_source)),
         (
             destination,
-            if matches!(geometry, TransferGeometry::Local) {
+            if matches!(
+                geometry,
+                TransferGeometry::Local | TransferGeometry::TerraceScoop
+            ) {
                 before_destination
             } else {
                 None

@@ -89,11 +89,29 @@ fn carried_jar_terrace_pour_requires_clear_terrain_and_conserves_volume() {
         .commit(&mut state)
         .unwrap();
 
-    let route = player_fluid_transfer_routes(&registries, &state)
-        .unwrap()
+    let routes = player_fluid_transfer_routes(&registries, &state).unwrap();
+    assert!(
+        routes
+            .iter()
+            .all(|r| r.route() != PlayerFluidTransferRoute::AdjacentTerraceScoop)
+    );
+    let route = routes
         .into_iter()
         .find(|r| r.route() == PlayerFluidTransferRoute::AdjacentTerraceDown)
         .unwrap();
+    // Reversing a lower ordinary vessel is not permission to scoop from it.
+    assert_eq!(
+        validate_transfer_fluid(
+            &registries,
+            &state,
+            dest,
+            jar,
+            None,
+            TransferGeometry::TerraceScoop
+        )
+        .err(),
+        Some(FluidTransferError::ScoopRequiresNaturalSpring)
+    );
     assert_eq!((route.source(), route.destination()), (jar, dest));
     let before = state.clone();
     let options =

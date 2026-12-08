@@ -65,6 +65,142 @@ fn natural_pool_with(
     panic!("sparse local wilderness never generated a natural water pocket");
 }
 
+#[test]
+fn natural_lower_spring_scoop_preserves_exact_water_and_heat_and_revalidates_reach() {
+    use crate::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
+    use crate::core::quantity::Temperature;
+    use crate::fluid::{
+        FluidTransferError, PlayerFluidTransferRoute, WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY,
+        WaterJarAction, player_fluid_transfer_routes, validate_water_jar_action,
+    };
+    use crate::inventory::deposit_lot_for_test;
+    use crate::logistics::relocate_player_for_test;
+    use crate::material::CommodityKey;
+    use crate::world::set_generated_block_for_test;
+
+    fn upper(reg: &Registries, state: &AppState, lower: VoxelCoord) -> Option<VoxelCoord> {
+        let reach = VoxelCoord::new(lower.x(), lower.y().checked_add(1)?, lower.z());
+        if state.world().full_cell_collision_at(reg.world(), reach) != Some(false) {
+            return None;
+        }
+        [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .filter_map(|(dx, dz)| {
+                Some(VoxelCoord::new(
+                    lower.x().checked_add(dx)?,
+                    reach.y(),
+                    lower.z().checked_add(dz)?,
+                ))
+            })
+            .find(|position| state.world().has_standing_clearance(reg.world(), *position))
+    }
+    let (reg, mut state, spring, lower) = natural_pool_with(|reg, state, pos| {
+        upper(reg, state, pos).is_some()
+            && state.logistics().fluid_stores_at(pos).any(|id| {
+                state
+                    .fluid()
+                    .get_store(id)
+                    .is_some_and(|store| store.stored_volume() >= WATER_JAR_CAPACITY)
+            })
+    });
+    let position = upper(&reg, &state, lower).unwrap();
+    relocate_player_for_test(&mut state, position);
+    let pack = state.logistics().player().unwrap().carried_stockpile();
+    deposit_lot_for_test(
+        &reg,
+        &mut state,
+        pack,
+        CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+        WATER_JAR_BODY_MASS,
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let jar = validate_water_jar_action(&reg, &state, WaterJarAction::Create)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let scoops = |state: &AppState| {
+        player_fluid_transfer_routes(&reg, state)
+            .unwrap()
+            .into_iter()
+            .filter(|route| route.route() == PlayerFluidTransferRoute::AdjacentTerraceScoop)
+            .collect::<Vec<_>>()
+    };
+    assert!(scoops(&state).is_empty(), "ground jar cannot scoop");
+    validate_water_jar_action(&reg, &state, WaterJarAction::Pickup(jar))
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let route = scoops(&state)
+        .into_iter()
+        .find(|route| route.source() == spring)
+        .unwrap();
+    assert_eq!(route.destination(), jar);
+    let before = state.clone();
+    assert!(
+        route
+            .validate(&reg, &state, Some(Volume::from_microliters(1_000_001)))
+            .is_err()
+    );
+    assert_eq!(state, before);
+    let amount = Volume::from_microliters(250_125);
+    let plan = route.validate(&reg, &state, Some(amount)).unwrap();
+    let mut obstructed = state.clone();
+    let reach = VoxelCoord::new(lower.x(), lower.y() + 1, lower.z());
+    set_generated_block_for_test(reg.world(), &mut obstructed, reach, BLOCK_STATE_STONE);
+    assert_eq!(
+        route.validate(&reg, &obstructed, Some(amount)).err(),
+        Some(FluidTransferError::BlockedDownhillPath { position: reach })
+    );
+    assert!(scoops(&obstructed).iter().all(|r| r.source() != spring));
+    let blocked_before = obstructed.clone();
+    assert!(plan.commit(&mut obstructed).is_err());
+    assert_eq!(obstructed, blocked_before);
+    let water = calculate_fluid_volume_accounting(&state).unwrap();
+    let heat = calculate_explicit_energy_accounting(&reg, &state)
+        .unwrap()
+        .total()
+        .unwrap();
+    let spring_before = state.fluid().get_store(spring).unwrap().stored_volume();
+    let mut replay = restored_water_state(&reg, &state);
+    for branch in [&mut state, &mut replay] {
+        let _ = route
+            .validate(&reg, branch, Some(amount))
+            .unwrap()
+            .commit(branch)
+            .unwrap();
+        assert_eq!(
+            branch.fluid().get_store(jar).unwrap().stored_volume(),
+            amount
+        );
+        let fill = route.validate(&reg, branch, None).unwrap();
+        assert_eq!(
+            fill.volume(),
+            WATER_JAR_CAPACITY.checked_sub(amount).unwrap()
+        );
+        let _ = fill.commit(branch).unwrap();
+    }
+    assert_eq!(state, replay);
+    assert_eq!(
+        state.fluid().get_store(jar).unwrap().stored_volume(),
+        WATER_JAR_CAPACITY
+    );
+    assert_eq!(
+        state.fluid().get_store(spring).unwrap().stored_volume(),
+        spring_before.checked_sub(WATER_JAR_CAPACITY).unwrap()
+    );
+    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), water);
+    assert_eq!(
+        calculate_explicit_energy_accounting(&reg, &state)
+            .unwrap()
+            .total()
+            .unwrap(),
+        heat
+    );
+    assert_eq!(validate_loaded_state(&reg, &state), Ok(()));
+    assert_eq!(restored_water_state(&reg, &state), state);
+}
+
 fn deep_pool() -> (Registries, AppState, super::super::FluidStoreId, VoxelCoord) {
     natural_pool_with(|registries, state, position| {
         deep_soil_capacity(registries.world(), state, position) >= WATER_PER_FRONT

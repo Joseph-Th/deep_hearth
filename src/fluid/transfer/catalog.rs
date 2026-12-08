@@ -21,6 +21,7 @@ pub enum PlayerFluidTransferRoute {
     SameVoxel,
     OneVoxelDown,
     AdjacentTerraceDown,
+    AdjacentTerraceScoop,
 }
 
 /// An observed local route. Amounts and physical admission are revalidated
@@ -59,6 +60,7 @@ impl PlayerFluidRoute {
             PlayerFluidTransferRoute::SameVoxel => TransferGeometry::Local,
             PlayerFluidTransferRoute::OneVoxelDown => TransferGeometry::Gravity,
             PlayerFluidTransferRoute::AdjacentTerraceDown => TransferGeometry::Terrace,
+            PlayerFluidTransferRoute::AdjacentTerraceScoop => TransferGeometry::TerraceScoop,
         };
         validate_transfer_fluid(
             registries,
@@ -127,7 +129,7 @@ impl PlayerFluidTransferOption {
     }
 }
 
-/// Discover routes from nonempty local stores, without reserving fluid.
+/// Discover routes from nonempty local stores and reachable lower springs.
 /// An adjacent lower store is exposed only through a clear terrace path from
 /// the carried jar; other remote custody is not enumerated.
 pub fn player_fluid_transfer_routes(
@@ -176,6 +178,23 @@ pub fn player_fluid_transfer_routes(
                     source: source.id(),
                     destination,
                     route,
+                });
+            }
+        }
+    }
+    if let Some(jar) = carried {
+        for &(source, route) in &destinations {
+            if route == PlayerFluidTransferRoute::AdjacentTerraceDown
+                && state.fluid().is_natural_spring(source)
+                && state
+                    .fluid()
+                    .get_store(source)
+                    .is_some_and(|s| s.contents().is_some())
+            {
+                routes.push(PlayerFluidRoute {
+                    source,
+                    destination: jar,
+                    route: PlayerFluidTransferRoute::AdjacentTerraceScoop,
                 });
             }
         }

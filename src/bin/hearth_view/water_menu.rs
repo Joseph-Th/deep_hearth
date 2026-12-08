@@ -61,7 +61,12 @@ impl WaterAction {
             return Err("Water contents changed; inspect the current pour".to_owned());
         }
         let _ = plan.commit(state).map_err(|error| error.to_string())?;
-        Ok(format!("Poured {} mL", ml(volume)))
+        let verb = if route.route() == PlayerFluidTransferRoute::AdjacentTerraceScoop {
+            "Scooped"
+        } else {
+            "Poured"
+        };
+        Ok(format!("{verb} {} mL", ml(volume)))
     }
 
     pub(super) fn needs_boundary(&self) -> bool {
@@ -266,8 +271,12 @@ fn pour_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         let Some(dest) = state.fluid().get_store(route.destination()) else {
             continue;
         };
-        let downhill = route.route() != PlayerFluidTransferRoute::SameVoxel;
-        if (!downhill && !(source.is_water_jar() || dest.is_water_jar()))
+        let scoop = route.route() == PlayerFluidTransferRoute::AdjacentTerraceScoop;
+        let downhill = matches!(
+            route.route(),
+            PlayerFluidTransferRoute::OneVoxelDown | PlayerFluidTransferRoute::AdjacentTerraceDown
+        );
+        if (!downhill && !scoop && !(source.is_water_jar() || dest.is_water_jar()))
             || dest.stored_volume() >= dest.capacity()
         {
             continue;
@@ -277,7 +286,18 @@ fn pour_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             |e| e.to_string(),
             |plan| format!("{} mL | ready", ml(plan.volume())),
         );
-        let target = if downhill {
+        let target = if scoop {
+            let Some(p) = state.logistics().fluid_store_position(source.id()) else {
+                continue;
+            };
+            format!(
+                "from spring at ({},{},{}) to #{}",
+                p.x(),
+                p.y(),
+                p.z(),
+                dest.id().value()
+            )
+        } else if downhill {
             let Some(p) = state.logistics().fluid_store_position(dest.id()) else {
                 continue;
             };
@@ -292,7 +312,11 @@ fn pour_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             format!("> #{}", dest.id().value())
         };
         rows.push(CraftRow {
-            label: format!("Pour #{} {target} | {status}", source.id().value()),
+            label: if scoop {
+                format!("Scoop {target} | {status}")
+            } else {
+                format!("Pour #{} {target} | {status}", source.id().value())
+            },
             icon: icon(),
             action: Some(Action::Storage(StorageAction::Water(WaterAction::Pour {
                 route,

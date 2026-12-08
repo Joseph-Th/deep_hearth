@@ -58,7 +58,7 @@ fn jar_blocker(registries: &Registries, error: WaterJarError) -> String {
 
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
     let mut output = String::from(
-        "Water logistics (jar create [from CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill):\n",
+        "Water logistics (jar create [from CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
     );
     let readiness = validate_water_jar_action(registries, state, WaterJarAction::Create);
     let _ = writeln!(
@@ -150,6 +150,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
         }
     }
     append_downhill_routes(registries, state, &mut output);
+    append_scoop_routes(registries, state, &mut output);
     output.push_str("Use 'fill' to pour up to available source and receiving capacity; ordinary temperature and load constraints still apply. Pour indices use this water catalog; drink indices use the drink catalog. Refresh after moving or changing custody.\n");
     output
 }
@@ -269,7 +270,13 @@ fn downhill_routes(registries: &Registries, state: &AppState) -> Vec<PlayerFluid
     player_fluid_transfer_routes(registries, state)
         .unwrap_or_default()
         .into_iter()
-        .filter(|route| route.route() != PlayerFluidTransferRoute::SameVoxel)
+        .filter(|route| {
+            matches!(
+                route.route(),
+                PlayerFluidTransferRoute::OneVoxelDown
+                    | PlayerFluidTransferRoute::AdjacentTerraceDown
+            )
+        })
         .collect()
 }
 
@@ -308,12 +315,49 @@ fn append_downhill_routes(registries: &Registries, state: &AppState, output: &mu
     }
 }
 
-pub(super) fn pour_down(
+fn scoop_routes(registries: &Registries, state: &AppState) -> Vec<PlayerFluidRoute> {
+    player_fluid_transfer_routes(registries, state)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|route| route.route() == PlayerFluidTransferRoute::AdjacentTerraceScoop)
+        .collect()
+}
+
+fn append_scoop_routes(registries: &Registries, state: &AppState, output: &mut String) {
+    for (index, route) in scoop_routes(registries, state).into_iter().enumerate() {
+        let Some(source) = state.fluid().get_store(route.source()) else {
+            continue;
+        };
+        let Some(pos) = state.logistics().fluid_store_position(source.id()) else {
+            continue;
+        };
+        let status = route.validate(registries, state, None).map_or_else(
+            |error| error.to_string(),
+            |plan| format!("{} mL ready", view::milliliters(plan.volume())),
+        );
+        let _ = writeln!(
+            output,
+            "  Scoop {}. lower natural spring at ({},{},{}) -> carried ceramic water jar | {} mL available | {status}",
+            index + 1,
+            pos.x(),
+            pos.y(),
+            pos.z(),
+            view::milliliters(source.stored_volume()),
+        );
+    }
+}
+
+pub(super) fn terrace_transfer(
     registries: &Registries,
     state: &mut AppState,
     args: &[&str],
+    scoop: bool,
 ) -> Result<String, String> {
-    let routes = downhill_routes(registries, state);
+    let routes = if scoop {
+        scoop_routes(registries, state)
+    } else {
+        downhill_routes(registries, state)
+    };
     let route = routes[parse_index(args[0], routes.len())? - 1];
     let requested = if args[1] == "fill" {
         None
@@ -326,8 +370,14 @@ pub(super) fn pour_down(
     let volume = plan.volume();
     let _ = plan.commit(state).map_err(|e| e.to_string())?;
     Ok(format!(
-        "Poured {} mL downhill.\n{}",
+        "{} {} mL {}.\n{}",
+        if scoop { "Scooped" } else { "Poured" },
         view::milliliters(volume),
+        if scoop {
+            "from lower spring"
+        } else {
+            "downhill"
+        },
         catalog(registries, state)
     ))
 }
