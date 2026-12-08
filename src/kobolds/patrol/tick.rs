@@ -21,8 +21,18 @@ pub(crate) fn apply_kobold_scout_tick(
     next_tick: SimulationTick,
 ) -> (Option<KoboldScoutEvent>, Vec<KoboldAlarmPulse>) {
     super::super::temple_archivist::apply_temple_archivist_tick(registries, state, next_tick);
-    if super::super::passage::apply_den_passage_tick(registries, state, next_tick) {
-        return (None, Vec::new());
+    if let Some(delivery) =
+        super::super::passage::apply_den_passage_tick(registries, state, next_tick)
+    {
+        let event = delivery.and_then(|(position, parcel, mass)| {
+            let player = super::super::living_player_observer(state)?;
+            crate::world::player_can_see_from_eye_at(registries, state, player, position, next_tick)
+                .then_some(KoboldScoutEvent {
+                    contract_delivery: Some((parcel, mass)),
+                    ..KoboldScoutEvent::quiet_at(position)
+                })
+        });
+        return (event, Vec::new());
     }
     if state
         .kobold_state()

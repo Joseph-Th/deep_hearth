@@ -120,6 +120,9 @@ pub(super) fn resident_report(registries: &Registries, state: &AppState, output:
             "Den agreement: stand-down through simulation tick {}.",
             terms.expires_at().value()
         );
+        if let Some(haul) = terms.haul() {
+            output.push_str(&super::haul_terms(registries, haul));
+        }
     } else if available_nearby_kobold_scouts(registries, state)
         .any(|sighting| sighting.role() == KoboldRole::Scout)
     {

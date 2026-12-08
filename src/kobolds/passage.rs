@@ -20,6 +20,9 @@ use super::{
     visibility::{player_sees_opening_resident_at, scout_visible_from},
 };
 
+mod haul;
+pub use haul::{DenHaulStatus, DenHaulTerms};
+
 const PASSAGE_TICKS: u64 = 100;
 
 /// An explicit paid agreement with the two existing den residents, not a
@@ -31,6 +34,8 @@ pub(super) struct DenPassage {
     source: SurfaceResourceId,
     before: Mass,
     paid: Mass,
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    haul: Option<haul::DenHaul>,
 }
 
 impl DenPassage {
@@ -46,6 +51,7 @@ pub struct DenPassageTerms {
     commodity: CommodityKey,
     paid: Mass,
     expires_at: SimulationTick,
+    haul: Option<DenHaulTerms>,
 }
 
 impl DenPassageTerms {
@@ -60,6 +66,10 @@ impl DenPassageTerms {
     #[must_use]
     pub const fn expires_at(self) -> SimulationTick {
         self.expires_at
+    }
+    #[must_use]
+    pub const fn haul(self) -> Option<DenHaulTerms> {
+        self.haul
     }
 }
 
@@ -79,13 +89,20 @@ pub fn available_den_passage(registries: &Registries, state: &AppState) -> Optio
     let colony = state.kobold_state().colony.as_ref()?;
     let agreement = colony.den_passage?;
     let expires_at = agreement.expires_at()?;
-    (state.tick() < expires_at && visible_den(registries, state, colony)).then_some(
-        DenPassageTerms {
-            commodity: state.surface().get(agreement.source)?.commodity(),
-            paid: agreement.paid,
-            expires_at,
-        },
-    )
+    let observer = living_player_observer(state)?;
+    let scout = colony.scout_position();
+    let local = if colony.scout_step == 0 {
+        visible_den(registries, state, colony)
+    } else {
+        player_sees_opening_resident_at(registries, state, observer, scout, state.tick())
+            && scout_visible_from(registries, state, scout, observer)
+    };
+    (state.tick() < expires_at && local).then_some(DenPassageTerms {
+        commodity: state.surface().get(agreement.source)?.commodity(),
+        paid: agreement.paid,
+        expires_at,
+        haul: agreement.haul.and_then(|haul| haul.terms(state, colony)),
+    })
 }
 
 /// Preview the same local, finite offer that acceptance will revalidate.
@@ -94,6 +111,26 @@ pub fn assess_den_passage_offer(
     state: &AppState,
 ) -> Result<DenPassageTerms, &'static str> {
     plan_den_passage(registries, state).map(|(_, terms)| terms)
+}
+
+/// Preview one optional paid hauling agreement without mutating the world.
+pub fn assess_den_haul_offer(
+    registries: &Registries,
+    state: &AppState,
+) -> Result<DenPassageTerms, &'static str> {
+    plan_den_haul(registries, state).map(|(_, terms)| terms)
+}
+
+fn plan_den_haul(
+    registries: &Registries,
+    state: &AppState,
+) -> Result<(DenPassage, DenPassageTerms), &'static str> {
+    let (mut agreement, mut terms) = plan_den_passage(registries, state)?;
+    let colony = state.kobold_state().colony.as_ref().expect("planned den");
+    let haul = haul::plan_haul(registries, state, colony)?;
+    terms.haul = haul.terms(state, colony);
+    agreement.haul = Some(haul);
+    Ok((agreement, terms))
 }
 
 fn plan_den_passage(
@@ -175,11 +212,13 @@ fn plan_den_passage(
             source,
             before,
             paid,
+            haul: None,
         },
         DenPassageTerms {
             commodity,
             paid,
             expires_at,
+            haul: None,
         },
     ))
 }
@@ -191,6 +230,24 @@ pub fn offer_den_passage(
     state: &mut AppState,
 ) -> Result<DenPassageTerms, &'static str> {
     let (agreement, terms) = plan_den_passage(registries, state)?;
+    accept_den_agreement(registries, state, agreement, terms)
+}
+
+/// Pay for one explicitly previewable parcel delivery and the same stand-down.
+pub fn offer_den_haul(
+    registries: &Registries,
+    state: &mut AppState,
+) -> Result<DenPassageTerms, &'static str> {
+    let (agreement, terms) = plan_den_haul(registries, state)?;
+    accept_den_agreement(registries, state, agreement, terms)
+}
+
+fn accept_den_agreement(
+    registries: &Registries,
+    state: &mut AppState,
+    agreement: DenPassage,
+    terms: DenPassageTerms,
+) -> Result<DenPassageTerms, &'static str> {
     let den = state
         .kobold_state()
         .colony
@@ -243,8 +300,11 @@ fn brandishing_at_den(registries: &Registries, state: &AppState, colony: &Kobold
         .and_then(|record| registries.equipment().get_equipment(record.definition()))
         .is_some_and(|definition| definition.melee_profile().is_some());
     armed
-        && living_player_observer(state)
-            .is_some_and(|player| scout_visible_from(registries, state, colony.route[0], player))
+        && living_player_observer(state).is_some_and(|player| {
+            [colony.route[0], colony.scout_position()]
+                .into_iter()
+                .any(|resident| scout_visible_from(registries, state, resident, player))
+        })
 }
 
 /// Before ordinary patrol work, honor the finite stand-down on every scout
@@ -254,27 +314,24 @@ pub(super) fn apply_den_passage_tick(
     registries: &Registries,
     state: &mut AppState,
     at: SimulationTick,
-) -> bool {
-    let Some(colony) = state.kobold_state().colony.as_ref() else {
-        return false;
-    };
-    let Some(agreement) = colony.den_passage else {
-        return false;
-    };
+) -> Option<Option<haul::HaulDelivery>> {
+    let colony = state.kobold_state().colony.as_ref()?;
+    let agreement = colony.den_passage?;
     let end = agreement.expires_at().is_none_or(|expires| at >= expires)
         || brandishing_at_den(registries, state, colony);
     let colony = state.kobold_state_mut().colony.as_mut().unwrap();
     if end {
         colony.den_passage = None;
-        return false;
+        return None;
     }
-    if at >= colony.next_step_at {
-        colony.recover_balance();
-        colony.next_step_at = at
-            .checked_add_span(TickSpan::new(SCOUT_STEP_TICKS))
-            .expect("bounded stand-down cadence");
+    if at < colony.next_step_at {
+        return Some(None);
     }
-    true
+    colony.recover_balance();
+    colony.next_step_at = at
+        .checked_add_span(TickSpan::new(SCOUT_STEP_TICKS))
+        .expect("bounded stand-down cadence");
+    Some(haul::settle_haul(registries, state, agreement, at))
 }
 
 /// Active agreements must be funded by a real historical drop and food debit,
@@ -299,7 +356,6 @@ pub(super) fn validate_den_passage(
     if agreement.accepted_at.value() < FIRST_SCOUT_TICK + SCOUT_MEAL_INTERVAL_TICKS
         || agreement.accepted_at > state.tick()
         || expires <= state.tick()
-        || colony.scout_step != 0
         || colony.watch_deployed_at.is_some()
         || colony.hungry
         || !colony.partial_meal.is_zero()
@@ -320,5 +376,5 @@ pub(super) fn validate_den_passage(
     {
         return Err(invalid);
     }
-    Ok(())
+    haul::validate_haul(registries, state, colony, agreement)
 }

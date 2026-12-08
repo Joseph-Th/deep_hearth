@@ -111,6 +111,12 @@ pub(in super::super) fn scout(event: deep_hearth::kobolds::KoboldScoutEvent) -> 
             view::grams(mass)
         ));
     }
+    if let Some((_, mass)) = event.contract_delivery() {
+        messages.push(format!(
+            "A scout delivered {} g under the hauling agreement.",
+            view::grams(mass)
+        ));
+    }
     if event.relocated_drop().is_some() {
         messages.push("A scout carried a loose parcel away.".to_owned());
     }

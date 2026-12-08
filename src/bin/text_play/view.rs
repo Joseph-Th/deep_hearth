@@ -52,6 +52,25 @@ pub(super) fn name<'a>(
         .unwrap_or("unidentified material")
 }
 
+pub(super) fn haul_terms(
+    registries: &Registries,
+    terms: deep_hearth::kobolds::DenHaulTerms,
+) -> String {
+    use deep_hearth::kobolds::DenHaulStatus;
+    let status = match terms.status() {
+        DenHaulStatus::Waiting => "waiting for a clear route and intact parcel",
+        DenHaulStatus::Delivered => "delivered; scout returning home",
+        DenHaulStatus::Returned => "delivered; scout returned home",
+        DenHaulStatus::Withdrawn => "withdrawn; parcel unavailable",
+    };
+    format!(
+        "Hauling task: {} g {} to {}; {status}.\n",
+        grams(terms.mass()),
+        name(registries, terms.commodity()),
+        pos(terms.destination())
+    )
+}
+
 /// Translate owner-reported construction constraints without exposing commodity IDs
 /// or losing the exact represented material mass.
 pub fn missing_construction_material(

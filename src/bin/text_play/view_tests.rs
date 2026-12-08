@@ -1,6 +1,197 @@
 //! Regression tests for player-local text projection formatting.
 
 #[test]
+fn paid_scout_delivers_one_actual_parcel_and_returns_to_den() {
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    use deep_hearth::kobolds::{
+        DenHaulStatus, KoboldRole, available_den_passage, available_nearby_kobold_scouts,
+    };
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use deep_hearth::spatial::VoxelCoord;
+
+    let mut session = super::super::Session::new(24318).unwrap();
+    let run = |session: &mut super::super::Session, command: &str| {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"))
+            .0
+    };
+    let until = |session: &mut super::super::Session, tick: u64| {
+        let target = tick * CONTROL_TICKS_PER_SIMULATION_TICK;
+        let mut report = String::new();
+        for _ in 0..800 {
+            let remaining = target.saturating_sub(session.state.control_tick().value());
+            if remaining == 0 {
+                break;
+            }
+            report.push_str(&run(session, &format!("wait {}", remaining.min(7200))));
+        }
+        assert_eq!(session.state.control_tick().value(), target);
+        report
+    };
+    for command in [
+        "trek e 1 steady",
+        "gather 1 500",
+        "wait finish",
+        "trek e 1 steady",
+        "trek e 1 steady",
+        "gather 1 500",
+        "wait finish",
+        "trek w 1 steady",
+    ] {
+        run(&mut session, command);
+    }
+    until(&mut session, 580);
+    for command in [
+        "trek s 1 steady",
+        "select 1",
+        "drop",
+        "select 1",
+        "drop",
+        "empty",
+        "trek n 1 steady",
+    ] {
+        run(&mut session, command);
+    }
+    assert!(
+        session
+            .command("offer haul")
+            .unwrap_err()
+            .contains("occupied")
+    );
+    run(&mut session, "trek w 1 steady");
+    let saved_before =
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap();
+    let preview = run(&mut session, "parley haul");
+    assert!(
+        preview.contains("Proposed hauling payment: 20 g berries"),
+        "{preview}"
+    );
+    assert!(
+        preview.contains("Hauling task: 500 g stone to (10,2,8)"),
+        "{preview}"
+    );
+    assert_eq!(
+        saved_before,
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
+    );
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let accepted = run(&mut session, "offer haul");
+    assert!(
+        accepted.contains("Hauling agreement accepted: 20 g berries"),
+        "{accepted}"
+    );
+    let saved =
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap();
+    let reload = || super::super::Session {
+        registries: deep_hearth::build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let mut replay = reload();
+    let mut intercepted = reload();
+    // The player may recover the original parcel before the task starts.
+    for command in ["trek e 1 steady", "trek s 1 steady", "wait 20"] {
+        run(&mut intercepted, command);
+    }
+    until(&mut intercepted, 585);
+    assert_eq!(
+        available_den_passage(&intercepted.registries, &intercepted.state)
+            .unwrap()
+            .haul()
+            .unwrap()
+            .status(),
+        DenHaulStatus::Withdrawn
+    );
+    assert!(run(&mut intercepted, "inventory").contains("stone | 500 g"));
+    deep_hearth::persistence::validate_persistable_state(
+        &intercepted.registries,
+        &intercepted.state,
+    )
+    .unwrap();
+
+    // Occupying the destination blocks both the resident and the cargo. No
+    // teleport or second payment may resolve an obstructed edge.
+    for actor in [&mut session, &mut replay] {
+        run(actor, "trek e 1 steady");
+        until(actor, 585);
+        assert_eq!(
+            available_den_passage(&actor.registries, &actor.state)
+                .unwrap()
+                .haul()
+                .unwrap()
+                .status(),
+            DenHaulStatus::Waiting
+        );
+        run(actor, "trek w 1 steady");
+    }
+    let first = until(&mut session, 590);
+    assert_eq!(first, until(&mut replay, 590));
+    assert!(
+        first.contains("A scout delivered 500 g under the hauling agreement."),
+        "{first}"
+    );
+    let terms = available_den_passage(&session.registries, &session.state)
+        .unwrap()
+        .haul()
+        .unwrap();
+    assert_eq!(terms.status(), DenHaulStatus::Delivered);
+    assert_eq!(terms.mass(), Mass::from_milligrams(500_000));
+    let scout = available_nearby_kobold_scouts(&session.registries, &session.state)
+        .find(|r| r.role() == KoboldRole::Scout)
+        .unwrap();
+    assert_eq!(scout.position(), VoxelCoord::new(10, 2, 8));
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+    let delivery_save =
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap();
+    let mut forged = serde_json::from_slice::<serde_json::Value>(&delivery_save).unwrap();
+    forged["state"]["systems"]["kobolds"]["colony"]["den_passage"]["haul"]["mass"] =
+        serde_json::to_value(Mass::from_milligrams(1_000_001)).unwrap();
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&session.registries)
+            .is_err()
+    );
+    replay.state = serde_json::from_slice::<LoadedSaveEnvelope>(&delivery_save)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert_eq!(until(&mut session, 595), until(&mut replay, 595));
+    assert_eq!(
+        available_den_passage(&session.registries, &session.state)
+            .unwrap()
+            .haul()
+            .unwrap()
+            .status(),
+        DenHaulStatus::Returned
+    );
+    for command in ["trek e 1 steady", "wait 20", "inventory"] {
+        let report = run(&mut session, command);
+        assert_eq!(report, run(&mut replay, command));
+        if command == "inventory" {
+            assert!(report.contains("stone | 500 g"), "{report}");
+        }
+    }
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap(),
+        serde_json::to_vec(&SaveEnvelope::new(&replay.registries, &replay.state)).unwrap()
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn hungry_den_accepts_real_food_for_a_finite_stand_down() {
     use deep_hearth::core::quantity::Mass;
     use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;

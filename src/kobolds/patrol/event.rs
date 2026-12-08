@@ -14,6 +14,7 @@ pub struct KoboldScoutEvent {
     pub(super) discovered_player_drop: bool,
     pub(super) raided_stockpile: Option<(StockpileId, Mass)>,
     pub(super) relocated_drop: Option<SurfaceResourceId>,
+    pub(super) contract_delivery: Option<(SurfaceResourceId, Mass)>,
     pub(super) fled_player: bool,
     pub(super) fled_light: bool,
     pub(super) turned_back_at_barrier: bool,
@@ -48,6 +49,7 @@ impl KoboldScoutEvent {
             discovered_player_drop: false,
             raided_stockpile: None,
             relocated_drop: None,
+            contract_delivery: None,
             fled_player: false,
             fled_light: false,
             turned_back_at_barrier: false,
@@ -87,6 +89,12 @@ impl KoboldScoutEvent {
     #[must_use]
     pub const fn relocated_drop(self) -> Option<SurfaceResourceId> {
         self.relocated_drop
+    }
+
+    /// One real parcel delivered under a voluntarily accepted agreement.
+    #[must_use]
+    pub const fn contract_delivery(self) -> Option<(SurfaceResourceId, Mass)> {
+        self.contract_delivery
     }
 
     /// A nearby living player forced this step to retreat rather than scavenge.

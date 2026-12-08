@@ -52,7 +52,7 @@ fn usage() -> &'static str {
      use [direction|at X Y Z], break [direction|at X Y Z],\n\
      break [direction|at X Y Z] repeat COUNT (terrain only, up to 32 cuts),\n\
      shove|strike|prepare|release [direction], cancel, slot N, select N,\n\
-     empty, drop, parley, offer passage, end passage, respawn, save SLOT, quit.\n\
+     empty, drop, parley [haul], offer passage|haul, end passage, respawn, save SLOT, quit.\n\
      Aim directly at a voxel centre with look/use/break at X Y Z; normal ray reach applies.\n\
      Directions for pointing: n, s, e, w, up, down, n-down, s-down, e-down, w-down,\n\
      n-shallow, s-shallow, e-shallow, w-shallow (aim downward),\n\

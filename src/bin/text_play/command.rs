@@ -130,13 +130,19 @@ impl Session {
 
     fn passage_command(&mut self, verb: &str, args: &[&str]) -> Result<String, String> {
         let output = match verb {
+            "parley" if args == ["haul"] => self.haul_command(false)?,
+            "offer" if args == ["haul"] => self.haul_command(true)?,
             "parley" if args.is_empty() => {
                 if let Some(terms) =
                     deep_hearth::kobolds::available_den_passage(&self.registries, &self.state)
                 {
                     format!(
-                        "Den agreement: active through simulation tick {}. Both residents stay home. Drawing a melee weapon in their sight ends the agreement.\n",
-                        terms.expires_at().value()
+                        "Den agreement: active through simulation tick {}. No unsolicited raids. Drawing a melee weapon in their sight ends the agreement.\n{}",
+                        terms.expires_at().value(),
+                        terms
+                            .haul()
+                            .map(|haul| view::haul_terms(&self.registries, haul))
+                            .unwrap_or_default()
                     )
                 } else {
                     let terms = match deep_hearth::kobolds::assess_den_passage_offer(
@@ -151,7 +157,7 @@ impl Session {
                         Err(reason) => format!("Not ready: {reason}\n"),
                     };
                     format!(
-                        "Offer passage: leave fresh food at the den, step back with an empty hand and say 'offer passage' while both residents are visible. A hungry scout may accept the remainder of its 20 g meal in exchange for six minutes without patrols or theft. They can refuse. Use 'end passage' to end an active local agreement.\n{terms}"
+                        "Offer passage: leave fresh food at the den, step back with an empty hand and say 'offer passage' while both residents are visible. A hungry scout may accept the remainder of its 20 g meal in exchange for six minutes without patrols or theft. They can refuse. Use 'end passage' to end an active local agreement. 'parley haul' previews an optional paid delivery.\n{terms}"
                     )
                 }
             }
@@ -171,9 +177,41 @@ impl Session {
                 "Den agreement ended; patrols may resume. Consumed food is not refunded.\n"
                     .to_owned()
             }
-            _ => return Err("Use 'parley', 'offer passage', or 'end passage'.".to_owned()),
+            _ => {
+                return Err(
+                    "Use 'parley', 'parley haul', 'offer passage', 'offer haul', or 'end passage'."
+                        .to_owned(),
+                );
+            }
         };
         Ok(output)
+    }
+
+    fn haul_command(&mut self, accept: bool) -> Result<String, String> {
+        use deep_hearth::kobolds::{assess_den_haul_offer, offer_den_haul};
+        let terms = if accept {
+            offer_den_haul(&self.registries, &mut self.state)
+        } else {
+            assess_den_haul_offer(&self.registries, &self.state)
+        };
+        match terms {
+            Ok(terms) => Ok(format!(
+                "{}: {} g {} for one delivery and stand-down until simulation tick {}. The scout may withdraw; food already eaten is not refunded.\n{}",
+                if accept {
+                    "Hauling agreement accepted"
+                } else {
+                    "Proposed hauling payment"
+                },
+                view::grams(terms.paid()),
+                view::name(&self.registries, terms.commodity()),
+                terms.expires_at().value(),
+                view::haul_terms(&self.registries, terms.haul().expect("haul terms"))
+            )),
+            Err(reason) if !accept => Ok(format!(
+                "Leave one cool nonfood drop of at most 1 kg and food at the den. Stand clear of the junction. Use 'offer haul' to agree to the preview.\nNot ready: {reason}\n"
+            )),
+            Err(reason) => Err(reason.to_owned()),
+        }
     }
 
     pub fn command(&mut self, line: &str) -> Result<(String, bool), String> {
