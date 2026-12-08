@@ -3,16 +3,20 @@
 use std::fmt::Write as _;
 
 use super::{Session, feedback, view};
-use deep_hearth::content::STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER;
-use deep_hearth::content::{FORM_BOARD, FORM_HANDLE, FORM_LOG, MATERIAL_WOOD};
+use deep_hearth::content::{
+    BASIC_TIMBER_COVER_PANEL_AREA, BASIC_TIMBER_COVER_PANEL_THICKNESS,
+    BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION, BASIC_TIMBER_DRIVE_COUPLING_LENGTH,
+    BASIC_TIMBER_POST_CROSS_SECTION, BASIC_TIMBER_POST_LENGTH, FORM_BOARD, FORM_HANDLE, FORM_LOG,
+    MATERIAL_WOOD, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
+};
 use deep_hearth::logistics::project_player_overhead_cover_footprint;
 use deep_hearth::simulation::{SecondaryActionOutcome, ValidatedTimberPlacement};
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::structural::{
     StructuralElementId, StructuralLifecycle, available_player_local_structural_members,
-    player_structural_support_options, validate_cancel_player_structural_plan,
-    validate_start_player_structural_construction, validate_start_player_structural_dismantling,
-    validate_start_player_structural_dismantling_to,
+    calculate_prismatic_material_mass_ceiling, player_structural_support_options,
+    validate_cancel_player_structural_plan, validate_start_player_structural_construction,
+    validate_start_player_structural_dismantling, validate_start_player_structural_dismantling_to,
 };
 
 const HAND_SET: deep_hearth::labor::StructuralConstructionMethodId =
@@ -190,12 +194,33 @@ impl Session {
         let inventory =
             deep_hearth::logistics::project_player_inventory(&self.registries, &self.state)
                 .map_err(|error| error.to_string())?;
-        let mut report = String::from(
+        let mass = |area, length| {
+            calculate_prismatic_material_mass_ceiling(
+                self.registries.materials(),
+                MATERIAL_WOOD,
+                area,
+                length,
+            )
+            .map_err(|error| error.to_string())
+        };
+        let post = mass(BASIC_TIMBER_POST_CROSS_SECTION, BASIC_TIMBER_POST_LENGTH)?;
+        let panel = mass(
+            BASIC_TIMBER_COVER_PANEL_AREA,
+            BASIC_TIMBER_COVER_PANEL_THICKNESS,
+        )?;
+        let roller = mass(
+            BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION,
+            BASIC_TIMBER_DRIVE_COUPLING_LENGTH,
+        )?;
+        let mut report = format!(
             "Construction planning (plan-at STACK X Y Z; build-at STACK X Y Z):\n\
-             Shelter: use timber logs directly for a grounded post, then extend the post upward with logs.\n\
-             Shape timber boards ('recipes find timber board') for grounded panels or supported roof panels over clear standing space beside a raised post.\n\
-             Wood handles can form grounded mechanical rollers.\n\
+             Shelter: use timber logs directly for a grounded post, then extend the post upward with logs. Each post or framing piece requires {} g of timber log.\n\
+             Shape timber boards ('recipes find timber board') for grounded panels or supported roof panels over clear standing space beside a raised post. Each panel requires {} g of timber board.\n\
+             Wood handles can form grounded mechanical rollers, requiring {} g per roller.\n\
              Carried and exact-local construction materials (container:stack for local supplies):\n",
+            view::grams(post),
+            view::grams(panel),
+            view::grams(roller),
         );
         let mut found = false;
         for (choice, stack) in crate::text_play::storage::stacks(&inventory) {
@@ -203,18 +228,19 @@ impl Session {
             if commodity.material() != MATERIAL_WOOD {
                 continue;
             }
-            let purpose = match commodity.form() {
-                FORM_LOG => "timber log | posts and framing",
-                FORM_BOARD => "timber board | grounded and supported panels",
-                FORM_HANDLE => "wood handle | grounded rollers",
+            let (purpose, required) = match commodity.form() {
+                FORM_LOG => ("timber log | posts and framing", post),
+                FORM_BOARD => ("timber board | grounded and supported panels", panel),
+                FORM_HANDLE => ("wood handle | grounded rollers", roller),
                 _ => continue,
             };
             found = true;
             let _ = writeln!(
                 report,
-                "  {}. {purpose} | {} g",
+                "  {}. {purpose} | {} g | enough mass for {} whole pieces",
                 choice,
-                view::grams(stack.mass())
+                view::grams(stack.mass()),
+                stack.mass().milligrams() / required.milligrams()
             );
         }
         if !found {

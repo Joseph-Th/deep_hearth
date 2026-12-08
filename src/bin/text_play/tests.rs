@@ -1756,6 +1756,140 @@ fn upward_aim_extends_a_real_walkable_shelter_over_lower_ground() {
 }
 
 #[test]
+fn natural_woodland_camp_builds_shelter_from_felled_and_hauled_timber() {
+    use deep_hearth::logistics::{PlayerOverheadCoverAssessment, assess_player_overhead_cover};
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::world::HabitatKind;
+
+    let mut session = Session::new_natural_in_habitat(
+        3_487_037_793_321_849_878,
+        Some(HabitatKind::MixedWoodland),
+    )
+    .unwrap();
+    let run = |session: &mut Session, command: &str| {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"))
+            .0
+    };
+    let before = snapshot(&session);
+    let catalog = run(&mut session, "plan-at");
+    for cost in [
+        "3250 g of timber log",
+        "6500 g of timber board",
+        "195 g per roller",
+    ] {
+        assert!(catalog.contains(cost), "{catalog}");
+    }
+    assert_eq!(snapshot(&session), before);
+    for command in [
+        "trek n 9 rugged steady",
+        "trek w 1 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "craft 7",
+        "wait finish",
+        "trek e 5 rugged steady",
+        "trek n 5 rugged steady",
+        "descend n",
+        "trek n 3 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "craft 8",
+        "wait finish",
+        "assemble 6",
+        "build-fire",
+        "feed-fire 1 3",
+        "craft 14 2",
+        "wait finish",
+        "craft 27",
+        "wait finish",
+        "place-store 5",
+        "stash 1 stone 1000",
+        "craft 7",
+        "wait finish",
+        "craft 8",
+        "wait finish",
+        "assemble 23",
+        "take 2",
+        "equip 1",
+        "trek w 1 rugged steady",
+        "trek n 3 rugged steady",
+        "break at -104 -3 -359",
+    ] {
+        run(&mut session, command);
+    }
+    assert!(run(&mut session, "wait finish").contains("Tree felled"));
+    for command in [
+        "trek w 1 rugged steady",
+        "begin gather 1 5000 repeat 4",
+        "trek e 1 rugged steady",
+        "trek s 3 rugged steady",
+        "trek e 1 rugged steady",
+        "center",
+        "wait boundary",
+    ] {
+        run(&mut session, command);
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(-102, -1, -356)
+    );
+    let original = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    assert!(run(&mut session, "plan-at").contains("20000 g | enough mass for 6 whole pieces"));
+    assert_eq!(snapshot(&session), before);
+    for command in [
+        "build-at 4 -101 -1 -356",
+        "wait finish",
+        "build-at 4 -101 0 -356",
+        "wait finish",
+        "build-at 4 -101 1 -356",
+        "wait finish",
+        "craft 14 9 with 1",
+        "wait finish",
+    ] {
+        run(&mut session, command);
+    }
+    let catalog = run(&mut session, "plan-at");
+    assert!(
+        catalog.contains("1250 g | enough mass for 0 whole pieces"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("7200 g | enough mass for 1 whole pieces"),
+        "{catalog}"
+    );
+    let before = snapshot(&session);
+    let preview = run(&mut session, "plan-at 5 -102 1 -356");
+    assert!(preview.contains("Requires 6500 g"), "{preview}");
+    assert!(
+        preview.contains("above the entire current standing footprint"),
+        "{preview}"
+    );
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "build-at 5 -102 1 -356");
+    assert_eq!(
+        assess_player_overhead_cover(&session.registries, &session.state),
+        Some(PlayerOverheadCoverAssessment::Open)
+    );
+    assert!(run(&mut session, "wait finish").contains("Construction finished"));
+    assert_eq!(
+        assess_player_overhead_cover(&session.registries, &session.state),
+        Some(PlayerOverheadCoverAssessment::Covered)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        original
+    );
+    assert!(run(&mut session, "look").contains("cover: Covered"));
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
+        Ok(())
+    );
+}
+
+#[test]
 fn exact_supported_placement_builds_usable_shelter_on_level_ground() {
     use deep_hearth::logistics::{PlayerOverheadCoverAssessment, assess_player_overhead_cover};
     use deep_hearth::matter::calculate_matter_accounting;
