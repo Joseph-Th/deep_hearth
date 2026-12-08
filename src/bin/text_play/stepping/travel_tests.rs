@@ -350,6 +350,51 @@ fn copper_search_trek_finds_natural_copper_without_stopping_for_other_resources(
 }
 
 #[test]
+fn completed_focused_search_reports_no_new_discovery_without_changing_travel() {
+    let seed = 13_648_322_770_174_371_250;
+    let start = || Session::new_natural_in_habitat(seed, Some(HabitatKind::DryScrub)).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let mut steady = start();
+    let (report, _) = steady.command("trek w 1 rugged steady").unwrap();
+    assert!(!report.contains("search complete:"));
+    let expected = snapshot(&steady);
+    for (mode, outcome) in [
+        (
+            "water",
+            "Water search complete: no newly visible water source",
+        ),
+        (
+            "forage",
+            "Forage search complete: no newly visible food source",
+        ),
+        (
+            "prospect",
+            "Prospecting search complete: no newly visible copper clue",
+        ),
+        (
+            "find clay-rich earth",
+            "Material search complete: no newly visible matching resource",
+        ),
+    ] {
+        let mut watched = start();
+        let (report, _) = watched.command(&format!("trek w 1 rugged {mode}")).unwrap();
+        assert!(report.contains("Trekked 1 of 1 cells"), "{report}");
+        assert!(report.contains(outcome), "{report}");
+        assert!(
+            report.contains("Previously visible sites are not new discoveries"),
+            "{report}"
+        );
+        assert_eq!(snapshot(&watched), expected);
+    }
+}
+
+#[test]
 fn water_search_trek_stops_at_first_new_visible_water_without_retargeting() {
     let mut watched = Session::new_natural(2_937_288_351_431_155_260).unwrap();
     let mut manual = Session::new_natural(2_937_288_351_431_155_260).unwrap();
@@ -402,6 +447,7 @@ fn water_search_trek_stops_at_first_new_visible_water_without_retargeting() {
         report.contains("Trek stopped: A new water source is visible."),
         "{report}"
     );
+    assert!(!report.contains("Water search complete: no newly visible water source"));
     assert!(
         report.contains("use 'trek DIRECTION CELLS [rugged] steady'"),
         "{report}"

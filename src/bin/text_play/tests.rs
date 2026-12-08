@@ -4202,6 +4202,8 @@ fn flint_knife_assembly_local_pickup_and_disassembly_conserve_player_matter() {
     assert_eq!(snapshot(&session), before_catalog);
     let (assembled, _) = session.command("assemble 58").unwrap();
     assert!(assembled.contains("Assembled hafted flint woodworking knife"));
+    assert!(assembled.contains("not in your pack"));
+    assert!(assembled.contains("Local gear 1: use 'take 1'"));
     assert!(session.command("equip 1").is_err());
     let (local, _) = session.command("gear").unwrap();
     assert!(local.contains("1. hafted flint woodworking knife | 420 g | condition 100%"));
@@ -4213,9 +4215,11 @@ fn flint_knife_assembly_local_pickup_and_disassembly_conserve_player_matter() {
     assert!(materials.contains("Carried matter: 1300 g / 25000 g"));
     assert!(session.command("take 1").is_err());
 
-    session.command("assemble 58").unwrap();
+    let (assembled, _) = session.command("assemble 58").unwrap();
+    assert!(assembled.contains("Local gear 1: use 'take 1'"));
     let (picked_up, _) = session.command("take 1").unwrap();
     assert!(picked_up.contains("Picked up hafted flint woodworking knife"));
+    assert!(picked_up.contains("Use 'equip 1'"));
     let (inventory, _) = session.command("inventory").unwrap();
     assert!(inventory.contains("Carried equipment 1: hafted flint woodworking knife | 420 g"));
     assert!(inventory.contains("Carried matter: 880 g / 24580 g"));

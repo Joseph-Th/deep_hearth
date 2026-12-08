@@ -295,6 +295,24 @@ impl DiscoveryWatch {
         }
     }
 
+    fn no_discovery_message(&self) -> Option<&'static str> {
+        match self {
+            Self::Prospecting { .. } => Some(
+                "Prospecting search complete: no newly visible copper clue or mineral face along the sampled route.",
+            ),
+            Self::Water(_) => Some(
+                "Water search complete: no newly visible water source along the sampled route.",
+            ),
+            Self::Forage(_) => Some(
+                "Forage search complete: no newly visible food source or new forage scent along the sampled route.",
+            ),
+            Self::Resource { .. } => Some(
+                "Material search complete: no newly visible matching resource or felling opportunity along the sampled route.",
+            ),
+            Self::All(_) | Self::None => None,
+        }
+    }
+
     fn observe(&mut self, session: &Session) -> Option<&'static str> {
         match self {
             Self::All(history) => history.observe(TravelDiscoveries::capture(session)),
@@ -369,6 +387,26 @@ impl TravelObservations {
         self.discoveries
             .observe(session)
             .map(TravelAttention::Discovery)
+    }
+
+    fn report_leg(
+        &mut self,
+        session: &Session,
+        target: VoxelCoord,
+        complete: bool,
+        output: &mut String,
+    ) -> bool {
+        if let Some(attention) = self.attention(session, target) {
+            report_travel_attention(output, complete, attention);
+            return true;
+        }
+        if complete && let Some(message) = self.discoveries.no_discovery_message() {
+            let _ = writeln!(
+                output,
+                "{message} Previously visible sites are not new discoveries; this does not establish absence beyond the sampled observations."
+            );
+        }
+        false
     }
 }
 
@@ -559,8 +597,7 @@ impl Session {
                     break;
                 }
             }
-            if let Some(attention) = observations.attention(self, target) {
-                report_travel_attention(&mut output, steps == cells, attention);
+            if observations.report_leg(self, target, steps == cells, &mut output) {
                 break;
             }
         }

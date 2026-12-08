@@ -384,10 +384,23 @@ pub fn assemble(
         .map_err(|error| assembly_blocker(registries, error))?
         .commit(state)
         .map_err(|error| error.to_string())?;
-    Ok(format!(
-        "Assembled {name} at your current location (equipment {}). Inspect 'gear' for local use and pickup or recovery availability.\n",
-        id.value()
-    ))
+    let mut receipt = format!("Assembled {name} at your current location, not in your pack.\n");
+    if let Some(index) = local_stationary(state).iter().position(|item| *item == id) {
+        let number = index + 1;
+        match validate_pickup_equipment(registries, state, id) {
+            Ok(_) => {
+                let _ = writeln!(
+                    receipt,
+                    "Local gear {number}: use 'take {number}' to carry it before leaving."
+                );
+            }
+            Err(error) => {
+                let _ = writeln!(receipt, "Local gear {number}: take blocked: {error}");
+            }
+        }
+    }
+    receipt.push_str("Inspect 'gear' for current local indices, use and recovery availability.\n");
+    Ok(receipt)
 }
 
 pub fn take(registries: &Registries, state: &mut AppState, index: usize) -> Result<String, String> {
@@ -403,10 +416,22 @@ pub fn take(registries: &Registries, state: &mut AppState, index: usize) -> Resu
         .map_err(|error| error.to_string())?
         .commit(state)
         .map_err(|error| error.to_string())?;
-    Ok(format!(
-        "Picked up {}. Use 'equip N' from inventory to hold it.\n",
-        tool_name(registries, definition)
-    ))
+    let name = tool_name(registries, definition);
+    let carried_index = project_player_inventory(registries, state)
+        .ok()
+        .and_then(|inventory| {
+            inventory
+                .equipment()
+                .iter()
+                .position(|item| item.equipment() == id)
+        });
+    Ok(match carried_index {
+        Some(index) => format!(
+            "Picked up {name}. Use 'equip {}' to hold it (refresh 'inventory' if your carried gear changes).\n",
+            index + 1
+        ),
+        None => format!("Picked up {name}. Inspect 'inventory' and use 'equip N' to hold it.\n"),
+    })
 }
 
 pub fn equip(

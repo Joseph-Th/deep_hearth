@@ -2,6 +2,10 @@
 
 **Role:** Headless player interface and agent-operated gameplay review.
 
+Equipment assembly leaves the finished equipment at the player's current location rather than in the pack. Its receipt identifies the current local `gear` number and the validated `take` command or pickup blocker. Successful pickup identifies the current carried `equip` number; refresh the corresponding catalog if custody changes.
+
+A focused `trek` search (`water`, `forage`, `prospect`, or `find NAME`) that completes its requested route without a new observation reports that bounded negative result explicitly. An interruption or a discovery at the final cell retains its existing receipt instead. Known sights do not trigger a new discovery; a negative search does not establish absence outside the sampled observations.
+
 The timber log handbook includes the mature-tree felling route, its woodworking tool prerequisite, and subsequent gathering of the fallen timber. Like storage transfers, `eat NAME GRAMS` accepts an exact, unambiguous carried food name and a decimal gram portion at a work boundary. Full commodity names take precedence over quantity parsing; use numbered stacks for ambiguous cohorts or `C:STACK` for local storage.
 
 `look` distinguishes a visible kobold's unsteady or staggered footing from its wary or defending posture and names the actual loose material and mass it is hauling. Visible den alarms, junction repeaters, stone or fitted-metal pry levers, and active metal-head fitting are identified at their real locations. A scout carrying a fitted head and handle on its main patrol edge is identified as carrying that fitted lever; the parts remain physically recoverable. A visible watchman on a paid side-route raid is marked `escorting`; a witnessed direct warning is reported without revealing an unseen scout or cache. These use the kobold owner's local sight projections; a visible repeater does not establish a functioning remote source. Recovering exposed components via ordinary pickup interrupts the selected arrangement, subject to live custody and any alternative parts. No hidden colony knowledge or remote cache contents are disclosed.
