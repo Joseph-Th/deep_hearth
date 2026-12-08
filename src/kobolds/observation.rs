@@ -12,8 +12,8 @@ use crate::spatial::VoxelCoord;
 use crate::surface::SurfaceResourceLifecycle;
 
 use super::{
-    KoboldState, STAGGERED_BELOW_PPM, defense, living_player_observer, temple_archivist,
-    temple_guard,
+    KoboldPryHeadKind, KoboldState, STAGGERED_BELOW_PPM, defense, living_player_observer,
+    scrap_tools::carried_pry_tool, temple_archivist, temple_guard,
 };
 
 /// Identity of a locally seen resident, including the fixed den watchman.
@@ -46,6 +46,7 @@ pub struct KoboldSighting {
     balance_ppm: Option<u32>,
     mobilized: bool,
     scavenged_material: Option<(CommodityKey, Mass)>,
+    carried_pry_head: Option<KoboldPryHeadKind>,
 }
 
 impl KoboldSighting {
@@ -107,6 +108,12 @@ impl KoboldSighting {
         self.mobilized
     }
 
+    /// A visible, actually carried fitted implement, not stationary scrap or a hidden weapon.
+    #[must_use]
+    pub const fn carried_pry_head(self) -> Option<KoboldPryHeadKind> {
+        self.carried_pry_head
+    }
+
     /// The identity and mass of a currently carried loose parcel, if still present.
     #[must_use]
     pub const fn scavenged_material(self) -> Option<(CommodityKey, Mass)> {
@@ -141,6 +148,16 @@ impl KoboldState {
                 is_defending: defense::scout_defends_visible_worksite(registries, state, colony),
                 balance_ppm: Some(colony.scout_balance_ppm),
                 mobilized: colony.mobilized_at.is_some(),
+                carried_pry_head: carried_pry_tool(state, colony)
+                    .filter(|tool| {
+                        crate::world::player_can_see_from_eye(
+                            registries,
+                            state,
+                            position,
+                            tool.position(),
+                        )
+                    })
+                    .map(|tool| tool.kind()),
                 scavenged_material: colony
                     .scavenged_drop
                     .and_then(|id| state.surface().get(id))
@@ -174,6 +191,7 @@ impl KoboldState {
                     balance_ppm: Some(colony.watch_balance_ppm),
                     mobilized: colony.mobilized_at.is_some(),
                     scavenged_material: None,
+                    carried_pry_head: None,
                 })
             }))
             .chain(
@@ -233,6 +251,7 @@ impl KoboldState {
                         balance_ppm: None,
                         mobilized: false,
                         scavenged_material: None,
+                        carried_pry_head: None,
                     }),
             )
     }

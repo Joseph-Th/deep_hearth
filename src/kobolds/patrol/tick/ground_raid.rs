@@ -20,6 +20,7 @@ fn planned_ground_raid(
         || colony.scout_step == 0
         || colony.returning
         || colony.scavenged_drop.is_some()
+        || crate::kobolds::scrap_tools::carried_pry_tool(state, colony).is_some()
         || colony.hungry
         || optional_work_blocked
         || space.is_zero()

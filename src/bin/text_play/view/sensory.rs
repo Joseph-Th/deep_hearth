@@ -83,6 +83,9 @@ fn sighting_condition(registries: &Registries, sighting: KoboldSighting) -> Stri
     {
         description.push_str(", unsteady");
     }
+    if let Some(head) = sighting.carried_pry_head() {
+        let _ = write!(description, ", carrying {}", lever_name(head));
+    }
     if let Some((commodity, mass)) = sighting.scavenged_material() {
         let _ = write!(
             description,

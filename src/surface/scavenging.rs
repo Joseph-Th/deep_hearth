@@ -39,25 +39,54 @@ pub(crate) fn relocate_scavenged_drop_step(
     from: VoxelCoord,
     to: VoxelCoord,
 ) -> bool {
-    if !state.can_spend_surface_revisions(1)
-        || resource_reserved_for_player_gathering(state, resource)
+    relocate_scavenged_drops(registries, state, &[resource], from, to)
+}
+
+/// A fitted implement moves as its two distinct physical parcels or not at all.
+pub(crate) fn relocate_scavenged_drop_pair(
+    registries: &Registries,
+    state: &mut AppState,
+    parts: [SurfaceResourceId; 2],
+    from: VoxelCoord,
+    to: VoxelCoord,
+) -> bool {
+    parts[0] != parts[1] && relocate_scavenged_drops(registries, state, &parts, from, to)
+}
+
+fn relocate_scavenged_drops(
+    registries: &Registries,
+    state: &mut AppState,
+    resources: &[SurfaceResourceId],
+    from: VoxelCoord,
+    to: VoxelCoord,
+) -> bool {
+    if !state.can_spend_surface_revisions(resources.len() as u64)
         || !from.is_face_adjacent_to(to)
-        || state::validation::validate_surface_resource_site(registries, state, resource, to, None)
-            .is_err()
-        || !state.surface().get(resource).is_some_and(|record| {
-            record.kind() == SurfaceResourceKind::Drop
-                && record.lifecycle() == SurfaceResourceLifecycle::Available
-                && record.position() == from
+        || resources.iter().any(|&resource| {
+            resource_reserved_for_player_gathering(state, resource)
+                || state::validation::validate_surface_resource_site(
+                    registries, state, resource, to, None,
+                )
+                .is_err()
+                || !state.surface().get(resource).is_some_and(|record| {
+                    record.kind() == SurfaceResourceKind::Drop
+                        && record.lifecycle() == SurfaceResourceLifecycle::Available
+                        && record.position() == from
+                })
         })
     {
         return false;
     }
-    let Some(next_revision) = state.surface().revision().checked_add(1) else {
-        return false;
-    };
-    state
-        .surface_state_mut()
-        .apply_scavenged_drop_step(resource, from, to, next_revision);
+    for &resource in resources {
+        let next_revision = state
+            .surface()
+            .revision()
+            .checked_add(1)
+            .expect("scavenged parcel revisions were reserved together");
+        state
+            .surface_state_mut()
+            .apply_scavenged_drop_step(resource, from, to, next_revision);
+    }
     true
 }
 

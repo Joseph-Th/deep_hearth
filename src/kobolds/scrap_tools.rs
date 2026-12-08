@@ -252,10 +252,18 @@ fn local_metal_fitting_pair(
     if !pry_handle_is_free(state, colony) {
         return None;
     }
+    metal_fitting_pair_at(state, fitting, colony.route[1])
+}
+
+fn metal_fitting_pair_at(
+    state: &AppState,
+    fitting: KoboldPryFitting,
+    position: VoxelCoord,
+) -> Option<KoboldScrapLever> {
     let handle = state.surface().get(fitting.handle)?;
     let head = state.surface().get(fitting.head)?;
-    if handle.position() != colony.route[1]
-        || head.position() != colony.route[1]
+    if handle.position() != position
+        || head.position() != position
         || handle.lifecycle() != SurfaceResourceLifecycle::Available
         || head.lifecycle() != SurfaceResourceLifecycle::Available
         || !is_handle(handle)
@@ -264,11 +272,53 @@ fn local_metal_fitting_pair(
     }
     let kind = head_kind(head).filter(|kind| *kind != KoboldPryHeadKind::StoneWedge)?;
     Some(KoboldScrapLever {
-        position: colony.route[1],
+        position,
         handle: fitting.handle,
         head: fitting.head,
         kind,
     })
+}
+
+/// A mobile kit occupies the main outer patrol cell with its scout. The exact
+/// completed fitting and most recent outward hauling step distinguish carriage
+/// from ordinary loose scrap. No parallel equipment or save ledger is needed.
+pub(super) fn carried_pry_tool(
+    state: &AppState,
+    colony: &KoboldColony,
+) -> Option<KoboldScrapLever> {
+    if colony.scout_step != 2
+        || colony.returning
+        || colony.detour.is_some()
+        || colony.mobilized_at.is_none()
+        || colony.scout_shoved_at.is_none()
+        || colony.scavenged_drop.is_some()
+    {
+        return None;
+    }
+    let fitting = colony.pry_fitting?;
+    let completed = fitting.completed_at?;
+    let last = colony.tracks.last()?;
+    if last.position() != colony.route[1]
+        || last.toward() != colony.route[2]
+        || last.observed_activity() != super::KoboldTrailKind::Hauling
+        || last.left_at() <= completed
+    {
+        return None;
+    }
+    let tool = metal_fitting_pair_at(state, fitting, colony.route[2])?;
+    portable_pry_mass(state, tool).then_some(tool)
+}
+
+pub(super) fn portable_pry_mass(state: &AppState, tool: KoboldScrapLever) -> bool {
+    state
+        .surface()
+        .get(tool.handle())
+        .and_then(|handle| {
+            handle
+                .remaining_mass()
+                .checked_add(state.surface().get(tool.head())?.remaining_mass())
+        })
+        .is_some_and(|mass| mass <= SCOUT_CARRY_LIMIT)
 }
 
 pub(super) fn current_junction_scrap_lever(
@@ -347,6 +397,11 @@ pub(super) fn apply_pry_fitting_tick(
     let Some(colony) = state.kobold_state().colony.as_ref() else {
         return false;
     };
+    // A complete kit on the scout's outer patrol is not unfinished work.
+    // Movement resolves return or abandonment before another fitting can start.
+    if carried_pry_tool(state, colony).is_some() {
+        return false;
+    }
     let can_work =
         colony.scout_step == 1 && colony.scavenged_drop.is_none() && !colony.hungry && !blocked;
     let previous = colony.pry_fitting;

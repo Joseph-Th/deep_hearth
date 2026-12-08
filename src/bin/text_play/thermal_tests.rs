@@ -776,6 +776,7 @@ fn primitive_foundry_from_gathered_clay_wood_stone_and_mined_copper() {
         Mass::from_milligrams(6_000)
     );
     assert!(inv.local_containers()[0].stacks().is_empty());
+    exercise_player_made_kobold_worksite(&session);
     primitive_command(&mut session, "craft 55");
     finish_primitive_work(&mut session);
     let reinforcement =
@@ -813,6 +814,104 @@ fn primitive_foundry_from_gathered_clay_wood_stone_and_mined_copper() {
     assert_eq!(
         calculate_matter_accounting(&session.state).unwrap().total(),
         conserved
+    );
+    assert_eq!(
+        deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),
+        Ok(())
+    );
+}
+
+/// Fork the real first foundry: manufacture the scout's machinery and parts
+/// with normal commands rather than constructing an artificial enemy loadout.
+fn exercise_player_made_kobold_worksite(source: &Session) {
+    let mut session = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(source))
+            .unwrap()
+            .into_state(&source.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for command in [
+        "trek n 1 steady",
+        "drink 1",
+        "trek e 1 steady",
+        "gather 1 4000",
+        "craft 35",
+        "craft 8 2",
+        "trek n 1 steady",
+        "build-power 8",
+        "trek w 1 steady",
+        "gather 1 100",
+    ] {
+        primitive_command(&mut session, command);
+        finish_primitive_work(&mut session);
+    }
+    for name in ["wood handle", "copper ingot", "berries"] {
+        let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+        let index = inventory
+            .carried()
+            .stacks()
+            .iter()
+            .position(|stack| {
+                session
+                    .registries
+                    .materials()
+                    .commodity_name(stack.commodity())
+                    == Some(name)
+            })
+            .unwrap()
+            + 1;
+        primitive_command(&mut session, &format!("select {index}"));
+        primitive_command(&mut session, "drop");
+    }
+    primitive_command(&mut session, "empty");
+    primitive_command(&mut session, "trek w 1 steady");
+    primitive_command(&mut session, "trek w 1 rugged steady");
+    for _ in 0..30 {
+        primitive_command(&mut session, "wait 7200");
+    }
+    let mut sight = primitive_command(&mut session, "trek e 1 rugged steady");
+    for _ in 0..50 {
+        if sight
+            .lines()
+            .any(|line| line.starts_with("Visible scout") && line.contains("defending"))
+        {
+            break;
+        }
+        sight = primitive_command(&mut session, "wait 360");
+    }
+    assert!(
+        sight
+            .lines()
+            .any(|line| line.starts_with("Visible scout") && line.contains("defending")),
+        "{sight}"
+    );
+    primitive_command(&mut session, "trek e 1 steady");
+    let mut struck = false;
+    for _ in 0..5 {
+        let report = primitive_command(&mut session, "wait 360");
+        if report.contains("0.8000% vitality lost") {
+            struck = true;
+            break;
+        }
+    }
+    assert!(
+        struck,
+        "player-manufactured copper head must enable a real counterstroke"
+    );
+    primitive_command(&mut session, "trek e 1 steady");
+    for _ in 0..3 {
+        primitive_command(&mut session, "wait 10");
+    }
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    let ingot = CommodityKey::new(
+        deep_hearth::content::MATERIAL_COPPER,
+        deep_hearth::content::FORM_INGOT,
+    );
+    assert_eq!(
+        inv.carried().stacks()[stack_index(&session, ingot) - 1].mass(),
+        Mass::from_milligrams(15_000)
     );
     assert_eq!(
         deep_hearth::core::state::validate_loaded_state(&session.registries, &session.state),

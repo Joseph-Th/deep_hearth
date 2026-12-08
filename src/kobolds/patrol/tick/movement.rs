@@ -1,6 +1,7 @@
 //! One scheduled scout movement, conserved return cargo, and local event reporting.
 
 use super::*;
+use crate::kobolds::defense::{PortablePryEdge, settle_portable_pry_edge};
 use crate::kobolds::visibility::player_sees_opening_resident_at;
 
 /// Ephemeral facts settled by the scout's due-work and care coordinator.
@@ -67,7 +68,7 @@ pub(super) fn settle_scout_movement(
         observed_care,
         heard_junk_alarm,
         alarm_pulses,
-        water_deprived: _,
+        water_deprived,
     } = care;
     let colony = state
         .kobold_state()
@@ -125,6 +126,22 @@ pub(super) fn settle_scout_movement(
         mobilized,
         at: next_tick,
     };
+    let armed_edge = settle_portable_pry_edge(
+        registries,
+        state,
+        PortablePryEdge {
+            to: position,
+            at: next_tick,
+            physically_clear,
+            frightened,
+            allow_departure: !returning
+                && detour.is_none()
+                && water_trip.is_none()
+                && !water_deprived
+                && !food_only,
+        },
+    );
+    let moved_weapon = armed_edge.as_ref().is_some_and(|outcome| outcome.moved);
     let ScoutReturnCargoOutcome {
         can_move,
         discovered,
@@ -133,19 +150,32 @@ pub(super) fn settle_scout_movement(
         foraged_food,
         staged_tool_part,
         abandoned_drop,
-    } = execute_scout_return_cargo(
-        registries,
-        state,
-        ScoutReturnCargoRequest {
-            choice: cargo_choice,
-            physically_clear,
-            may_forage_on_return,
-            forage_ready,
-            forage_batch,
-            salvage_batch,
-            ignored_external: [cleared_cache, discarded_food],
-        },
-    );
+    } = if let Some(outcome) = armed_edge {
+        // Carrying both fitted parts spends this patrol leg's cargo opportunity.
+        ScoutReturnCargoOutcome {
+            can_move: outcome.can_move,
+            discovered: false,
+            relocated_drop: None,
+            split_drop: None,
+            foraged_food: None,
+            staged_tool_part: false,
+            abandoned_drop: outcome.abandoned_head,
+        }
+    } else {
+        execute_scout_return_cargo(
+            registries,
+            state,
+            ScoutReturnCargoRequest {
+                choice: cargo_choice,
+                physically_clear,
+                may_forage_on_return,
+                forage_ready,
+                forage_batch,
+                salvage_batch,
+                ignored_external: [cleared_cache, discarded_food],
+            },
+        )
+    };
     let next_step_at = next_tick
         .checked_add_span(TickSpan::new(SCOUT_STEP_TICKS))
         .expect("bounded control-aligned simulation cannot overflow a scout schedule");
@@ -167,6 +197,7 @@ pub(super) fn settle_scout_movement(
         );
         let activity = if drank_water.is_some()
             && !frightened
+            && !moved_weapon
             && relocated_drop.is_none()
             && split_drop.is_none()
             && foraged_food.is_none()
@@ -176,7 +207,10 @@ pub(super) fn settle_scout_movement(
             KoboldTrailKind::from_step(
                 frightened,
                 turned_back_at_barrier,
-                relocated_drop.is_some() || cleared_cache.is_some() || discarded_food.is_some(),
+                moved_weapon
+                    || relocated_drop.is_some()
+                    || cleared_cache.is_some()
+                    || discarded_food.is_some(),
                 split_drop.is_some(),
                 foraged_food.is_some(),
             )

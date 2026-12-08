@@ -23,6 +23,157 @@ const WORKSITE: VoxelCoord = VoxelCoord::new(0, 0, 0);
 const TIP: VoxelCoord = VoxelCoord::new(1, 0, 0);
 const APPROACH: VoxelCoord = VoxelCoord::new(0, 0, 1);
 
+#[test]
+fn confronted_scout_carries_its_fitted_weapon_over_one_real_edge() {
+    use crate::combat::PrimitiveAttackOutcome;
+    use crate::logistics::relocate_player_for_test;
+    use crate::simulation::{
+        PlayerDirectControlInput, PrimaryActionOutcome, PrimaryControlIntent,
+        advance_control_tick_with_direct_input,
+    };
+    use crate::spatial::ViewDirection;
+
+    let (registries, mut state, handle, head) = prepared_generated_worksite();
+    to_tick(&registries, &mut state, 210);
+    validate_admit_player(&registries, &state, APPROACH)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let shove = PlayerDirectControlInput::NEUTRAL.with_primary(PrimaryControlIntent::shove(
+        ViewDirection::new(0, 0, -1_000_000).unwrap(),
+    ));
+    let contact = advance_control_tick_with_direct_input(&registries, &mut state, shove).unwrap();
+    assert!(matches!(
+        contact.primary_action(),
+        Some(PrimaryActionOutcome::Shove(
+            PrimitiveAttackOutcome::Startled {
+                resident: KoboldRole::Scout,
+                ..
+            }
+        ))
+    ));
+    relocate_player_for_test(&mut state, VoxelCoord::new(0, 0, 3));
+    let total = calculate_matter_accounting(&state).unwrap().total();
+
+    for target in 215..=320 {
+        to_tick(&registries, &mut state, target);
+        if carried_pry_tool(&state, state.kobold_state().colony.as_ref().unwrap()).is_some() {
+            break;
+        }
+    }
+    let tool = carried_pry_tool(&state, state.kobold_state().colony.as_ref().unwrap()).expect(
+        "an informed scout that has recovered from real player contact should arm its main patrol",
+    );
+    assert_eq!(
+        (tool.handle(), tool.head(), tool.position()),
+        (handle, head, TIP)
+    );
+    assert_eq!(state.surface().get(handle).unwrap().position(), TIP);
+    assert_eq!(state.surface().get(head).unwrap().position(), TIP);
+    assert!(
+        current_junction_scrap_lever(&state, state.kobold_state().colony.as_ref().unwrap())
+            .is_none()
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+
+    let next = state.tick().value() + 5;
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    let mut frightened = replay.clone();
+    relocate_player_for_test(&mut frightened, WORKSITE);
+    let shove = PlayerDirectControlInput::NEUTRAL.with_primary(PrimaryControlIntent::shove(
+        ViewDirection::new(1_000_000, 0, 0).unwrap(),
+    ));
+    assert!(matches!(
+        advance_control_tick_with_direct_input(&registries, &mut frightened, shove)
+            .unwrap()
+            .primary_action(),
+        Some(PrimaryActionOutcome::Shove(
+            PrimitiveAttackOutcome::Startled {
+                resident: KoboldRole::Scout,
+                ..
+            }
+        ))
+    ));
+    relocate_player_for_test(&mut frightened, VoxelCoord::new(0, 0, 3));
+    assert!(to_tick(&registries, &mut frightened, next).is_empty());
+    assert_eq!(frightened.surface().get(handle).unwrap().position(), TIP);
+    assert_eq!(frightened.surface().get(head).unwrap().position(), TIP);
+    assert!(
+        carried_pry_tool(
+            &frightened,
+            frightened.kobold_state().colony.as_ref().unwrap()
+        )
+        .is_none()
+    );
+    assert_eq!(
+        calculate_matter_accounting(&frightened).unwrap().total(),
+        total
+    );
+    assert_eq!(validate_loaded_state(&registries, &frightened), Ok(()));
+
+    let mut calm = replay.clone();
+    to_tick(&registries, &mut calm, next);
+    assert_eq!(calm.surface().get(handle).unwrap().position(), WORKSITE);
+    assert_eq!(calm.surface().get(head).unwrap().position(), WORKSITE);
+    assert!(carried_pry_tool(&calm, calm.kobold_state().colony.as_ref().unwrap()).is_none());
+    assert_eq!(calculate_matter_accounting(&calm).unwrap().total(), total);
+    assert_eq!(validate_loaded_state(&registries, &calm), Ok(()));
+
+    for game in [&mut state, &mut replay] {
+        relocate_player_for_test(game, WORKSITE);
+        let visible = crate::kobolds::available_nearby_kobold_scouts(&registries, game)
+            .find(|resident| resident.role() == KoboldRole::Scout)
+            .unwrap();
+        assert_eq!(
+            visible.carried_pry_head(),
+            Some(KoboldPryHeadKind::IronShoe)
+        );
+        assert!(visible.is_defending());
+        assert_eq!(to_tick(&registries, game, next), [(head, 12_000)]);
+        assert_eq!(
+            game.surface().get(head).unwrap().remaining_mass(),
+            Mass::from_milligrams(48_000)
+        );
+        assert_eq!(calculate_matter_accounting(game).unwrap().total(), total);
+        assert_eq!(validate_loaded_state(&registries, game), Ok(()));
+    }
+    assert_eq!(state, replay);
+
+    let mut disarmed = state.clone();
+    relocate_player_for_test(&mut disarmed, TIP);
+    for _ in 0..3 {
+        let _ = advance_control_tick(&registries, &mut disarmed).unwrap();
+    }
+    assert!(
+        disarmed
+            .surface()
+            .get(handle)
+            .unwrap()
+            .remaining_mass()
+            .is_zero()
+    );
+    assert!(
+        disarmed
+            .surface()
+            .get(head)
+            .unwrap()
+            .remaining_mass()
+            .is_zero()
+    );
+    relocate_player_for_test(&mut disarmed, WORKSITE);
+    assert!(to_tick(&registries, &mut disarmed, next + 5).is_empty());
+    assert_eq!(
+        calculate_matter_accounting(&disarmed).unwrap().total(),
+        total
+    );
+    assert_eq!(validate_loaded_state(&registries, &disarmed), Ok(()));
+}
+
 fn to_tick(
     registries: &Registries,
     state: &mut AppState,
