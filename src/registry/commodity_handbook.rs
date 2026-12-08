@@ -46,6 +46,8 @@ pub enum CommoditySource {
     TerrainExcavation {
         block: BlockDefinitionId,
     },
+    /// A mature standing tree yields a finite loose timber parcel.
+    TreeFelling,
     ManualCraft {
         process: ProcessId,
         output_mass: Mass,
@@ -218,6 +220,9 @@ impl Registries {
             (block.excavation()?.fragmented_commodity() == commodity)
                 .then_some(CommoditySource::TerrainExcavation { block: block.id() })
         }));
+        if commodity == crate::world::TREE_FELLING_OUTPUT {
+            sources.push(CommoditySource::TreeFelling);
+        }
         if let Some(food) = self.survival().get_food(commodity) {
             uses.push(CommodityUse::FoodConsumption {
                 shelf_life: food.shelf_life(),

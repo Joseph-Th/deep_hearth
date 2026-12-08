@@ -24,6 +24,10 @@ fn handbook_search_is_player_accessible_and_does_not_reveal_world_state() {
         wood.contains("Fuel: up to 1000 g per charge in stone-ring campfire"),
         "{wood}"
     );
+    assert!(
+        wood.contains("Fell a mature tree with a woodworking adze"),
+        "{wood}"
+    );
     assert!(!wood.contains("(-349,-8,-143)"), "{wood}");
     let (handle, _) = session.command("materials wood handle").unwrap();
     assert!(handle.contains("shape wood handle (8)"), "{handle}");

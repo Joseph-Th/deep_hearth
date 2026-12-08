@@ -59,6 +59,11 @@ fn graphical_material_handbook_search_and_navigation_preserve_state() {
     assert!(
         labels
             .iter()
+            .any(|label| label.contains("Fell mature tree") && label.contains("woodworking adze"))
+    );
+    assert!(
+        labels
+            .iter()
             .any(|label| label.contains("rough wooden club"))
     );
     assert!(

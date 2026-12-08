@@ -118,6 +118,9 @@ fn source(reg: &Registries, source: CommoditySource) -> Vec<String> {
             "Excavate {} | equip tool, aim + LMB",
             reg.world().get_block(block).expect("authored block").name()
         ),
+        TreeFelling => {
+            "Fell mature tree | equip woodworking adze, aim + LMB, then H gather".to_owned()
+        }
         ManualCraft {
             process,
             output_mass,

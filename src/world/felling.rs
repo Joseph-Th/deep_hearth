@@ -19,6 +19,8 @@ use crate::surface::{
     ValidatedSurfaceResourceCreation, validate_create_surface_resources_after_tree_felling_at,
 };
 
+pub(crate) const TREE_FELLING_OUTPUT: CommodityKey = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+
 /// Felling requires a living player next to a known standing trunk, not remote world access.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TreeFellingError {
@@ -509,7 +511,7 @@ fn validate_fell_tree_at(
     let spec = SurfaceResourceSpec::new(
         SurfaceResourceKind::Drop,
         root,
-        CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
+        TREE_FELLING_OUTPUT,
         wood,
         Temperature::from_millikelvin(293_150),
         MaterialComposition::pure(MATERIAL_WOOD),

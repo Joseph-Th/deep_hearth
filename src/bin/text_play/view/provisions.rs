@@ -22,7 +22,7 @@ pub fn food_options(registries: &Registries, state: &AppState) -> Result<String,
     let inventory = deep_hearth::logistics::project_player_inventory(registries, state)
         .map_err(|e| e.to_string())?;
     let mut output = String::from(
-        "Food (eat STACK | C:STACK | exact carried NAME; eat STACK GRAMS or meal STACK GRAMS [STACK GRAMS ...] at a work boundary):\n",
+        "Food (eat STACK | C:STACK | exact carried NAME; eat STACK GRAMS, eat NAME GRAMS (carried), or meal STACK GRAMS [STACK GRAMS ...] at a work boundary):\n",
     );
     if let Some(assessment) = deep_hearth::survival::assess_survival(registries, state) {
         use deep_hearth::survival::FoodCategory::{Fruit, Grain, Protein};

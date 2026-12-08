@@ -49,14 +49,14 @@ pub use excavation::{
     BlockExcavationOutputReceipt, BlockExcavationRequest, BlockExcavationStartOutcome,
     ValidatedPlayerBlockExcavationStart, validate_start_player_block_excavation,
 };
+pub(crate) use felling::{
+    TREE_FELLING_OUTPUT, apply_tree_felling_wear, decide_tree_felling_wear,
+    tree_felling_condition_after, tree_felling_duration, tree_felling_exertion,
+    tree_felling_position_in_reach, validate_due_player_tree_felling,
+};
 pub use felling::{
     TreeFellingCommitError, TreeFellingError, TreeFellingOutcome, TreeFellingStartError,
     ValidatedTreeFellingStart, validate_start_player_tree_felling,
-};
-pub(crate) use felling::{
-    apply_tree_felling_wear, decide_tree_felling_wear, tree_felling_condition_after,
-    tree_felling_duration, tree_felling_exertion, tree_felling_position_in_reach,
-    validate_due_player_tree_felling,
 };
 pub(crate) use footing::{
     FixedFootingOwner, StockpileLandingGuard, enclosure_requires_fixed_footing,

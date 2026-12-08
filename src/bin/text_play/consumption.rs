@@ -80,7 +80,7 @@ impl Session {
             {
                 self.meal(args)
             }
-            _ => self.eat(&args.join(" ")),
+            _ => self.eat(args),
         }
     }
 
@@ -101,7 +101,11 @@ impl Session {
                 ))
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let outcome = validate_eat_stack_portions(&self.registries, &self.state, &portions)
+        self.start_meal(&portions)
+    }
+
+    fn start_meal(&mut self, portions: &[FoodStackPortion<'_>]) -> Result<String, String> {
+        let outcome = validate_eat_stack_portions(&self.registries, &self.state, portions)
             .map_err(|error| error.to_string())?
             .commit(&mut self.state)
             .map_err(|error| error.to_string())?;
@@ -129,34 +133,21 @@ impl Session {
         ))
     }
 
-    pub(super) fn eat(&mut self, selection: &str) -> Result<String, String> {
+    fn eat(&mut self, args: &[&str]) -> Result<String, String> {
+        let selection = args.join(" ");
         let inventory = project_player_inventory(&self.registries, &self.state)
             .map_err(|error| error.to_string())?;
-        let stack = if selection.contains(':')
-            || selection.bytes().all(|byte| byte.is_ascii_digit())
-        {
-            storage::stack(&inventory, selection)?
+        let (stack, portion) = if selection.contains(':') {
+            (storage::stack(&inventory, &selection)?, None)
         } else {
             // Names identify only carried food. Local containers use C:STACK.
-            let matching = storage::named_stack_matches(
+            storage::resolve_stack_amount(
                 &self.registries,
                 inventory.carried().stacks(),
-                selection,
-            );
-            match matching.as_slice() {
-                [(_, stack)] => *stack,
-                [] => {
-                    return Err(format!(
-                        "no carried stack named {selection:?}; use eat to inspect exact food names"
-                    ));
-                }
-                _ => {
-                    let rows = matching.iter().map(|(i, _)| i + 1).collect::<Vec<_>>();
-                    return Err(format!(
-                        "multiple carried stacks named {selection:?} at rows {rows:?}; use eat N to select the intended cohort"
-                    ));
-                }
-            }
+                args,
+                "meal portion",
+            )
+            .map_err(|error| format!("{error}; use eat to inspect food and exact row choices"))?
         };
         if self
             .registries
@@ -172,6 +163,9 @@ impl Session {
             return Err(format!(
                 "stack {selection} ({name}) is not edible; use eat to inspect food stacks"
             ));
+        }
+        if let Some(mass) = portion {
+            return self.start_meal(&[FoodStackPortion::new(stack, mass)]);
         }
         let mut output = String::new();
         // A boundary frame settles the slow owners before consuming input.

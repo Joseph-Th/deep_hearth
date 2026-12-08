@@ -167,6 +167,9 @@ fn source_label(registries: &Registries, source: CommoditySource, name: &str) ->
                 .expect("authored block")
                 .name()
         ),
+        CommoditySource::TreeFelling => {
+            "Fell a mature tree with a woodworking adze; inspect 'gear find adze', aim with 'look at X Y Z' and 'break at X Y Z', then gather the fallen timber".to_owned()
+        }
         CommoditySource::ManualCraft {
             process,
             output_mass,

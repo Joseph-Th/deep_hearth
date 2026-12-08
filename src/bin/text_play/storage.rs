@@ -514,10 +514,11 @@ fn unique_transfer_stack<'a>(
 
 /// A full commodity name takes precedence over interpreting its final word
 /// as a quantity. Otherwise a known name prefix accepts an exact gram amount.
-fn resolve_transfer_stack<'a>(
+pub(super) fn resolve_stack_amount<'a>(
     registries: &Registries,
     stacks: &'a [MaterialStackProjection],
     args: &[&str],
+    quantity_label: &str,
 ) -> Result<(&'a MaterialStackProjection, Option<Mass>), String> {
     let Some((&first, rest)) = args.split_first() else {
         return Err("select a stack number or exact displayed material name".to_owned());
@@ -526,7 +527,7 @@ fn resolve_transfer_stack<'a>(
         let stack = &stacks[parse_index(first, stacks.len())? - 1];
         let mass = match rest {
             [] => None,
-            [grams] => Some(parse_decimal_grams(grams, "transfer mass")?),
+            [grams] => Some(parse_decimal_grams(grams, quantity_label)?),
             _ => return Err("use STACK [grams] or NAME [grams]".to_owned()),
         };
         return Ok((stack, mass));
@@ -542,7 +543,7 @@ fn resolve_transfer_stack<'a>(
         if !partial.is_empty() {
             return Ok((
                 unique_transfer_stack(&partial, &prefix)?,
-                Some(parse_decimal_grams(grams, "transfer mass")?),
+                Some(parse_decimal_grams(grams, quantity_label)?),
             ));
         }
     }
@@ -571,7 +572,7 @@ pub fn move_stack(
     } else {
         (projection.carried().stacks(), container.stockpile())
     };
-    let (stack, requested) = resolve_transfer_stack(registries, source, selection)?;
+    let (stack, requested) = resolve_stack_amount(registries, source, selection, "transfer mass")?;
     let commodity = registries
         .materials()
         .commodity_name(stack.commodity())
@@ -625,7 +626,8 @@ pub(super) fn transfer_local(
     if from == to {
         return Err("source and destination must be distinct containers".to_owned());
     }
-    let (stack, requested) = resolve_transfer_stack(registries, source.stacks(), selection)?;
+    let (stack, requested) =
+        resolve_stack_amount(registries, source.stacks(), selection, "transfer mass")?;
     let name = registries
         .materials()
         .commodity_name(stack.commodity())

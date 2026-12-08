@@ -242,6 +242,12 @@ fn handbook_terrain_sources_and_food_uses_match_authored_definitions() {
             })
             .collect();
         assert_eq!(blocks, expected, "{}", entry.name());
+        assert_eq!(
+            entry.sources().contains(&CommoditySource::TreeFelling),
+            commodity == crate::world::TREE_FELLING_OUTPUT,
+            "{}",
+            entry.name()
+        );
         let food: Vec<_> = entry
             .uses()
             .iter()

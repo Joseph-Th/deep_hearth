@@ -112,6 +112,62 @@ fn exact_mixed_meal_uses_local_custody_and_replays_without_rounding() {
 }
 
 #[test]
+fn named_exact_food_portion_matches_numbered_cohort_and_rejects_invalid_amounts() {
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "e 20",
+        "wait 10",
+        "gather 1 500",
+        "wait finish",
+        "e 20",
+        "wait 10",
+        "gather 1 500",
+        "wait finish",
+        "wait boundary",
+    ] {
+        play(&mut session, command);
+    }
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    let nut = CommodityKey::new(MATERIAL_WILD_NUTS, FORM_FOOD);
+    let index = inv
+        .carried()
+        .stacks()
+        .iter()
+        .position(|stack| stack.commodity() == nut)
+        .unwrap()
+        + 1;
+    let saved = snapshot(&session);
+    for invalid in [
+        "eat wild nuts 0",
+        "eat wild nuts 0.0001",
+        "eat wild nuts 500.001",
+        "eat wild nuts bad",
+        "eat unknown food 20",
+    ] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), saved);
+    }
+    let mut numbered = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let named = play(&mut session, "eat WILD NUTS 25.125");
+    assert!(named.contains("Eating 25.125 g"), "{named}");
+    assert_eq!(named, play(&mut numbered, &format!("eat {index} 25.125")));
+    assert_eq!(snapshot(&session), snapshot(&numbered));
+    assert_eq!(
+        play(&mut session, "wait finish"),
+        play(&mut numbered, "wait finish")
+    );
+    assert_eq!(snapshot(&session), snapshot(&numbered));
+    validate_persistable_state(&session.registries, &session.state).unwrap();
+}
+
+#[test]
 fn intake_catalog_previews_the_actual_finite_portion_without_consuming_it() {
     let mut session = Session::new(42).unwrap();
     for command in ["trek e 1", "gather 1 max", "wait finish"] {
