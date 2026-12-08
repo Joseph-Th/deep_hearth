@@ -174,6 +174,13 @@ fn graphical_sleep_platform_assembled_from_gathered_wood_improves_rest() {
             .iter()
             .any(|row| row.label == "Rest recovery: Bedded platform 4x")
     );
+    let reduction = (1_000_000 - scene.state.survival().player().unwrap().wetness_ppm()) / 40_000;
+    assert!(
+        crafting::rows(&scene, Menu::Provisions)
+            .iter()
+            .any(|row| row.label
+                == format!("Sleep insulation: {reduction}% less cooling at current dampness"))
+    );
     choose(&mut live, &mut scene, KeyCode::KeyL, "Sleep 1h | ready");
     let before = *scene.state.survival().player().unwrap();
     for _ in 0..72 {

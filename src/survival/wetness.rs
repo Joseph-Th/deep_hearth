@@ -3,6 +3,7 @@
 use crate::core::arithmetic::{NORMALIZED_PARTS_PER_MILLION, scaled_ratio_floor_saturating};
 use crate::core::quantity::Energy;
 use crate::core::time::TickSpan;
+use crate::labor::SleepSurface;
 use crate::world::Precipitation;
 
 use super::{ThermalComfortDefinition, ThermalExposure};
@@ -45,13 +46,21 @@ pub(super) fn settle_wetness(
     }
 }
 
-/// Retained dampness adds up to 20% to existing generated-air cooling.
-/// This persists even under a roof; neutral warm air remains neutral.
-pub(super) fn with_wetness(exposure: ThermalExposure, wetness: u32) -> ThermalExposure {
+/// Apply dampness and any active sleep-surface insulation to generated-air
+/// cooling. Dampness adds up to 20% even under a roof; insulation retains
+/// heat, never generates it. Unknown world exposure remains conservative.
+pub(super) fn body_exposure(
+    exposure: ThermalExposure,
+    wetness: u32,
+    sleep_surface: SleepSurface,
+) -> ThermalExposure {
     let adjust = |cooling: u32| {
-        (u64::from(cooling) + u64::from(cooling) * u64::from(wetness) / (5 * u64::from(SCALE)))
-            .min(2_500_000)
-            .max(u64::from(cooling)) as u32
+        let damp = (u64::from(cooling)
+            + u64::from(cooling) * u64::from(wetness) / (5 * u64::from(SCALE)))
+        .min(2_500_000)
+        .max(u64::from(cooling));
+        let retained = SCALE - sleep_surface.cooling_reduction_ppm(wetness);
+        (damp * u64::from(retained) / u64::from(SCALE)) as u32
     };
     match exposure {
         ThermalExposure::GeneratedOpen {
@@ -68,25 +77,41 @@ pub(super) fn with_wetness(exposure: ThermalExposure, wetness: u32) -> ThermalEx
     }
 }
 
-/// Exact conditional unheated runway with constant weather. Walk only the
-/// bounded transient dampness interval, then reuse the existing equilibrium
-/// projection when wetness has stabilized.
+/// Exact conditional unheated runway with constant weather. Walk the bounded
+/// dampness and active sleep intervals, then reuse the equilibrium projection
+/// when wetness has stabilized and the player is awake.
 pub(super) fn unheated_runway(
     thermal: ThermalComfortDefinition,
     mut comfort: u32,
     mut wetness: u32,
     exposure: ThermalExposure,
     precipitation: Precipitation,
+    sleep: Option<(SleepSurface, TickSpan)>,
 ) -> Option<TickSpan> {
     let floor = thermal.warning_below_ppm().max(1);
+    let (surface, duration) = sleep.unwrap_or((SleepSurface::Ground, TickSpan::ZERO));
+    let sleep_ticks = if surface == SleepSurface::Ground {
+        0
+    } else {
+        duration.value()
+    };
     let mut elapsed = 0;
     loop {
         if comfort < floor {
             return Some(TickSpan::new(elapsed));
         }
-        let adjusted = with_wetness(exposure, wetness);
+        let sleeping = elapsed < sleep_ticks;
+        let adjusted = body_exposure(
+            exposure,
+            wetness,
+            if sleeping {
+                surface
+            } else {
+                SleepSurface::Ground
+            },
+        );
         let next = settle_wetness(wetness, precipitation, Energy::ZERO, thermal);
-        if wetness == next {
+        if wetness == next && !sleeping {
             return thermal
                 .ticks_until_unheated_discomfort(comfort, adjusted)
                 .map(|remaining| TickSpan::new(elapsed + remaining.value()));

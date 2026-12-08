@@ -260,16 +260,34 @@ fn natural_camp_assembles_sleep_platform_and_recovers_it_after_rest() {
     let record = session.state.equipment().get_equipment(bed).unwrap();
     assert_eq!(record.definition(), EQUIPMENT_BEDDED_SLEEP_PLATFORM);
     assert_eq!(record.embodied_mass().milligrams(), 8_800_000);
-    assert!(
-        session
-            .command("sleep")
-            .unwrap()
-            .0
-            .contains("removes 4 wake-debt ticks per tick")
-    );
     let before = *session.state.survival().player().unwrap();
+    let expected_reduction = (1_000_000 - before.wetness_ppm()) / 40_000;
+    let sleep_report = session.command("sleep").unwrap().0;
+    assert!(sleep_report.contains("removes 4 wake-debt ticks per tick"));
+    assert!(sleep_report.contains(&format!(
+        "generated-air cooling reduced by {expected_reduction}%"
+    )));
+    let awake_forecast = deep_hearth::survival::assess_player_unheated_comfort_runway(
+        &session.registries,
+        &session.state,
+    )
+    .unwrap();
     assert!(before.wake_debt_ticks() >= 200);
     session.command("sleep 3").unwrap();
+    let asleep_forecast = deep_hearth::survival::assess_player_unheated_comfort_runway(
+        &session.registries,
+        &session.state,
+    )
+    .unwrap();
+    if let Some(awake) = awake_forecast.current() {
+        assert!(
+            asleep_forecast
+                .current()
+                .is_none_or(|asleep| asleep.value() >= awake.value())
+        );
+    } else {
+        assert!(asleep_forecast.current().is_none());
+    }
     let checkpoint = snapshot(&session);
     let mut replay = Session {
         registries: build_registries(),

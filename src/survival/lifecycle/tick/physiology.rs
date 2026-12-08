@@ -3,6 +3,7 @@
 use crate::core::quantity::{Energy, Volume};
 use crate::core::state::AppState;
 use crate::core::time::SimulationTick;
+use crate::labor::{PlayerWork, SleepSurface, local_sleep_surface};
 use crate::registry::Registries;
 use crate::survival::assessment::accumulate_diet_supported_vitality_recovery;
 use crate::survival::consumption::{DirectConsumptionInstallment, direct_consumption_installment};
@@ -262,18 +263,29 @@ pub(super) fn resolve_live_player_tick(
     } = exposure;
     let physiology = registries.survival().physiology();
     let installment = resolve_pending_installment(registries, state, next_tick);
+    let sleeping = matches!(
+        state.player_work().active(),
+        Some(PlayerWork::Sleeping { .. })
+    );
+    let sleep_surface = if sleeping {
+        local_sleep_surface(state)
+    } else {
+        SleepSurface::Ground
+    };
     let resources = resolve_tick_resources(
         physiology,
         before,
         exertion,
         installment,
         local_heat,
-        crate::survival::wetness::with_wetness(thermal_exposure, before.wetness_ppm()),
+        crate::survival::wetness::body_exposure(
+            thermal_exposure,
+            before.wetness_ppm(),
+            sleep_surface,
+        ),
     )?;
-    let restorative_sleep = matches!(
-        state.player_work().active(),
-        Some(crate::labor::PlayerWork::Sleeping { .. })
-    ) && !resources.energy_deficit
+    let restorative_sleep = sleeping
+        && !resources.energy_deficit
         && !resources.hydration_deficit
         && !resources.thermal_deficit
         && resources.after_intake.metabolic_energy() >= physiology.hungry_below()
@@ -282,7 +294,7 @@ pub(super) fn resolve_live_player_tick(
             >= physiology.thermal_comfort().warning_below_ppm()
         && fall_vitality_loss_ppm == 0;
     let wake_debt = if restorative_sleep {
-        let rate = crate::labor::local_sleep_surface(state).recovery_rate();
+        let rate = sleep_surface.recovery_rate();
         before.wake_debt_ticks().saturating_sub(rate)
     } else {
         before

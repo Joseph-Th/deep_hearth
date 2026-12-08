@@ -40,6 +40,7 @@ fn dampness_runway_matches_canonical_settlement_at_warning() {
             initial.wetness_ppm(),
             exposure,
             precipitation,
+            None,
         );
         let mut observed = None;
         for elapsed in 1..=10_000 {
@@ -102,14 +103,176 @@ fn dampness_has_bounded_accumulation_and_heat_dependent_drying() {
         496_500
     );
     assert_eq!(
-        with_wetness(
+        body_exposure(
             ThermalExposure::GeneratedOpen {
                 cooling_multiplier_ppm: 1_000_000
             },
-            SCALE
+            SCALE,
+            SleepSurface::Ground,
         ),
         ThermalExposure::GeneratedOpen {
             cooling_multiplier_ppm: 1_200_000
         }
     );
+}
+
+#[test]
+fn sleep_insulation_is_bounded_by_surface_and_dampness() {
+    let exposure = ThermalExposure::GeneratedOpen {
+        cooling_multiplier_ppm: 1_000_000,
+    };
+    for (surface, wetness, multiplier) in [
+        (SleepSurface::Ground, 0, 1_000_000),
+        (SleepSurface::Platform, 0, 900_000),
+        (SleepSurface::BeddedPlatform, 0, 750_000),
+        (SleepSurface::BeddedPlatform, 500_000, 962_500),
+        (SleepSurface::BeddedPlatform, SCALE, 1_200_000),
+    ] {
+        assert_eq!(
+            body_exposure(exposure, wetness, surface),
+            ThermalExposure::GeneratedOpen {
+                cooling_multiplier_ppm: multiplier,
+            }
+        );
+    }
+    assert_eq!(
+        body_exposure(ThermalExposure::Open, 0, SleepSurface::BeddedPlatform),
+        ThermalExposure::Open
+    );
+    let warm_air = ThermalExposure::GeneratedOverheadCover {
+        cooling_multiplier_ppm: 0,
+    };
+    assert_eq!(
+        body_exposure(warm_air, 0, SleepSurface::BeddedPlatform),
+        warm_air
+    );
+}
+
+#[test]
+fn bedding_runway_matches_physiology_through_scheduled_waking() {
+    use crate::content::{EQUIPMENT_BEDDED_SLEEP_PLATFORM, build_registries};
+    use crate::core::quantity::Temperature;
+    use crate::core::state::{AppState, apply_clock_advance};
+    use crate::core::time::SimulationTick;
+    use crate::equipment::validate_assemble_equipment;
+    use crate::inventory::deposit_lot_for_test;
+    use crate::labor::{local_sleep_surface, validate_start_player_sleep, wake_player};
+    use crate::player::validate_admit_player;
+    use crate::spatial::VoxelCoord;
+    use crate::survival::{
+        SurvivalExertion, SurvivalTickEnvironment, apply_survival_tick,
+        decide_survival_tick_with_local_heat,
+    };
+
+    let registries = build_registries();
+    let thermal = registries.survival().physiology().thermal_comfort();
+    let mut base = AppState::new();
+    let pack = validate_admit_player(&registries, &base, VoxelCoord::new(0, 0, 0))
+        .unwrap()
+        .commit(&mut base)
+        .unwrap()
+        .carried_stockpile();
+    for input in registries
+        .equipment()
+        .get_equipment(EQUIPMENT_BEDDED_SLEEP_PLATFORM)
+        .unwrap()
+        .assembly_profile()
+        .unwrap()
+        .inputs()
+    {
+        deposit_lot_for_test(
+            &registries,
+            &mut base,
+            pack,
+            input.commodity(),
+            input.mass(),
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    validate_assemble_equipment(&registries, &base, EQUIPMENT_BEDDED_SLEEP_PLATFORM, pack)
+        .unwrap()
+        .commit(&mut base)
+        .unwrap();
+    assert_eq!(local_sleep_surface(&base), SleepSurface::BeddedPlatform);
+    let duration = TickSpan::new(60);
+    let exposure = ThermalExposure::GeneratedOpen {
+        cooling_multiplier_ppm: 2_000_000,
+    };
+    for (initial_wetness, precipitation, first_sleep_loss, first_awake_loss) in [
+        (0, Precipitation::Dry, 1500, 2000),
+        (500_000, Precipitation::Rain, 1925, 2200),
+        (SCALE, Precipitation::Downpour, 2400, 2400),
+    ] {
+        let mut state = base.clone();
+        let initial = state
+            .survival()
+            .player()
+            .unwrap()
+            .with_wetness(initial_wetness);
+        let rev = state.survival().revision();
+        state
+            .survival_state_mut()
+            .apply_player(rev, rev + 1, initial);
+        let mut awake = state.clone();
+        validate_start_player_sleep(&registries, &state, duration)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        let forecast = unheated_runway(
+            thermal,
+            initial.thermal_comfort_ppm(),
+            initial_wetness,
+            exposure,
+            precipitation,
+            Some((SleepSurface::BeddedPlatform, duration)),
+        );
+        let settle = |state: &mut AppState, elapsed| {
+            let tick = SimulationTick::new(elapsed);
+            let plan = decide_survival_tick_with_local_heat(
+                &registries,
+                state,
+                SurvivalExertion::REST,
+                tick,
+                SurvivalTickEnvironment {
+                    local_heat: Energy::ZERO,
+                    thermal_exposure: exposure,
+                    precipitation,
+                    fall_vitality_loss_ppm: 0,
+                },
+            )
+            .unwrap();
+            let assessment = apply_survival_tick(state, plan).unwrap();
+            apply_clock_advance(state, tick);
+            assessment
+        };
+        let awake_after = settle(&mut awake, 1);
+        assert_eq!(
+            initial.thermal_comfort_ppm() - awake_after.thermal_comfort_ppm(),
+            first_awake_loss
+        );
+        let asleep_after = settle(&mut state, 1);
+        assert_eq!(
+            initial.thermal_comfort_ppm() - asleep_after.thermal_comfort_ppm(),
+            first_sleep_loss
+        );
+        assert_eq!(awake_after.hydration(), asleep_after.hydration());
+        assert_eq!(
+            awake_after.metabolic_energy(),
+            asleep_after.metabolic_energy()
+        );
+        let mut observed = None;
+        for elapsed in 2..=1000 {
+            let assessment = settle(&mut state, elapsed);
+            if elapsed == duration.value() {
+                wake_player(&mut state).unwrap();
+            }
+            if assessment.thermal_comfort_ppm() < thermal.warning_below_ppm() {
+                observed = Some(TickSpan::new(elapsed));
+                break;
+            }
+        }
+        assert_eq!(observed, forecast);
+        assert!(observed.unwrap().value() > duration.value());
+    }
 }

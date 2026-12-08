@@ -22,8 +22,13 @@ fn sleep_surface(state: &deep_hearth::AppState) -> String {
         ),
         SleepSurface::BeddedPlatform => ("Chip-bedded sleeping platform here", ""),
     };
+    let wetness = state
+        .survival()
+        .player()
+        .map_or(0, |player| player.wetness_ppm());
+    let cooling = surface.cooling_reduction_ppm(wetness) / 10_000;
     format!(
-        "{name}: restorative sleep removes {} wake-debt ticks per tick.{hint}",
+        "{name}: restorative sleep removes {} wake-debt ticks per tick; while sleeping, generated-air cooling reduced by {cooling}% at current dampness.{hint}",
         surface.recovery_rate()
     )
 }

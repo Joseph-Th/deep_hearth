@@ -79,8 +79,8 @@ impl ValidatedSleepStart {
     }
 }
 
-/// Local sleep surface. Rates count recovered wake-debt ticks per restorative
-/// slow tick, not reduced food, hydration or heat requirements.
+/// Local sleep surface. Recovery rates count recovered wake-debt ticks per
+/// restorative slow tick. Insulation reduces generated-air cooling, not basal costs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SleepSurface {
     Ground,
@@ -96,6 +96,21 @@ impl SleepSurface {
             Self::Platform => 3,
             Self::BeddedPlatform => 4,
         }
+    }
+
+    /// Bounded contact-insulation abstraction: raising the body from the
+    /// ground reduces cooling; the contained shavings add more insulation.
+    /// Saturated body dampness removes the benefit. This is not a bedding
+    /// moisture store or an extra heat source.
+    #[must_use]
+    pub const fn cooling_reduction_ppm(self, wetness_ppm: u32) -> u32 {
+        let dry_reduction = match self {
+            Self::Ground => 0,
+            Self::Platform => 100_000,
+            Self::BeddedPlatform => 250_000,
+        };
+        let dry_fraction = 1_000_000_u32.saturating_sub(wetness_ppm);
+        (dry_reduction as u64 * dry_fraction as u64 / 1_000_000) as u32
     }
 
     fn for_definition(definition: crate::equipment::EquipmentDefinitionId) -> Option<Self> {

@@ -312,6 +312,16 @@ fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         icon,
         action: None,
     });
+    if surface != SleepSurface::Ground {
+        rows.push(CraftRow {
+            label: format!(
+                "Sleep insulation: {}% less cooling at current dampness",
+                surface.cooling_reduction_ppm(player.wetness_ppm()) / 10_000
+            ),
+            icon,
+            action: None,
+        });
+    }
     for hours in [1, 4, 8] {
         let duration = TickSpan::new(hours * 1000);
         let status = validate_start_player_sleep(&scene.registries, state, duration);

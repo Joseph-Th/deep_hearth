@@ -4,6 +4,7 @@ use crate::core::arithmetic::scaled_ratio_floor_saturating;
 use crate::core::quantity::{Energy, Volume};
 use crate::core::state::AppState;
 use crate::core::time::TickSpan;
+use crate::labor::{PlayerWork, local_sleep_surface};
 use crate::logistics::{PlayerOverheadCoverAssessment, assess_player_overhead_cover};
 use crate::registry::Registries;
 
@@ -17,7 +18,8 @@ use super::{
 /// This is an actionable forecast, not a promise about weather, travel or future fuel. The
 /// cover alternatives model overhead sky and its effect on local airflow, while retaining
 /// the actual lateral inlets. Only `current()` describes the player's actual terrain and
-/// active structures. Missing world authority cannot be mistaken for open sky or for shelter.
+/// active structures. Active sleep insulation lasts only to its scheduled end.
+/// Missing world authority cannot be mistaken for open sky or for shelter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayerUnheatedComfortRunway {
     overhead_cover: PlayerOverheadCoverAssessment,
@@ -226,6 +228,13 @@ pub fn assess_player_unheated_comfort_runway(
                     _ => unreachable!("there are exactly two wind-facing body samples"),
                 },
             });
+    let sleep = match state.player_work().active() {
+        Some(PlayerWork::Sleeping { work }) => work
+            .completes_at()
+            .checked_duration_since(state.tick())
+            .map(|duration| (local_sleep_surface(state), duration)),
+        _ => None,
+    };
     let runway = |covered, cooling| {
         super::wetness::unheated_runway(
             comfort,
@@ -237,6 +246,7 @@ pub fn assess_player_unheated_comfort_runway(
                 .map_or(crate::world::Precipitation::Dry, |weather| {
                     weather.precipitation()
                 }),
+            sleep,
         )
     };
     let open_cooling =

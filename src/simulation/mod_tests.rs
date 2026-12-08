@@ -1397,6 +1397,94 @@ fn generated_grounded_player_at(x: i64, z: i64) -> (Registries, AppState, i64) {
 }
 
 #[test]
+fn placed_bedding_insulates_only_during_the_active_sleep_schedule() {
+    use crate::content::EQUIPMENT_BEDDED_SLEEP_PLATFORM;
+    use crate::core::quantity::Temperature;
+    use crate::core::time::TickSpan;
+    use crate::equipment::validate_assemble_equipment;
+    use crate::inventory::deposit_lot_for_test;
+    use crate::labor::{
+        SleepSurface, local_sleep_surface, validate_start_player_sleep, wake_player,
+    };
+    use crate::survival::assess_player_unheated_comfort_runway;
+
+    let (registries, mut base, _) = generated_grounded_player_at(0, 0);
+    let pack = base.logistics().player().unwrap().carried_stockpile();
+    for input in registries
+        .equipment()
+        .get_equipment(EQUIPMENT_BEDDED_SLEEP_PLATFORM)
+        .unwrap()
+        .assembly_profile()
+        .unwrap()
+        .inputs()
+    {
+        deposit_lot_for_test(
+            &registries,
+            &mut base,
+            pack,
+            input.commodity(),
+            input.mass(),
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    validate_assemble_equipment(&registries, &base, EQUIPMENT_BEDDED_SLEEP_PLATFORM, pack)
+        .unwrap()
+        .commit(&mut base)
+        .unwrap();
+    assert_eq!(local_sleep_surface(&base), SleepSurface::BeddedPlatform);
+    let mut short = base.clone();
+    let mut long = base.clone();
+    for (state, ticks) in [(&mut short, 1), (&mut long, 2)] {
+        validate_start_player_sleep(&registries, state, TickSpan::new(ticks))
+            .unwrap()
+            .commit(state)
+            .unwrap();
+    }
+    let weather =
+        crate::world::assess_player_weather_at(&registries, &base, SimulationTick::new(1)).unwrap();
+    let cooling = weather.felt_cooling_multiplier_ppm(&registries, &base);
+    let thermal = registries.survival().physiology().thermal_comfort();
+    let awake_loss =
+        thermal.exposure_loss_ppm_per_tick(crate::survival::ThermalExposure::GeneratedOpen {
+            cooling_multiplier_ppm: cooling,
+        });
+    let sleeping_loss =
+        thermal.exposure_loss_ppm_per_tick(crate::survival::ThermalExposure::GeneratedOpen {
+            cooling_multiplier_ppm: cooling * 3 / 4,
+        });
+    assert!(awake_loss > sleeping_loss);
+    for state in [&mut base, &mut short, &mut long] {
+        let _ = advance_tick(&registries, state).unwrap();
+    }
+    let warmth = |state: &AppState| state.survival().player().unwrap().thermal_comfort_ppm();
+    assert_eq!(warmth(&base), 1_000_000 - awake_loss);
+    assert_eq!(warmth(&short), 1_000_000 - sleeping_loss);
+    assert_eq!(warmth(&long), warmth(&short));
+    assert!(short.player_work().active().is_none());
+    assert!(long.player_work().active().is_some());
+    let mut early_wake = long.clone();
+    wake_player(&mut early_wake).unwrap();
+    assert_eq!(
+        assess_player_unheated_comfort_runway(&registries, &short),
+        assess_player_unheated_comfort_runway(&registries, &early_wake)
+    );
+    for state in [&mut short, &mut long, &mut early_wake] {
+        let _ = advance_tick(&registries, state).unwrap();
+    }
+    assert_eq!(
+        *short.survival().player().unwrap(),
+        *early_wake.survival().player().unwrap()
+    );
+    assert!(warmth(&long) > warmth(&short));
+    assert!(long.player_work().active().is_none());
+    assert_eq!(
+        long.survival().player().unwrap().hydration(),
+        short.survival().player().unwrap().hydration()
+    );
+}
+
+#[test]
 fn opaque_overhead_cover_reduces_thermal_exposure_without_warming() {
     let (registries, mut open, floor_y) = generated_grounded_player_at(0, 0);
     let mut covered = open.clone();
