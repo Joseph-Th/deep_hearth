@@ -48,6 +48,8 @@ pub enum CommoditySource {
     },
     /// A mature standing tree yields a finite loose timber parcel.
     TreeFelling,
+    /// Fungal decomposition of exposed organic substrate leaves humus.
+    FungalDecomposition,
     ManualCraft {
         process: ProcessId,
         output_mass: Mass,
@@ -84,6 +86,8 @@ pub enum CommoditySource {
 /// One authored definition-level sink for a commodity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommodityUse {
+    /// Exposed organic substrate can replenish a soil-connected fungal colony.
+    FungalDecomposition,
     FoodConsumption {
         shelf_life: TickSpan,
     },
@@ -222,6 +226,12 @@ impl Registries {
         }));
         if commodity == crate::world::TREE_FELLING_OUTPUT {
             sources.push(CommoditySource::TreeFelling);
+        }
+        if commodity == crate::world::DECOMPOSITION_HUMUS {
+            sources.push(CommoditySource::FungalDecomposition);
+        }
+        if crate::world::is_decay_commodity(commodity) {
+            uses.push(CommodityUse::FungalDecomposition);
         }
         if let Some(food) = self.survival().get_food(commodity) {
             uses.push(CommodityUse::FoodConsumption {

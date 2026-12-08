@@ -29,6 +29,18 @@ fn handbook_search_is_player_accessible_and_does_not_reveal_world_state() {
         "{wood}"
     );
     assert!(!wood.contains("(-349,-8,-143)"), "{wood}");
+    for name in ["rejected nut fragments", "tuber trimmings"] {
+        let report = session.command(&format!("materials {name}")).unwrap().0;
+        assert!(
+            report.contains("Drop on soil near living woodland fungi"),
+            "{report}"
+        );
+    }
+    let food = session.command("materials wild nuts").unwrap().0;
+    assert!(
+        !food.contains("Drop on soil near living woodland fungi"),
+        "{food}"
+    );
     let (handle, _) = session.command("materials wood handle").unwrap();
     assert!(handle.contains("shape wood handle (8)"), "{handle}");
     assert!(handle.contains("powered alternative:"), "{handle}");

@@ -16,8 +16,14 @@ use crate::world::{
 };
 
 fn seeded_colony() -> (Registries, AppState, SurfaceResourceId, SurfaceResourceId) {
+    seeded_colony_at(SimulationTick::new(DECOMPOSITION_TICKS), |_, _| true)
+}
+
+fn seeded_colony_at(
+    at: SimulationTick,
+    suitable: impl Fn(&AppState, &SurfaceResourceRecord) -> bool,
+) -> (Registries, AppState, SurfaceResourceId, SurfaceResourceId) {
     let registries = build_registries();
-    let at = SimulationTick::new(DECOMPOSITION_TICKS);
     for value in 0..512 {
         let seed = WorldGenerationSeed::new(value);
         let mut state = AppState::new();
@@ -47,8 +53,9 @@ fn seeded_colony() -> (Registries, AppState, SurfaceResourceId, SurfaceResourceI
                 let fungus = state.surface().get(plan.fungus)?;
                 let wood = state.surface().get(plan.wood)?;
                 (fungus.position() != wood.position()
-                    && fungus.remaining_mass().milligrams() >= 25_000)
-                    .then_some((plan.fungus, plan.wood))
+                    && fungus.remaining_mass().milligrams() >= 25_000
+                    && suitable(&state, fungus))
+                .then_some((plan.fungus, plan.wood))
             });
         if let Some((fungus, wood)) = found {
             return (registries, state, fungus, wood);
@@ -384,6 +391,139 @@ fn dropped_boards_decay_and_moving_the_remaining_wood_preserves_the_historical_s
             .into_state(&registries)
             .is_err()
     );
+}
+
+#[test]
+fn gathered_food_preparation_residue_funds_fungal_growth_and_humus() {
+    use crate::content::{
+        FORM_FOOD, FORM_WINTER_PROVISIONS, PROCESS_CURE_SMALL_TUBER_PORTION,
+        PROCESS_SORT_SMALL_NUT_PORTION,
+    };
+    use crate::crafting::validate_start_player_manual_craft_from_stack;
+    use crate::inventory::project_material_stacks;
+    use crate::surface::validate_drop_player_material;
+    use std::num::NonZeroU64;
+
+    let at = SimulationTick::new(2 * DECOMPOSITION_TICKS);
+    for (material, process, waste_mg) in [
+        (MATERIAL_WILD_NUTS, PROCESS_SORT_SMALL_NUT_PORTION, 10_000),
+        (
+            MATERIAL_WILD_TUBERS,
+            PROCESS_CURE_SMALL_TUBER_PORTION,
+            20_000,
+        ),
+    ] {
+        let food = CommodityKey::new(material, FORM_FOOD);
+        let (registries, mut state, fungus, _) = seeded_colony_at(at, |state, _| {
+            state.surface().resources().any(|source| {
+                source.commodity() == food && source.remaining_mass().milligrams() >= 100_000
+            })
+        });
+        let source = state
+            .surface()
+            .resources()
+            .find(|source| {
+                source.commodity() == food && source.remaining_mass().milligrams() >= 100_000
+            })
+            .unwrap()
+            .id();
+        let before = calculate_matter_accounting(&state).unwrap().total();
+        harvest(
+            &registries,
+            &mut state,
+            source,
+            Mass::from_milligrams(100_000),
+        );
+        harvest(
+            &registries,
+            &mut state,
+            fungus,
+            Mass::from_milligrams(25_000),
+        );
+        let carried = state.logistics().player().unwrap().carried_stockpile();
+        let stack = project_material_stacks(&registries, &state, carried)
+            .unwrap()
+            .into_iter()
+            .find(|stack| stack.commodity() == food)
+            .unwrap();
+        validate_start_player_manual_craft_from_stack(
+            &registries,
+            &state,
+            process,
+            NonZeroU64::MIN,
+            &stack,
+            None,
+        )
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+        for _ in 0..400 {
+            if state.player_work().active().is_none() {
+                break;
+            }
+            let _ = advance_tick(&registries, &mut state).unwrap();
+        }
+        assert!(state.player_work().active().is_none());
+        let residue = CommodityKey::new(material, FORM_CHIP);
+        let preserved = CommodityKey::new(material, FORM_WINTER_PROVISIONS);
+        let drop = validate_drop_player_material(&registries, &state, residue)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap()
+            .resources()[0];
+        let site = state.surface().get(fungus).unwrap().position();
+        let waste = state.surface().get(drop).unwrap();
+        assert_eq!(waste.position(), site);
+        assert_eq!(waste.remaining_mass(), Mass::from_milligrams(waste_mg));
+        assert!(is_decay_substrate(waste));
+        assert_eq!(substrate_rate(waste), 300);
+        assert_eq!(
+            state
+                .inventory()
+                .get_stockpile(carried)
+                .unwrap()
+                .get_mass(preserved),
+            Mass::from_milligrams(100_000 - waste_mg)
+        );
+        assert_eq!(calculate_matter_accounting(&state).unwrap().total(), before);
+
+        // The first monthly front cannot use a newly exposed parcel.
+        let first = SimulationTick::new(DECOMPOSITION_TICKS);
+        let mut young = state.clone();
+        apply_clock_advance(&mut young, first);
+        apply_natural_decomposition_cycle(&registries, &mut young, first);
+        assert!(
+            young
+                .surface()
+                .decomposition_receipts()
+                .iter()
+                .all(|r| r.wood != drop)
+        );
+        apply_clock_advance(&mut state, at);
+        let mut replay = restored(&registries, &state);
+        apply_natural_decomposition_cycle(&registries, &mut state, at);
+        apply_natural_decomposition_cycle(&registries, &mut replay, at);
+        assert_eq!(state, replay);
+        let receipt = *state
+            .surface()
+            .decomposition_receipts()
+            .iter()
+            .find(|receipt| receipt.wood == drop)
+            .expect("ordinary food trimmings are available to the soil-connected colony");
+        assert_eq!(receipt.fungus, fungus);
+        assert_eq!(receipt.decomposed, Mass::from_milligrams(waste_mg));
+        assert_eq!(receipt.assimilated(), Mass::from_milligrams(waste_mg / 8));
+        assert_eq!(
+            state.surface().get(drop).unwrap().remaining_mass(),
+            Mass::ZERO
+        );
+        assert_eq!(
+            state.surface().get(receipt.humus).unwrap().remaining_mass(),
+            Mass::from_milligrams(waste_mg - waste_mg / 8)
+        );
+        assert_eq!(calculate_matter_accounting(&state).unwrap().total(), before);
+        assert_eq!(state, restored(&registries, &state));
+    }
 }
 
 #[test]

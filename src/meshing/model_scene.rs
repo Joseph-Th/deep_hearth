@@ -4,7 +4,7 @@ use super::machinery::machine_with_motion;
 use super::model::{Model, P, Paint};
 use super::vertex::SectionMesh;
 use super::world_objects::Projection;
-use super::{mesh_kobold, mesh_machine, mesh_tool};
+use super::{mesh_kobold, mesh_tool};
 use crate::content::*;
 use crate::core::state::AppState;
 use crate::kobolds::{KoboldRole, current_temple_caste_positions, opening_kobold_positions};
@@ -271,7 +271,9 @@ impl ModelGallery {
                 usize::from(page) * MATERIAL_PAGE_SIZE
                     < registries.materials().commodities().count()
             }
-            Self::Machines(page) => page < 7,
+            Self::Machines(page) => {
+                usize::from(page) * PAGE_SIZE < machine_definitions(registries).count()
+            }
             _ => true,
         }
     }
@@ -444,6 +446,16 @@ pub(super) fn studio_pedestal(stage: &mut Model, at: P, half: [f32; 2], stone: P
     );
 }
 
+fn machine_definitions(
+    registries: &Registries,
+) -> impl Iterator<Item = crate::equipment::EquipmentDefinitionId> + '_ {
+    registries
+        .equipment()
+        .definitions()
+        .map(|definition| definition.id())
+        .filter(|id| !super::tools::has_tool_model(*id))
+}
+
 fn machine_gallery(
     registries: &Registries,
     textures: &BakedTextureArray,
@@ -452,17 +464,10 @@ fn machine_gallery(
     plinth: Paint,
     result: &mut Vec<SectionMesh>,
 ) {
-    let mut models = registries
-        .equipment()
-        .definitions()
-        .filter_map(|definition| {
-            let id = definition.id();
-            mesh_machine(registries, textures, id, [0.0; 3], 0.0, 1.0).map(|_| id)
-        });
-    for (i, id) in models
-        .by_ref()
-        .skip(usize::from(page) * 8)
-        .take(8)
+    use super::object_gallery::PAGE_SIZE;
+    for (i, id) in machine_definitions(registries)
+        .skip(usize::from(page) * PAGE_SIZE)
+        .take(PAGE_SIZE)
         .enumerate()
     {
         let x = 3.15 - (i % 4) as f32 * 2.1;

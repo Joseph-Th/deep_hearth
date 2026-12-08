@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::content::{
     BLOCK_STATE_SOIL, FORM_BOARD, FORM_CHIP, FORM_LOG, FORM_SCRAP, MATERIAL_EDIBLE_FUNGI,
-    MATERIAL_HUMUS, MATERIAL_WOOD,
+    MATERIAL_HUMUS, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS, MATERIAL_WOOD,
 };
 use crate::core::quantity::Mass;
 use crate::core::state::AppState;
@@ -30,7 +30,7 @@ pub(crate) const DECOMPOSITION_TICKS: u64 = crate::content::DEFAULT_TICKS_PER_DA
 const MYCELIUM_REACH: u8 = 6;
 const ASSIMILATED_DIVISOR: u64 = 8;
 
-/// The consumed dry-wood parcel funds two real surface-owned outputs:
+/// The consumed organic parcel funds two real surface-owned outputs:
 /// living fungal reserve and loose organic residue. No external mass input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,21 +61,42 @@ impl OrganicDecayReceipt {
     }
 }
 
-/// Exposed raw wood and unassembled timber products, including felled and
-/// player-dropped wood. Installed equipment and enclosed inventory are not
-/// surface resources, and mixed/composite stock is not digested as pure wood.
-pub(crate) fn is_decay_substrate(source: &SurfaceResourceRecord) -> bool {
-    source.commodity().material() == MATERIAL_WOOD
-        && matches!(
-            source.commodity().form(),
+pub(crate) const DECOMPOSITION_HUMUS: CommodityKey = CommodityKey::new(MATERIAL_HUMUS, FORM_CHIP);
+
+/// Authored commodity eligibility shared with the definition-level handbook.
+pub(crate) fn is_decay_commodity(commodity: CommodityKey) -> bool {
+    match commodity.material() {
+        MATERIAL_WOOD => matches!(
+            commodity.form(),
             FORM_LOG | FORM_BOARD | FORM_CHIP | FORM_SCRAP
-        )
+        ),
+        MATERIAL_WILD_NUTS | MATERIAL_WILD_TUBERS => commodity.form() == FORM_CHIP,
+        _ => false,
+    }
+}
+
+/// Exposed pure timber and rejected food-preparation fragments are organic
+/// substrates. Edible stock, living roots, installed equipment, enclosed
+/// inventory and mixed/composite matter are not decomposed by this path.
+pub(crate) fn is_decay_substrate(source: &SurfaceResourceRecord) -> bool {
+    is_decay_commodity(source.commodity())
         && source.perennial.is_none()
-        && source.composition().parts_per_million(MATERIAL_WOOD) == 1_000_000
+        && source
+            .composition()
+            .parts_per_million(source.commodity().material())
+            == 1_000_000
 }
 
 /// Fragmented material has more accessible surface per unit dry mass.
 fn substrate_rate(source: &SurfaceResourceRecord) -> u64 {
+    // Plant-food fragments expose readily available organic matter, while
+    // woody chips still require breaking down their tougher structure.
+    if matches!(
+        source.commodity().material(),
+        MATERIAL_WILD_NUTS | MATERIAL_WILD_TUBERS
+    ) {
+        return 300;
+    }
     match source.commodity().form() {
         FORM_BOARD => 150,
         FORM_CHIP | FORM_SCRAP => 200,
@@ -133,7 +154,7 @@ fn headroom(fungus: &SurfaceResourceRecord) -> Option<Mass> {
 }
 
 /// Choose one source deterministically by shortest intact soil path and ID.
-/// Only a physical log resting on a reachable soil cell can be digested.
+/// Only an exposed physical substrate resting on reachable soil can be digested.
 fn local_substrate<'a>(
     registries: &Registries,
     state: &'a AppState,
@@ -151,7 +172,7 @@ fn local_substrate<'a>(
         .into_iter()
         .filter_map(|(cell, distance)| {
             let position = VoxelCoord::new(cell.x(), cell.y().checked_add(1)?, cell.z());
-            // Soil beneath a solid/buried cell cannot expose a log.
+            // Soil beneath a solid/buried cell cannot expose substrate.
             let source = state
                 .surface()
                 .available_resources_at(Some(position))
@@ -219,7 +240,7 @@ fn plan_decomposition(
         let humus = SurfaceResourceSpec::new(
             SurfaceResourceKind::Opportunity,
             wood.position(),
-            CommodityKey::new(MATERIAL_HUMUS, FORM_CHIP),
+            DECOMPOSITION_HUMUS,
             residue,
             wood.temperature(),
             MaterialComposition::pure(MATERIAL_HUMUS),

@@ -121,6 +121,10 @@ fn source(reg: &Registries, source: CommoditySource) -> Vec<String> {
         TreeFelling => {
             "Fell mature tree | equip woodworking adze, aim + LMB, then H gather".to_owned()
         }
+        FungalDecomposition => {
+            "Humus from fungal decay of exposed timber or food trimmings (30+ days) | H gather"
+                .to_owned()
+        }
         ManualCraft {
             process,
             output_mass,
@@ -172,6 +176,9 @@ fn source(reg: &Registries, source: CommoditySource) -> Vec<String> {
 fn usage(reg: &Registries, usage: CommodityUse) -> Vec<String> {
     use CommodityUse::*;
     vec![match usage {
+        FungalDecomposition => {
+            "Drop on soil near living fungi | monthly decay after 30+ days creates humus".to_owned()
+        }
         FoodConsumption { shelf_life } => {
             let days = reg.core().calendar().ticks_per_day();
             let ticks = shelf_life.value();

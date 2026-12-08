@@ -211,13 +211,13 @@ fn every_equipment_definition_has_a_distinct_material_bound_model() {
         machines.push(mesh);
     }
     assert_eq!(tool_count, 18);
-    let gallery_count: usize = (0..7)
-        .map(|page| {
-            mesh_model_gallery(&registries, &textures, ModelGallery::Machines(page)).len() - 1
-        })
+    let gallery_count: usize = (0..=u8::MAX)
+        .map(ModelGallery::Machines)
+        .take_while(|gallery| gallery.valid_page(&registries))
+        .map(|gallery| mesh_model_gallery(&registries, &textures, gallery).len() - 1)
         .sum();
     assert_eq!(gallery_count, machines.len());
-    assert_eq!(machines.len(), 50);
+    assert_eq!(machines.len(), 51);
 }
 
 #[test]

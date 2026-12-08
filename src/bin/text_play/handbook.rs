@@ -170,6 +170,7 @@ fn source_label(registries: &Registries, source: CommoditySource, name: &str) ->
         CommoditySource::TreeFelling => {
             "Fell a mature tree with a woodworking adze; inspect 'gear find adze', aim with 'look at X Y Z' and 'break at X Y Z', then gather the fallen timber".to_owned()
         }
+        CommoditySource::FungalDecomposition => "Gather humus left by living fungi decomposing exposed timber or food trimmings on connected soil (monthly, after at least 30 world days of exposure)".to_owned(),
         CommoditySource::ManualCraft {
             process,
             output_mass,
@@ -221,6 +222,7 @@ fn source_label(registries: &Registries, source: CommoditySource, name: &str) ->
 
 fn use_label(registries: &Registries, usage: CommodityUse) -> String {
     match usage {
+        CommodityUse::FungalDecomposition => "Drop on soil near living woodland fungi; monthly decay after 30 world days of exposure can replenish mycelium and leave humus. Stored matter does not qualify".to_owned(),
         CommodityUse::FoodConsumption { shelf_life } => format!(
             "Eat as food; nominal shelf life {}; inspect 'eat' for current freshness, portion and admission",
             view::runway_label(Some(shelf_life.value()))

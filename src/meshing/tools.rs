@@ -59,6 +59,10 @@ fn spec(id: EquipmentDefinitionId) -> Option<Tool> {
         collar,
     })
 }
+pub(super) fn has_tool_model(id: EquipmentDefinitionId) -> bool {
+    spec(id).is_some()
+}
+
 /// Local grip center and handle radius from the same authored tool family.
 pub(super) fn tool_grip(id: EquipmentDefinitionId) -> Option<(P, f32)> {
     let tool = spec(id)?;

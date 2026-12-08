@@ -459,29 +459,29 @@ weather fronts can transfer more stored fungal biomass into new mushrooms.
 Shade and natural spring moisture improve yield without minting food or water;
 fungi can fruit beneath a canopy or roof without daylight. Living mycelia also
 participate in finite organic substrate turnover. At 30-day boundaries,
-a colony can digest one exposed pure-wood parcel resting on a connected soil floor
+a colony can digest one exposed pure organic substrate parcel resting on a connected soil floor
 within six full-soil-equivalent path steps and three cells vertically. The
 shared resistance solver rejects rock, air, unknown terrain and depleted soil.
 Above-freezing, non-hot weather admits 250 g/month in damp groves, 125 g in
 mixed woodland and 62.5 g in dry scrub for logs before path attenuation.
-Boards have 1.5 times the log rate; chips and scrap have twice the log rate.
+Boards have 1.5 times the log rate; wood chips and scrap have twice the log rate. Rejected nut fragments and tuber trimmings have three times the log rate; edible food and preserved provisions do not qualify.
 The parcel must have remained in surface custody for at least 30 days and
 have a represented temperature of 0-37 C. A colony chooses
 the least-resistant reachable source, then lowest resource ID; earlier colony
-IDs reserve their source for the front. Actual timber mass decreases. Up to
+IDs reserve their source for the front. Actual substrate mass decreases. Up to
 one-eighth becomes living mycelium, bounded by the vacancy in the original
 colony biomass capacity. The remainder becomes a hand-gatherable organic
 humus parcel at the donor site. Healthy full colonies produce residue only;
 exhausted mycelia cannot resurrect. Digestion is not a reward tied to harvesting.
-Naturally fallen trees, felled logs and ordinary dropped logs, boards, chips and scrap participate;
-carried timber, stockpiles, assembled equipment and structures do not.
+Naturally fallen trees, felled logs and ordinary dropped logs, boards, wood chips, scrap, rejected nut fragments and tuber trimmings participate;
+carried matter, stockpiles, assembled equipment and structures do not.
 A reserved gathering source or recipient is excluded. Two surface revisions
 and the exact residue IDs must fit after outstanding work reservations.
 Decay follows forage settlement, so new mycelium funds only subsequent crops.
 The surface owner records donor and recipient pre-masses, exact split, output
 identity, observed surface revision and month; trusted load checks decreasing
 substrate, cumulative harvest and assimilation, output provenance and historical
-soil connectivity. Movable wood and humus retain revision-ordered adjacent
+soil connectivity. Movable organic substrate and humus retain revision-ordered adjacent
 relocations so later dragging does not relocate past transfers. The gross mass
 ledger conserves timber, mycelium and residue milligram for milligram; biochemical
 respiration, element-specific reactions, vapor and thermal exchange during decay

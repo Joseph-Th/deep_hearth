@@ -30,8 +30,9 @@ pub(crate) use sky::living_canopy_shade_at;
 
 pub use campfire_sight::{VisibleCampfire, available_visible_campfires};
 pub(crate) use decomposition::{
-    DECOMPOSITION_TICKS, OrganicDecayReceipt, apply_natural_decomposition_cycle,
-    is_decay_substrate, validate_decay_path_history,
+    DECOMPOSITION_HUMUS, DECOMPOSITION_TICKS, OrganicDecayReceipt,
+    apply_natural_decomposition_cycle, is_decay_commodity, is_decay_substrate,
+    validate_decay_path_history,
 };
 pub(crate) use definitions::mixed_full_cube_mass;
 pub use definitions::{

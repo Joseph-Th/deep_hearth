@@ -63,8 +63,8 @@ fn animation_capture_time_is_bounded() {
 }
 
 #[test]
-fn machine_gallery_pages_are_bounded() {
-    for page in 1..=7 {
+fn machine_gallery_pages_parse_with_catalog_bounds_checked_at_scene_setup() {
+    for page in [1, 7, 8, 255] {
         let Parsed::Run(options) =
             parse(["--gallery".to_owned(), format!("machines-{page}")].into_iter()).unwrap()
         else {
@@ -72,7 +72,9 @@ fn machine_gallery_pages_are_bounded() {
         };
         assert_eq!(options.gallery, Some(ModelGallery::Machines(page - 1)));
     }
-    assert!(parse(["--gallery", "machines-8"].map(str::to_owned).into_iter()).is_err());
+    for invalid in ["machines-0", "machines-256", "machines-x"] {
+        assert!(parse(["--gallery", invalid].map(str::to_owned).into_iter()).is_err());
+    }
 }
 
 #[test]
