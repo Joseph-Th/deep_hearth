@@ -485,7 +485,7 @@ fn register_materials(registry: &mut MaterialRegistry) {
         ),
         MaterialDefinition::new(
             MATERIAL_LEGUMES,
-            "roasted legumes",
+            "dry edible legumes",
             MaterialProperties::new(800, ThermalProperties::new(1_600, None), None),
         ),
         MaterialDefinition::new(
@@ -790,7 +790,7 @@ fn register_commodities(registry: &mut MaterialRegistry) {
         ),
         (
             CommodityKey::new(MATERIAL_LEGUMES, FORM_FOOD),
-            "roasted legumes",
+            "dry edible legumes",
         ),
         (CommodityKey::new(MATERIAL_STONE, FORM_LUMP), "stone"),
         (CommodityKey::new(MATERIAL_SOIL, FORM_BLOCK), "in-situ soil"),

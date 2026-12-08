@@ -161,6 +161,125 @@ fn seeded_understory_has_real_biome_preferences_and_distinct_species() {
 }
 
 #[test]
+fn wild_dry_staples_are_sparse_and_harvestable_without_refilling() {
+    use crate::survival::FoodCategory;
+    use crate::world::validate_generate_natural_chunk;
+    let registries = build_registries();
+    let seed = WorldGenerationSeed::new(1);
+    let profile = WorldGenerationProfile::new(seed, BLOCK_STATE_STONE);
+    for (material, category, minimum, maximum) in [
+        (MATERIAL_GRAIN, FoodCategory::Grain, 180_000, 500_000),
+        (MATERIAL_LEGUMES, FoodCategory::Protein, 160_000, 400_000),
+    ] {
+        let mut found = None;
+        'districts: for x in -12..=12 {
+            for z in -12..=12 {
+                let district = ChunkCoord::new(x * 2, z * 2);
+                let hash = district_hash(profile, district);
+                let chunk = ChunkCoord::new(
+                    district.x() + (hash & 1) as i64,
+                    district.z() + ((hash >> 1) & 1) as i64,
+                );
+                if seeded_understory_candidates(profile, chunk)
+                    .next()
+                    .is_some()
+                    || !seeded_low_growth_sites(profile, chunk).any(|(_, habitat, hash)| {
+                        staple_crop(habitat, hash)
+                            .is_some_and(|(key, _)| key.material() == material)
+                    })
+                {
+                    continue;
+                }
+                let mut state = AppState::new();
+                validate_generate_natural_chunk(
+                    &registries,
+                    &state,
+                    seed,
+                    chunk,
+                    BLOCK_STATE_STONE,
+                )
+                .unwrap()
+                .commit(&mut state)
+                .unwrap();
+                let source = state
+                    .surface()
+                    .resources()
+                    .find(|r| r.commodity().material() == material)
+                    .map(|r| (r.id(), r.position(), r.remaining_mass()));
+                if let Some((id, position, mass)) = source {
+                    found = Some((state, id, position, mass));
+                    break 'districts;
+                }
+            }
+        }
+        let (mut state, id, position, crop) = found.expect("seed supports each dry staple");
+        assert!((minimum..maximum).contains(&crop.milligrams()));
+        assert!(state.world().has_rootable_soil_floor(position));
+        validate_admit_player(&registries, &state, position)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        if let Some(expansion) = validate_generate_player_neighborhood(&registries, &state).unwrap()
+        {
+            expansion.commit(&mut state).unwrap();
+        }
+        let key = CommodityKey::new(material, FORM_FOOD);
+        let before = calculate_matter_accounting(&state).unwrap().total();
+        let option = player_surface_gathering_options(&registries, &state)
+            .unwrap()
+            .into_iter()
+            .find(|option| option.resource() == id)
+            .unwrap();
+        let food = option.food_value(&registries, &state).unwrap().unwrap();
+        assert_eq!(food.category(), category);
+        assert_eq!(food.hydration_multiplier_ppm(), 0);
+        assert_eq!(option.maximum_mass_at(&state), crop);
+        validate_start_player_surface_gathering_option(&registries, &state, option, crop)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+        let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap();
+        for _ in 0..400 {
+            if state.player_work().active().is_none() {
+                break;
+            }
+            let _ = advance_tick(&registries, &mut state).unwrap();
+            let _ = advance_tick(&registries, &mut replay).unwrap();
+        }
+        assert!(state.player_work().active().is_none());
+        assert_eq!(state, replay);
+        assert_eq!(
+            state.surface().get(id).unwrap().remaining_mass(),
+            Mass::ZERO
+        );
+        assert!(
+            !state
+                .surface()
+                .get(id)
+                .unwrap()
+                .rooted_biomass_occupies_site()
+        );
+        let pack = state.logistics().player().unwrap().carried_stockpile();
+        assert_eq!(
+            state.inventory().get_stockpile(pack).unwrap().get_mass(key),
+            crop
+        );
+        assert_eq!(calculate_matter_accounting(&state).unwrap().total(), before);
+        assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+        assert!(
+            player_surface_gathering_options(&registries, &state)
+                .unwrap()
+                .into_iter()
+                .all(|option| option.resource() != id)
+        );
+    }
+}
+
+#[test]
 fn natural_understory_is_player_gatherable_conserved_and_survives_save_replay() {
     let registries = build_registries();
     let mut found = None;

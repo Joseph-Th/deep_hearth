@@ -23,8 +23,9 @@ use super::equipment::{
 };
 use super::{
     FORM_CHIP, FORM_FOOD, FORM_LOG, FORM_LUMP, FORM_NATIVE_METAL, MATERIAL_BERRIES, MATERIAL_CLAY,
-    MATERIAL_COPPER, MATERIAL_EDIBLE_FUNGI, MATERIAL_FLINT, MATERIAL_HUMUS, MATERIAL_SPENT_HUMUS,
-    MATERIAL_STONE, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS, MATERIAL_WOOD,
+    MATERIAL_COPPER, MATERIAL_EDIBLE_FUNGI, MATERIAL_FLINT, MATERIAL_GRAIN, MATERIAL_HUMUS,
+    MATERIAL_LEGUMES, MATERIAL_SPENT_HUMUS, MATERIAL_STONE, MATERIAL_WILD_NUTS,
+    MATERIAL_WILD_TUBERS, MATERIAL_WOOD,
 };
 
 pub const MANUAL_POWER_HAND_CRANK: ManualPowerMethodId = ManualPowerMethodId::new(1);
@@ -52,6 +53,10 @@ pub const SURFACE_GATHERING_HAND_COLLECT_HUMUS: SurfaceGatheringMethodId =
     SurfaceGatheringMethodId::new(11);
 pub const SURFACE_GATHERING_HAND_COLLECT_SPENT_HUMUS: SurfaceGatheringMethodId =
     SurfaceGatheringMethodId::new(12);
+pub const SURFACE_GATHERING_HAND_STRIP_GRAIN: SurfaceGatheringMethodId =
+    SurfaceGatheringMethodId::new(13);
+pub const SURFACE_GATHERING_HAND_PICK_LEGUMES: SurfaceGatheringMethodId =
+    SurfaceGatheringMethodId::new(14);
 pub const MANUAL_POWER_FOOT_TREADLE: ManualPowerMethodId = ManualPowerMethodId::new(2);
 pub const MANUAL_POWER_WALKING_WHEEL: ManualPowerMethodId = ManualPowerMethodId::new(3);
 pub const MANUAL_POWER_TREADLE_DYNAMO: ManualPowerMethodId = ManualPowerMethodId::new(4);
@@ -204,6 +209,30 @@ pub(crate) fn build_labor_registry() -> LaborRegistry {
                 SurvivalExertion::new(
                     Energy::from_nanojoules(700_000_000_000),
                     Volume::from_microliters(180),
+                ),
+            ),
+            // Dry seed heads and pods are finite harvested food. Stripping and
+            // shelling trade more attention for portable, low-moisture staples.
+            SurfaceGatheringDefinition::new(
+                SURFACE_GATHERING_HAND_STRIP_GRAIN,
+                CommodityKey::new(MATERIAL_GRAIN, FORM_FOOD),
+                Mass::from_milligrams(500_000),
+                Mass::from_milligrams(100_000),
+                TickSpan::new(45),
+                SurvivalExertion::new(
+                    Energy::from_nanojoules(700_000_000_000),
+                    Volume::from_microliters(180),
+                ),
+            ),
+            SurfaceGatheringDefinition::new(
+                SURFACE_GATHERING_HAND_PICK_LEGUMES,
+                CommodityKey::new(MATERIAL_LEGUMES, FORM_FOOD),
+                Mass::from_milligrams(500_000),
+                Mass::from_milligrams(100_000),
+                TickSpan::new(55),
+                SurvivalExertion::new(
+                    Energy::from_nanojoules(750_000_000_000),
+                    Volume::from_microliters(200),
                 ),
             ),
             SurfaceGatheringDefinition::new(

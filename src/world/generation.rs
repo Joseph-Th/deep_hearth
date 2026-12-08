@@ -561,8 +561,10 @@ fn validate_natural_surface_for_chunks(
             .into_iter()
             .chain(loose.iter().map(SurfaceResourceSpec::position))
             .collect::<Vec<_>>();
-        let understory =
-            understory::seeded_understory_spec(registries, state, profile, chunk, &sites);
+        let understory = understory::seeded_understory_spec(
+            registries, state, profile, chunk, &sites,
+        )
+        .or_else(|| understory::seeded_staple_spec(registries, state, profile, chunk, &sites));
         if let Some(spec) = understory.as_ref() {
             sites.push(spec.position());
         }

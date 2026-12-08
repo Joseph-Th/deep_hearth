@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 use crate::content::{
-    MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
+    MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_GRAIN, MATERIAL_LEGUMES, MATERIAL_WILD_NUTS,
+    MATERIAL_WILD_TUBERS,
 };
 use crate::core::state::AppState;
 use crate::spatial::VoxelCoord;
@@ -22,6 +23,8 @@ enum Plant {
     Shrub { fruit: Option<Point>, nut: bool },
     Tuber,
     Fungi,
+    Grain,
+    Legume,
 }
 
 fn appearance(resource: &SurfaceResourceRecord) -> Option<Plant> {
@@ -41,6 +44,8 @@ fn appearance(resource: &SurfaceResourceRecord) -> Option<Plant> {
         }),
         MATERIAL_WILD_TUBERS if available => Some(Plant::Tuber),
         MATERIAL_EDIBLE_FUNGI if available => Some(Plant::Fungi),
+        MATERIAL_GRAIN if available => Some(Plant::Grain),
+        MATERIAL_LEGUMES if available => Some(Plant::Legume),
         _ => None,
     }
 }
@@ -280,6 +285,8 @@ fn emit_plant(
                 );
             }
         }
+        Plant::Grain => staple_patch(mesh, root, light, angle, false, wind),
+        Plant::Legume => staple_patch(mesh, root, light, angle, true, wind),
         Plant::Fungi => {
             for (i, size) in [0.15, 0.11, 0.08].into_iter().enumerate() {
                 // Each stem stands on a triangle between the patch center and edge.
@@ -288,6 +295,75 @@ fn emit_plant(
                 mushroom(mesh, base, size, light);
             }
         }
+    }
+}
+
+/// Distinct seed-bearing silhouettes: tall narrow golden ears and
+/// lower branching green stems with elongated brown pods.
+fn staple_patch(
+    mesh: &mut SurfaceMesh,
+    root: Point,
+    light: f32,
+    angle: f32,
+    legume: bool,
+    wind: Wind,
+) {
+    for i in 0..7 {
+        let a = angle + i as f32 * 2.399_963;
+        let (s, c) = a.sin_cos();
+        let base = offset(root, c * 0.13, 0.0, s * 0.13);
+        let height = if legume {
+            0.28 + (i % 3) as f32 * 0.07
+        } else {
+            0.48 + (i % 4) as f32 * 0.07
+        };
+        let tip = offset(base, c * 0.07, height, s * 0.07);
+        let stem_color = if legume {
+            [0.20, 0.34, 0.09]
+        } else {
+            [0.48, 0.39, 0.15]
+        };
+        stem(mesh, base, tip, 0.012, 0.006, stem_color, light);
+        for side in [-1.0, 1.0] {
+            leaf(
+                mesh,
+                offset(base, 0.0, height * 0.35, 0.0),
+                a + side * 1.2,
+                0.18,
+                0.12,
+                if legume { 0.052 } else { 0.018 },
+                stem_color,
+                light,
+                wind,
+            );
+        }
+        if legume {
+            legume_pods(mesh, tip, a, light);
+        } else {
+            grain_ear(mesh, tip, a, light);
+        }
+    }
+}
+
+fn legume_pods(mesh: &mut SurfaceMesh, tip: Point, angle: f32, light: f32) {
+    let (s, c) = angle.sin_cos();
+    for j in 0..2 {
+        let p = offset(
+            tip,
+            c * (j as f32 - 0.5) * 0.12,
+            -0.04,
+            s * (j as f32 - 0.5) * 0.12,
+        );
+        lobe(mesh, p, 0.024, 0.032, 0.085, [0.31, 0.17, 0.055], light);
+    }
+}
+
+fn grain_ear(mesh: &mut SurfaceMesh, tip: Point, angle: f32, light: f32) {
+    let (s, c) = angle.sin_cos();
+    for j in 0..4 {
+        let side = if j % 2 == 0 { -1.0 } else { 1.0 };
+        let p = offset(tip, -s * side * 0.021, j as f32 * 0.028, c * side * 0.021);
+        lobe(mesh, p, 0.023, 0.04, 0.024, [0.78, 0.57, 0.19], light);
     }
 }
 

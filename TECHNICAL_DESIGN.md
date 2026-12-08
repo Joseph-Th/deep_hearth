@@ -452,8 +452,8 @@ ages, changing canopy development and the wood yield of physical felling.
 Seeded berries
 and nuts retain finite, conserved perennial roots. Independent understory sites
 introduce one-time starchy wild tubers and seasonal edible fungi in biome-
-specific proportions. Both use ordinary hand gathering, distinct nutrition,
-spoilage and exact material custody. Fungal colonies also hold a finite mycelium
+specific proportions. Where a district has no seed-compatible tuber or fungal site, a separate hash gate permits finite dry grain heads (180 to under 500 g) or legume pods (160 to under 400 g), with the same soil and occupancy checks. Scrub favors grain, groves legumes, and mixed woods either. These are one-time seed-food opportunities, not sowable seeds or renewable crops; gathering exhausts the represented food matter. All use ordinary hand gathering, distinct nutrition,
+spoilage and exact material custody. Grain and legumes provide no hydration. Fungal colonies also hold a finite mycelium
 reserve. After their first fruit withers or is harvested, cool spring and autumn
 weather fronts can transfer more stored fungal biomass into new mushrooms.
 Shade and natural spring moisture improve yield without minting food or water;

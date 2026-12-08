@@ -115,9 +115,42 @@ fn begin_does_not_retarget_work_when_momentum_changes_the_work_location() {
 /// An actual seeded crop senesces on the next slow tick. A second fresh
 /// berry source at the same site retains the scent, while the night and
 /// unchanged regional weather conceal the disappearance from sensory cues.
-fn prepare_gather_row_shift_at_boundary() -> Session {
+fn prepare_gather_row_shift_at_boundary() -> (Session, [u32; 3]) {
+    use deep_hearth::content::{FORM_FOOD, FORM_LUMP, MATERIAL_BERRIES, MATERIAL_FLINT};
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::spatial::VoxelCoord;
+
     let mut session = Session::new(24318).unwrap();
     let mut saved: serde_json::Value = serde_json::from_slice(&snapshot(&session)).unwrap();
+    let source = |position: VoxelCoord, commodity: CommodityKey| {
+        let position = serde_json::to_value(position).unwrap();
+        let commodity = serde_json::to_value(commodity).unwrap();
+        saved["state"]["systems"]["surface"]["resources"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .find(|(_, r)| {
+                r["position"] == position && r["material"]["profile"]["commodity"] == commodity
+            })
+            .expect("original physical source in the maintained opening")
+            .0
+            .parse::<u32>()
+            .unwrap()
+    };
+    let berry = source(
+        VoxelCoord::new(9, 2, 8),
+        CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD),
+    );
+    let shrub = source(
+        VoxelCoord::new(3, 1, -5),
+        CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD),
+    );
+    let flint = source(
+        VoxelCoord::new(27, 1, 8),
+        CommodityKey::new(MATERIAL_FLINT, FORM_LUMP),
+    );
+    let ids = [berry, shrub, flint];
+    let [berry, shrub, flint] = ids.map(|id| id.to_string());
     // A night boundary with unchanged wind, temperature and precipitation.
     let due = 71_600;
     saved["state"]["clock"]["simulation_tick"] = serde_json::json!(due - 1);
@@ -126,13 +159,13 @@ fn prepare_gather_row_shift_at_boundary() -> Session {
     let systems = &mut saved["state"]["systems"];
     systems["kobolds"]["colony"] = serde_json::Value::Null;
     let resources = &mut systems["surface"]["resources"];
-    let position = resources["10"]["position"].clone();
+    let position = resources[&shrub]["position"].clone();
     assert_eq!(position, serde_json::json!({"x": 3, "y": 1, "z": -5}));
-    resources["10"]["perennial"]["ripened_at"] = serde_json::json!(due - 48_000);
-    resources["15"]["position"] = position.clone();
-    resources["3"]["position"] = position;
-    resources["3"]["created_at"] = serde_json::json!(due - 1);
-    resources["3"]["material"]["provenance"] = serde_json::json!({
+    resources[&shrub]["perennial"]["ripened_at"] = serde_json::json!(due - 48_000);
+    resources[&flint]["position"] = position.clone();
+    resources[&berry]["position"] = position;
+    resources[&berry]["created_at"] = serde_json::json!(due - 1);
+    resources[&berry]["material"]["provenance"] = serde_json::json!({
         "earliest_created_at": due - 1,
         "latest_created_at": due - 1,
     });
@@ -151,9 +184,9 @@ fn prepare_gather_row_shift_at_boundary() -> Session {
             .iter()
             .map(|option| option.resource().value())
             .collect::<Vec<_>>(),
-        vec![3, 10, 15]
+        ids
     );
-    session
+    (session, ids)
 }
 
 #[test]
@@ -164,8 +197,8 @@ fn begin_gather_does_not_retarget_a_depleted_row_at_the_same_location() {
         "begin gather 2 repeat 2",
         "begin gather 2 100 repeat 2",
     ] {
-        let mut session = prepare_gather_row_shift_at_boundary();
-        let mut reference = prepare_gather_row_shift_at_boundary();
+        let (mut session, [berry, _, flint]) = prepare_gather_row_shift_at_boundary();
+        let (mut reference, _) = prepare_gather_row_shift_at_boundary();
         let position = session.player_position().unwrap();
         reference.command("wait boundary").unwrap();
         let options =
@@ -175,7 +208,7 @@ fn begin_gather_does_not_retarget_a_depleted_row_at_the_same_location() {
                 .iter()
                 .map(|option| option.resource().value())
                 .collect::<Vec<_>>(),
-            vec![3, 15]
+            vec![berry, flint]
         );
         let (report, _) = session.command(command).unwrap();
         assert_eq!(session.player_position().unwrap(), position, "{report}");
@@ -188,8 +221,8 @@ fn begin_gather_does_not_retarget_a_depleted_row_at_the_same_location() {
 #[test]
 fn begin_gather_keeps_a_surviving_source_when_its_row_moves() {
     for suffix in ["", " 100", " repeat 2", " 100 repeat 2"] {
-        let mut session = prepare_gather_row_shift_at_boundary();
-        let mut reference = prepare_gather_row_shift_at_boundary();
+        let (mut session, _) = prepare_gather_row_shift_at_boundary();
+        let (mut reference, _) = prepare_gather_row_shift_at_boundary();
         reference.command("wait boundary").unwrap();
         let expected = reference.command(&format!("gather 2{suffix}")).unwrap().0;
         let report = session

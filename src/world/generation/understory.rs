@@ -1,12 +1,16 @@
 //! Independent ground-layer biology alongside berry and nut-bearing shrubs.
 //!
+//! Some otherwise bare districts support finite dry seed heads and pods.
 //! Dry scrub supports buried starchy tubers; damp groves support edible fungal
 //! fruiting bodies. Mixed woodland supports both in seed-varying patches.
 //! Digging tubers removes finite one-time plant matter. Fungal fruiting bodies
 //! instead have an explicitly owned finite mycelium reserve, so subsequent
 //! seasonal crops must draw down the same real organic material.
 
-use crate::content::{BLOCK_STATE_STONE, FORM_FOOD, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_TUBERS};
+use crate::content::{
+    BLOCK_STATE_STONE, FORM_FOOD, MATERIAL_EDIBLE_FUNGI, MATERIAL_GRAIN, MATERIAL_LEGUMES,
+    MATERIAL_WILD_TUBERS,
+};
 use crate::core::quantity::{Mass, Temperature};
 use crate::core::state::AppState;
 use crate::core::time::SimulationTick;
@@ -74,10 +78,10 @@ fn understory_crop(habitat: HabitatKind, hash: u64) -> Option<(CommodityKey, Mas
 /// Enumerate the same seed-bound sites for natural generation and trusted load.
 /// A candidate's habitat may not support this district's crop even when a
 /// nearby alternative does.
-fn seeded_understory_candidates(
+fn seeded_low_growth_sites(
     profile: WorldGenerationProfile,
     coord: ChunkCoord,
-) -> impl Iterator<Item = (VoxelCoord, CommodityKey, Mass)> {
+) -> impl Iterator<Item = (VoxelCoord, HabitatKind, u64)> {
     let origin = site_origin(profile, coord);
     [(0, 0), (2, 0), (0, 2), (-2, 0), (0, -2)]
         .into_iter()
@@ -87,9 +91,81 @@ fn seeded_understory_candidates(
             let z = base_z.checked_add(dz)?;
             super::rooting_soil(profile.seed(), x, z)?;
             let y = terrain_height(profile.seed(), x, z).checked_add(1)?;
-            let (commodity, mass) = understory_crop(super::habitat_at(profile.seed(), x, z), hash)?;
-            Some((VoxelCoord::new(x, y, z), commodity, mass))
+            Some((
+                VoxelCoord::new(x, y, z),
+                super::habitat_at(profile.seed(), x, z),
+                hash,
+            ))
         })
+}
+
+fn seeded_understory_candidates(
+    profile: WorldGenerationProfile,
+    coord: ChunkCoord,
+) -> impl Iterator<Item = (VoxelCoord, CommodityKey, Mass)> {
+    seeded_low_growth_sites(profile, coord).filter_map(|(position, habitat, hash)| {
+        let (commodity, mass) = understory_crop(habitat, hash)?;
+        Some((position, commodity, mass))
+    })
+}
+
+/// A sparse, one-time crop occupies only a district with no seeded tuber
+/// or fungal candidate. Existing plants and their trusted seed identities
+/// remain unchanged. Half the formerly empty districts remain bare.
+fn staple_crop(habitat: HabitatKind, hash: u64) -> Option<(CommodityKey, Mass)> {
+    if (hash >> 51) & 1 != 0 {
+        return None;
+    }
+    let (material, base, spread) = match habitat {
+        HabitatKind::DryScrub => (MATERIAL_GRAIN, 180_000, 320_000),
+        HabitatKind::DampGrove => (MATERIAL_LEGUMES, 160_000, 240_000),
+        HabitatKind::MixedWoodland if (hash >> 52) & 1 == 0 => (MATERIAL_GRAIN, 180_000, 320_000),
+        HabitatKind::MixedWoodland => (MATERIAL_LEGUMES, 160_000, 240_000),
+    };
+    Some((
+        CommodityKey::new(material, FORM_FOOD),
+        Mass::from_milligrams(base + ((hash >> 30) % spread)),
+    ))
+}
+
+pub(super) fn seeded_staple_spec(
+    registries: &Registries,
+    state: &AppState,
+    profile: WorldGenerationProfile,
+    chunk: &WorldChunk,
+    reserved: &[VoxelCoord],
+) -> Option<SurfaceResourceSpec> {
+    if seeded_understory_candidates(profile, chunk.coord())
+        .next()
+        .is_some()
+    {
+        return None;
+    }
+    let tree = super::super::generated_tree(profile, chunk);
+    for (position, habitat, hash) in seeded_low_growth_sites(profile, chunk.coord()) {
+        let Some((commodity, mass)) = staple_crop(habitat, hash) else {
+            continue;
+        };
+        let floor = VoxelCoord::new(position.x(), position.y() - 1, position.z());
+        if chunk.block_at(floor) != crate::content::BLOCK_STATE_SOIL
+            || !natural_site_is_clear(state, chunk, tree, position, reserved)
+            || !registries.materials().has_commodity(commodity)
+        {
+            continue;
+        }
+        return Some(
+            SurfaceResourceSpec::new(
+                SurfaceResourceKind::Opportunity,
+                position,
+                commodity,
+                mass,
+                AMBIENT_TEMPERATURE,
+                MaterialComposition::pure(commodity.material()),
+            )
+            .expect("seeded staple is positive finite food matter"),
+        );
+    }
+    None
 }
 
 /// Trusted-load validation checks the original seed and species without

@@ -158,6 +158,8 @@ impl Projection<'_> {
                             | MATERIAL_WILD_NUTS
                             | MATERIAL_WILD_TUBERS
                             | MATERIAL_EDIBLE_FUNGI
+                            | MATERIAL_GRAIN
+                            | MATERIAL_LEGUMES
                     )
                 {
                     continue;

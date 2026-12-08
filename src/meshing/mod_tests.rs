@@ -348,7 +348,8 @@ fn landscape_cover_is_deterministic_bounded_and_preserves_the_base_mesh() {
 #[test]
 fn forage_geometry_tracks_seeded_crops_and_senescence() {
     use crate::content::{
-        MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
+        MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_GRAIN, MATERIAL_LEGUMES,
+        MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
     };
     use crate::surface::SurfaceResourceKind;
     use crate::world::{HabitatKind, apply_natural_forage_cycle, generate_natural_world_start};
@@ -357,13 +358,17 @@ fn forage_geometry_tracks_seeded_crops_and_senescence() {
     let textures = bake(&registries);
     let mesher = SectionMesher::new(&registries, &textures);
     let seed = WorldGenerationSeed::new(1);
-    let mut seen = [false; 4];
-    for habitat in [HabitatKind::DampGrove, HabitatKind::DryScrub] {
+    let mut seen = [false; 6];
+    for habitat in [
+        HabitatKind::DampGrove,
+        HabitatKind::DryScrub,
+        HabitatKind::MixedWoodland,
+    ] {
         let (mut state, origin) =
             generate_natural_world_start(&registries, seed, Some(habitat)).unwrap();
         let center = ChunkCoord::containing(origin);
-        for dx in -2..=2 {
-            for dz in -2..=2 {
+        for dx in -4..=4 {
+            for dz in -4..=4 {
                 let chunk = ChunkCoord::new(center.x() + dx, center.z() + dz);
                 if state.world().get_chunk(chunk).is_none() {
                     validate_generate_natural_chunk(
@@ -389,6 +394,8 @@ fn forage_geometry_tracks_seeded_crops_and_senescence() {
                     MATERIAL_WILD_NUTS => 1,
                     MATERIAL_WILD_TUBERS => 2,
                     MATERIAL_EDIBLE_FUNGI => 3,
+                    MATERIAL_GRAIN => 4,
+                    MATERIAL_LEGUMES => 5,
                     _ => return None,
                 };
                 Some((kind, r.position()))
@@ -399,6 +406,8 @@ fn forage_geometry_tracks_seeded_crops_and_senescence() {
             [0.37, 0.20, 0.055],
             [0.15, 0.31, 0.075],
             [0.42, 0.24, 0.105],
+            [0.78, 0.57, 0.19],
+            [0.31, 0.17, 0.055],
         ];
         let mesh_at = |state: &AppState, site: VoxelCoord| {
             let chunk = ChunkCoord::containing(site);
@@ -475,7 +484,7 @@ fn forage_geometry_tracks_seeded_crops_and_senescence() {
             let after = mesh_at(&state, site);
             assert_eq!(
                 has_pigment(&after, kind),
-                kind == 2,
+                kind == 2 || kind >= 4,
                 "crop lifecycle at {site:?}"
             );
             if kind < 2 {
@@ -491,7 +500,7 @@ fn forage_geometry_tracks_seeded_crops_and_senescence() {
     }
     assert!(
         seen.into_iter().all(|value| value),
-        "seeded habitats should exercise all four food appearances"
+        "seeded habitats should exercise all six food appearances"
     );
 }
 

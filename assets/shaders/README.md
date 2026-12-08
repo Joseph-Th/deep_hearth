@@ -191,8 +191,8 @@ terrain triangles. The existing living-canopy shade query drives understory dens
 selection at the display tick. Deep shade favors litter; moist partial shade favors spring/summer
 ferns, while open ground supports grass. Visible forage sites suppress cosmetic scatter entirely.
 The landscape mesher also projects authoritative wild-food opportunities into berry and nut shrubs,
-tuber leaves and mushroom caps at their actual sites. Dormant living shrubs lose their fruit;
-depleted fungi and tubers are not drawn. The landscape mesher also derives shallow pools from
+tuber leaves, mushroom caps, golden grain ears and low legume pods at their actual sites. Dormant living shrubs lose their fruit;
+depleted fungi, tubers and dry seed patches are not drawn. The landscape mesher also derives shallow pools from
 located natural springs with actual standing water. Only the private center of the spring's natural
 terrain patch is lowered; shared edges and collision remain unchanged. It fits a horizontal plane
 to the stored volume inside that bounded visual basin and darkens the wet floor. Filled sites
