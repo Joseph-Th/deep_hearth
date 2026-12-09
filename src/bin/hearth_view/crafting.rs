@@ -55,6 +55,8 @@ mod powered_craft_menu;
 mod powered_ore_menu;
 #[path = "structure_menu.rs"]
 mod structure_menu;
+#[path = "sight_menu.rs"]
+mod sight_menu;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
@@ -598,11 +600,19 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
             gear_menu::append_rows(scene, &mut rows);
             rows
         }
-        Menu::Gather => gathering_rows(scene),
+        Menu::Gather => {
+            let mut rows = gathering_rows(scene);
+            sight_menu::append_rows(scene, menu, &mut rows);
+            rows
+        }
         Menu::Storage => storage_menu::rows(scene),
         Menu::Garden => garden_menu::rows(scene),
         Menu::Thermal => thermal_menu::rows(scene),
-        Menu::Provisions => provisions_menu::rows(scene),
+        Menu::Provisions => {
+            let mut rows = provisions_menu::rows(scene);
+            sight_menu::append_rows(scene, menu, &mut rows);
+            rows
+        }
         Menu::Geology => geology_menu::rows(scene),
         Menu::Power => power_menu::rows(scene),
         Menu::PoweredOre => powered_ore_menu::rows(scene),

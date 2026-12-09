@@ -597,7 +597,7 @@ impl Live {
         let Some(menu) = self.menu else {
             return;
         };
-        let rows = crafting::rows(scene, menu);
+        let rows = self.craft_rows(scene, menu);
         if code == KeyCode::KeyX
             && matches!(
                 menu,
@@ -632,6 +632,10 @@ impl Live {
         match code {
             KeyCode::ArrowUp => self.cursor = self.cursor.saturating_sub(1),
             KeyCode::ArrowDown => self.cursor = (self.cursor + 1).min(rows.len().saturating_sub(1)),
+            KeyCode::PageUp => self.cursor = self.cursor.saturating_sub(10),
+            KeyCode::PageDown => self.cursor = (self.cursor + 10).min(rows.len().saturating_sub(1)),
+            KeyCode::Home => self.cursor = 0,
+            KeyCode::End => self.cursor = rows.len().saturating_sub(1),
             KeyCode::Enter => {
                 let Some(row) = rows.get(self.cursor) else {
                     return;

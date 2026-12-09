@@ -153,6 +153,80 @@ fn opening_scene(tag: &str) -> Scene {
 }
 
 #[test]
+fn graphical_field_sightings_guide_local_acquisition_without_remote_access() {
+    use deep_hearth::persistence::SaveEnvelope;
+    let mut scene = opening_scene("field-sightings");
+    let mut live = Live::default();
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyH);
+    let labels = menu_labels(&live, &scene);
+    assert_eq!(labels[0], "Sight: berries | 1 E | approach; inspect H");
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.starts_with("Sight: timber log |"))
+    );
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(live.menu_open());
+    live.key(&mut scene, KeyCode::KeyX);
+    assert!(live.notice.contains("quantity-enabled"));
+    live.key(&mut scene, KeyCode::End);
+    assert_eq!(live.cursor(), labels.len() - 1);
+    live.key(&mut scene, KeyCode::Home);
+    assert_eq!(live.cursor(), 0);
+    assert_eq!(before, snapshot(&scene));
+
+    live.key(&mut scene, KeyCode::KeyL);
+    let labels = menu_labels(&live, &scene);
+    assert!(
+        labels
+            .iter()
+            .any(|row| row == "Sight: water | 1 E, 1 S | approach to inspect")
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row == "Sight: berries | 1 E | approach; inspect H")
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|row| row.starts_with("Sight: timber log"))
+    );
+    let sightings = live.craft_rows(&scene, Menu::Provisions);
+    for row in sightings
+        .iter()
+        .filter(|row| row.label.starts_with("Sight:"))
+    {
+        assert!(row.exact_quantity().is_none());
+        assert!(row.execute(&mut scene).is_err());
+    }
+    assert_eq!(before, snapshot(&scene));
+    live.close_menu();
+
+    walk_cell(&mut scene, 1_000_000, 0);
+    choose(&mut live, &mut scene, KeyCode::KeyH, "berries | 500 g");
+    finish_work(&mut scene);
+    assert!(
+        inventory_rows(&scene)
+            .iter()
+            .any(|row| row.label.starts_with("berries"))
+    );
+    walk_cell(&mut scene, 0, 1_000_000);
+    live.key(&mut scene, KeyCode::KeyL);
+    let labels = menu_labels(&live, &scene);
+    assert!(labels.iter().any(|row| row.starts_with("Local water #")));
+    assert!(
+        !labels
+            .iter()
+            .any(|row| row.starts_with("Sight: water | here"))
+    );
+}
+
+#[test]
 fn graphical_gather_exact_mass_rejects_excess_and_stale_source() {
     use deep_hearth::content::{FORM_LUMP, MATERIAL_STONE};
     use deep_hearth::core::quantity::Mass;
