@@ -313,6 +313,37 @@ impl DiscoveryWatch {
         }
     }
 
+    // Reaching an already visible source is useful progress, not a discovery.
+    // Consult current sight at the destination, not historical availability.
+    fn arrival_guidance(&self, session: &Session, target: VoxelCoord) -> Option<&'static str> {
+        match self {
+            Self::Water(_)
+                if visible_water_sites(session)
+                    .iter()
+                    .any(|site| site.0 == target) =>
+            {
+                Some("A water landmark is at your destination; inspect 'drink' for local options.")
+            }
+            Self::Forage(_)
+                if visible_food_sites(session)
+                    .iter()
+                    .any(|site| site.0 == target) =>
+            {
+                Some("A food landmark is at your destination; inspect 'gather' for local options.")
+            }
+            Self::Resource { commodities, .. }
+                if visible_resource_sites(session).any(|(site, commodity)| {
+                    site == target && commodities.contains(&commodity)
+                }) =>
+            {
+                Some(
+                    "A matching resource is at your destination; inspect 'gather' for local options.",
+                )
+            }
+            _ => None,
+        }
+    }
+
     fn observe(&mut self, session: &Session) -> Option<&'static str> {
         match self {
             Self::All(history) => history.observe(TravelDiscoveries::capture(session)),
@@ -405,6 +436,9 @@ impl TravelObservations {
                 output,
                 "{message} Previously visible sites are not new discoveries; this does not establish absence beyond the sampled observations."
             );
+            if let Some(guidance) = self.discoveries.arrival_guidance(session, target) {
+                let _ = writeln!(output, "{guidance}");
+            }
         }
         false
     }

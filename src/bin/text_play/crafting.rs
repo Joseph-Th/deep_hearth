@@ -165,11 +165,15 @@ fn craft_error(registries: &Registries, state: &AppState, error: PlayerManualCra
             input,
             available,
             required,
-        }) => view::missing_construction_material(registries, *input, *available, *required),
+        }) => format!(
+            "{}. Inspect 'materials {}' for acquisition routes, or 'inventory' for local stored inputs.",
+            view::missing_construction_material(registries, *input, *available, *required),
+            commodity(registries, *input)
+        ),
         PlayerManualCraftError::InputPlan(
             ManualCraftInputPlanError::AgeSensitiveInputRequiresExplicitSelection { input },
         ) => format!(
-            "{} requires an explicit fresh input stack. Inspect inventory and use 'from STACK'.",
+            "{} requires an explicit fresh input stack. Inspect inventory and use 'from STACK' or 'from C:STACK'.",
             commodity(registries, *input)
         ),
         PlayerManualCraftError::StackCommodityMismatch { expected, actual } => format!(
@@ -342,6 +346,34 @@ fn describe_local_durable_inputs(
     eligible
 }
 
+fn describe_recipe_products(
+    registries: &Registries,
+    definition: &deep_hearth::crafting::ManualCraftDefinition,
+    show_input_sources: bool,
+    out: &mut String,
+) {
+    let mut products = String::new();
+    for (i, product) in definition.outputs().iter().enumerate() {
+        if i > 0 {
+            products.push_str(", ");
+        }
+        let _ = write!(
+            products,
+            "{} g {}",
+            view::grams(product.mass()),
+            commodity(registries, product.commodity())
+        );
+    }
+    let _ = writeln!(out, "    Produces: {products}");
+    if show_input_sources {
+        let _ = writeln!(
+            out,
+            "    Input sources: 'materials {}'",
+            commodity(registries, definition.input())
+        );
+    }
+}
+
 pub fn catalog(
     registries: &Registries,
     state: &AppState,
@@ -425,19 +457,12 @@ pub fn catalog(
             available,
             tool,
         );
-        let mut products = String::new();
-        for (i, product) in definition.outputs().iter().enumerate() {
-            if i > 0 {
-                products.push_str(", ");
-            }
-            let _ = write!(
-                products,
-                "{} g {}",
-                view::grams(product.mass()),
-                commodity(registries, product.commodity())
-            );
-        }
-        let _ = writeln!(out, "    Produces: {products}");
+        describe_recipe_products(
+            registries,
+            definition,
+            query.is_some() && !eligible,
+            &mut out,
+        );
         let choices =
             describe_recipe_tools(registries, state, &carried, option.process(), &mut out);
         append_recipe_work_times(&mut out, registries, state, option.process(), &choices);

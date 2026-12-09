@@ -3993,6 +3993,10 @@ fn progression_catalog_search_exposes_missing_inputs_without_mutation() {
     let (recipes, _) = session.command("recipes find WOOD HANDLE").unwrap();
     assert!(recipes.contains("8. shape wood handle"));
     assert!(recipes.contains("1000 g timber log | materials for 0 batches"));
+    assert!(
+        recipes.contains("Input sources: 'materials timber log'"),
+        "{recipes}"
+    );
     assert!(recipes.contains("Projected work per batch: by hand: 2m 24s"));
     assert!(!recipes.contains("knap stone tool"));
     let (boards, _) = session.command("recipes find shape timber boards").unwrap();
@@ -4006,6 +4010,7 @@ fn progression_catalog_search_exposes_missing_inputs_without_mutation() {
         error.contains("need 1000 g timber log (0 g available in selected source)"),
         "{error}"
     );
+    assert!(error.contains("'materials timber log'"), "{error}");
     let (missing, _) = session.command("recipes find nonexistent").unwrap();
     assert!(missing.contains("No manual recipes match"));
     let (missing, _) = session.command("gear find nonexistent").unwrap();

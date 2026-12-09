@@ -395,6 +395,51 @@ fn completed_focused_search_reports_no_new_discovery_without_changing_travel() {
 }
 
 #[test]
+fn focused_search_recognizes_a_known_source_at_the_destination() {
+    let mut watched = Session::new(42).unwrap();
+    let mut steady = Session::new(42).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    for (route, mode, message) in [
+        ("e 1", "steady", None),
+        ("e 1", "steady", None),
+        ("e 1", "steady", None),
+        (
+            "w 1",
+            "forage",
+            Some("A food landmark is at your destination"),
+        ),
+        (
+            "e 1",
+            "find timber log",
+            Some("A matching resource is at your destination"),
+        ),
+        ("w 2", "steady", None),
+        (
+            "s 1",
+            "water",
+            Some("A water landmark is at your destination"),
+        ),
+    ] {
+        let (report, _) = watched.command(&format!("trek {route} {mode}")).unwrap();
+        steady.command(&format!("trek {route} steady")).unwrap();
+        if let Some(message) = message {
+            assert!(
+                report.contains("search complete: no newly visible"),
+                "{report}"
+            );
+            assert!(report.contains(message), "{report}");
+        }
+        assert_eq!(snapshot(&watched), snapshot(&steady));
+    }
+}
+
+#[test]
 fn water_search_trek_stops_at_first_new_visible_water_without_retargeting() {
     let mut watched = Session::new_natural(2_937_288_351_431_155_260).unwrap();
     let mut manual = Session::new_natural(2_937_288_351_431_155_260).unwrap();
