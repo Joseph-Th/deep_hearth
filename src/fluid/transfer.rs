@@ -1,6 +1,7 @@
 //! Exact hand-decant, vertical gravity feed and carried-jar terrace pours between finite fluid stores.
 //!
-//! This is a player-local operation, not a pipe, pump, or remote fluid network.
+//! These are player-controlled transfers, including bounded built gravity channels,
+//! not automatic pipe or pump networks.
 //! Unprotected hands cannot manipulate dangerously hot source vessels, and
 //! local decanting also requires a safe receiving vessel. Neither endpoint may
 //! disappear, change its phase, or silently round away
@@ -31,6 +32,7 @@ mod errors;
 pub use errors::{FluidTransferCommitError, FluidTransferError};
 
 mod catalog;
+mod channel;
 
 pub use catalog::{
     PlayerFluidRoute, PlayerFluidTransferOption, PlayerFluidTransferRoute,
@@ -279,6 +281,7 @@ enum TransferGeometry {
     Gravity,
     Terrace,
     TerraceScoop,
+    ChannelDown,
 }
 
 /// A carried jar can be tipped or dipped over one adjacent lower terrace.
@@ -358,6 +361,23 @@ fn validate_transfer_geometry(
             .map_err(FluidTransferError::DestinationAccess),
         TransferGeometry::Terrace => validate_terrace_path(registries, state, source, destination),
         TransferGeometry::TerraceScoop => unreachable!("scoop geometry is admitted above"),
+        TransferGeometry::ChannelDown => {
+            if state.logistics().carried_water_jar() != Some(source) {
+                return Err(FluidTransferError::DownhillRequiresCarriedJar);
+            }
+            if !player_stationary_placement_supported(registries, state) {
+                return Err(FluidTransferError::DownhillRequiresFooting);
+            }
+            let position = state
+                .logistics()
+                .player()
+                .ok_or(FluidTransferError::PlayerNotAdmitted)?
+                .position();
+            if !channel::channel_destinations(registries, state, position).contains(&destination) {
+                return Err(FluidTransferError::InvalidChannelRoute { destination });
+            }
+            Ok(())
+        }
         TransferGeometry::Gravity => {
             let source_position = state.logistics().fluid_store_position(source).ok_or(
                 FluidTransferError::SourceAccess(

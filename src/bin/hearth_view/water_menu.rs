@@ -274,7 +274,9 @@ fn pour_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         let scoop = route.route() == PlayerFluidTransferRoute::AdjacentTerraceScoop;
         let downhill = matches!(
             route.route(),
-            PlayerFluidTransferRoute::OneVoxelDown | PlayerFluidTransferRoute::AdjacentTerraceDown
+            PlayerFluidTransferRoute::OneVoxelDown
+                | PlayerFluidTransferRoute::AdjacentTerraceDown
+                | PlayerFluidTransferRoute::ChannelDown
         );
         if (!downhill && !scoop && !(source.is_water_jar() || dest.is_water_jar()))
             || dest.stored_volume() >= dest.capacity()
@@ -302,7 +304,12 @@ fn pour_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
                 continue;
             };
             format!(
-                "down to #{} ({},{},{})",
+                "{}down to #{} ({},{},{})",
+                if route.route() == PlayerFluidTransferRoute::ChannelDown {
+                    "via channel "
+                } else {
+                    ""
+                },
                 dest.id().value(),
                 p.x(),
                 p.y(),

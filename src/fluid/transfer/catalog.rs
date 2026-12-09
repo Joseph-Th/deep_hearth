@@ -22,6 +22,7 @@ pub enum PlayerFluidTransferRoute {
     OneVoxelDown,
     AdjacentTerraceDown,
     AdjacentTerraceScoop,
+    ChannelDown,
 }
 
 /// An observed local route. Amounts and physical admission are revalidated
@@ -61,6 +62,7 @@ impl PlayerFluidRoute {
             PlayerFluidTransferRoute::OneVoxelDown => TransferGeometry::Gravity,
             PlayerFluidTransferRoute::AdjacentTerraceDown => TransferGeometry::Terrace,
             PlayerFluidTransferRoute::AdjacentTerraceScoop => TransferGeometry::TerraceScoop,
+            PlayerFluidTransferRoute::ChannelDown => TransferGeometry::ChannelDown,
         };
         validate_transfer_fluid(
             registries,
@@ -129,9 +131,9 @@ impl PlayerFluidTransferOption {
     }
 }
 
-/// Discover routes from nonempty local stores and reachable lower springs.
-/// An adjacent lower store is exposed only through a clear terrace path from
-/// the carried jar; other remote custody is not enumerated.
+/// Discover nonempty local sources and reachable lower vessels and springs.
+/// Adjacent terraces and bounded constructed channels require the carried jar;
+/// other remote custody is not enumerated.
 pub fn player_fluid_transfer_routes(
     registries: &Registries,
     state: &AppState,
@@ -162,6 +164,11 @@ pub fn player_fluid_transfer_routes(
     let carried = state.logistics().carried_water_jar();
     if let (Some(source), Some(below)) = (carried, below) {
         append_terrace_destinations(registries, state, source, below, &mut destinations);
+        destinations.extend(
+            super::channel::channel_destinations(registries, state, position)
+                .into_iter()
+                .map(|store| (store, PlayerFluidTransferRoute::ChannelDown)),
+        );
     }
     destinations.sort_unstable_by_key(|(store, _)| *store);
     let mut routes = Vec::new();
@@ -171,8 +178,11 @@ pub fn player_fluid_transfer_routes(
     {
         for &(destination, route) in &destinations {
             if source.id() != destination
-                && (route != PlayerFluidTransferRoute::AdjacentTerraceDown
-                    || carried == Some(source.id()))
+                && (!matches!(
+                    route,
+                    PlayerFluidTransferRoute::AdjacentTerraceDown
+                        | PlayerFluidTransferRoute::ChannelDown
+                ) || carried == Some(source.id()))
             {
                 routes.push(PlayerFluidRoute {
                     source: source.id(),

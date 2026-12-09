@@ -355,6 +355,28 @@ fn geared_junction(m: &mut Model, size: P, paint: Paint, cracked: bool) {
     }
 }
 
+/// Narrow folded trough in a neutral display orientation, as with rollers.
+/// A cracked trough shows a physical gap; no water is invented by rendering.
+fn water_channel(m: &mut Model, size: P, paint: Paint, cracked: bool) {
+    let ranges = if cracked {
+        [(0.0, 0.44), (0.56, 1.0)]
+    } else {
+        [(0.0, 1.0), (0.0, 0.0)]
+    };
+    for (start, end) in ranges {
+        if end <= start {
+            continue;
+        }
+        let x = size[0] * (start + end) * 0.5;
+        let half = size[0] * (end - start) * 0.5;
+        let z = size[2] * 0.5;
+        m.box_part([x, 0.022, z], [half, 0.009, 0.045], paint.tint(0.8));
+        for side in [-1.0, 1.0] {
+            m.box_part([x, 0.05, z + side * 0.044], [half, 0.027, 0.008], paint);
+        }
+    }
+}
+
 pub(super) fn structure(
     textures: &BakedTextureArray,
     member: &StructuralElementRecord,
@@ -374,6 +396,8 @@ pub(super) fn structure(
         conductor(&mut m, size, paint, cracked);
     } else if member.profile() == STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION {
         geared_junction(&mut m, size, paint, cracked);
+    } else if member.profile() == STRUCTURAL_PROFILE_COPPER_CHANNEL {
+        water_channel(&mut m, size, paint, cracked);
     } else if member.geometry().covers_horizontal_footprint() {
         cover(&mut m, size, length.min(size[1]), paint, cracked);
     } else {
@@ -400,7 +424,13 @@ pub(super) fn structural_sample(textures: &BakedTextureArray, anchor: P, kind: u
             material_paint(textures, MATERIAL_COPPER),
             false,
         ),
-        _ => geared_junction(&mut m, [1.0; 3], wood, false),
+        6 => geared_junction(&mut m, [1.0; 3], wood, false),
+        _ => water_channel(
+            &mut m,
+            [1.0; 3],
+            material_paint(textures, MATERIAL_COPPER),
+            false,
+        ),
     }
     let mut mesh = SectionMesh::default();
     mesh.pass_mut(false).append(m.mesh);

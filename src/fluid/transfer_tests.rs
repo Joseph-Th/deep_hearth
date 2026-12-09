@@ -15,6 +15,9 @@ mod gravity_capacity;
 #[path = "transfer_tests/terrain.rs"]
 mod terrain;
 
+#[path = "transfer_tests/channel.rs"]
+mod channel;
+
 #[path = "transfer_tests/catalog.rs"]
 mod catalog;
 

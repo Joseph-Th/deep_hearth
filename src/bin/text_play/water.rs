@@ -275,6 +275,7 @@ fn downhill_routes(registries: &Registries, state: &AppState) -> Vec<PlayerFluid
                 route.route(),
                 PlayerFluidTransferRoute::OneVoxelDown
                     | PlayerFluidTransferRoute::AdjacentTerraceDown
+                    | PlayerFluidTransferRoute::ChannelDown
             )
         })
         .collect()
@@ -300,9 +301,14 @@ fn append_downhill_routes(registries: &Registries, state: &AppState, output: &mu
             |error| error.to_string(),
             |plan| format!("{} mL ready", view::milliliters(plan.volume())),
         );
+        let via = if route.route() == PlayerFluidTransferRoute::ChannelDown {
+            " via copper channel"
+        } else {
+            ""
+        };
         let _ = writeln!(
             output,
-            "  Down {}. {} -> lower {} at ({},{},{}) | {} / {} mL | {status}",
+            "  Down {}. {} -> lower {} at ({},{},{}){via} | {} / {} mL | {status}",
             index + 1,
             name(state, source),
             kind,

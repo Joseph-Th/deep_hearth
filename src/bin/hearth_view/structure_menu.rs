@@ -142,6 +142,7 @@ impl MemberBuildSite<'_> {
             BasicStructuralMember::Roller => "roller",
             BasicStructuralMember::Conductor => "conductor",
             BasicStructuralMember::GearedJunction => "geared junction",
+            BasicStructuralMember::Channel => "water channel",
         };
         let icon = Icon::Material(commodity);
         let supply = |detail: String| CraftRow {
@@ -206,6 +207,9 @@ impl MemberBuildSite<'_> {
     fn ready_label(&self, member: BasicStructuralMember, position: VoxelCoord) -> &'static str {
         if member == BasicStructuralMember::Conductor {
             return "ready | joins level face contacts";
+        }
+        if member == BasicStructuralMember::Channel {
+            return "ready | straight level run to lower vessel";
         }
         if member == BasicStructuralMember::GearedJunction {
             return "ready | turns level shafts 1:1";

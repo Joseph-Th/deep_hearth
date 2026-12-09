@@ -203,6 +203,7 @@ impl Session {
         let roller = mass(BasicStructuralMember::Roller)?;
         let conductor = mass(BasicStructuralMember::Conductor)?;
         let junction = mass(BasicStructuralMember::GearedJunction)?;
+        let channel = mass(BasicStructuralMember::Channel)?;
         let mut report = format!(
             "Construction planning (plan-at STACK X Y Z; build-at STACK X Y Z):\n\
              Shelter: on level ground beside you, build three stacked post pieces (at foot level and one and two metres above), then attach a panel beside the top, over your head. Each post or framing piece requires {} g of timber log. On uneven ground, adjust the post height to your standing footprint.\n\
@@ -210,12 +211,14 @@ impl Session {
              Wood handles can form grounded mechanical rollers, requiring {} g per roller.\n\
              Copper conductor windings form grounded electrical lines, requiring {} g per cell.\n\
              Timber flywheel stock forms grounded 1:1 geared shaft junctions, requiring {} g per junction.\n\
+             Copper reinforcement plate stock forms gravity water channels, requiring {} g per cell.\n\
              Carried and exact-local construction materials (container:stack for local supplies):\n",
             view::grams(post),
             view::grams(panel),
             view::grams(roller),
             view::grams(conductor),
             view::grams(junction),
+            view::grams(channel),
         );
         let mut found = false;
         let candidates = player_member_placement_candidates(&self.registries, &self.state);
@@ -237,6 +240,10 @@ impl Session {
                     "timber flywheel | grounded geared shaft junctions",
                     junction,
                 ),
+                BasicStructuralMember::Channel => (
+                    "copper reinforcement | grounded gravity water channels",
+                    channel,
+                ),
             };
             found = true;
             let _ = writeln!(
@@ -251,7 +258,7 @@ impl Session {
             }
         }
         if !found {
-            report.push_str("  (none; gather timber logs or craft boards, handles, timber flywheels or copper conductor windings)\n");
+            report.push_str("  (none; gather timber logs or craft boards, handles, timber flywheels, copper conductor windings or reinforcement plates)\n");
         }
         report.push_str("Use 'look' for your coordinates and nearby footing. Preview the exact clear, reachable destination with 'plan-at STACK X Y Z' before building; the preview checks material mass, support and work admission.\n");
         Ok(report)
@@ -341,16 +348,13 @@ impl Session {
                 "destination is not a clear cell within pointing reach".to_owned()
             }
             SecondaryActionOutcome::MaterialNotContextual => {
-                "build-at requires timber log, board, handle, flywheel or copper conductor winding stock"
+                "build-at requires timber log, board, handle, flywheel, copper winding or reinforcement stock"
                     .to_owned()
             }
             _ => feedback::secondary(&self.registries, &outcome),
         })?;
         let coordinates = format!("({},{},{})", position.x(), position.y(), position.z());
         let member = BasicStructuralMember::from_commodity(stack.commodity());
-        let roller = member == Some(BasicStructuralMember::Roller);
-        let conductor = member == Some(BasicStructuralMember::Conductor);
-        let junction = member == Some(BasicStructuralMember::GearedJunction);
         if preview {
             let (kind, mass, work) = match &validated {
                 ValidatedMemberPlacement::Grounded(plan) => {
@@ -372,19 +376,9 @@ impl Session {
                 "Requires {} g from stack {choice}; scheduled work {duration}.",
                 view::grams(mass)
             );
-            if junction {
+            if let Some((name, guidance)) = utility_member_preview(member) {
                 return Ok(format!(
-                    "Ready: grounded geared shaft junction at {coordinates}. {cost}\nA 1:1 junction lets level timber shafts turn or branch. One route per cell per tick, 50 W draw cap and 20% loss per segment.\n"
-                ));
-            }
-            if conductor {
-                return Ok(format!(
-                    "Ready: grounded electrical conductor at {coordinates}. {cost}\nSame-height face contacts connect electrical buffers through bends and branches, drawing at most 600 W before losses of 5% per cell. Idle endpoints equalize by capacity-normalized charge; shared conductors serve one route per tick.\n"
-                ));
-            }
-            if roller {
-                return Ok(format!(
-                    "Ready: grounded mechanical roller at {coordinates}. {cost}\nA contiguous straight run transmits stored work between opposed buffers; each roller loses 20% of transmitted energy.\n"
+                    "Ready: {name} at {coordinates}. {cost}\n{guidance}\n"
                 ));
             }
             let mut report = format!(
@@ -412,18 +406,41 @@ impl Session {
         validated
             .commit(&mut self.state)
             .map_err(|error| error.to_string())?;
-        let kind = if junction {
-            "Geared shaft junction"
-        } else if conductor {
-            "Electrical conductor"
-        } else if roller {
-            "Mechanical roller"
-        } else {
-            "Structural"
+        let kind = match member {
+            Some(BasicStructuralMember::Channel) => "Gravity water channel",
+            Some(BasicStructuralMember::GearedJunction) => "Geared shaft junction",
+            Some(BasicStructuralMember::Conductor) => "Electrical conductor",
+            Some(BasicStructuralMember::Roller) => "Mechanical roller",
+            _ => "Structural",
         };
         Ok(format!(
             "{kind} construction started at {coordinates}.\n{}",
             view::status(&self.registries, &self.state)
         ))
+    }
+}
+
+/// Definition-level topology guidance, not permission to transfer resources.
+fn utility_member_preview(
+    member: Option<BasicStructuralMember>,
+) -> Option<(&'static str, &'static str)> {
+    match member? {
+        BasicStructuralMember::Channel => Some((
+            "grounded copper gravity water channel",
+            "Build a straight level run of 1-8 cells, ending at a clear lip one voxel above a receiving vessel. Carry a filled jar to the inlet; inspect water for pour-down routes.",
+        )),
+        BasicStructuralMember::GearedJunction => Some((
+            "grounded geared shaft junction",
+            "A 1:1 junction lets level timber shafts turn or branch. One route per cell per tick, 50 W draw cap and 20% loss per segment.",
+        )),
+        BasicStructuralMember::Conductor => Some((
+            "grounded electrical conductor",
+            "Same-height face contacts connect electrical buffers through bends and branches, drawing at most 600 W before losses of 5% per cell. Idle endpoints equalize by capacity-normalized charge; shared conductors serve one route per tick.",
+        )),
+        BasicStructuralMember::Roller => Some((
+            "grounded mechanical roller",
+            "A contiguous straight run transmits stored work between opposed buffers; each roller loses 20% of transmitted energy.",
+        )),
+        BasicStructuralMember::Post | BasicStructuralMember::Panel => None,
     }
 }

@@ -19,6 +19,9 @@ pub enum FluidTransferError {
     SourceAccess(PlayerFluidStoreAccessError),
     DestinationAccess(PlayerFluidStoreAccessError),
     DownhillRequiresCarriedJar,
+    InvalidChannelRoute {
+        destination: FluidStoreId,
+    },
     DownhillRequiresFooting,
     ScoopRequiresNaturalSpring,
     InvalidDownhillRoute {
@@ -110,6 +113,11 @@ impl Display for FluidTransferError {
             Self::DestinationAccess(error) => write!(
                 formatter,
                 "destination fluid store is not locally accessible: {error}"
+            ),
+            Self::InvalidChannelRoute { destination } => write!(
+                formatter,
+                "no intact clear gravity channel to lower fluid store #{}",
+                destination.value()
             ),
             Self::DownhillRequiresCarriedJar => {
                 formatter.write_str("a terrace transfer requires a carried water jar")
@@ -274,6 +282,7 @@ impl Error for FluidTransferError {
             | Self::PlayerBusy
             | Self::PreparedStrikeActive
             | Self::DownhillRequiresCarriedJar
+            | Self::InvalidChannelRoute { .. }
             | Self::DownhillRequiresFooting
             | Self::ScoopRequiresNaturalSpring
             | Self::InvalidDownhillRoute { .. }

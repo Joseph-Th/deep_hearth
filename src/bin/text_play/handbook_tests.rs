@@ -160,6 +160,11 @@ fn structural_construction_is_discoverable_before_acquiring_materials() {
             "geared shaft junction",
             "1950 g timber flywheel",
         ),
+        (
+            BasicStructuralMember::Channel,
+            "gravity water channel",
+            "448 g copper reinforcement",
+        ),
     ] {
         let name = session
             .registries
