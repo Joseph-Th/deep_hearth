@@ -46,6 +46,8 @@ pub const ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER: EnergyStoreDefinitionId =
     EnergyStoreDefinitionId::new(18);
 pub const ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER: EnergyStoreDefinitionId =
     EnergyStoreDefinitionId::new(19);
+pub const ENERGY_BULK_STONE_COOLING_BANK: EnergyStoreDefinitionId =
+    EnergyStoreDefinitionId::new(20);
 
 pub const CAMPFIRE_FUEL_MASS: Mass = Mass::from_milligrams(1_000_000);
 /// Usable thermal energy from one kilogram-scale primitive wood charge.
@@ -543,6 +545,41 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
                 MaterialInputSpec::pure(
                     CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
                     Mass::from_milligrams(80_000),
+                ),
+            ]),
+        )),
+        // Bulk stone and copper contact stock provide workshop-scale headroom
+        // without the fixture workshop sink's megawatt port. Assembly requires
+        // staged custody, not a portable inventory.
+        EnergyStoreDefinition::new_with_transfer_limits(
+            ENERGY_BULK_STONE_COOLING_BANK,
+            "bulk stone foundry cooling bank",
+            EnergyCarrier::Thermal,
+            Energy::from_nanojoules(20_000_000_000_000_000),
+            Power::from_microwatts(100_000_000_000),
+            Power::ZERO,
+        )
+        .with_passive_dissipation_power(Power::from_microwatts(2_000_000_000))
+        .with_assembly_profile(MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+                Mass::from_milligrams(160_000_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                Mass::from_milligrams(800_000),
+            ),
+        ]))
+        .with_upgrade_profile(EnergyStoreUpgradeProfile::new(
+            ENERGY_COPPER_BANDED_STONE_THERMAL_SINK,
+            MaterialAssemblyProfile::new(vec![
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+                    Mass::from_milligrams(144_000_000),
+                ),
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                    Mass::from_milligrams(720_000),
                 ),
             ]),
         )),

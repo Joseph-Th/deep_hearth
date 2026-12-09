@@ -395,6 +395,7 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
         });
         if definition.carrier() == EnergyCarrier::Thermal {
             super::power_menu::recovery_rows(scene, inventory, store.id(), icon, rows);
+            super::power_menu::upgrade_rows(scene, inventory, store.id(), icon, rows);
         }
         for (source_label, stack) in std::iter::once(inventory.carried())
             .chain(inventory.local_containers())

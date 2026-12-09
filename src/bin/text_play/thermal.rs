@@ -43,7 +43,7 @@ fn thermal_store(definition: &EnergyStoreDefinition) -> bool {
         && (!definition.max_input_power().is_zero() || !definition.max_output_power().is_zero())
 }
 
-fn stores(registries: &Registries, state: &AppState) -> Vec<EnergyStoreId> {
+pub(super) fn stores(registries: &Registries, state: &AppState) -> Vec<EnergyStoreId> {
     state
         .available_local_energy_stores()
         .filter(|record| {
@@ -191,6 +191,15 @@ pub(super) fn catalog(
                 "heat supply".to_owned()
             },
         );
+        if definition.carrier() == EnergyCarrier::Thermal {
+            power::append_store_upgrade_catalog(
+                registries,
+                state,
+                &inventory,
+                (i + 1, *id),
+                &mut out,
+            );
+        }
         fire::append_fuel_choices(
             registries,
             state,

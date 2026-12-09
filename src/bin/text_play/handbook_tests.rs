@@ -94,6 +94,16 @@ fn recipe_search_connects_storage_and_energy_construction_to_material_sources() 
             "stone-ring campfire (build-fire)",
             "1000 g stone",
         ),
+        (
+            "worksite staging bay",
+            "stone-footed worksite staging bay (place-store 16)",
+            "8000 g stone",
+        ),
+        (
+            "bulk stone foundry cooling bank",
+            "bulk stone foundry cooling bank (build-heat 20)",
+            "160000 g stone",
+        ),
     ] {
         let report = session.command(&format!("recipes find {query}")).unwrap().0;
         assert!(report.contains(route), "{report}");

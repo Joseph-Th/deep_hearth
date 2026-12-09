@@ -364,8 +364,59 @@ fn generation_rows(
     }
 }
 
-fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut Vec<CraftRow>) {
+pub(super) fn upgrade_rows(
+    scene: &Scene,
+    inventory: &PlayerInventoryProjection,
+    id: EnergyStoreId,
+    icon: Icon,
+    rows: &mut Vec<CraftRow>,
+) {
+    let store = scene.state.energy().get_store(id).expect("local store");
     let pack = inventory.carried().stockpile();
+    for target in scene.registries.energy().definitions().filter(|target| {
+        target
+            .upgrade_profile()
+            .is_some_and(|p| p.from() == store.definition())
+    }) {
+        let ready =
+            validate_upgrade_energy_store(&scene.registries, &scene.state, id, target.id(), pack);
+        let status = ready
+            .as_ref()
+            .map_or_else(|error| upgrade_status(scene, error), |_| "ready".to_owned());
+        rows.push(CraftRow {
+            label: format!("Upgrade H{} to {} | {status}", id.value(), target.name()),
+            icon,
+            action: ready
+                .ok()
+                .map(|_| Action::Power(PowerAction::Upgrade(id, target.id(), pack))),
+        });
+        for pile in inventory.local_containers() {
+            let source = pile.stockpile();
+            if validate_upgrade_energy_store(
+                &scene.registries,
+                &scene.state,
+                id,
+                target.id(),
+                source,
+            )
+            .is_ok()
+            {
+                rows.push(CraftRow {
+                    label: format!(
+                        "Upgrade H{} to {} from #{} | ready",
+                        id.value(),
+                        target.name(),
+                        source.value()
+                    ),
+                    icon,
+                    action: Some(Action::Power(PowerAction::Upgrade(id, target.id(), source))),
+                });
+            }
+        }
+    }
+}
+
+fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut Vec<CraftRow>) {
     for store in scene.state.available_local_energy_stores() {
         let def = scene
             .registries
@@ -397,60 +448,13 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
             Icon::Material(profile.inputs()[0].commodity()),
             rows,
         );
-        for target in scene.registries.energy().definitions().filter(|target| {
-            target
-                .upgrade_profile()
-                .is_some_and(|p| p.from() == store.definition())
-        }) {
-            let ready = validate_upgrade_energy_store(
-                &scene.registries,
-                &scene.state,
-                store.id(),
-                target.id(),
-                pack,
-            );
-            let status = ready
-                .as_ref()
-                .map_or_else(|error| upgrade_status(scene, error), |_| "ready".to_owned());
-            rows.push(CraftRow {
-                label: format!(
-                    "Upgrade H{} to {} | {status}",
-                    store.id().value(),
-                    target.name()
-                ),
-                icon: Icon::Material(profile.inputs()[0].commodity()),
-                action: ready
-                    .ok()
-                    .map(|_| Action::Power(PowerAction::Upgrade(store.id(), target.id(), pack))),
-            });
-            for pile in inventory.local_containers() {
-                let source = pile.stockpile();
-                if validate_upgrade_energy_store(
-                    &scene.registries,
-                    &scene.state,
-                    store.id(),
-                    target.id(),
-                    source,
-                )
-                .is_ok()
-                {
-                    rows.push(CraftRow {
-                        label: format!(
-                            "Upgrade H{} to {} from #{} | ready",
-                            store.id().value(),
-                            target.name(),
-                            source.value()
-                        ),
-                        icon: Icon::Material(profile.inputs()[0].commodity()),
-                        action: Some(Action::Power(PowerAction::Upgrade(
-                            store.id(),
-                            target.id(),
-                            source,
-                        ))),
-                    });
-                }
-            }
-        }
+        upgrade_rows(
+            scene,
+            inventory,
+            store.id(),
+            Icon::Material(profile.inputs()[0].commodity()),
+            rows,
+        );
     }
 }
 

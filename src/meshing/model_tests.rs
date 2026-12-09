@@ -238,7 +238,7 @@ fn infrastructure_and_material_catalogs_have_complete_geometry() {
         );
         storage_meshes.push(mesh);
     }
-    assert_eq!(storage_meshes.len(), 15);
+    assert_eq!(storage_meshes.len(), 16);
     let mut energy_meshes = Vec::new();
     for definition in registries.energy().definitions() {
         let mesh = energy(&textures, definition.id(), [0.0; 3], 0.0, 1.0, false, 0.0).unwrap();
@@ -250,7 +250,7 @@ fn infrastructure_and_material_catalogs_have_complete_geometry() {
         );
         energy_meshes.push(mesh);
     }
-    assert_eq!(energy_meshes.len(), 19);
+    assert_eq!(energy_meshes.len(), 20);
     let cold = energy(
         &textures,
         ENERGY_STONE_RING_CAMPFIRE,

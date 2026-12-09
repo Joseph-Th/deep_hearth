@@ -40,10 +40,14 @@ fn chest(
         | STORAGE_CLAY_DAUBED_TIMBER_PROVISIONS_BIN
         | STORAGE_CLAY_LINED_SPOIL_BAY => (0.61, 0.39, 0.50),
         STORAGE_STONE_AND_TIMBER_WINTER_CACHE => (0.60, 0.42, 0.63),
+        STORAGE_WORKSITE_STAGING_BAY => (0.68, 0.46, 0.45),
         STORAGE_INSULATED_TIMBER_PANTRY => (0.30, 0.28, 0.65),
         _ => (0.44, 0.30, 0.42),
     };
-    let open = id == STORAGE_CLAY_LINED_SPOIL_BAY;
+    let open = matches!(
+        id,
+        STORAGE_CLAY_LINED_SPOIL_BAY | STORAGE_WORKSITE_STAGING_BAY
+    );
     let clay_lined = matches!(
         id,
         STORAGE_CLAY_DAUBED_TIMBER_PROVISIONS_BIN | STORAGE_CLAY_LINED_SPOIL_BAY
@@ -54,7 +58,10 @@ fn chest(
             | STORAGE_INSULATED_TIMBER_PANTRY
             | STORAGE_STONE_AND_TIMBER_WINTER_CACHE
     );
-    let stone_base = id == STORAGE_STONE_AND_TIMBER_WINTER_CACHE;
+    let stone_base = matches!(
+        id,
+        STORAGE_STONE_AND_TIMBER_WINTER_CACHE | STORAGE_WORKSITE_STAGING_BAY
+    );
     let side = if clay_lined { clay } else { wood };
     m.box_part(
         [0.0, 0.035, 0.0],
@@ -113,7 +120,12 @@ fn chest(
     if !open {
         chest_lid(m, x, z, h, wood, end);
     } else {
-        m.box_part([0.0, 0.08, 0.0], [x - 0.07, 0.04, z - 0.07], clay.tint(0.8));
+        let floor = if stone_base { stone } else { clay };
+        m.box_part(
+            [0.0, 0.08, 0.0],
+            [x - 0.07, 0.04, z - 0.07],
+            floor.tint(0.8),
+        );
     }
 }
 
@@ -243,7 +255,8 @@ pub(super) fn storage(
         | STORAGE_ROUGH_TIMBER_FIELD_BOX
         | STORAGE_CLAY_DAUBED_TIMBER_PROVISIONS_BIN
         | STORAGE_CLAY_LINED_SPOIL_BAY
-        | STORAGE_STONE_AND_TIMBER_WINTER_CACHE => chest(&mut m, id, wood, end, clay, stone),
+        | STORAGE_STONE_AND_TIMBER_WINTER_CACHE
+        | STORAGE_WORKSITE_STAGING_BAY => chest(&mut m, id, wood, end, clay, stone),
         _ => return None,
     }
     Some(finish(m))
@@ -468,12 +481,21 @@ fn heat_sink(
     metal: Paint,
 ) {
     let industrial = id == ENERGY_THERMAL_SINK;
-    let banded = id == ENERGY_COPPER_BANDED_STONE_THERMAL_SINK;
+    let bulk = id == ENERGY_BULK_STONE_COOLING_BANK;
+    let banded = bulk || id == ENERGY_COPPER_BANDED_STONE_THERMAL_SINK;
     let cooling = id == ENERGY_STONE_CERAMIC_COOLING_BED;
     let body = if industrial { metal } else { stone };
-    let x = if banded { 0.48 } else { 0.31 };
+    let x = if bulk {
+        0.68
+    } else if banded {
+        0.48
+    } else {
+        0.31
+    };
     let h = if cooling {
         0.12
+    } else if bulk {
+        0.68
     } else if banded {
         0.42
     } else {
@@ -494,6 +516,12 @@ fn heat_sink(
     if industrial {
         for z in [-0.30, 0.30] {
             m.box_part([0.0, h * 0.5, z], [x + 0.04, 0.045, 0.045], metal.tint(0.7));
+        }
+    }
+    if bulk {
+        for y in [0.18, 0.48] {
+            m.box_part([0.0, y, -0.30], [x, 0.025, 0.02], copper);
+            m.box_part([0.0, y, 0.30], [x, 0.025, 0.02], copper);
         }
     }
 }
@@ -546,6 +574,7 @@ pub(super) fn energy(
         ENERGY_THERMAL_SINK
         | ENERGY_STONE_THERMAL_SINK
         | ENERGY_COPPER_BANDED_STONE_THERMAL_SINK
+        | ENERGY_BULK_STONE_COOLING_BANK
         | ENERGY_STONE_CERAMIC_COOLING_BED => heat_sink(&mut m, id, stone, copper, metal),
         _ => return None,
     }

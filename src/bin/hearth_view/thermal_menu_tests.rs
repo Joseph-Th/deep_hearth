@@ -46,6 +46,43 @@ fn finish_thermal(scene: &mut Scene) {
 }
 
 #[test]
+fn graphical_thermal_sink_exposes_the_existing_upgrade_route() {
+    use deep_hearth::persistence::SaveEnvelope;
+
+    let mut scene = opening_scene("thermal-upgrade");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    gather(&mut live, &mut scene, "stone", 4);
+    select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+        row.starts_with("Build stone foundry heat sink") && row.ends_with("ready")
+    });
+    let before = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    let rows = crafting::rows(&scene, Menu::Thermal);
+    let row = rows
+        .iter()
+        .find(|row| {
+            row.label.starts_with("Upgrade H")
+                && row.label.contains("copper-banded stone foundry heat sink")
+        })
+        .expect("thermal sink upgrade row");
+    assert!(
+        row.label.contains("need 80g copper reinforcement"),
+        "{}",
+        row.label
+    );
+    assert_eq!(
+        row.execute(&mut scene).unwrap_err(),
+        "Selected entry is blocked"
+    );
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        before
+    );
+}
+
+#[test]
 fn graphical_fuel_quantity_entry_fills_only_the_selected_mass() {
     use deep_hearth::content::{FORM_LOG, MATERIAL_WOOD};
     use deep_hearth::core::quantity::Energy;

@@ -470,6 +470,61 @@ fn append_build_catalog(
     }
 }
 
+pub(super) fn append_store_upgrade_catalog(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &deep_hearth::logistics::PlayerInventoryProjection,
+    (index, id): (usize, EnergyStoreId),
+    out: &mut String,
+) {
+    let record = state.energy().get_store(id).expect("local store");
+    let source = inventory.carried().stockpile();
+    for target in registries.energy().definitions().filter(|target| {
+        target
+            .upgrade_profile()
+            .is_some_and(|profile| profile.from() == record.definition())
+    }) {
+        let readiness = validate_upgrade_energy_store(registries, state, id, target.id(), source);
+        let _ = writeln!(
+            out,
+            "     upgrade-power {} {}: {} | {}",
+            index,
+            target.id().value(),
+            target.name(),
+            readiness.map_or_else(
+                |e| upgrade_blocker(registries, state, e),
+                |_| "ready".to_owned()
+            )
+        );
+        for input in target
+            .upgrade_profile()
+            .expect("matching upgrade")
+            .additions()
+            .inputs()
+        {
+            super::infrastructure::append_requirement(
+                registries,
+                input.commodity(),
+                input.mass(),
+                out,
+            );
+        }
+        for (i, pile) in inventory.local_containers().iter().enumerate() {
+            if validate_upgrade_energy_store(registries, state, id, target.id(), pile.stockpile())
+                .is_ok()
+            {
+                let _ = writeln!(
+                    out,
+                    "     upgrade-power {} {} from {} | ready",
+                    index,
+                    target.id().value(),
+                    i + 1
+                );
+            }
+        }
+    }
+}
+
 fn append_local_catalog(
     registries: &Registries,
     state: &AppState,
@@ -478,7 +533,6 @@ fn append_local_catalog(
     out: &mut String,
 ) {
     out.push_str("Local power stores:\n");
-    let source = inventory.carried().stockpile();
     for (index, id) in local.iter().enumerate() {
         let record = state.energy().get_store(*id).expect("local store");
         let definition = registries
@@ -493,57 +547,7 @@ fn append_local_catalog(
             joule_label(record.stored()),
             joule_label(definition.capacity())
         );
-        for target in registries.energy().definitions().filter(|target| {
-            target
-                .upgrade_profile()
-                .is_some_and(|profile| profile.from() == record.definition())
-        }) {
-            let readiness =
-                validate_upgrade_energy_store(registries, state, *id, target.id(), source);
-            let _ = writeln!(
-                out,
-                "     upgrade-power {} {}: {} | {}",
-                index + 1,
-                target.id().value(),
-                target.name(),
-                readiness.map_or_else(
-                    |e| upgrade_blocker(registries, state, e),
-                    |_| "ready".to_owned()
-                )
-            );
-            for input in target
-                .upgrade_profile()
-                .expect("matching upgrade")
-                .additions()
-                .inputs()
-            {
-                super::infrastructure::append_requirement(
-                    registries,
-                    input.commodity(),
-                    input.mass(),
-                    out,
-                );
-            }
-            for (i, pile) in inventory.local_containers().iter().enumerate() {
-                if validate_upgrade_energy_store(
-                    registries,
-                    state,
-                    *id,
-                    target.id(),
-                    pile.stockpile(),
-                )
-                .is_ok()
-                {
-                    let _ = writeln!(
-                        out,
-                        "     upgrade-power {} {} from {} | ready",
-                        index + 1,
-                        target.id().value(),
-                        i + 1
-                    );
-                }
-            }
-        }
+        append_store_upgrade_catalog(registries, state, inventory, (index + 1, *id), out);
     }
     if local.is_empty() {
         out.push_str("  (none)\n");
@@ -672,9 +676,18 @@ pub(super) fn upgrade(
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
-    let local = stores(registries, state);
-    let store = local[parse_index(args[0], local.len())? - 1];
     let target = EnergyStoreDefinitionId::new(positive_id(args[1])?);
+    // The target carrier determines which displayed store list supplies the index.
+    let local = if registries
+        .energy()
+        .get_store(target)
+        .is_some_and(|definition| definition.carrier() == EnergyCarrier::Thermal)
+    {
+        super::thermal::stores(registries, state)
+    } else {
+        stores(registries, state)
+    };
+    let store = local[parse_index(args[0], local.len())? - 1];
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     validate_upgrade_energy_store(
         registries,

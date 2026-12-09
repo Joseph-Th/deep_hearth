@@ -14,14 +14,14 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Area | Reachable capability |
 | --- | --- |
 | Survival and labor | Spring start; 360-day year. Metabolism, hydration, diet, spoilage, exact meals/drinks, timed work/sleep, beds (3x/4x recovery, dampness-limited insulation), fatigue, dampness, rendered rain/snow, cover. |
-| Materials and inventory | Conserved lots, reservations, preservation, residues, transfers. Cache (75 kg, 4x), rack (150 kg), refractory vessels (80 g), jar (1 L), rain/snow recharge, terrace pours/scoops. |
+| Materials and inventory | Conserved lots, reservations, preservation, residues, transfers. Cache (75 kg, 4x), rack (150 kg), staging bay (250 kg, 1x), refractory vessels (80 g), jar (1 L), rain/snow recharge, terrace pours/scoops. |
 | Prospecting and mining | Survey, mine and dress weathered copper (10%); local storage routes. Visible mineral faces. Reserves private. |
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste); proportional 100 g batches also available. Fresh food only; routed waste, flint/copper tools, kiln, molds, maintenance. |
 | Power | Crank, treadle, flywheels, buffers (up to 240 kJ) and straight timber shafts (50 W; 20% loss/roller). No gears or electric networks. |
-| Processing | Ore dressing, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, PbS+Fe, sealed tin/hematite reduction, graphite-refractory iron casts (80 g), kiln firing and cooling. |
+| Processing | Ore dressing, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, PbS+Fe, sealed tin/hematite reduction, graphite iron casts (80 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW input), heat-store upgrades. |
 | Opening wilderness acquisition | Forage, theft, raid escorts, alarms, armed patrols, food-backed truces, paid hauling/foraging and renewable provision agreements; light/boxes deter theft. |
-| Natural starts | Seeded hills, ores, raw matter, trees, soils, six wild foods; tree/shrub transplanting; fungal decay of timber and food trimmings; no guaranteed supplies. |
-| Structures | Timed posts, framing, 195 g grounded shaft rollers and 6.5 kg grounded or supported timber panels from carried or exact-local unmounted storage; activation on completion. |
+| Natural starts | Seeded hills, ores, raw matter, trees, soils, six wild foods; tree/shrub transplanting; timber and food-trimming decay; no guaranteed supplies. |
+| Structures | Timed posts, framing, 195 g grounded shaft rollers, 6.5 kg grounded or supported panels from pack or exact-local unmounted storage; activate on completion. |
 
 ## Current integration frontier
 
@@ -35,7 +35,7 @@ Missing ordinary edges:
 | Player equipment service/recovery | Maintenance-tool requirements and remote service transport. |
 | Finite energy stores | Branching, gears, electrical distribution and conversion beyond straight timber shaft runs. |
 | Finite fluid stores | Pumping, pipes, chemical mixing and pressure networks. |
-| Industrial workshop/ore/foundry execution | Raw acquisition, located ore bins, workshop parts and autonomous processing. |
+| Industrial workshop/ore/foundry execution | Raw acquisition, dedicated ore bins, workshop parts and autonomous processing. |
 | Checked coordinates + compact chunks + geology | Regional geology-to-terrain and broader clue discovery. |
 
 [`DIRECTION.md`](DIRECTION.md) owns priorities.
@@ -86,5 +86,5 @@ Canonical execution after controlled setup, not ordinary acquisition.
 | Industrial acquisition | Ordinary acquisition for industrial machinery, industrial energy systems, and supporting infrastructure. |
 | General save storage adapters | Beyond shared JSON save/load: save browser, atomic durability, compression and cloud storage. |
 
-Implemented means an authoritative owner, canonical path, persistence semantics, invariants, and executable proof.
-Ordinary reachability additionally requires a normal-play acquisition path.
+Implemented: authoritative owner, canonical path, persistence, invariants and executable proof.
+Ordinary reachability also requires normal acquisition.

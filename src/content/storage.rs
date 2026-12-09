@@ -41,6 +41,8 @@ pub const STORAGE_PRIMITIVE_FUELWOOD_RACK: StorageDefinitionId = StorageDefiniti
 pub const STORAGE_REFRACTORY_COPPER_VESSEL: StorageDefinitionId = StorageDefinitionId::new(13);
 pub const STORAGE_REFRACTORY_EXHAUST_RECEIVER: StorageDefinitionId = StorageDefinitionId::new(14);
 pub const STORAGE_GRAPHITE_REFRACTORY_VESSEL: StorageDefinitionId = StorageDefinitionId::new(15);
+/// Open, stone-footed staging for heavy construction stock, not provisions preservation.
+pub const STORAGE_WORKSITE_STAGING_BAY: StorageDefinitionId = StorageDefinitionId::new(16);
 const PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE: Temperature = Temperature::from_millikelvin(333_150);
 const STORAGE_DISMANTLE_MILLIGRAMS_PER_TICK: u64 = 100_000;
 
@@ -161,6 +163,23 @@ pub(crate) fn build_storage_registry() -> StorageRegistry {
         StockpileStorageProfile::new(true, false, PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE)
             .unwrap_or_else(|error| panic!("fuelwood rack storage profile failed: {error}"));
     StorageRegistry::new([
+        storage_definition(
+            STORAGE_WORKSITE_STAGING_BAY,
+            "stone-footed worksite staging bay",
+            Mass::from_milligrams(250_000_000),
+            StockpileStorageProfile::new(true, false, PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE)
+                .expect("worksite staging storage profile"),
+            MaterialAssemblyProfile::new(vec![
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_WOOD, super::FORM_BOARD),
+                    Mass::from_milligrams(6_400_000),
+                ),
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_STONE, super::FORM_LUMP),
+                    Mass::from_milligrams(8_000_000),
+                ),
+            ]),
+        ),
         // Graphite refractory inner wall, with the fired crock as an outer
         // insulating shell. No increase in liquid capacity over the copper vessel.
         storage_definition(

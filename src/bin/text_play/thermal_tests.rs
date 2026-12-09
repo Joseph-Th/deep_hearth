@@ -123,6 +123,40 @@ fn primitive_command(session: &mut Session, command: &str) -> String {
 }
 
 #[test]
+fn thermal_store_upgrade_uses_displayed_heat_index_and_canonical_blocker() {
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "e 20",
+        "wait 10",
+        "e 20",
+        "wait 10",
+        "e 20",
+        "wait 10",
+        "gather 1 3000",
+        "wait finish",
+        "gather 1 3000",
+        "wait finish",
+        "build-heat 11",
+    ] {
+        primitive_command(&mut session, command);
+        if command == "wait finish" {
+            finish_primitive_work(&mut session);
+        }
+    }
+    let before = snapshot(&session);
+    let catalog = primitive_command(&mut session, "thermal");
+    let blocker = session.command("upgrade-power 1 13").unwrap_err();
+    assert!(
+        catalog.contains("upgrade-power 1 13: copper-banded stone foundry heat sink"),
+        "{catalog}"
+    );
+    assert!(catalog.contains(&blocker), "{blocker}");
+    assert!(blocker.contains("80 g copper reinforcement"), "{blocker}");
+    assert!(catalog.contains("Requires 12000 g stone"), "{catalog}");
+    assert_eq!(snapshot(&session), before);
+}
+
+#[test]
 fn thermal_search_exposes_early_infrastructure_without_requiring_feed() {
     let mut session = Session::new(24318).unwrap();
     let before = snapshot(&session);
