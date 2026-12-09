@@ -25,6 +25,7 @@ pub use channel_flow::{
 };
 pub use pump::{WaterLiftFlow, WaterLiftStatus, player_water_lift_status};
 pub(crate) use pump::{apply_water_lift_pumps, idle_pump_drives};
+pub use rain_collection::rain_collection_aperture_per_tick;
 pub use receiving::{IncomingWaterFeed, player_incoming_water_feeds};
 
 pub use accounting::{

@@ -238,6 +238,145 @@ fn natural_camp_collects_and_drinks_rain_from_a_crafted_jar() {
 }
 
 #[test]
+fn damp_grove_collection_watch_preserves_warmth_and_discloses_finite_yield() {
+    use deep_hearth::energy::{
+        passive_dissipation_ticks_until_empty, project_player_nearby_warmth_sources,
+    };
+    use deep_hearth::world::HabitatKind;
+
+    // Played route from a natural damp-grove start through two gathered stone
+    // exposures, deadwood, clay, a kiln, a cooling bed and a ceramic jar.
+    let mut session = Session::new_natural_in_habitat(24318, Some(HabitatKind::DampGrove)).unwrap();
+    for command in [
+        "trek s 6 rugged steady",
+        "trek e 2 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "trek s 1 rugged steady",
+        "trek w 1 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "build-fire",
+        "feed-fire 1 2",
+        "trek w 12 rugged steady",
+        "trek s 2 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "begin craft 61 3",
+        "wait finish",
+        "begin craft 101",
+        "wait finish",
+        "trek e 12 rugged steady",
+        "trek n 2 rugged steady",
+        "trek e 2 rugged steady",
+        "trek n 1 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "trek n 8 rugged steady",
+        "trek e 2 rugged steady",
+        "trek n 2 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "begin craft 14",
+        "wait finish",
+        "assemble 61",
+        "build-heat 16",
+        "build-heat 17",
+        "ground",
+        "feed-heat 1 2",
+        "begin heat 102 auto 1 1 to 1",
+        "wait finish",
+        "begin heat 104 auto 1 2 to 1",
+        "wait finish",
+        "jar create from 1",
+        "jar collect 1",
+        "build-fire",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let checkpoint = snapshot(&session);
+    let catalog = primitive_command(&mut session, "water");
+    assert!(
+        catalog.contains("0.1 mL/3.6 s in rain, 0.5 mL/3.6 s in downpour"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("10h 0m of continuous rain or 2h 0m of continuous downpour"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("Current weather: dry | up to 0 mL/3.6 s"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&session), checkpoint);
+
+    let restore = |saved: &[u8]| {
+        let registries = build_registries();
+        let state = serde_json::from_slice::<LoadedSaveEnvelope>(saved)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap();
+        Session {
+            registries,
+            state,
+            seed: None,
+        }
+    };
+    let mut long = restore(&checkpoint);
+    primitive_command(&mut long, "feed-fire 1 2");
+    let start = long.state.control_tick().value();
+    let receipt = primitive_command(&mut long, "wait collect 1 fill");
+    assert!(
+        receipt.contains("Collection watch reached its one-hour limit."),
+        "{receipt}"
+    );
+    assert_eq!(
+        long.state.control_tick().value() - start,
+        crate::text_play::activity::COMPLETION_WAIT_LIMIT
+    );
+    primitive_command(&mut session, "feed-fire 1 2 50");
+    let fire = project_player_nearby_warmth_sources(&session.registries, &session.state)[0];
+    let runway = passive_dissipation_ticks_until_empty(
+        &session.registries,
+        fire.definition(),
+        fire.stored(),
+    )
+    .unwrap()
+    .unwrap()
+    .value();
+    let expires = session.state.tick().value() + runway;
+    let mut replay = restore(&snapshot(&session));
+    let receipt = primitive_command(&mut session, "wait collect 1 fill");
+    assert!(
+        receipt
+            .contains("Water collection watch interrupted: a nearby fire stopped providing warmth"),
+        "{receipt}"
+    );
+    assert!(
+        receipt.contains("Collection watch interrupted before the target."),
+        "{receipt}"
+    );
+    assert!(!receipt.contains("Warnings: cold exposure"), "{receipt}");
+    assert_eq!(session.state.tick().value(), expires);
+    assert_eq!(
+        session
+            .state
+            .energy()
+            .get_store(fire.store())
+            .unwrap()
+            .stored(),
+        deep_hearth::core::quantity::Energy::ZERO
+    );
+    assert_eq!(
+        receipt,
+        primitive_command(&mut replay, "wait collect 1 fill")
+    );
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_wilderness_reaches_portable_water_without_provisioned_resources() {
     let mut session = natural_ceramic_workshop();
     let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);

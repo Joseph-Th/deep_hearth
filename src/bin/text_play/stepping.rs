@@ -349,7 +349,7 @@ impl Session {
         let starting_position = self.player_position()?;
         let before = view::urgency(&self.registries, &self.state);
         let mut visible = view::local_cues(&self.registries, &self.state);
-        let sleep_fires = self.sleep_fires();
+        let watched_fires = self.watched_fires(mode);
         // A directional jump is one impulse followed by continued horizontal
         // control. Do not hold the jump button across a landing: the motion
         // owner would legitimately launch another jump on the next grounded
@@ -380,7 +380,7 @@ impl Session {
             if !directional_jump
                 && self.state.tick() != slow_tick_before
                 && let Some(description) =
-                    self.wait_attention(&mut visible, mode, None, &sleep_fires)?
+                    self.wait_attention(&mut visible, mode, None, &watched_fires)?
             {
                 let _ = writeln!(output, "{description}");
                 stop = TimedStop::Interrupted;
@@ -485,12 +485,10 @@ impl Session {
         {
             return Ok(Some(TimedStop::Interrupted));
         }
-        if self
-            .state
-            .fluid()
-            .get_store(store)
-            .is_none_or(|record| record.stored_volume() >= target)
-        {
+        let Some(record) = self.state.fluid().get_store(store) else {
+            return Ok(Some(TimedStop::Interrupted));
+        };
+        if record.stored_volume() >= target {
             return Ok(Some(TimedStop::HorizonReached));
         }
         let supplied = if matches!(mode, TimedWaitMode::RainCollection(..)) {
@@ -507,10 +505,13 @@ impl Session {
         Ok((!supplied).then_some(TimedStop::Interrupted))
     }
 
-    fn sleep_fires(&self) -> Vec<NearbyWarmthSource> {
+    fn watched_fires(&self, mode: TimedWaitMode) -> Vec<NearbyWarmthSource> {
         if matches!(
             self.state.player_work().active(),
             Some(PlayerWork::Sleeping { .. })
+        ) || matches!(
+            mode,
+            TimedWaitMode::RainCollection(..) | TimedWaitMode::WaterDelivery(..)
         ) {
             project_player_nearby_warmth_sources(&self.registries, &self.state)
         } else {
@@ -523,16 +524,25 @@ impl Session {
         previous: &mut view::LocalCues,
         mode: TimedWaitMode,
         completed_surface: Option<SurfaceResourceId>,
-        sleep_fires: &[NearbyWarmthSource],
+        watched_fires: &[NearbyWarmthSource],
     ) -> Result<Option<&'static str>, String> {
-        if matches!(
-            self.state.player_work().active(),
-            Some(PlayerWork::Sleeping { .. })
-        ) && player_nearby_warmth_source_lost(&self.registries, &self.state, sleep_fires)
-        {
-            return Ok(Some(
-                "Sleep watch interrupted: a nearby fire stopped providing warmth. Use 'wake' to end sleep before tending fuel, or reassess before continuing.",
-            ));
+        if player_nearby_warmth_source_lost(&self.registries, &self.state, watched_fires) {
+            if matches!(
+                self.state.player_work().active(),
+                Some(PlayerWork::Sleeping { .. })
+            ) {
+                return Ok(Some(
+                    "Sleep watch interrupted: a nearby fire stopped providing warmth. Use 'wake' to end sleep before tending fuel, or reassess before continuing.",
+                ));
+            }
+            if matches!(
+                mode,
+                TimedWaitMode::RainCollection(..) | TimedWaitMode::WaterDelivery(..)
+            ) {
+                return Ok(Some(
+                    "Water collection watch interrupted: a nearby fire stopped providing warmth. Reassess or tend fuel before continuing.",
+                ));
+            }
         }
         let current = view::local_cues(&self.registries, &self.state);
         let attention = match mode {

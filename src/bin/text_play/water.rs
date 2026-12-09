@@ -7,8 +7,9 @@ use deep_hearth::fluid::{
     FluidStoreRecord, IncomingWaterFeed, PlayerFluidRoute, PlayerFluidTransferRoute,
     WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY, WATER_JAR_RESERVED_MASS, WaterJarAction,
     WaterJarError, player_fluid_transfer_routes, player_gravity_channel_feeds,
-    player_incoming_water_feeds, validate_fill_fluid_between_local_stores,
-    validate_transfer_fluid_between_local_stores, validate_water_jar_action,
+    player_incoming_water_feeds, rain_collection_aperture_per_tick,
+    validate_fill_fluid_between_local_stores, validate_transfer_fluid_between_local_stores,
+    validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -283,6 +284,7 @@ fn append_rain_status(
     };
     let _ = writeln!(output, "     rain collection: {status}");
     if status == "enabled under open sky" && record.stored_volume() < record.capacity() {
+        append_rain_aperture(registries, state, record, output);
         let _ = writeln!(
             output,
             "     wait collect {index} ML|fill | watch for a target volume"
@@ -299,6 +301,42 @@ fn append_rain_status(
             |_| "ready".to_owned(),
         );
         let _ = writeln!(output, "     jar {verb} {index} | {readiness}");
+    }
+}
+
+/// Conditional bounds only: future weather and competing captures are unknown.
+fn append_rain_aperture(
+    registries: &Registries,
+    state: &AppState,
+    record: &FluidStoreRecord,
+    output: &mut String,
+) {
+    use deep_hearth::world::{Precipitation, assess_player_weather};
+    let remaining = record
+        .capacity()
+        .checked_sub(record.stored_volume())
+        .unwrap();
+    let rain = rain_collection_aperture_per_tick(Precipitation::Rain);
+    let downpour = rain_collection_aperture_per_tick(Precipitation::Downpour);
+    let fill_time = |rate: deep_hearth::core::quantity::Volume| {
+        view::runway_label(Some(remaining.microliters().div_ceil(rate.microliters())))
+    };
+    let _ = writeln!(
+        output,
+        "     Aperture ceiling: {} mL/3.6 s in rain, {} mL/3.6 s in downpour. Filling this jar needs at least about {} of continuous rain or {} of continuous downpour.",
+        view::milliliters(rain),
+        view::milliliters(downpour),
+        fill_time(rain),
+        fill_time(downpour),
+    );
+    if let Some(weather) = assess_player_weather(registries, state) {
+        let current = rain_collection_aperture_per_tick(weather.precipitation());
+        let _ = writeln!(
+            output,
+            "     Current weather: {} | up to {} mL/3.6 s. Changing weather, shared apertures and exact mixing may reduce capture; not a fill forecast.",
+            weather.precipitation().name(),
+            view::milliliters(current),
+        );
     }
 }
 
@@ -346,7 +384,7 @@ pub(super) fn wait_collect(
     index: &str,
     target: &str,
 ) -> Result<String, String> {
-    use super::stepping::TimedWaitMode;
+    use super::stepping::{TimedStop, TimedWaitMode};
     use deep_hearth::simulation::PlayerDirectControlInput;
     let local = session
         .state
@@ -403,26 +441,41 @@ pub(super) fn wait_collect(
     {
         return Err("resolve current survival warnings before a water collection watch".to_owned());
     }
-    let mut output = session
-        .advance_many_with_report(
-            PlayerDirectControlInput::NEUTRAL,
-            super::activity::COMPLETION_WAIT_LIMIT,
-            false,
-            mode,
-        )?
-        .output;
+    let starting_volume = record.stored_volume();
+    let report = session.advance_many_with_report(
+        PlayerDirectControlInput::NEUTRAL,
+        super::activity::COMPLETION_WAIT_LIMIT,
+        false,
+        mode,
+    )?;
+    let mut output = report.output;
     if let Some(record) = session.state.fluid().get_store(id) {
-        let status = if record.stored_volume() >= target {
+        let final_volume = record.stored_volume();
+        let status = if final_volume >= target {
             "target reached"
         } else {
             "target not reached"
         };
         let _ = writeln!(
             output,
-            "{label}: {} / {} mL ({status}).",
-            view::milliliters(record.stored_volume()),
-            view::milliliters(target)
+            "{label}: {} / {} mL ({status}). Started at {} mL.",
+            view::milliliters(final_volume),
+            view::milliliters(target),
+            view::milliliters(starting_volume)
         );
+        if final_volume < target {
+            let explanation = if report.stop == TimedStop::HorizonReached {
+                "Collection watch reached its one-hour limit."
+            } else {
+                "Collection watch interrupted before the target."
+            };
+            let _ = writeln!(
+                output,
+                "{explanation} Reassess water, fuel and survival before repeating."
+            );
+        }
+    } else {
+        output.push_str("Collection watch interrupted: the selected jar is no longer available.\n");
     }
     Ok(output)
 }

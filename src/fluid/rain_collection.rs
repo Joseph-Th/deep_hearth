@@ -26,6 +26,14 @@ pub(super) fn rate(kind: Precipitation) -> u64 {
     }
 }
 
+/// Atmospheric intake ceiling for one exposed collection aperture per slow tick.
+/// Actual capture can be less because of finite capacity, exact temperature
+/// mixing, and competition with other eligible jars in the same column.
+#[must_use]
+pub fn rain_collection_aperture_per_tick(kind: Precipitation) -> Volume {
+    Volume::from_microliters(rate(kind))
+}
+
 fn capture(
     store: &FluidStoreRecord,
     maximum: Volume,
@@ -83,7 +91,7 @@ pub(super) fn decide_rainfall(
         let Some(weather) = generated_air_at(registries, state, position, at) else {
             continue;
         };
-        let maximum = rate(weather.precipitation());
+        let maximum = rain_collection_aperture_per_tick(weather.precipitation()).microliters();
         if maximum == 0 || !has_open_sky(registries, state, position) {
             continue;
         }
