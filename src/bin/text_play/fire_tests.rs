@@ -47,7 +47,11 @@ fn campfire_build_and_fuel_consume_local_stock_without_pack_round_trips() {
         !catalog.contains("Visible campfire construction material"),
         "{catalog}"
     );
-    assert!(session.command("build-fire").is_err());
+    let error = session.command("build-fire").unwrap_err();
+    assert!(
+        error.contains("Inspect 'fire' for local construction choices"),
+        "{error}"
+    );
     assert!(session.command("build-fire from 99").is_err());
     assert_eq!(snapshot(&session), before);
     run(&mut session, "build-fire from 1");

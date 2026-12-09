@@ -63,7 +63,13 @@ fn append_candidate_stacks(
         );
         let mut hand_duration = None;
         for (suffix, equipment) in routes {
-            let preview = match prepare_batch(registries, state, process, stack, mass, equipment) {
+            let full = prepare_batch(registries, state, process, stack, mass, equipment);
+            let ready_duration = full
+                .as_ref()
+                .ok()
+                .filter(|batch| batch.admission.is_ok())
+                .map(|batch| batch.duration);
+            let preview = match full {
                 Ok(batch) => {
                     let ready = batch.admission.is_ok();
                     if equipment.is_none() && ready {
@@ -88,11 +94,52 @@ fn append_candidate_stacks(
                 Err(error) => format!("blocked: {error}"),
             };
             let _ = writeln!(output, "       {command}{suffix} | {preview}");
+            if let Some((smaller, duration)) = smaller_ready_batch(
+                registries,
+                state,
+                process,
+                stack,
+                mass,
+                equipment,
+                ready_duration,
+            ) {
+                let _ = writeln!(
+                    output,
+                    "       dress {} {} {}{suffix} | {} | ready (smaller batch)",
+                    process.value(),
+                    index,
+                    view::grams(smaller),
+                    view::runway_label(Some(duration)),
+                );
+            }
         }
     }
     if profile.equipment_profile().is_some() {
         append_optional_tool_choices(output, registries, process, &tools);
     }
+}
+
+/// A smaller validated option lets a player limit the time committed to one
+/// batch, or recover from a maximum-size admission failure. Do not imply
+/// that the smaller batch is optimal or safe against future weather changes.
+fn smaller_ready_batch(
+    registries: &Registries,
+    state: &AppState,
+    process: ProcessId,
+    stack: &MaterialStackProjection,
+    mass: Mass,
+    equipment: Option<EquipmentId>,
+    ready_duration: Option<u64>,
+) -> Option<(Mass, u64)> {
+    let smaller = Mass::from_milligrams(mass.milligrams() / 2);
+    if smaller.is_zero() {
+        return None;
+    }
+    let batch = prepare_batch(registries, state, process, stack, smaller, equipment).ok()?;
+    if batch.admission.is_err() || ready_duration.is_some_and(|full| batch.duration >= full) {
+        return None;
+    }
+    Some((smaller, batch.duration))
 }
 
 fn append_optional_tool_choices(
@@ -251,7 +298,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             (definition.input_form(), Some(definition.target_material())),
         );
     }
-    output.push_str("Previewed batches use the current selected stack, up to the process maximum. Composition, particle-size, temperature, capacity and work admission are rechecked at execution; smaller batches may be possible. Outputs return to the selected source stockpile.\n");
+    output.push_str("Previewed batches use the current selected stack, up to the process maximum. A ready smaller batch offers less work time or an alternative to a blocked maximum-size batch; it is not a safety forecast or a guaranteed maximum. Composition, particle-size, temperature, capacity and work admission are rechecked at execution. Outputs return to the selected source stockpile.\n");
     Ok(output)
 }
 

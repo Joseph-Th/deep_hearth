@@ -553,6 +553,13 @@ fn mined_copper_ore_can_be_broken_and_sorted_into_finite_native_metal() {
         "{catalog}"
     );
     assert!(catalog.contains("temperature"));
+    assert!(
+        catalog
+            .lines()
+            .any(|line| line.contains(&format!("dress 15 {first} 50 |"))
+                && line.ends_with("ready (smaller batch)")),
+        "the catalog must offer a canonically admitted shorter batch: {catalog}"
+    );
     assert_eq!(snapshot(&session), before_catalog);
     let prior = snapshot(&session);
     for bad in [

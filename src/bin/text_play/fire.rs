@@ -358,7 +358,17 @@ pub fn build(
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let source = storage::destination(&inventory, source)?;
     let id = validate_assemble_energy_store(registries, state, ENERGY_STONE_RING_CAMPFIRE, source)
-        .map_err(|error| assembly_blocker(registries, error))?
+        .map_err(|error| {
+            let missing_material =
+                matches!(error, EnergyStoreAssemblyError::InsufficientMaterial { .. });
+            let mut message = assembly_blocker(registries, error);
+            if missing_material {
+                message.push_str(
+                    ". Inspect 'fire' for local construction choices and visible material sources.",
+                );
+            }
+            message
+        })?
         .commit(state)
         .map_err(|error| error.to_string())?;
     let local_number = campfires(state, registries)
