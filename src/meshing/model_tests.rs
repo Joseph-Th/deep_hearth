@@ -217,7 +217,7 @@ fn every_equipment_definition_has_a_distinct_material_bound_model() {
         .map(|gallery| mesh_model_gallery(&registries, &textures, gallery).len() - 1)
         .sum();
     assert_eq!(gallery_count, machines.len());
-    assert_eq!(machines.len(), 51);
+    assert_eq!(machines.len(), 53);
 }
 
 #[test]
@@ -238,7 +238,7 @@ fn infrastructure_and_material_catalogs_have_complete_geometry() {
         );
         storage_meshes.push(mesh);
     }
-    assert_eq!(storage_meshes.len(), 16);
+    assert_eq!(storage_meshes.len(), 17);
     let mut energy_meshes = Vec::new();
     for definition in registries.energy().definitions() {
         let mesh = energy(&textures, definition.id(), [0.0; 3], 0.0, 1.0, false, 0.0).unwrap();
@@ -250,7 +250,7 @@ fn infrastructure_and_material_catalogs_have_complete_geometry() {
         );
         energy_meshes.push(mesh);
     }
-    assert_eq!(energy_meshes.len(), 20);
+    assert_eq!(energy_meshes.len(), 21);
     let cold = energy(
         &textures,
         ENERGY_STONE_RING_CAMPFIRE,

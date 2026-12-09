@@ -1,6 +1,7 @@
 //! Equipment-to-object appearance bindings for player-visible equipment identities.
 
 use crate::content::equipment::{
+    EQUIPMENT_BANKED_GRAPHITE_ARC_FURNACE, EQUIPMENT_BANKED_GRAPHITE_INGOT_MOLD,
     EQUIPMENT_BEDDED_SLEEP_PLATFORM, EQUIPMENT_CASTING_MOLD,
     EQUIPMENT_CLAY_FACED_STONE_CASTING_BED, EQUIPMENT_COPPER_HAND_SAW,
     EQUIPMENT_COPPER_PLATE_SIZING_SCREEN, EQUIPMENT_COPPER_REINFORCED_GEOLOGICAL_HAMMER,
@@ -75,6 +76,11 @@ pub(in crate::content::textures) fn build_equipment_bindings() -> Vec<EquipmentA
         ),
         EquipmentAppearanceBinding::new(EQUIPMENT_GRAPHITE_ARC_FURNACE, OBJECT_ELECTRIC_FURNACE),
         EquipmentAppearanceBinding::new(EQUIPMENT_GRAPHITE_INGOT_MOLD, OBJECT_CASTING_MOLD),
+        EquipmentAppearanceBinding::new(
+            EQUIPMENT_BANKED_GRAPHITE_ARC_FURNACE,
+            OBJECT_ELECTRIC_FURNACE,
+        ),
+        EquipmentAppearanceBinding::new(EQUIPMENT_BANKED_GRAPHITE_INGOT_MOLD, OBJECT_CASTING_MOLD),
         EquipmentAppearanceBinding::new(
             EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD,
             OBJECT_FIRED_CERAMIC_INGOT_MOLD,

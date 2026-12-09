@@ -232,6 +232,10 @@ pub(super) fn storage(
         STORAGE_FIRED_CERAMIC_PROVISIONS_CROCK => crock(&mut m, clay.tint(0.78), None),
         STORAGE_REFRACTORY_COPPER_VESSEL => crock(&mut m, clay.tint(0.48), None),
         STORAGE_GRAPHITE_REFRACTORY_VESSEL => crock(&mut m, clay.tint(0.25), None),
+        STORAGE_BANKED_GRAPHITE_REFRACTORY_VESSEL => {
+            m.box_part([0.0, 0.06, 0.0], [0.45, 0.06, 0.45], stone);
+            basin(&mut m, [0.0, 0.12, 0.0], 0.42, 0.47, clay.tint(0.25), 16);
+        }
         STORAGE_REFRACTORY_EXHAUST_RECEIVER => {
             // Closed vessel with a banded shell and a capped inlet, not an open crock.
             cylinder(
@@ -384,6 +388,28 @@ fn electrical(
         if quad {
             electrical_winding(m, 1.07, wood, copper, metal);
             electrical_winding(m, 1.47, wood, copper, metal);
+        }
+    }
+}
+
+// Sixteen material-backed racks represented as a compact four-by-four bank.
+fn banked_electrical(m: &mut Model, wood: Paint, copper: Paint, metal: Paint) {
+    m.box_part([0.0, 0.06, 0.0], [0.77, 0.06, 0.47], wood);
+    m.box_part([0.0, 1.66, 0.0], [0.77, 0.06, 0.47], wood);
+    for x in [-0.72, 0.72] {
+        for z in [-0.42, 0.42] {
+            m.box_part([x, 0.86, z], [0.045, 0.8, 0.045], wood);
+        }
+    }
+    for row in 0..4 {
+        let y = 0.31 + row as f32 * 0.40;
+        m.box_part([0.0, y - 0.19, 0.0], [0.72, 0.035, 0.40], wood);
+        for x in [-0.51, -0.17, 0.17, 0.51] {
+            m.box_part([x, y, 0.05], [0.135, 0.16, 0.25], copper);
+            cylinder(m, [x, y, -0.21], [x, y, -0.40], 0.10, metal);
+            for z in [-0.24, -0.29, -0.34, -0.39] {
+                cylinder(m, [x, y, z], [x, y, z - 0.028], 0.13, copper);
+            }
         }
     }
 }
@@ -563,6 +589,9 @@ pub(super) fn energy(
         | ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER
         | ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER
         | ENERGY_COPPER_WOUND_ELECTRICAL_BUFFER => electrical(&mut m, id, wood, copper, metal),
+        ENERGY_BANKED_COPPER_RACK_ELECTRICAL_BUFFER => {
+            banked_electrical(&mut m, wood, copper, metal)
+        }
         ENERGY_STONE_RING_CAMPFIRE | ENERGY_STONE_PIT_KILN_HEARTH => hearth(
             &mut m,
             id == ENERGY_STONE_PIT_KILN_HEARTH,

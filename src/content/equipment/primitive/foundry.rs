@@ -30,6 +30,7 @@ use super::super::authoring::{
     component_maintenance, power_condition_curve, profile, thresholds,
 };
 use super::super::{
+    EQUIPMENT_BANKED_GRAPHITE_ARC_FURNACE, EQUIPMENT_BANKED_GRAPHITE_INGOT_MOLD,
     EQUIPMENT_CLAY_FACED_STONE_CASTING_BED, EQUIPMENT_DOUBLE_WOUND_TREADLE_DYNAMO,
     EQUIPMENT_EXPANDED_FUELED_COPPER_CRUCIBLE, EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD,
     EQUIPMENT_FOUR_CAVITY_STONE_INGOT_MOLD, EQUIPMENT_FOUR_POT_ARC_CRUCIBLE_FURNACE,
@@ -629,6 +630,107 @@ pub(super) fn graphite_ingot_mold() -> EquipmentDefinition {
         CommodityKey::new(MATERIAL_GRAPHITE, FORM_CHIP),
         Condition::PRISTINE,
         TickSpan::new(20),
+        SurvivalExertion::new(
+            Energy::from_nanojoules(1_000_000_000_000),
+            Volume::from_microliters(250),
+        ),
+    ))
+}
+
+/// A staged, installed fourfold refractory chamber. The larger batch remains
+/// subject to the actual electrical reservoir, temperature and power budgets.
+pub(super) fn banked_graphite_arc_furnace() -> EquipmentDefinition {
+    assembled_definition_with_condition_curves(
+        EQUIPMENT_BANKED_GRAPHITE_ARC_FURNACE,
+        "banked graphite refractory arc furnace",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK),
+                Mass::from_milligrams(3_200_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+                Mass::from_milligrams(12_800_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY),
+                Mass::from_milligrams(19_200_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                Mass::from_milligrams(640_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
+                Mass::from_milligrams(864_000),
+            ),
+        ]),
+        profile([
+            (
+                CAPABILITY_HEATING_POWER,
+                CapabilityValue::Power(Power::from_microwatts(1_200_000_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_MAX_TEMPERATURE,
+                CapabilityValue::Temperature(Temperature::from_millikelvin(1_950_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_BATCH,
+                CapabilityValue::Mass(Mass::from_milligrams(320_000)),
+            ),
+        ]),
+        thresholds(),
+        vec![power_condition_curve(
+            CAPABILITY_HEATING_POWER,
+            500_000,
+            Power::from_microwatts(600_000_000),
+        )],
+    )
+    .with_required_structural_support()
+    .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT))
+}
+
+/// Larger graphite cavities and backing, with a replaceable complete liner.
+pub(super) fn banked_graphite_ingot_mold() -> EquipmentDefinition {
+    let liner = Mass::from_milligrams(1_600_000);
+    assembled_definition_with_condition_curves(
+        EQUIPMENT_BANKED_GRAPHITE_INGOT_MOLD,
+        "banked graphite refractory ingot mold",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK), liner),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY),
+                Mass::from_milligrams(9_600_000),
+            ),
+        ]),
+        profile([
+            (
+                CAPABILITY_COOLING_POWER,
+                CapabilityValue::Power(Power::from_microwatts(1_200_000_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_MAX_TEMPERATURE,
+                CapabilityValue::Temperature(Temperature::from_millikelvin(1_950_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_BATCH,
+                CapabilityValue::Mass(Mass::from_milligrams(320_000)),
+            ),
+        ]),
+        thresholds(),
+        vec![power_condition_curve(
+            CAPABILITY_COOLING_POWER,
+            500_000,
+            Power::from_microwatts(600_000_000),
+        )],
+    )
+    .with_required_structural_support()
+    .with_maintenance_profile(EquipmentMaintenanceProfile::new_component_replacement(
+        CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK),
+        liner,
+        CommodityKey::new(MATERIAL_GRAPHITE, FORM_CHIP),
+        Condition::PRISTINE,
+        TickSpan::new(80),
         SurvivalExertion::new(
             Energy::from_nanojoules(1_000_000_000_000),
             Volume::from_microliters(250),

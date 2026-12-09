@@ -48,6 +48,8 @@ pub const ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER: EnergyStoreDefinitionId =
     EnergyStoreDefinitionId::new(19);
 pub const ENERGY_BULK_STONE_COOLING_BANK: EnergyStoreDefinitionId =
     EnergyStoreDefinitionId::new(20);
+pub const ENERGY_BANKED_COPPER_RACK_ELECTRICAL_BUFFER: EnergyStoreDefinitionId =
+    EnergyStoreDefinitionId::new(21);
 
 pub const CAMPFIRE_FUEL_MASS: Mass = Mass::from_milligrams(1_000_000);
 /// Usable thermal energy from one kilogram-scale primitive wood charge.
@@ -510,6 +512,47 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
                 MaterialInputSpec::pure(
                     CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
                     Mass::from_milligrams(9_600_000),
+                ),
+            ]),
+        )),
+        // Four quad racks with a higher-current discharge manifold. Charging
+        // remains constrained by the existing low-power generation port.
+        EnergyStoreDefinition::new_with_transfer_limits(
+            ENERGY_BANKED_COPPER_RACK_ELECTRICAL_BUFFER,
+            "sixteen-rack electrical buffer",
+            EnergyCarrier::Electrical,
+            Energy::from_nanojoules(960_000_000_000_000),
+            Power::from_microwatts(150_000_000),
+            Power::from_microwatts(1_200_000_000),
+        )
+        .with_assembly_profile(MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                Mass::from_milligrams(5_120_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
+                Mass::from_milligrams(16 * COPPER_ELECTRICAL_WINDING_MASS.milligrams()),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                Mass::from_milligrams(76_800_000),
+            ),
+        ]))
+        .with_upgrade_profile(EnergyStoreUpgradeProfile::new(
+            ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER,
+            MaterialAssemblyProfile::new(vec![
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                    Mass::from_milligrams(3_840_000),
+                ),
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
+                    Mass::from_milligrams(12 * COPPER_ELECTRICAL_WINDING_MASS.milligrams()),
+                ),
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                    Mass::from_milligrams(57_600_000),
                 ),
             ]),
         )),

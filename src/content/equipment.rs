@@ -105,6 +105,10 @@ pub const EQUIPMENT_GRAPHITE_INGOT_MOLD: EquipmentDefinitionId = EquipmentDefini
 
 pub const EQUIPMENT_TIMBER_SLEEP_PLATFORM: EquipmentDefinitionId = EquipmentDefinitionId::new(68);
 pub const EQUIPMENT_BEDDED_SLEEP_PLATFORM: EquipmentDefinitionId = EquipmentDefinitionId::new(69);
+pub const EQUIPMENT_BANKED_GRAPHITE_ARC_FURNACE: EquipmentDefinitionId =
+    EquipmentDefinitionId::new(70);
+pub const EQUIPMENT_BANKED_GRAPHITE_INGOT_MOLD: EquipmentDefinitionId =
+    EquipmentDefinitionId::new(71);
 
 pub(crate) fn build_equipment_registry() -> EquipmentRegistry {
     EquipmentRegistry::new(

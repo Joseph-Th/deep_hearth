@@ -14,11 +14,11 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Area | Reachable capability |
 | --- | --- |
 | Survival and labor | Spring start; 360-day year. Metabolism, hydration, diet, spoilage, exact meals/drinks, timed work/sleep, beds (3x/4x recovery, dampness-limited insulation), fatigue, dampness, rendered rain/snow, cover. |
-| Materials and inventory | Conserved lots, reservations, preservation, direct staging. Cache (75 kg, 4x), rack (150 kg), staging bay (250 kg, 1x), refractory vessels (80 g), jar (1 L), rain/snow recharge, terrace pours/scoops. |
+| Materials and inventory | Conserved lots, reservations, preservation, direct staging. Cache (75 kg, 4x), rack (150 kg), staging bay (250 kg, 1x), vessels (80/320 g), jar (1 L), rain/snow recharge, terrace pours/scoops. |
 | Prospecting and mining | Survey, mine and dress weathered copper (10%); local storage routes. Visible mineral faces. Reserves private. |
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste); proportional 100 g batches also available. Fresh food only; routed waste, flint/copper tools, kiln, molds, maintenance. |
-| Power | Crank, treadle, flywheels, buffers (up to 240 kJ) and straight timber shafts (50 W; 20% loss/roller). No gears or electric networks. |
-| Processing | Ore dressing, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, PbS+Fe, sealed tin/hematite reduction, graphite iron casts (80 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW input), heat-store upgrades. |
+| Power | Crank, treadle, flywheels, buffers (960 kJ) and straight timber shafts (50 W; 20% loss/roller). No gears or electric networks. |
+| Processing | Ore dressing, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, PbS+Fe, sealed tin/hematite reduction, graphite casts (80/320 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW input), heat-store upgrades. |
 | Opening wilderness acquisition | Forage, theft, raid escorts, alarms, armed patrols, food-backed truces, paid hauling/foraging and renewable provision agreements; light/boxes deter theft. |
 | Natural starts | Seeded hills, ores, trees, soils, six wild foods; transplants and timber/trimming decay. No starter supplies. Camp loop, 8h rest proven. |
 | Structures | Timed posts, framing, 195 g grounded shaft rollers, 6.5 kg grounded or supported panels from pack or exact-local unmounted storage; activate on completion. |
@@ -29,7 +29,7 @@ Missing ordinary edges:
 
 | Implemented side | Missing ordinary edge |
 | --- | --- |
-| Settlement batch foundry | Industrial foundry acquisition and high-power support. |
+| Settlement batch foundry | Full industrial foundry and power. |
 | First-person play + local menus | Other industrial controls, residency and remote discovery. |
 | Structural physics | Broader panels/joints, cascade demolition, and terrain support. |
 | Player equipment service/recovery | Maintenance-tool requirements and remote service transport. |

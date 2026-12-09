@@ -43,6 +43,8 @@ pub const STORAGE_REFRACTORY_EXHAUST_RECEIVER: StorageDefinitionId = StorageDefi
 pub const STORAGE_GRAPHITE_REFRACTORY_VESSEL: StorageDefinitionId = StorageDefinitionId::new(15);
 /// Open, stone-footed staging for heavy construction stock, not provisions preservation.
 pub const STORAGE_WORKSITE_STAGING_BAY: StorageDefinitionId = StorageDefinitionId::new(16);
+pub const STORAGE_BANKED_GRAPHITE_REFRACTORY_VESSEL: StorageDefinitionId =
+    StorageDefinitionId::new(17);
 const PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE: Temperature = Temperature::from_millikelvin(333_150);
 const STORAGE_DISMANTLE_MILLIGRAMS_PER_TICK: u64 = 100_000;
 
@@ -196,6 +198,25 @@ pub(crate) fn build_storage_registry() -> StorageRegistry {
                 MaterialInputSpec::pure(
                     CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK),
                     Mass::from_milligrams(400_000),
+                ),
+            ]),
+        ),
+        // A fourfold graphite liner and fired shell retain a larger finite
+        // high-temperature charge. Ordinary hand transfers remain forbidden.
+        storage_definition(
+            STORAGE_BANKED_GRAPHITE_REFRACTORY_VESSEL,
+            "banked graphite refractory molten metal vessel",
+            Mass::from_milligrams(320_000),
+            StockpileStorageProfile::new(false, true, Temperature::from_millikelvin(1_950_000))
+                .expect("banked graphite refractory vessel storage profile"),
+            MaterialAssemblyProfile::new(vec![
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+                    Mass::from_milligrams(4 * CLAY_CERAMIC_CROCK_BODY_MASS.milligrams()),
+                ),
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK),
+                    Mass::from_milligrams(1_600_000),
                 ),
             ]),
         ),

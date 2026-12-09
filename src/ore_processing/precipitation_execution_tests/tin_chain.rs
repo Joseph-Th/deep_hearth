@@ -591,6 +591,233 @@ fn assembled_graphite_foundry_remelts_and_casts_reduced_iron() {
     assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
 }
 
+#[test]
+fn banked_graphite_foundry_assembles_charges_and_casts_fourfold_iron_batch() {
+    use crate::content::{
+        ENERGY_BANKED_COPPER_RACK_ELECTRICAL_BUFFER, EQUIPMENT_BANKED_GRAPHITE_ARC_FURNACE,
+        EQUIPMENT_BANKED_GRAPHITE_INGOT_MOLD, FORM_MOLTEN, FORM_SCRAP, MATERIAL_IRON,
+        PROCESS_CAST_IRON_INGOT, PROCESS_MELT_RECYCLED_IRON,
+        STORAGE_BANKED_GRAPHITE_REFRACTORY_VESSEL,
+    };
+    use crate::energy::validate_upgrade_energy_store;
+
+    let mut w = workshop(ChemicalReactionKind::HematiteReduction);
+    let bank = w
+        .reg
+        .energy()
+        .get_store(ENERGY_BANKED_COPPER_RACK_ELECTRICAL_BUFFER)
+        .unwrap();
+    let profiles = [
+        w.reg
+            .equipment()
+            .get_equipment(EQUIPMENT_BANKED_GRAPHITE_ARC_FURNACE)
+            .unwrap()
+            .assembly_profile()
+            .unwrap(),
+        w.reg
+            .equipment()
+            .get_equipment(EQUIPMENT_BANKED_GRAPHITE_INGOT_MOLD)
+            .unwrap()
+            .assembly_profile()
+            .unwrap(),
+        w.reg
+            .storage()
+            .get(STORAGE_BANKED_GRAPHITE_REFRACTORY_VESSEL)
+            .unwrap()
+            .assembly_profile(),
+        bank.upgrade_profile().unwrap().additions(),
+    ];
+    // Controlled supply of already fabricated parts; assembly, upgrade,
+    // installation, generation, melting and casting use ordinary operations.
+    for profile in profiles {
+        for input in profile.inputs() {
+            deposit_lot_for_test(
+                &w.reg,
+                &mut w.state,
+                w.parts,
+                input.commodity(),
+                input.mass(),
+                Temperature::from_millikelvin(293_150),
+            )
+            .unwrap();
+        }
+    }
+    let mass = Mass::from_milligrams(320_000);
+    let scrap = CommodityKey::new(MATERIAL_IRON, FORM_SCRAP);
+    deposit_lot_for_test(
+        &w.reg,
+        &mut w.state,
+        w.parts,
+        scrap,
+        mass,
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let before = calculate_matter_accounting(&w.state).unwrap().total();
+    let [arc, mold] = [
+        EQUIPMENT_BANKED_GRAPHITE_ARC_FURNACE,
+        EQUIPMENT_BANKED_GRAPHITE_INGOT_MOLD,
+    ]
+    .map(|id| {
+        validate_assemble_equipment(&w.reg, &w.state, id, w.parts)
+            .unwrap()
+            .commit(&mut w.state)
+            .unwrap()
+    });
+    let vessel = validate_place_player_storage_from(
+        &w.reg,
+        &w.state,
+        STORAGE_BANKED_GRAPHITE_REFRACTORY_VESSEL,
+        w.parts,
+    )
+    .unwrap()
+    .commit(&mut w.state)
+    .unwrap();
+    validate_upgrade_energy_store(
+        &w.reg,
+        &w.state,
+        w.store,
+        ENERGY_BANKED_COPPER_RACK_ELECTRICAL_BUFFER,
+        w.parts,
+    )
+    .unwrap()
+    .commit(&mut w.state)
+    .unwrap();
+    assert_eq!(
+        w.state.energy().get_store(w.store).unwrap().definition(),
+        ENERGY_BANKED_COPPER_RACK_ELECTRICAL_BUFFER
+    );
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        before
+    );
+
+    let stacks = project_material_stacks(&w.reg, &w.state, w.parts).unwrap();
+    let feed = stacks.iter().find(|s| s.commodity() == scrap).unwrap();
+    assert!(
+        validate_start_player_thermal_batch_from_stack(
+            &w.reg,
+            &w.state,
+            PROCESS_MELT_RECYCLED_IRON,
+            feed,
+            mass,
+            arc,
+            w.store,
+            vessel
+        )
+        .is_err()
+    );
+    // Controlled structural footing; the canonical mount operation still
+    // records the actual loads of both assembled machines.
+    mount_machine_fixture(&w.reg, &mut w.state, arc, 0);
+    let support = w
+        .state
+        .equipment()
+        .get_equipment(arc)
+        .unwrap()
+        .supported_by()
+        .unwrap();
+    let _ = validate_mount_equipment(&w.reg, &w.state, mold, support)
+        .unwrap()
+        .commit(&mut w.state)
+        .unwrap();
+    let total = calculate_matter_accounting(&w.state).unwrap().total();
+    let charge = Energy::from_nanojoules(500_000_000_000_000);
+    charge_electricity(&mut w, charge);
+    assert_eq!(
+        w.state.energy().get_store(w.store).unwrap().stored(),
+        charge
+    );
+    let stacks = project_material_stacks(&w.reg, &w.state, w.parts).unwrap();
+    let feed = stacks.iter().find(|s| s.commodity() == scrap).unwrap();
+    assert!(
+        validate_start_player_thermal_batch_from_stack(
+            &w.reg,
+            &w.state,
+            PROCESS_MELT_RECYCLED_IRON,
+            feed,
+            mass,
+            arc,
+            w.store,
+            w.liquid
+        )
+        .is_err()
+    );
+    let start = validate_start_player_thermal_batch_from_stack(
+        &w.reg,
+        &w.state,
+        PROCESS_MELT_RECYCLED_IRON,
+        feed,
+        mass,
+        arc,
+        w.store,
+        vessel,
+    )
+    .unwrap();
+    let spent = start.planned_job().consumed_energy().unwrap().energy();
+    assert!(spent > Energy::from_nanojoules(240_000_000_000_000));
+    let job = start.commit(&mut w.state).unwrap();
+    finish_banked_job_with_replay(&mut w, job);
+    assert_eq!(
+        w.state.energy().get_store(w.store).unwrap().stored(),
+        charge.checked_sub(spent).unwrap()
+    );
+    let stacks = project_material_stacks(&w.reg, &w.state, vessel).unwrap();
+    let molten = &stacks[0];
+    assert_eq!(
+        molten.commodity(),
+        CommodityKey::new(MATERIAL_IRON, FORM_MOLTEN)
+    );
+    assert_eq!(molten.mass(), mass);
+    assert!(validate_transfer_local_stack(&w.reg, &w.state, molten, w.liquid, mass).is_err());
+    let start = validate_start_player_thermal_batch_from_stack(
+        &w.reg,
+        &w.state,
+        PROCESS_CAST_IRON_INGOT,
+        molten,
+        mass,
+        mold,
+        w.cooling_bed,
+        w.parts,
+    )
+    .unwrap();
+    assert!(start.planned_job().released_energy().unwrap().energy() > Energy::ZERO);
+    let job = start.commit(&mut w.state).unwrap();
+    finish_banked_job_with_replay(&mut w, job);
+    let parts = w.state.inventory().get_stockpile(w.parts).unwrap();
+    assert_eq!(parts.get_mass(scrap), Mass::ZERO);
+    assert_eq!(
+        parts.get_mass(CommodityKey::new(MATERIAL_IRON, FORM_INGOT)),
+        mass
+    );
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(vessel)
+            .unwrap()
+            .stored_mass(),
+        Mass::ZERO
+    );
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        total
+    );
+    assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+}
+
+fn finish_banked_job_with_replay(w: &mut Workshop, job: crate::production::ProductionJobId) {
+    let save = serde_json::to_vec(&SaveEnvelope::new(&w.reg, &w.state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&save)
+        .unwrap()
+        .into_state(&w.reg)
+        .unwrap();
+    while w.state.production().get_job(job).is_some() {
+        let _ = advance_tick(&w.reg, &mut w.state).unwrap();
+        let _ = advance_tick(&w.reg, &mut replay).unwrap();
+    }
+    assert_eq!(w.state, replay);
+}
+
 fn cool_bloom(w: &mut Workshop, charge: crate::ore_processing::ChemicalCharge) {
     let stacks = project_material_stacks(&w.reg, &w.state, w.parts).unwrap();
     let bloom = stacks
