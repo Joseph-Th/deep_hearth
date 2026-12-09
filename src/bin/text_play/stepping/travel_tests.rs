@@ -611,6 +611,63 @@ fn resource_search_ignores_other_sightings_and_stops_at_new_matching_site() {
 }
 
 #[test]
+fn dietary_search_distinguishes_visible_fruit_and_protein_in_natural_world() {
+    let seed = 15_649_363_266_982_397_337;
+    let start = || Session::new_natural_in_habitat(seed, Some(HabitatKind::DampGrove)).unwrap();
+    let mut fruit = start();
+    let mut protein = start();
+    let mut manual = start();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&protein);
+    let catalog = protein.command("eat").unwrap().0;
+    assert!(catalog.contains("find food grain|fruit|protein"));
+    assert!(
+        protein
+            .command("trek s 8 rugged find food unknown")
+            .is_err()
+    );
+    assert!(
+        protein
+            .command("trek s 8 forage find food protein")
+            .is_err()
+    );
+    assert_eq!(snapshot(&protein), before);
+    let report = fruit.command("trek s 8 rugged find food fruit").unwrap().0;
+    assert!(report.contains("Trekked 2 of 8 cells"), "{report}");
+    assert!(
+        report.contains("Trek stopped: A new matching resource is visible."),
+        "{report}"
+    );
+    for _ in 0..2 {
+        manual.command("trek s 1 rugged steady").unwrap();
+    }
+    assert_eq!(snapshot(&fruit), snapshot(&manual));
+    let report = protein
+        .command("trek s 8 rugged find food PROTEIN")
+        .unwrap()
+        .0;
+    assert!(report.contains("Trekked 3 of 8 cells"), "{report}");
+    assert!(
+        report.contains("Trek stopped: A new matching resource is visible."),
+        "{report}"
+    );
+    assert!(
+        report.contains("Distant visible resource: edible woodland fungi"),
+        "{report}"
+    );
+    manual.command("trek s 1 rugged steady").unwrap();
+    assert_eq!(snapshot(&protein), snapshot(&manual));
+    deep_hearth::persistence::validate_persistable_state(&protein.registries, &protein.state)
+        .unwrap();
+}
+
+#[test]
 fn timber_search_discovers_mature_tree_without_treating_juveniles_as_timber() {
     let seed = 9_763_642_500_226_466_864;
     let mut watched = Session::new_natural(seed).unwrap();

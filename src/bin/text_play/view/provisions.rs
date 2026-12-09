@@ -36,6 +36,7 @@ pub fn food_options(registries: &Registries, state: &AppState) -> Result<String,
             nutrition.get(Protein) / 10_000
         );
     }
+    output.push_str("  Search for a dietary category with 'trek DIRECTION CELLS [rugged] find food grain|fruit|protein'; resource discoveries stop only for the selected category, with normal safety interruptions.\n");
     let mut count = 0;
     for (index, stack) in storage::stacks(&inventory) {
         let Some(food) = registries.survival().get_food(stack.commodity()) else {

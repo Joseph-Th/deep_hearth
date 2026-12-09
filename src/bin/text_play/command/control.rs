@@ -14,8 +14,8 @@ use deep_hearth::simulation::{
 
 const MAX_MOVEMENT_TICKS: u64 = 240;
 
-/// Resolve public commodity names once; the trek itself observes only visible
-/// physical sites. The name is a suffix so multiword commodity names work.
+/// Resolve public commodity names or an explicit food category once; the
+/// trek itself observes only visible physical sites. Multiword names work.
 fn parse_trek_search<'a>(
     registries: &deep_hearth::Registries,
     args: &'a [&'a str],
@@ -27,15 +27,32 @@ fn parse_trek_search<'a>(
     if name.is_empty() {
         return Err("trek find requires a resource name".to_owned());
     }
-    let materials = registries.materials();
-    let commodities: std::collections::BTreeSet<_> = materials
-        .commodities()
-        .filter(|commodity| {
+    let commodities: std::collections::BTreeSet<_> =
+        if let Some(category) = name.strip_prefix("food ") {
+            use deep_hearth::survival::FoodCategory;
+            let category = match category {
+                "grain" => FoodCategory::Grain,
+                "fruit" => FoodCategory::Fruit,
+                "protein" => FoodCategory::Protein,
+                _ => return Err("trek find food accepts grain, fruit, or protein".to_owned()),
+            };
+            registries
+                .survival()
+                .foods()
+                .filter(|food| food.category() == category)
+                .map(|food| food.commodity())
+                .collect()
+        } else {
+            let materials = registries.materials();
             materials
-                .commodity_name(*commodity)
-                .is_some_and(|label| label.to_ascii_lowercase().contains(&name))
-        })
-        .collect();
+                .commodities()
+                .filter(|commodity| {
+                    materials
+                        .commodity_name(*commodity)
+                        .is_some_and(|label| label.to_ascii_lowercase().contains(&name))
+                })
+                .collect()
+        };
     if commodities.is_empty() {
         return Err(format!("no authored resource name matches '{name}'"));
     }
