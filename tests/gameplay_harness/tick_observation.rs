@@ -121,7 +121,9 @@ fn assert_player_work_events_within(
                     allowance.structural_dismantling == Some(work.element()),
                 PlayerWork::Eating { .. } | PlayerWork::Drinking { .. } =>
                     allowance.direct_consumption == Some(work),
-                PlayerWork::TreeFelling { .. } | PlayerWork::BlockExcavation { .. } => false,
+                PlayerWork::TreeFelling { .. }
+                | PlayerWork::BlockExcavation { .. }
+                | PlayerWork::Sleeping { .. } => false,
             }),
         "gameplay harness {context} crossed an unrelated player-work release"
     );

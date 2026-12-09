@@ -1811,9 +1811,14 @@ fn extend_worksite_with_shelter(
         );
     }
     let thermal = registries.survival().physiology().thermal_comfort();
-    let comfort_before = assess_survival(registries, &exposure_probe)
-        .unwrap_or_else(|| panic!("long-stay shelter survival assessment disappeared"))
-        .thermal_comfort_ppm();
+    let before = assess_survival(registries, &exposure_probe)
+        .unwrap_or_else(|| panic!("long-stay shelter survival assessment disappeared"));
+    let comfort_before = before.thermal_comfort_ppm();
+    let wetness_before = exposure_probe
+        .survival()
+        .player()
+        .expect("shelter player remains admitted")
+        .wetness_ppm();
     let covered_tick = advance_tick(registries, &mut exposure_probe)
         .unwrap_or_else(|error| panic!("long-stay shelter covered tick failed: {error}"));
     assert_tick_events_within(
@@ -1828,15 +1833,38 @@ fn extend_worksite_with_shelter(
     // ambient state rather than assuming the preceding front continued.
     let weather = deep_hearth::world::assess_player_weather(registries, &exposure_probe)
         .expect("the constructed shelter stands in generated terrain");
-    let expected_cover_loss = thermal.exposure_loss_ppm_per_tick(
+    // Compare net comfort loss at the same starting reserves. Regional weather
+    // alone is not the body's cooling demand: actual shelter blocks wind and
+    // precipitation, existing wetness adds up to 20%, and resting metabolism
+    // retains heat in proportion to the current comfort deficit.
+    let damp_cooling = |cooling: u32| {
+        (u64::from(cooling) + u64::from(cooling) * u64::from(wetness_before) / 5_000_000)
+            .min(2_500_000)
+            .max(u64::from(cooling)) as u32
+    };
+    let resting_gain = (u64::from(1_000_000 - comfort_before)
+        * u64::from(thermal.unsheltered_loss_ppm_per_tick()))
+    .div_ceil(1_000_000) as u32;
+    let net_loss = |exposure| {
+        thermal
+            .exposure_loss_ppm_per_tick(exposure)
+            .saturating_sub(resting_gain)
+            .min(comfort_before)
+    };
+    let expected_cover_loss = net_loss(
         deep_hearth::survival::ThermalExposure::GeneratedOverheadCover {
-            cooling_multiplier_ppm: weather.cooling_multiplier_ppm(),
+            cooling_multiplier_ppm: damp_cooling(
+                weather.felt_cooling_multiplier_ppm(registries, &exposure_probe),
+            ),
         },
     );
-    let expected_open_loss =
-        thermal.exposure_loss_ppm_per_tick(deep_hearth::survival::ThermalExposure::GeneratedOpen {
-            cooling_multiplier_ppm: weather.cooling_multiplier_ppm(),
-        });
+    let expected_open_loss = net_loss(deep_hearth::survival::ThermalExposure::GeneratedOpen {
+        cooling_multiplier_ppm: damp_cooling(weather.projected_cooling_multiplier_ppm(
+            registries,
+            &exposure_probe,
+            true,
+        )),
+    });
     let observed_cover_loss = comfort_before.saturating_sub(comfort_after);
     assert_eq!(
         observed_cover_loss, expected_cover_loss,
@@ -2055,8 +2083,7 @@ fn evaluate_generated_wilderness_opening_internal(
         .unwrap_or_else(|error| panic!("wilderness initial matter audit failed: {error}"))
         .total();
     let fluid_before = calculate_fluid_volume_accounting(&state)
-        .unwrap_or_else(|error| panic!("wilderness initial fluid audit failed: {error}"))
-        .total();
+        .unwrap_or_else(|error| panic!("wilderness initial fluid audit failed: {error}"));
     let started_at = state.tick();
     let minute = 60_u128 * 1_000_000;
     let physiology = registries.survival().physiology();
@@ -3976,12 +4003,27 @@ fn evaluate_generated_wilderness_opening_internal(
         total_steps, expected_steps,
         "opening movement must match chosen worksite and fuel travel: chip-reuse={campfire_recycled_chips_mg}mg camp-legs={camp_logistics_steps}"
     );
+    let fluid_after = calculate_fluid_volume_accounting(&state)
+        .unwrap_or_else(|error| panic!("wilderness final fluid audit failed: {error}"));
+    let rain_ingress = fluid_after
+        .rainwater_ingress()
+        .microliters()
+        .checked_sub(fluid_before.rainwater_ingress().microliters())
+        .expect("cumulative rainfall cannot reverse");
+    let snow_ingress = fluid_after
+        .snowwater_ingress()
+        .microliters()
+        .checked_sub(fluid_before.snowwater_ingress().microliters())
+        .expect("cumulative snowfall cannot reverse");
     assert_eq!(
-        calculate_fluid_volume_accounting(&state)
-            .unwrap_or_else(|error| panic!("wilderness final fluid audit failed: {error}"))
-            .total(),
-        fluid_before,
-        "opening water decisions must conserve represented fluid across source and consumed custody"
+        fluid_after.total().microliters(),
+        fluid_before
+            .total()
+            .microliters()
+            .checked_add(rain_ingress)
+            .and_then(|total| total.checked_add(snow_ingress))
+            .expect("opening fluid audit overflow"),
+        "opening water decisions must conserve represented fluid across source and consumed custody, including accounted atmospheric ingress"
     );
 
     let elapsed_ticks = state

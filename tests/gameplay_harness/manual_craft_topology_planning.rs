@@ -33,7 +33,12 @@ fn manual_craft_plan_for_output_matching<'a>(
                         panic!("commodity handbook exposed an unknown manual process")
                     }),
             ),
+            // These sources are not manual production recipes; any raw
+            // material must already belong to the scenario's disclosed inputs.
             CommoditySource::SurfaceGathering { .. }
+            | CommoditySource::TerrainExcavation { .. }
+            | CommoditySource::TreeFelling
+            | CommoditySource::FungalDecomposition
             | CommoditySource::EquipmentDisassembly { .. }
             | CommoditySource::EnergyStoreDisassembly { .. }
             | CommoditySource::StorageDismantling { .. }

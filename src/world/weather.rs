@@ -273,11 +273,8 @@ impl PlayerWeather {
     /// Ambient temperature remains unchanged by local shelter. Only the
     /// convective wind surcharge is reduced, by half per sheltered body sample;
     /// both the survival tick and the player's forecast use this same rule.
-    pub(crate) fn felt_cooling_multiplier_ppm(
-        self,
-        registries: &Registries,
-        state: &AppState,
-    ) -> u32 {
+    #[must_use]
+    pub fn felt_cooling_multiplier_ppm(self, registries: &Registries, state: &AppState) -> u32 {
         let exposed = self.precipitation != Precipitation::Dry
             && !matches!(
                 crate::logistics::assess_player_overhead_cover(registries, state),
@@ -291,7 +288,8 @@ impl PlayerWeather {
 
     /// Counterfactual sky above the two body samples, retaining the actual
     /// lateral obstacles and upwind sky. No physical construction is implied.
-    pub(crate) fn projected_cooling_multiplier_ppm(
+    #[must_use]
+    pub fn projected_cooling_multiplier_ppm(
         self,
         registries: &Registries,
         state: &AppState,

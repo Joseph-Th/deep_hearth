@@ -70,7 +70,12 @@ fn discover_manual_construction_route(
                         panic!("commodity handbook exposed an unknown manual process")
                     }),
             ),
+            // These sources are not manual production recipes; any raw
+            // material must already belong to the scenario's disclosed inputs.
             CommoditySource::SurfaceGathering { .. }
+            | CommoditySource::TerrainExcavation { .. }
+            | CommoditySource::TreeFelling
+            | CommoditySource::FungalDecomposition
             | CommoditySource::EquipmentDisassembly { .. }
             | CommoditySource::EnergyStoreDisassembly { .. }
             | CommoditySource::StorageDismantling { .. }
