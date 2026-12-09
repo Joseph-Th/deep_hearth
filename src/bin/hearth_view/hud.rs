@@ -655,6 +655,7 @@ impl Canvas {
                     | Menu::Storage
                     | Menu::Garden
                     | Menu::Thermal
+                    | Menu::Provisions
                     | Menu::Geology
                     | Menu::Power
                     | Menu::PoweredOre
@@ -684,7 +685,7 @@ impl Canvas {
             x + 24.0,
             y + 389.0,
             1.3,
-            "E PACK F CRAFT G GEAR I BOOK F1 MAT H GET T STORE J GARDEN K HEAT L FOOD M ORE N BUILD P PWR O MILL U FAB",
+            "E PACK F CRAFT G GEAR I BOOK F1 MAT H GET T STORE J GARDEN K HEAT L FOOD/DEN M ORE N BUILD P PWR O MILL U FAB",
             MUTED,
             105,
         );
@@ -813,7 +814,7 @@ impl Canvas {
             16.0,
             self.height - 17.0,
             1.4,
-            "E PACK F CRAFT G GEAR I BOOK F1 MAT H GET T STORE J GARDEN K HEAT L FOOD M ORE N BUILD P PWR O MILL U FAB Q DROP R SPAWN V WORK ESC",
+            "E PACK F CRAFT G GEAR I BOOK F1 MAT H GET T STORE J GARDEN K HEAT L FOOD/DEN M ORE N BUILD P PWR O MILL U FAB Q DROP R SPAWN V WORK ESC",
             MUTED,
             140,
         );

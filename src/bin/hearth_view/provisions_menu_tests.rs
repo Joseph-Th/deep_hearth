@@ -58,6 +58,128 @@ fn mass_at(scene: &Scene, id: deep_hearth::inventory::StockpileId, key: Commodit
 }
 
 #[test]
+fn graphical_den_cooperation_uses_real_food_and_visible_terms() {
+    use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    use deep_hearth::kobolds::{assess_den_provision_offer, available_den_passage};
+
+    let mut scene = opening_scene("den-cooperation");
+    let mut live = Live::default();
+    let matter = calculate_matter_accounting(&scene.state).unwrap().total();
+    walk_cell(&mut scene, 1_000_000, 0);
+    work(&mut live, &mut scene, KeyCode::KeyH, "berries | 500 g");
+    walk_cell(&mut scene, 1_000_000, 0);
+    let early_rows = crafting::rows(&scene, Menu::Provisions);
+    let refusal = early_rows
+        .iter()
+        .position(|row| {
+            row.label
+                .starts_with("Offer renewable provisions | blocked:")
+        })
+        .unwrap();
+    assert!(early_rows[refusal].label.chars().count() <= 88);
+    assert!(early_rows[refusal + 1].label.starts_with("   "));
+    assert!(early_rows[refusal + 1].label.ends_with("offer."));
+    let until = |scene: &mut Scene, tick: u64| {
+        while scene.state.control_tick().value() < tick * CONTROL_TICKS_PER_SIMULATION_TICK {
+            step(scene, 0, 0);
+        }
+    };
+    until(&mut scene, 580);
+    let before = snapshot(&scene);
+    let blocked = crafting::rows(&scene, Menu::Provisions)
+        .into_iter()
+        .find(|row| row.label.starts_with("Offer stand-down"))
+        .expect("visible den offer");
+    assert!(blocked.label.contains("blocked"));
+    assert!(blocked.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), before);
+
+    walk_cell(&mut scene, 0, 1_000_000);
+    live.key(&mut scene, KeyCode::KeyE);
+    live.key(&mut scene, KeyCode::Enter);
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyQ);
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    live.advance(&mut scene, &mut camera, &HashSet::new(), 0.051, true)
+        .unwrap();
+    live.key(&mut scene, KeyCode::KeyE);
+    live.key(&mut scene, KeyCode::Digit2);
+    live.close_menu();
+    walk_cell(&mut scene, 0, -1_000_000);
+    walk_cell(&mut scene, -1_000_000, 0);
+    let expected = assess_den_provision_offer(&scene.registries, &scene.state).unwrap();
+    let before = snapshot(&scene);
+    let rows = crafting::rows(&scene, Menu::Provisions);
+    let stale = rows
+        .into_iter()
+        .find(|row| {
+            row.label.starts_with("Offer renewable provisions") && row.label.ends_with("ready")
+        })
+        .expect("ready renewable agreement");
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::KeyL);
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|label| label == &stale.label)
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(
+        live.notice.contains("Agreement accepted"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(
+        available_den_passage(&scene.registries, &scene.state),
+        Some(expected)
+    );
+    let accepted = snapshot(&scene);
+    assert!(stale.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), accepted);
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+
+    until(&mut scene, 600);
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyL,
+        "Request forage | meal already paid",
+    );
+    assert!(live.notice.contains("Duty accepted"), "{}", live.notice);
+    assert!(
+        available_den_passage(&scene.registries, &scene.state)
+            .unwrap()
+            .forage()
+            .is_some()
+    );
+    let before = snapshot(&scene);
+    let rows = crafting::rows(&scene, Menu::Provisions);
+    let duplicate = rows
+        .into_iter()
+        .find(|row| row.label.starts_with("Request haul"))
+        .unwrap();
+    assert!(duplicate.label.contains("already paid"));
+    assert!(duplicate.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), before);
+    choose(&mut live, &mut scene, KeyCode::KeyL, "End agreement");
+    assert!(available_den_passage(&scene.registries, &scene.state).is_none());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn graphical_sleep_platform_assembled_from_gathered_wood_improves_rest() {
     use deep_hearth::content::{
         EQUIPMENT_BEDDED_SLEEP_PLATFORM, FORM_BEDDING_TRAY, FORM_BOARD, FORM_LOG, MATERIAL_WOOD,

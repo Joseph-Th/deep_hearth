@@ -17,7 +17,11 @@ use deep_hearth::survival::{
     validate_eat_stack_portions, validate_eat_stack_to_full,
 };
 
+#[path = "den_menu.rs"]
+mod den_menu;
+
 pub(super) enum ProvisionAction {
+    Den(den_menu::DenAction),
     Sleep(TickSpan),
     Wake,
     Eat(MaterialStackProjection),
@@ -32,12 +36,12 @@ impl ProvisionAction {
         match self {
             Self::Eat(_) => Some(super::ExactQuantity::Grams),
             Self::Drink { .. } => Some(super::ExactQuantity::Milliliters),
-            Self::Sleep(_) | Self::Wake => None,
+            Self::Sleep(_) | Self::Wake | Self::Den(_) => None,
         }
     }
 
     pub(super) fn needs_boundary(&self) -> bool {
-        !matches!(self, Self::Wake)
+        !matches!(self, Self::Wake | Self::Den(_))
     }
 
     pub(super) fn execute_exact_mass(
@@ -87,6 +91,7 @@ impl ProvisionAction {
         let reg = &scene.registries;
         let state = &mut scene.state;
         match self {
+            Self::Den(action) => action.execute(scene),
             Self::Sleep(duration) => {
                 let _ = validate_start_player_sleep(reg, state, *duration)
                     .map_err(|e| e.to_string())?
@@ -387,6 +392,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
         }
     }
     water_rows(scene, &mut rows);
+    den_menu::append_rows(scene, &mut rows);
     sleep_rows(scene, &mut rows);
     rows
 }
