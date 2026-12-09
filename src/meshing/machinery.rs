@@ -576,8 +576,22 @@ fn misc(m: &mut Model, p: Parts, id: EquipmentDefinitionId) {
     }
 }
 
+/// A stationary copper cylinder, timber reciprocating linkage and riser.
+fn lift_pump(m: &mut Model, p: Parts) {
+    frame(m, p.a, 0.31, 0.24, 0.44);
+    let copper = Paint::color([0.60, 0.29, 0.13]);
+    cylinder(m, [0.0, 0.22, 0.0], [0.0, 0.76, 0.0], 0.11, copper);
+    cylinder(m, [0.0, 0.66, 0.0], [0.30, 0.66, 0.0], 0.035, copper);
+    cylinder(m, [0.30, 0.66, 0.0], [0.30, 1.20, 0.0], 0.035, copper);
+    cylinder(m, [0.30, 1.20, 0.0], [0.49, 1.20, 0.0], 0.035, copper);
+    cylinder(m, [0.0, 0.74, 0.0], [0.0, 1.01, 0.0], 0.028, p.a);
+    m.box_part([0.0, 1.01, 0.0], [0.28, 0.033, 0.035], p.a);
+    wheel(m, [-0.26, 0.68, -0.27], 0.25, 0.035, p.a);
+}
+
 fn shape(m: &mut Model, p: Parts, id: EquipmentDefinitionId) -> Option<()> {
     match id {
+        EQUIPMENT_COPPER_LIFT_PUMP => lift_pump(m, p),
         EQUIPMENT_JAW_CRUSHER
         | EQUIPMENT_STONE_CRUSHER
         | EQUIPMENT_COPPER_REINFORCED_STONE_CRUSHER => crusher(

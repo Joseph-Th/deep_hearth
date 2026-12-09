@@ -18,6 +18,9 @@ mod terrain;
 #[path = "transfer_tests/channel.rs"]
 mod channel;
 
+#[path = "transfer_tests/pump.rs"]
+mod pump;
+
 #[path = "transfer_tests/catalog.rs"]
 mod catalog;
 

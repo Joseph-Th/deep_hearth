@@ -152,6 +152,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
     }
     append_channel_gates(registries, state, &mut output);
     append_channel_feeds(registries, state, &mut output);
+    append_lift_pumps(registries, state, &mut output);
     append_downhill_routes(registries, state, &mut output);
     append_scoop_routes(registries, state, &mut output);
     output.push_str("Use 'fill' to pour up to available source and receiving capacity; ordinary temperature and load constraints still apply. Pour indices use this water catalog; drink indices use the drink catalog. Refresh after moving or changing custody.\n");
@@ -208,6 +209,29 @@ pub(super) fn gate(
         if closed { "closed" } else { "opened" },
         catalog(registries, state)
     ))
+}
+
+fn append_lift_pumps(registries: &Registries, state: &AppState, output: &mut String) {
+    for status in deep_hearth::fluid::player_water_lift_status(registries, state) {
+        let _ = write!(
+            output,
+            "  Water lift pump #{} | {}",
+            status.pump.value(),
+            status.readiness
+        );
+        if let Some(flow) = status.flow {
+            let _ = write!(
+                output,
+                " | #{} -> upper jar #{} | {} mL/3.6 s | {} J from drive #{}",
+                flow.source.value(),
+                flow.destination.value(),
+                view::milliliters(flow.volume),
+                flow.spent.nanojoules() as f64 / 1e9,
+                flow.drive.value()
+            );
+        }
+        let _ = writeln!(output, " | move receiving jar or pump to stop");
+    }
 }
 
 fn append_channel_feeds(registries: &Registries, state: &AppState, output: &mut String) {

@@ -217,7 +217,7 @@ fn every_equipment_definition_has_a_distinct_material_bound_model() {
         .map(|gallery| mesh_model_gallery(&registries, &textures, gallery).len() - 1)
         .sum();
     assert_eq!(gallery_count, machines.len());
-    assert_eq!(machines.len(), 53);
+    assert_eq!(machines.len(), 54);
 }
 
 #[test]

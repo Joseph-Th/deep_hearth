@@ -110,6 +110,8 @@ pub const EQUIPMENT_BANKED_GRAPHITE_ARC_FURNACE: EquipmentDefinitionId =
 pub const EQUIPMENT_BANKED_GRAPHITE_INGOT_MOLD: EquipmentDefinitionId =
     EquipmentDefinitionId::new(71);
 
+pub const EQUIPMENT_COPPER_LIFT_PUMP: EquipmentDefinitionId = EquipmentDefinitionId::new(72);
+
 pub(crate) fn build_equipment_registry() -> EquipmentRegistry {
     EquipmentRegistry::new(
         industrial::definitions()

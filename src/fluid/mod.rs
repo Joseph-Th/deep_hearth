@@ -9,6 +9,7 @@ mod egress;
 mod fixture_execution;
 mod generation;
 mod physics;
+mod pump;
 mod rain_collection;
 mod soil_pores;
 mod spring_cycle;
@@ -21,6 +22,8 @@ pub(crate) use channel_flow::apply_gravity_channel_flow;
 pub use channel_flow::{
     GRAVITY_CHANNEL_VOLUME_PER_TICK, GravityChannelFeed, player_gravity_channel_feeds,
 };
+pub use pump::{WaterLiftFlow, WaterLiftStatus, player_water_lift_status};
+pub(crate) use pump::{apply_water_lift_pumps, idle_pump_drives};
 
 pub use accounting::{
     FluidVolumeAccounting, FluidVolumeAccountingError, calculate_fluid_volume_accounting,

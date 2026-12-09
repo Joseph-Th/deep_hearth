@@ -189,6 +189,7 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         }
     }
     channel_feed_rows(scene, rows);
+    lift_pump_rows(scene, rows);
     if !local.iter().any(|s| s.is_water_jar()) {
         pour_rows(scene, rows);
         return;
@@ -259,6 +260,27 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         }
     }
     pour_rows(scene, rows);
+}
+
+fn lift_pump_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    for status in deep_hearth::fluid::player_water_lift_status(&scene.registries, &scene.state) {
+        let label = status.flow.map_or_else(
+            || format!("Water lift #{} | {}", status.pump.value(), status.readiness),
+            |flow| {
+                format!(
+                    "Water lift #{} > jar #{} | {} mL/3.6s possible",
+                    status.pump.value(),
+                    flow.destination.value(),
+                    ml(flow.volume)
+                )
+            },
+        );
+        rows.push(CraftRow {
+            label,
+            icon: icon(),
+            action: None,
+        });
+    }
 }
 
 fn channel_feed_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {

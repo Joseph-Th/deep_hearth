@@ -21,7 +21,7 @@ const LOWER: VoxelCoord = VoxelCoord::new(11, 39, 8);
 const LIP: VoxelCoord = VoxelCoord::new(11, 40, 8);
 const MEMBERS: [VoxelCoord; 2] = [VoxelCoord::new(9, 40, 8), VoxelCoord::new(10, 40, 8)];
 
-fn channel_world() -> (Registries, AppState) {
+pub(super) fn channel_world() -> (Registries, AppState) {
     let registries = build_registries();
     let mut state = AppState::new();
     validate_generate_chunk(
@@ -233,7 +233,7 @@ fn built_copper_channel_delivers_to_lower_vessel_and_rejects_a_broken_route() {
     assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
 }
 
-fn stationary_reservoir(
+pub(super) fn stationary_reservoir(
     registries: &Registries,
     state: &mut AppState,
     position: VoxelCoord,

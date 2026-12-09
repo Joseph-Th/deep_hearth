@@ -18,7 +18,7 @@ use crate::energy::{
 use crate::equipment::{apply_equipment_maintenance_tick, decide_equipment_maintenance_tick};
 use crate::fluid::{
     NaturalWaterCycleError, apply_gravity_channel_flow, apply_natural_water_cycle,
-    decide_natural_water_cycle,
+    apply_water_lift_pumps, decide_natural_water_cycle, idle_pump_drives,
 };
 use crate::geology::{apply_field_prospecting_tick, decide_field_prospecting_tick};
 use crate::inventory::apply_storage_enclosure_dismantling_tick;
@@ -108,6 +108,7 @@ fn advance_simulation_tick_unstaged(
     defer_natural_forage_cycle: bool,
 ) -> Result<TickOutcome, TickError> {
     let world_revision_before = state.world().revision();
+    let pump_drives = idle_pump_drives(registries, state);
     debug_assert_eq!(next_tick.value(), state.tick().value() + 1);
 
     // Due jobs are indexed by exact authoritative tick. Downstream enclosure dismantling and
@@ -414,6 +415,13 @@ fn advance_simulation_tick_unstaged(
     crate::world::apply_natural_woodland_population_cycle(registries, state, next_tick);
     crate::world::apply_natural_woodland_light_cycle(registries, state, next_tick);
     let gravity_channel_feeds = apply_gravity_channel_flow(registries, state);
+    let water_lift_flows = apply_water_lift_pumps(
+        registries,
+        state,
+        pump_drives,
+        &gravity_channel_feeds,
+        &mechanical_transmissions,
+    );
     let temple_drive_services = apply_temple_warden_tick(registries, state, next_tick);
     let (kobold_scout, kobold_alarm_pulses) = apply_kobold_scout_tick(registries, state, next_tick);
     if player_dead_after_tick {
@@ -445,6 +453,7 @@ fn advance_simulation_tick_unstaged(
         mechanical_transmissions,
         electrical_transmissions,
         gravity_channel_feeds,
+        water_lift_flows,
         equipment_maintenance,
         storage_enclosure_dismantling,
         structural_construction,

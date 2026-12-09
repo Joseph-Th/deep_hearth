@@ -366,6 +366,7 @@ pub struct TickOutcome {
     pub(super) mechanical_transmissions: Vec<LineTransmissionReceipt>,
     pub(super) electrical_transmissions: Vec<LineTransmissionReceipt>,
     pub(super) gravity_channel_feeds: Vec<crate::fluid::GravityChannelFeed>,
+    pub(super) water_lift_flows: Vec<crate::fluid::WaterLiftFlow>,
     pub(super) equipment_maintenance: Option<EquipmentMaintenanceOutcome>,
     pub(super) storage_enclosure_dismantling: Option<StorageEnclosureDismantlingOutcome>,
     pub(super) structural_construction: Option<StructuralElementId>,
@@ -447,6 +448,11 @@ impl TickOutcome {
     /// Exact water delivered by stationary gravity channels this tick.
     pub fn gravity_channel_feeds(&self) -> &[crate::fluid::GravityChannelFeed] {
         &self.gravity_channel_feeds
+    }
+
+    /// Exact water and work consumed by mechanical lift pumps.
+    pub fn water_lift_flows(&self) -> &[crate::fluid::WaterLiftFlow] {
+        &self.water_lift_flows
     }
 
     /// Returns equipment condition recovery completed by direct maintenance this tick.
@@ -531,6 +537,7 @@ impl TickOutcome {
             mechanical_transmissions,
             electrical_transmissions,
             gravity_channel_feeds,
+            water_lift_flows,
             equipment_maintenance,
             storage_enclosure_dismantling,
             structural_construction,
@@ -554,6 +561,7 @@ impl TickOutcome {
             !mechanical_transmissions.is_empty(),
             !electrical_transmissions.is_empty(),
             !gravity_channel_feeds.is_empty(),
+            !water_lift_flows.is_empty(),
             equipment_maintenance.is_some(),
             storage_enclosure_dismantling.is_some(),
             structural_construction.is_some(),

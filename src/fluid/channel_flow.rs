@@ -38,7 +38,7 @@ struct PlannedFeed {
     destination_after: FluidContents,
 }
 
-fn grounded_port<'a>(
+pub(super) fn grounded_port<'a>(
     registries: &Registries,
     state: &'a AppState,
     id: FluidStoreId,

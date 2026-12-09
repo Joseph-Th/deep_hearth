@@ -84,9 +84,36 @@ pub(super) fn definitions() -> Vec<EquipmentDefinition> {
         foundry::expanded_fueled_copper_crucible(),
         foundry::clay_faced_stone_casting_bed(),
         foundry::four_cavity_stone_ingot_mold(),
+        copper_lift_pump(),
         timber_sleep_platform(),
         bedded_sleep_platform(),
     ]
+}
+
+/// Small positive-displacement water lift with a timber frame and copper riser.
+fn copper_lift_pump() -> EquipmentDefinition {
+    use super::authoring::{EquipmentDefinitionAuthoringExt, assembled_definition, thresholds};
+    use crate::content::{EQUIPMENT_COPPER_LIFT_PUMP, FORM_BOARD, FORM_HANDLE, MATERIAL_WOOD};
+    use crate::core::quantity::Mass;
+    let handle = CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE);
+    assembled_definition(
+        EQUIPMENT_COPPER_LIFT_PUMP,
+        "copper mechanical water lift pump",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                Mass::from_milligrams(896_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                Mass::from_milligrams(1_600_000),
+            ),
+            MaterialInputSpec::pure(handle, Mass::from_milligrams(200_000)),
+        ]),
+        crate::capability::CapabilityProfile::default(),
+        thresholds(),
+    )
+    .with_assembly_component_maintenance(handle)
 }
 
 /// Raised slatted sleeping platform assembled from ordinary sawn timber.
