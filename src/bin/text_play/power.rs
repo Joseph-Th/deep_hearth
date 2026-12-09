@@ -560,7 +560,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     append_build_catalog(registries, state, &inventory, &mut out);
     let local = stores(registries, state);
     append_local_catalog(registries, state, &inventory, &local, &mut out);
-    append_dynamos(registries, state, &mut out);
+    append_converters(registries, state, &mut out);
     let tools = inventory
         .equipment()
         .iter()
@@ -645,13 +645,14 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     Ok(out)
 }
 
-fn append_dynamos(registries: &Registries, state: &AppState, out: &mut String) {
-    out.push_str("Shaft dynamo: assemble 73 beside mechanical and electrical buffers in the same cell. Automatic conversion draws up to 150 W at 75% efficiency; take the dynamo to disconnect. See 'gear find shaft dynamo'.\n");
-    for status in deep_hearth::energy::player_dynamo_status(registries, state) {
+fn append_converters(registries: &Registries, state: &AppState, out: &mut String) {
+    out.push_str("Shaft dynamo (assemble 73): mechanical to electrical, 150 W input, 75% efficiency. Electric shaft motor (assemble 74): electrical to mechanical, 200 W input, 80% efficiency. Place one direction of converter beside both buffers in the same cell; opposed machines stop both. Take a converter to disconnect. See 'gear find shaft'.\n");
+    for status in deep_hearth::energy::player_conversion_status(registries, state) {
         let _ = write!(
             out,
-            "  Dynamo #{} | {}",
-            status.dynamo.value(),
+            "  {} #{} | {}",
+            status.kind.label(),
+            status.machine.value(),
             status.readiness
         );
         if let Some(flow) = status.flow {

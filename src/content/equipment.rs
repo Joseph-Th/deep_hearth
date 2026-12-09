@@ -112,6 +112,7 @@ pub const EQUIPMENT_BANKED_GRAPHITE_INGOT_MOLD: EquipmentDefinitionId =
 
 pub const EQUIPMENT_COPPER_LIFT_PUMP: EquipmentDefinitionId = EquipmentDefinitionId::new(72);
 pub const EQUIPMENT_SHAFT_DYNAMO: EquipmentDefinitionId = EquipmentDefinitionId::new(73);
+pub const EQUIPMENT_SHAFT_MOTOR: EquipmentDefinitionId = EquipmentDefinitionId::new(74);
 
 pub(crate) fn build_equipment_registry() -> EquipmentRegistry {
     EquipmentRegistry::new(

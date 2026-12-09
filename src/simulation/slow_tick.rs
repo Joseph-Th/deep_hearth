@@ -12,9 +12,9 @@ use super::{TickError, TickOutcome, map_block_excavation_tick_error};
 use crate::core::state::{AppState, apply_clock_advance, debug_assert_runtime_invariants};
 use crate::core::time::SimulationTick;
 use crate::energy::{
-    apply_dynamo_conversion, apply_line_transmission, apply_passive_energy_dissipation,
+    apply_carrier_conversion, apply_line_transmission, apply_passive_energy_dissipation,
     assess_player_local_warmth, decide_line_transmission, decide_passive_energy_dissipation,
-    idle_dynamo_ports,
+    idle_conversion_ports,
 };
 use crate::equipment::{apply_equipment_maintenance_tick, decide_equipment_maintenance_tick};
 use crate::fluid::{
@@ -110,7 +110,7 @@ fn advance_simulation_tick_unstaged(
 ) -> Result<TickOutcome, TickError> {
     let world_revision_before = state.world().revision();
     let pump_drives = idle_pump_drives(registries, state);
-    let dynamo_ports = idle_dynamo_ports(registries, state);
+    let conversion_ports = idle_conversion_ports(registries, state);
     debug_assert_eq!(next_tick.value(), state.tick().value() + 1);
 
     // Due jobs are indexed by exact authoritative tick. Downstream enclosure dismantling and
@@ -424,10 +424,10 @@ fn advance_simulation_tick_unstaged(
         &gravity_settlement,
         &mechanical_transmissions,
     );
-    let dynamo_flows = apply_dynamo_conversion(
+    let conversion_flows = apply_carrier_conversion(
         registries,
         state,
-        dynamo_ports,
+        conversion_ports,
         &mechanical_transmissions,
         &electrical_transmissions,
         &water_lift_flows,
@@ -464,7 +464,7 @@ fn advance_simulation_tick_unstaged(
         electrical_transmissions,
         gravity_channel_feeds: gravity_settlement.feeds,
         water_lift_flows,
-        dynamo_flows,
+        conversion_flows,
         equipment_maintenance,
         storage_enclosure_dismantling,
         structural_construction,

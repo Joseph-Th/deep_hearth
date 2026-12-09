@@ -86,6 +86,7 @@ pub(super) fn definitions() -> Vec<EquipmentDefinition> {
         foundry::four_cavity_stone_ingot_mold(),
         copper_lift_pump(),
         shaft_dynamo(),
+        shaft_motor(),
         timber_sleep_platform(),
         bedded_sleep_platform(),
     ]
@@ -133,6 +134,38 @@ fn shaft_dynamo() -> EquipmentDefinition {
             MaterialInputSpec::pure(
                 CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
                 Mass::from_milligrams(160_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                Mass::from_milligrams(1_600_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_WOOD, FORM_FLYWHEEL),
+                Mass::from_milligrams(1_950_000),
+            ),
+        ]),
+        crate::capability::CapabilityProfile::default(),
+        thresholds(),
+    )
+    .with_assembly_component_maintenance(winding)
+}
+
+/// Electrical motor with heavier copper windings and a serviceable rotor.
+fn shaft_motor() -> EquipmentDefinition {
+    use super::authoring::{EquipmentDefinitionAuthoringExt, assembled_definition, thresholds};
+    use crate::content::{
+        EQUIPMENT_SHAFT_MOTOR, FORM_BOARD, FORM_ELECTRICAL_WINDING, FORM_FLYWHEEL, MATERIAL_WOOD,
+    };
+    use crate::core::quantity::Mass;
+    let winding = CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING);
+    assembled_definition(
+        EQUIPMENT_SHAFT_MOTOR,
+        "copper-wound electric shaft motor",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(winding, Mass::from_milligrams(324_000)),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                Mass::from_milligrams(240_000),
             ),
             MaterialInputSpec::pure(
                 CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),

@@ -45,8 +45,8 @@ pub use disassembly_execution::{
     EnergyStoreDisassemblyCommitError, EnergyStoreDisassemblyError, EnergyStoreDisassemblyOutcome,
     ValidatedEnergyStoreDisassembly, validate_disassemble_energy_store,
 };
-pub use dynamo::{DynamoFlow, DynamoStatus, player_dynamo_status};
-pub(crate) use dynamo::{apply_dynamo_conversion, idle_dynamo_ports};
+pub use dynamo::{ConversionFlow, ConversionKind, ConversionStatus, player_conversion_status};
+pub(crate) use dynamo::{apply_carrier_conversion, idle_conversion_ports};
 pub(crate) use integration::integrate_power_or_saturate;
 pub use integration::{
     PowerDurationError, PowerIntegration, PowerIntegrationError, PowerRemainder,

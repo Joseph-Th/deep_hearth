@@ -458,14 +458,22 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
     }
 }
 
-fn dynamo_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
-    for status in deep_hearth::energy::player_dynamo_status(&scene.registries, &scene.state) {
+fn conversion_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    for status in deep_hearth::energy::player_conversion_status(&scene.registries, &scene.state) {
         let label = status.flow.map_or_else(
-            || format!("Dynamo #{} | {}", status.dynamo.value(), status.readiness),
+            || {
+                format!(
+                    "{} #{} | {}",
+                    status.kind.label(),
+                    status.machine.value(),
+                    status.readiness
+                )
+            },
             |flow| {
                 format!(
-                    "Dynamo #{} | H{} > H{} | {} > {} per tick",
-                    flow.dynamo.value(),
+                    "{} #{} | H{} > H{} | {} > {} per tick",
+                    flow.kind.label(),
+                    flow.machine.value(),
                     flow.source.value(),
                     flow.destination.value(),
                     joules(flow.drawn),
@@ -491,7 +499,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let pack = inventory.carried().stockpile();
     let mut rows = Vec::new();
     local_rows(scene, &inventory, &mut rows);
-    dynamo_rows(scene, &mut rows);
+    conversion_rows(scene, &mut rows);
     for definition in scene
         .registries
         .energy()

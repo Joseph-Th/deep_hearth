@@ -367,7 +367,7 @@ pub struct TickOutcome {
     pub(super) electrical_transmissions: Vec<LineTransmissionReceipt>,
     pub(super) gravity_channel_feeds: Vec<crate::fluid::GravityChannelFeed>,
     pub(super) water_lift_flows: Vec<crate::fluid::WaterLiftFlow>,
-    pub(super) dynamo_flows: Vec<crate::energy::DynamoFlow>,
+    pub(super) conversion_flows: Vec<crate::energy::ConversionFlow>,
     pub(super) equipment_maintenance: Option<EquipmentMaintenanceOutcome>,
     pub(super) storage_enclosure_dismantling: Option<StorageEnclosureDismantlingOutcome>,
     pub(super) structural_construction: Option<StructuralElementId>,
@@ -456,9 +456,9 @@ impl TickOutcome {
         &self.water_lift_flows
     }
 
-    /// Exact work converted by stationary shaft dynamos this tick.
-    pub fn dynamo_flows(&self) -> &[crate::energy::DynamoFlow] {
-        &self.dynamo_flows
+    /// Exact work converted by stationary shaft machines this tick.
+    pub fn conversion_flows(&self) -> &[crate::energy::ConversionFlow] {
+        &self.conversion_flows
     }
 
     /// Returns equipment condition recovery completed by direct maintenance this tick.
@@ -544,7 +544,7 @@ impl TickOutcome {
             electrical_transmissions,
             gravity_channel_feeds,
             water_lift_flows,
-            dynamo_flows,
+            conversion_flows,
             equipment_maintenance,
             storage_enclosure_dismantling,
             structural_construction,
@@ -569,7 +569,7 @@ impl TickOutcome {
             !electrical_transmissions.is_empty(),
             !gravity_channel_feeds.is_empty(),
             !water_lift_flows.is_empty(),
-            !dynamo_flows.is_empty(),
+            !conversion_flows.is_empty(),
             equipment_maintenance.is_some(),
             storage_enclosure_dismantling.is_some(),
             structural_construction.is_some(),

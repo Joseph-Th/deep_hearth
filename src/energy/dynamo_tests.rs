@@ -6,6 +6,7 @@ use crate::content::{
 };
 use crate::core::state::validate_loaded_state;
 use crate::equipment::validate_assemble_equipment;
+use crate::inventory::StockpileId;
 use crate::inventory::deposit_lot_for_test;
 use crate::logistics::{
     place_energy_store_for_fixture, relocate_player_for_test, validate_pickup_equipment,
@@ -26,11 +27,11 @@ use super::super::{
 const SITE: VoxelCoord = VoxelCoord::new(8, 40, 8);
 const NEAR: VoxelCoord = VoxelCoord::new(9, 40, 8);
 
-fn next_flows(registries: &Registries, state: &mut AppState) -> Vec<DynamoFlow> {
+fn next_flows(registries: &Registries, state: &mut AppState) -> Vec<ConversionFlow> {
     for _ in 0..crate::core::time::CONTROL_TICKS_PER_SIMULATION_TICK {
         let outcome = advance_control_tick(registries, state).unwrap();
         if let Some(slow) = outcome.simulation() {
-            return slow.dynamo_flows().to_vec();
+            return slow.conversion_flows().to_vec();
         }
     }
     panic!("expected simulation boundary");
@@ -38,15 +39,24 @@ fn next_flows(registries: &Registries, state: &mut AppState) -> Vec<DynamoFlow> 
 
 #[test]
 fn conversion_exactly_inverts_quantized_loss_without_overdrawing() {
-    assert_eq!(bounded_conversion(0, 100), None);
-    assert_eq!(bounded_conversion(100, 0), None);
-    assert_eq!(bounded_conversion(1, 100), None);
-    assert_eq!(bounded_conversion(4, 100), Some((4, 3)));
-    assert_eq!(bounded_conversion(4, 1), Some((2, 1)));
-    assert_eq!(bounded_conversion(u128::MAX, 1), Some((2, 1)));
+    assert_eq!(bounded_conversion(ConversionKind::Dynamo, 0, 100), None);
+    assert_eq!(bounded_conversion(ConversionKind::Dynamo, 100, 0), None);
+    assert_eq!(bounded_conversion(ConversionKind::Dynamo, 1, 100), None);
+    assert_eq!(
+        bounded_conversion(ConversionKind::Dynamo, 4, 100),
+        Some((4, 3))
+    );
+    assert_eq!(
+        bounded_conversion(ConversionKind::Dynamo, 4, 1),
+        Some((2, 1))
+    );
+    assert_eq!(
+        bounded_conversion(ConversionKind::Dynamo, u128::MAX, 1),
+        Some((2, 1))
+    );
     for input in 0..100 {
         for cap in 0..100 {
-            if let Some((draw, delivery)) = bounded_conversion(input, cap) {
+            if let Some((draw, delivery)) = bounded_conversion(ConversionKind::Dynamo, input, cap) {
                 assert!(draw <= input && delivery <= cap);
                 assert_eq!(delivery, draw * 3 / 4);
                 assert!((draw - 1) * 3 / 4 < delivery);
@@ -55,8 +65,7 @@ fn conversion_exactly_inverts_quantized_loss_without_overdrawing() {
     }
 }
 
-#[test]
-fn assembled_dynamo_converts_real_work_with_exact_capacity_loss_and_save_replay() {
+fn converter_world() -> (Registries, AppState) {
     let registries = build_registries();
     let mut state = AppState::new();
     validate_generate_chunk(
@@ -85,6 +94,12 @@ fn assembled_dynamo_converts_real_work_with_exact_capacity_loss_and_save_replay(
             );
         }
     }
+    (registries, state)
+}
+
+#[test]
+fn assembled_dynamo_converts_real_work_with_exact_capacity_loss_and_save_replay() {
+    let (registries, mut state) = converter_world();
     let initial_charge = Energy::from_nanojoules(1_000_000_000_000);
     let capacity = registries
         .energy()
@@ -136,8 +151,9 @@ fn assembled_dynamo_converts_real_work_with_exact_capacity_loss_and_save_replay(
         .commit(&mut state)
         .unwrap();
     assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
-    let expected = DynamoFlow {
-        dynamo,
+    let expected = ConversionFlow {
+        machine: dynamo,
+        kind: ConversionKind::Dynamo,
         source,
         destination,
         drawn: Energy::from_nanojoules(540_000_000_000),
@@ -145,13 +161,13 @@ fn assembled_dynamo_converts_real_work_with_exact_capacity_loss_and_save_replay(
     };
     let initial = state.clone();
     assert_eq!(
-        player_dynamo_status(&registries, &state)[0].flow,
+        player_conversion_status(&registries, &state)[0].flow,
         Some(expected)
     );
     assert_eq!(initial, state);
     let mut away = state.clone();
     relocate_player_for_test(&mut away, NEAR);
-    assert!(player_dynamo_status(&registries, &away).is_empty());
+    assert!(player_conversion_status(&registries, &away).is_empty());
     assert_eq!(next_flows(&registries, &mut away), vec![expected]);
     let mut disconnected = state.clone();
     validate_pickup_equipment(&registries, &disconnected, dynamo)
@@ -174,7 +190,7 @@ fn assembled_dynamo_converts_real_work_with_exact_capacity_loss_and_save_replay(
     assert_eq!(next_flows(&registries, &mut state), vec![expected]);
     assert_eq!(next_flows(&registries, &mut replay), vec![expected]);
     assert_eq!(state, replay);
-    let last = DynamoFlow {
+    let last = ConversionFlow {
         drawn: Energy::from_nanojoules(2),
         delivered: Energy::from_nanojoules(1),
         ..expected
@@ -214,4 +230,147 @@ fn assembled_dynamo_converts_real_work_with_exact_capacity_loss_and_save_replay(
     );
     assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
     assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+fn build_converter(
+    registries: &Registries,
+    state: &mut AppState,
+    pack: StockpileId,
+    definition: EquipmentDefinitionId,
+) -> EquipmentId {
+    for input in registries
+        .equipment()
+        .get_equipment(definition)
+        .unwrap()
+        .assembly_profile()
+        .unwrap()
+        .inputs()
+    {
+        deposit_lot_for_test(
+            registries,
+            state,
+            pack,
+            input.commodity(),
+            input.mass(),
+            crate::core::quantity::Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    let matter = calculate_matter_accounting(state).unwrap().total();
+    let machine = validate_assemble_equipment(registries, state, definition, pack)
+        .unwrap()
+        .commit(state)
+        .unwrap();
+    assert_eq!(calculate_matter_accounting(state).unwrap().total(), matter);
+    machine
+}
+
+#[test]
+fn motor_respects_receiver_input_limit_and_opposed_converter_interlock() {
+    let (registries, mut state) = converter_world();
+    let initial = Energy::from_nanojoules(500_000_000_000);
+    let source = add_energy_store_with_initial_for_fixture(
+        &registries,
+        &mut state,
+        ENERGY_ELECTRICAL_BUFFER,
+        initial,
+    )
+    .unwrap();
+    let destination = add_energy_store_with_initial_for_fixture(
+        &registries,
+        &mut state,
+        ENERGY_MECHANICAL_SMALL_DRIVE,
+        Energy::ZERO,
+    )
+    .unwrap();
+    for id in [source, destination] {
+        place_energy_store_for_fixture(&mut state, id, SITE);
+    }
+    let pack = validate_admit_player(&registries, &state, SITE)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    let motor = build_converter(&registries, &mut state, pack, EQUIPMENT_SHAFT_MOTOR);
+    let dynamo = build_converter(&registries, &mut state, pack, EQUIPMENT_SHAFT_DYNAMO);
+    let statuses = player_conversion_status(&registries, &state);
+    assert_eq!(statuses.len(), 2);
+    assert!(
+        statuses
+            .iter()
+            .all(|status| status.flow.is_none() && status.readiness.contains("opposed"))
+    );
+    assert!(next_flows(&registries, &mut state).is_empty());
+    assert_eq!(state.energy().get_store(source).unwrap().stored(), initial);
+    assert_eq!(
+        state.energy().get_store(destination).unwrap().stored(),
+        Energy::ZERO
+    );
+    validate_pickup_equipment(&registries, &state, dynamo)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let expected = ConversionFlow {
+        machine: motor,
+        kind: ConversionKind::Motor,
+        source,
+        destination,
+        drawn: Energy::from_nanojoules(225_000_000_000),
+        delivered: Energy::from_nanojoules(180_000_000_000),
+    };
+    let before = state.clone();
+    assert_eq!(
+        player_conversion_status(&registries, &state)[0].flow,
+        Some(expected)
+    );
+    assert_eq!(before, state);
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(next_flows(&registries, &mut state), vec![expected]);
+    assert_eq!(next_flows(&registries, &mut replay), vec![expected]);
+    assert_eq!(state, replay);
+    assert_eq!(next_flows(&registries, &mut state), vec![expected]);
+    let last = ConversionFlow {
+        drawn: Energy::from_nanojoules(50_000_000_000),
+        delivered: Energy::from_nanojoules(40_000_000_000),
+        ..expected
+    };
+    assert_eq!(next_flows(&registries, &mut state), vec![last]);
+    assert!(next_flows(&registries, &mut state).is_empty());
+    assert_eq!(
+        state.energy().get_store(source).unwrap().stored(),
+        Energy::ZERO
+    );
+    assert_eq!(
+        state.energy().get_store(destination).unwrap().stored(),
+        Energy::from_nanojoules(400_000_000_000)
+    );
+    assert_eq!(
+        state
+            .equipment()
+            .get_equipment(motor)
+            .unwrap()
+            .condition()
+            .parts_per_million(),
+        999_997
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
+fn motor_and_dynamo_round_trip_cannot_amplify_work() {
+    for draw in 0..1000 {
+        let Some((_, mechanical)) = bounded_conversion(ConversionKind::Motor, draw, u128::MAX)
+        else {
+            continue;
+        };
+        if let Some((_, electrical)) =
+            bounded_conversion(ConversionKind::Dynamo, mechanical, u128::MAX)
+        {
+            assert!(electrical < draw);
+            assert!(electrical <= draw * 3 / 5);
+        }
+    }
 }
