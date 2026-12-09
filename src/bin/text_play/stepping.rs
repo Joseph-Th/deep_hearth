@@ -13,6 +13,7 @@ mod settlement;
 mod travel;
 use deep_hearth::core::time::DayPhase;
 use deep_hearth::energy::project_player_nearby_warmth_sources;
+use deep_hearth::labor::PlayerWork;
 use deep_hearth::mining::MiningJobId;
 use deep_hearth::production::ProductionJobId;
 use deep_hearth::simulation::{
@@ -219,12 +220,7 @@ impl Session {
                 break;
             }
             if self.state.tick() != previous_tick {
-                if !initial_lit_fires.is_empty() && {
-                    let still_lit = lit_nearby_fires(&self.registries, &self.state);
-                    initial_lit_fires
-                        .iter()
-                        .any(|fire| !still_lit.contains(fire))
-                } {
+                if self.nearby_fire_lost(&initial_lit_fires) {
                     output.push_str(
                         "Daylight watch interrupted: a nearby fire stopped providing warmth.\n",
                     );
@@ -307,6 +303,7 @@ impl Session {
                     &mut visible,
                     TimedWaitMode::Work,
                     matching.and_then(|batch| batch.surface),
+                    &[],
                 )?
             {
                 let _ = writeln!(output, "{description}");
@@ -342,6 +339,7 @@ impl Session {
         let starting_position = self.player_position()?;
         let before = view::urgency(&self.registries, &self.state);
         let mut visible = view::local_cues(&self.registries, &self.state);
+        let sleep_fires = self.sleep_fires();
         // A directional jump is one impulse followed by continued horizontal
         // control. Do not hold the jump button across a landing: the motion
         // owner would legitimately launch another jump on the next grounded
@@ -371,7 +369,8 @@ impl Session {
             }
             if !directional_jump
                 && self.state.tick() != slow_tick_before
-                && let Some(description) = self.wait_attention(&mut visible, mode, None)?
+                && let Some(description) =
+                    self.wait_attention(&mut visible, mode, None, &sleep_fires)?
             {
                 let _ = writeln!(output, "{description}");
                 stop = TimedStop::Interrupted;
@@ -474,12 +473,41 @@ impl Session {
         Ok(None)
     }
 
+    fn sleep_fires(&self) -> Vec<deep_hearth::energy::EnergyStoreId> {
+        if matches!(
+            self.state.player_work().active(),
+            Some(PlayerWork::Sleeping { .. })
+        ) {
+            lit_nearby_fires(&self.registries, &self.state)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn nearby_fire_lost(&self, initial: &[deep_hearth::energy::EnergyStoreId]) -> bool {
+        if initial.is_empty() {
+            return false;
+        }
+        let still_lit = lit_nearby_fires(&self.registries, &self.state);
+        initial.iter().any(|fire| !still_lit.contains(fire))
+    }
+
     fn wait_attention(
         &self,
         previous: &mut view::LocalCues,
         mode: TimedWaitMode,
         completed_surface: Option<SurfaceResourceId>,
+        sleep_fires: &[deep_hearth::energy::EnergyStoreId],
     ) -> Result<Option<&'static str>, String> {
+        if matches!(
+            self.state.player_work().active(),
+            Some(PlayerWork::Sleeping { .. })
+        ) && self.nearby_fire_lost(sleep_fires)
+        {
+            return Ok(Some(
+                "Sleep watch interrupted: a nearby fire stopped providing warmth. Use 'wake' to end sleep before tending fuel, or reassess before continuing.",
+            ));
+        }
         let current = view::local_cues(&self.registries, &self.state);
         let attention = match mode {
             TimedWaitMode::Ordinary | TimedWaitMode::EnergyEmpty(_) => previous.changed(&current),

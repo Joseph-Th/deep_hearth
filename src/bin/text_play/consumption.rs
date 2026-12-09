@@ -33,6 +33,32 @@ fn sleep_surface(state: &deep_hearth::AppState) -> String {
     )
 }
 
+fn sleep_fire_warning(session: &Session, duration: deep_hearth::core::time::TickSpan) -> String {
+    use deep_hearth::energy::{
+        passive_dissipation_ticks_until_empty, project_player_nearby_warmth_sources,
+    };
+    let first_loss = project_player_nearby_warmth_sources(&session.registries, &session.state)
+        .into_iter()
+        .filter_map(|source| {
+            passive_dissipation_ticks_until_empty(
+                &session.registries,
+                source.definition(),
+                source.stored(),
+            )
+            .ok()
+            .flatten()
+        })
+        .map(|ticks| ticks.value())
+        .min();
+    match first_loss {
+        Some(ticks) if ticks < duration.value() => format!(
+            "\nWarning: at current charge, a nearby fire may stop providing warmth in about {}, before this sleep ends. Reassess when the wait stops; use 'wake' before tending fuel.",
+            view::runway_label(Some(ticks))
+        ),
+        _ => String::new(),
+    }
+}
+
 impl Session {
     pub(super) fn sleep(&mut self, args: &[&str]) -> Result<String, String> {
         use deep_hearth::core::time::TickSpan;
@@ -61,9 +87,10 @@ impl Session {
             .commit(&mut self.state)
             .map_err(|error| error.to_string())?;
         Ok(format!(
-            "Sleeping for {}. Use 'wait finish' to advance, or 'wake' to stop. {}\n",
+            "Sleeping for {}. Use 'wait finish' to advance, or 'wake' to stop. {}{}\n",
             super::activity::gathering_duration(duration.value()),
-            sleep_surface(&self.state)
+            sleep_surface(&self.state),
+            sleep_fire_warning(self, duration)
         ))
     }
 

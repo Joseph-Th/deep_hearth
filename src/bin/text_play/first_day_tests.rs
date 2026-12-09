@@ -232,3 +232,93 @@ fn natural_first_session_builds_provisioned_camp_and_restores_wake_debt() {
     deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
         .unwrap();
 }
+
+#[test]
+fn natural_sleep_watch_stops_at_finite_fire_loss_and_replays() {
+    use deep_hearth::core::quantity::Energy;
+    use deep_hearth::energy::{
+        passive_dissipation_ticks_until_empty, project_player_nearby_warmth_sources,
+    };
+    use deep_hearth::labor::PlayerWork;
+    use deep_hearth::world::HabitatKind;
+
+    // A real damp-grove field route, with neither delivered materials nor
+    // hidden resources: the stone and deadwood were visible from the trail.
+    let mut session =
+        Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
+    for command in [
+        "trek s 4 rugged steady",
+        "trek w 6 rugged steady",
+        "begin gather 1 2000",
+        "wait finish",
+        "build-fire",
+        "trek s 3 rugged steady",
+        "trek w 1 rugged steady",
+        "trek e 10 rugged steady",
+        "trek s 1 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "trek s 5 rugged steady",
+        "trek e 2 rugged steady",
+        "build-fire",
+        "feed-fire 1 1 50",
+        "wait boundary",
+    ] {
+        run(&mut session, command);
+    }
+    let source = project_player_nearby_warmth_sources(&session.registries, &session.state)[0];
+    let horizon = passive_dissipation_ticks_until_empty(
+        &session.registries,
+        source.definition(),
+        source.stored(),
+    )
+    .unwrap()
+    .unwrap()
+    .value();
+    let expires_at = session.state.tick().value() + horizon;
+    assert!(horizon > 17 && horizon < 100);
+    let start = snapshot(&session);
+    let mut short = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&start)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert!(!run(&mut short, "sleep 1").contains("before this sleep ends"));
+    assert!(!run(&mut short, "wait finish").contains("Sleep watch interrupted"));
+    assert!(short.state.player_work().active().is_none());
+    let notice = run(&mut session, "sleep 10");
+    assert!(notice.contains("before this sleep ends"), "{notice}");
+    let checkpoint = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let receipt = run(&mut session, "wait finish");
+    assert!(receipt.contains("Sleep watch interrupted"), "{receipt}");
+    assert!(receipt.contains("Use 'wake'"), "{receipt}");
+    assert_eq!(session.state.tick().value(), expires_at);
+    assert_eq!(
+        session
+            .state
+            .energy()
+            .get_store(source.store())
+            .unwrap()
+            .stored(),
+        Energy::ZERO
+    );
+    assert!(matches!(
+        session.state.player_work().active(),
+        Some(PlayerWork::Sleeping { .. })
+    ));
+    assert_eq!(run(&mut replay, "wait finish"), receipt);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    run(&mut session, "wake");
+    assert!(session.state.player_work().active().is_none());
+}

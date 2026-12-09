@@ -2,6 +2,8 @@
 
 **Role:** Headless player interface and agent-operated gameplay review.
 
+Sleep starts warn when the current passive burn time of a nearby radiating fire is shorter than the requested rest. While sleeping, timed waits stop on the slow boundary when an initially nearby warmth source ceases to provide heat, before waiting for a cold warning. Sleep itself remains scheduled unless completed or canceled; use `wake` to tend fuel, or reassess before continuing. The projection assumes no additional fuel or transfer and does not guarantee thermal comfort.
+
 When a timed wait, daylight watch or repeated work stops at a changed survival threshold, the receipt identifies the affected food, hydration, warmth, injury or vitality condition, including recovery transitions. It reports the observed threshold change rather than inferring its cause. The existing interruption boundaries and bounded wait durations are unchanged.
 
 Equipment assembly leaves the finished equipment at the player's current location rather than in the pack. Its receipt identifies the current local `gear` number and the validated `take` command or pickup blocker. Successful pickup identifies the current carried `equip` number; refresh the corresponding catalog if custody changes.
