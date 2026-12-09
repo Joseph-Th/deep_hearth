@@ -91,7 +91,7 @@ fn dead_player_cannot_buffer_primary_or_secondary_direct_actions() {
         validate_buffer_player_secondary_use(
             &state,
             positive_x_view(),
-            crate::logistics::BufferedSecondaryTarget::GroundedTimber {
+            crate::logistics::BufferedSecondaryTarget::GroundedMember {
                 destination: VoxelCoord::new(1, 0, 0)
             }
         )
@@ -119,7 +119,7 @@ fn empty_hand_cannot_buffer_material_only_contextual_use() {
         validate_buffer_player_secondary_use(
             &state,
             positive_x_view(),
-            BufferedSecondaryTarget::GroundedTimber {
+            BufferedSecondaryTarget::GroundedMember {
                 destination: VoxelCoord::new(1, 0, 0),
             },
         )
@@ -142,7 +142,7 @@ fn buffered_direct_action_validation_tracks_survival_revision() {
     let secondary = validate_buffer_player_secondary_use(
         &state,
         positive_x_view(),
-        BufferedSecondaryTarget::GroundedTimber {
+        BufferedSecondaryTarget::GroundedMember {
             destination: VoxelCoord::new(1, 0, 0),
         },
     )
@@ -178,7 +178,7 @@ fn buffered_action_admission_rejects_a_stale_control_sample() {
     let secondary = validate_buffer_player_secondary_use(
         &state,
         positive_x_view(),
-        BufferedSecondaryTarget::GroundedTimber {
+        BufferedSecondaryTarget::GroundedMember {
             destination: VoxelCoord::new(1, 0, 0),
         },
     )
@@ -217,7 +217,7 @@ fn buffered_action_admission_rejects_changed_logistics_without_mutation() {
     let secondary = validate_buffer_player_secondary_use(
         &state,
         positive_x_view(),
-        BufferedSecondaryTarget::GroundedTimber {
+        BufferedSecondaryTarget::GroundedMember {
             destination: VoxelCoord::new(1, 0, 0),
         },
     )
@@ -251,7 +251,7 @@ fn trusted_load_rejects_dead_player_with_buffered_direct_action() {
     validate_buffer_player_secondary_use(
         &secondary,
         positive_x_view(),
-        crate::logistics::BufferedSecondaryTarget::GroundedTimber {
+        crate::logistics::BufferedSecondaryTarget::GroundedMember {
             destination: VoxelCoord::new(1, 0, 0),
         },
     )

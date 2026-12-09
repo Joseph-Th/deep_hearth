@@ -12,8 +12,8 @@ use super::{TickError, TickOutcome, map_block_excavation_tick_error};
 use crate::core::state::{AppState, apply_clock_advance, debug_assert_runtime_invariants};
 use crate::core::time::SimulationTick;
 use crate::energy::{
-    apply_mechanical_transmission, apply_passive_energy_dissipation, assess_player_local_warmth,
-    decide_mechanical_transmission, decide_passive_energy_dissipation,
+    apply_line_transmission, apply_passive_energy_dissipation, assess_player_local_warmth,
+    decide_line_transmission, decide_passive_energy_dissipation,
 };
 use crate::equipment::{apply_equipment_maintenance_tick, decide_equipment_maintenance_tick};
 use crate::fluid::{NaturalWaterCycleError, apply_natural_water_cycle, decide_natural_water_cycle};
@@ -282,7 +282,7 @@ fn advance_simulation_tick_unstaged(
     let effective_structures = after_mining_structures
         .as_ref()
         .unwrap_or(before_mining_structures);
-    let mut transmission_plan = decide_mechanical_transmission(
+    let mut transmission_plan = decide_line_transmission(
         registries,
         state,
         effective_structures,
@@ -373,7 +373,10 @@ fn advance_simulation_tick_unstaged(
     let manual_power = apply_manual_power_tick(state, manual_power_plan);
     let equipment_maintenance = apply_equipment_maintenance_tick(state, equipment_maintenance_plan);
     apply_passive_energy_dissipation(state, passive_energy_plan);
-    let mechanical_transmissions = apply_mechanical_transmission(state, transmission_plan);
+    let (mechanical_transmissions, electrical_transmissions): (Vec<_>, Vec<_>) =
+        apply_line_transmission(state, transmission_plan)
+            .into_iter()
+            .partition(|receipt| receipt.carrier() == crate::energy::EnergyCarrier::Mechanical);
     let field_prospecting = apply_field_prospecting_tick(state, field_prospecting_plan);
     let storage_enclosure_dismantling =
         apply_storage_enclosure_dismantling_tick(state, storage_enclosure_dismantling_plan);
@@ -436,6 +439,7 @@ fn advance_simulation_tick_unstaged(
         tree_felling,
         manual_power,
         mechanical_transmissions,
+        electrical_transmissions,
         equipment_maintenance,
         storage_enclosure_dismantling,
         structural_construction,

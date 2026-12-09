@@ -125,7 +125,7 @@ pub(super) fn append_build_search_matches(registries: &Registries, query: &str, 
 }
 
 fn append_timber_search_matches(registries: &Registries, query: &str, out: &mut String) {
-    for member in deep_hearth::content::BasicTimberMember::ALL {
+    for member in deep_hearth::content::BasicStructuralMember::ALL {
         if !member.name().contains(query) {
             continue;
         }

@@ -14,7 +14,8 @@ fn path(index: usize, rollers: &[u32], delivered: u128) -> (ShaftRun, ShaftPair)
         },
         ShaftPair {
             run: index,
-            transfer: MechanicalTransmissionReceipt {
+            transfer: LineTransmissionReceipt {
+                carrier: EnergyCarrier::Mechanical,
                 coupling: StructuralElementId::new(index as u32 + 1),
                 segments: 1,
                 source: EnergyStoreId::new(store),

@@ -18,10 +18,10 @@ use super::structural_target::{
 mod storage;
 mod timber;
 pub(super) use storage::{attempt_selected_storage_placement, attempt_storage_placement};
-pub(in crate::simulation) use timber::validate_timber_at;
+pub(in crate::simulation) use timber::validate_member_at;
 pub(super) use timber::{
-    attempt_buffered_timber_placement, attempt_selected_timber_cover_placement,
-    attempt_selected_timber_placement,
+    attempt_buffered_member_placement, attempt_selected_member_placement,
+    attempt_selected_timber_cover_placement,
 };
 
 /// Read-only counterpart of timber-panel pointed target resolution.

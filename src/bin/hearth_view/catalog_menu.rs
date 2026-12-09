@@ -184,7 +184,7 @@ pub(super) fn rows(reg: &Registries, query: &str) -> Vec<CraftRow> {
     for recipe in reg.crafting().definitions() {
         append_matching(&mut rows, recipe_rows(reg, recipe), &query);
     }
-    for member in deep_hearth::content::BasicTimberMember::ALL {
+    for member in deep_hearth::content::BasicStructuralMember::ALL {
         let Ok(required_mass) = member.required_mass(reg.materials()) else {
             continue;
         };

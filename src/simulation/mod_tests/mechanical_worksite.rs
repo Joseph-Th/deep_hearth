@@ -128,6 +128,30 @@ fn test_worksite_with_initial_energy(
     VoxelCoord,
     Option<EquipmentId>,
 ) {
+    test_worksite_with_stores(
+        real_flywheels,
+        distance,
+        initial_energy,
+        (ENERGY_MECHANICAL_SMALL_DRIVE, ENERGY_MECHANICAL_LARGE_DRIVE),
+    )
+}
+
+fn test_worksite_with_stores(
+    real_flywheels: bool,
+    distance: i64,
+    initial_energy: Option<(Energy, Energy)>,
+    definitions: (
+        crate::energy::EnergyStoreDefinitionId,
+        crate::energy::EnergyStoreDefinitionId,
+    ),
+) -> (
+    Registries,
+    AppState,
+    EnergyStoreId,
+    EnergyStoreId,
+    VoxelCoord,
+    Option<EquipmentId>,
+) {
     let registries = build_registries();
     let mut state = AppState::new();
     validate_generate_chunk(
@@ -182,14 +206,14 @@ fn test_worksite_with_initial_energy(
             add_energy_store_with_initial_for_fixture(
                 &registries,
                 &mut state,
-                ENERGY_MECHANICAL_SMALL_DRIVE,
+                definitions.0,
                 source_stored,
             )
             .unwrap(),
             add_energy_store_with_initial_for_fixture(
                 &registries,
                 &mut state,
-                ENERGY_MECHANICAL_LARGE_DRIVE,
+                definitions.1,
                 destination_stored,
             )
             .unwrap(),
@@ -218,6 +242,170 @@ fn test_worksite_with_initial_energy(
         roller_position,
         crank,
     )
+}
+
+#[test]
+fn ordinary_copper_conductor_transfers_electrical_charge_and_disconnects() {
+    use crate::content::{
+        ENERGY_ELECTRICAL_BUFFER, FORM_ELECTRICAL_WINDING, MATERIAL_COPPER,
+        STRUCTURAL_PROFILE_COPPER_CONDUCTOR,
+    };
+    use crate::energy::EnergyCarrier;
+
+    let (registries, mut state, source, destination, position, _) = test_worksite_with_stores(
+        false,
+        2,
+        Some((Energy::from_nanojoules(100_000_000_000_000), Energy::ZERO)),
+        (ENERGY_ELECTRICAL_BUFFER, ENERGY_ELECTRICAL_BUFFER),
+    );
+    let winding = CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING);
+    let carried = state.logistics().player().unwrap().carried_stockpile();
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        carried,
+        winding,
+        Mass::from_milligrams(60_000),
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let baseline = calculate_matter_accounting(&state).unwrap().total();
+    validate_set_active_selection(
+        &registries,
+        &state,
+        Some(PlayerActiveSelection::material(winding)),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let direction = ViewDirection::new(0, -600_000, 800_000).unwrap();
+    let first = advance_control_tick_with_direct_input(
+        &registries,
+        &mut state,
+        PlayerDirectControlInput::NEUTRAL
+            .with_secondary(SecondaryControlIntent::use_active(direction)),
+    )
+    .unwrap();
+    assert_eq!(
+        first.secondary_action(),
+        Some(&SecondaryActionOutcome::QueuedUntilSimulationBoundary)
+    );
+    for _ in 1..CONTROL_TICKS_PER_SIMULATION_TICK {
+        let step = advance_control_tick(&registries, &mut state).unwrap();
+        if let Some(slow) = step.simulation() {
+            assert!(slow.electrical_transmissions().is_empty());
+        }
+    }
+    let work = match state.player_work().active() {
+        Some(PlayerWork::StructuralConstruction { work }) => work,
+        other => panic!("winding did not start conductor construction: {other:?}"),
+    };
+    while state.tick() < work.completes_at() {
+        for _ in 0..CONTROL_TICKS_PER_SIMULATION_TICK {
+            let step = advance_control_tick(&registries, &mut state).unwrap();
+            if let Some(slow) = step.simulation() {
+                assert!(slow.electrical_transmissions().is_empty());
+            }
+        }
+    }
+    let conductor = state
+        .structures()
+        .elements()
+        .find(|member| member.profile() == STRUCTURAL_PROFILE_COPPER_CONDUCTOR)
+        .unwrap();
+    let id = conductor.id();
+    assert_eq!(conductor.lifecycle(), StructuralLifecycle::Active);
+    assert_eq!(conductor.bounds().min(), position);
+    assert_eq!(conductor.embodied_mass(), Mass::from_milligrams(53_760));
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(carried)
+            .unwrap()
+            .get_mass(winding),
+        Mass::from_milligrams(6_240)
+    );
+
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    let source_before = state.energy().get_store(source).unwrap().stored();
+    let mut receipts = Vec::new();
+    for _ in 0..CONTROL_TICKS_PER_SIMULATION_TICK {
+        let step = advance_control_tick(&registries, &mut state).unwrap();
+        let replay_step = advance_control_tick(&registries, &mut replay).unwrap();
+        assert_eq!(step.simulation(), replay_step.simulation());
+        if let Some(slow) = step.simulation() {
+            assert!(slow.mechanical_transmissions().is_empty());
+            receipts.extend_from_slice(slow.electrical_transmissions());
+        }
+    }
+    assert_eq!(state, replay);
+    assert_eq!(receipts.len(), 1);
+    let transfer = receipts[0];
+    assert_eq!(transfer.carrier(), EnergyCarrier::Electrical);
+    assert_eq!(transfer.coupling(), id);
+    assert_eq!(transfer.source(), source);
+    assert_eq!(transfer.destination(), destination);
+    assert_eq!(
+        transfer.delivered().nanojoules(),
+        transfer.drawn().nanojoules() * 95 / 100
+    );
+    assert!(transfer.drawn().nanojoules() <= 2_160_000_000_000);
+    assert_eq!(
+        source_before.checked_sub(state.energy().get_store(source).unwrap().stored()),
+        Some(transfer.drawn())
+    );
+    assert_eq!(
+        state.energy().get_store(destination).unwrap().stored(),
+        transfer.delivered()
+    );
+    let dismantling = crate::structural::validate_start_player_structural_dismantling(
+        &registries,
+        &state,
+        id,
+        STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    while state.tick() < dismantling.completes_at() {
+        for _ in 0..CONTROL_TICKS_PER_SIMULATION_TICK {
+            let step = advance_control_tick(&registries, &mut state).unwrap();
+            if let Some(slow) = step.simulation()
+                && slow.tick() == dismantling.completes_at()
+            {
+                assert!(slow.electrical_transmissions().is_empty());
+            }
+        }
+    }
+    assert!(state.structures().get_element(id).is_none());
+    for _ in 0..CONTROL_TICKS_PER_SIMULATION_TICK {
+        if let Some(slow) = advance_control_tick(&registries, &mut state)
+            .unwrap()
+            .simulation()
+        {
+            assert!(slow.electrical_transmissions().is_empty());
+        }
+    }
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(carried)
+            .unwrap()
+            .get_mass(winding),
+        Mass::from_milligrams(60_000)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        baseline
+    );
+    assert_eq!(
+        crate::core::state::validate_loaded_state(&registries, &state),
+        Ok(())
+    );
 }
 
 #[test]

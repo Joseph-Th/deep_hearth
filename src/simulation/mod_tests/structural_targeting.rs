@@ -315,7 +315,7 @@ fn queued_use_does_not_erase_movement_on_its_due_control_sample() {
     validate_buffer_player_secondary_use(
         &state,
         direction,
-        crate::logistics::BufferedSecondaryTarget::GroundedTimber {
+        crate::logistics::BufferedSecondaryTarget::GroundedMember {
             destination: VoxelCoord::new(1, 0, 0),
         },
     )
@@ -444,7 +444,7 @@ fn queued_contextual_use_rejects_sub_voxel_movement_after_save_load() {
     validate_buffer_player_secondary_use(
         &state,
         direction,
-        crate::logistics::BufferedSecondaryTarget::GroundedTimber {
+        crate::logistics::BufferedSecondaryTarget::GroundedMember {
             destination: VoxelCoord::new(1, 0, 0),
         },
     )

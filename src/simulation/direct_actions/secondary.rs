@@ -14,8 +14,8 @@ use crate::survival::{EatStackToTargetError, validate_eat_stack_to_full_control_
 
 use super::SecondaryActionOutcome;
 use super::placement::{
-    attempt_buffered_timber_placement, attempt_selected_storage_placement,
-    attempt_selected_timber_cover_placement, attempt_selected_timber_placement,
+    attempt_buffered_member_placement, attempt_selected_member_placement,
+    attempt_selected_storage_placement, attempt_selected_timber_cover_placement,
     has_pointed_timber_target,
 };
 
@@ -70,7 +70,7 @@ pub(super) fn attempt_selected_secondary_action(
     if commodity == timber
         && has_pointed_timber_target(registries, state, direction)
         && let Some(outcome) =
-            attempt_selected_timber_placement(registries, state, commodity, direction)
+            attempt_selected_member_placement(registries, state, commodity, direction)
     {
         // An impossible pointed post (including a side-face aim or an obstructed
         // site) cannot shadow a viable local fuel use. Valid construction and
@@ -98,7 +98,7 @@ pub(super) fn attempt_selected_secondary_action(
         return outcome;
     }
     if let Some(outcome) =
-        attempt_selected_timber_placement(registries, state, commodity, direction)
+        attempt_selected_member_placement(registries, state, commodity, direction)
     {
         return outcome;
     }
@@ -121,9 +121,9 @@ pub(super) fn attempt_buffered_selected_action(
     target: BufferedSecondaryTarget,
 ) -> SecondaryActionOutcome {
     match target {
-        BufferedSecondaryTarget::GroundedTimber { .. }
+        BufferedSecondaryTarget::GroundedMember { .. }
         | BufferedSecondaryTarget::SupportedTimber { .. } => {
-            attempt_buffered_timber_placement(registries, state, commodity, direction, target)
+            attempt_buffered_member_placement(registries, state, commodity, direction, target)
         }
         BufferedSecondaryTarget::CombustionStore { .. }
         | BufferedSecondaryTarget::CombustionAssembly { .. } => {

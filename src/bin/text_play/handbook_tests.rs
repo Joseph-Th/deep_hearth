@@ -130,8 +130,8 @@ fn recipe_search_connects_storage_and_energy_construction_to_material_sources() 
 }
 
 #[test]
-fn timber_construction_is_discoverable_before_acquiring_materials() {
-    use deep_hearth::content::BasicTimberMember;
+fn structural_construction_is_discoverable_before_acquiring_materials() {
+    use deep_hearth::content::BasicStructuralMember;
 
     let mut session = Session::new_natural(16_273_940_651_373_997_505).unwrap();
     let snapshot = |session: &Session| {
@@ -143,9 +143,18 @@ fn timber_construction_is_discoverable_before_acquiring_materials() {
     };
     let before = snapshot(&session);
     for (member, query, expected) in [
-        (BasicTimberMember::Post, "shelter", "3250 g timber log"),
-        (BasicTimberMember::Panel, "shelter", "6500 g timber board"),
-        (BasicTimberMember::Roller, "roller", "195 g wood handle"),
+        (BasicStructuralMember::Post, "shelter", "3250 g timber log"),
+        (
+            BasicStructuralMember::Panel,
+            "shelter",
+            "6500 g timber board",
+        ),
+        (BasicStructuralMember::Roller, "roller", "195 g wood handle"),
+        (
+            BasicStructuralMember::Conductor,
+            "conductor",
+            "53.76 g copper conductor winding",
+        ),
     ] {
         let name = session
             .registries
@@ -160,10 +169,14 @@ fn timber_construction_is_discoverable_before_acquiring_materials() {
             .registries
             .commodity_handbook_entry(member.commodity())
             .unwrap();
-        assert!(entry.uses().contains(&CommodityUse::TimberConstruction {
-            member,
-            required_mass: mass
-        }));
+        assert!(
+            entry
+                .uses()
+                .contains(&CommodityUse::StructuralConstruction {
+                    member,
+                    required_mass: mass
+                })
+        );
         let report = session.command(&format!("recipes find {query}")).unwrap().0;
         assert!(report.contains(member.name()), "{report}");
         assert!(report.contains(expected), "{report}");

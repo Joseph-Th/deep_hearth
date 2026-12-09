@@ -12,6 +12,62 @@ mod crowded;
 #[path = "mechanical_transmission_tests/planner_index.rs"]
 mod planner_index;
 
+fn plan_pair(
+    registries: &Registries,
+    state: &AppState,
+    passive: &PassiveEnergyDissipationPlan,
+    coupling: StructuralElementId,
+    segments: u32,
+    left: EnergyStoreId,
+    right: EnergyStoreId,
+) -> Option<LineTransmissionReceipt> {
+    LineMedium::Timber.plan_pair(
+        registries,
+        state,
+        passive,
+        LineSpan {
+            first: coupling,
+            segments,
+        },
+        left,
+        right,
+    )
+}
+
+fn bounded_shaft_transfer(
+    maximum_draw: u128,
+    headroom: u128,
+    segments: u32,
+) -> Option<(u128, u128)> {
+    LineMedium::Timber.bounded_transfer(maximum_draw, headroom, segments)
+}
+
+fn delivered_after_rollers(drawn: u128, segments: u32) -> u128 {
+    LineMedium::Timber.delivered_after_segments(drawn, segments)
+}
+
+fn minimum_draw_for_delivery(delivered: u128, segments: u32) -> u128 {
+    LineMedium::Timber.minimum_draw_for_delivery(delivered, segments)
+}
+
+fn equalizing_shaft_draw(
+    maximum_draw: u128,
+    segments: u32,
+    source_stored: u128,
+    source_capacity: u128,
+    destination_stored: u128,
+    destination_capacity: u128,
+) -> Option<(u128, u128)> {
+    LineMedium::Timber.equalizing_draw(
+        maximum_draw,
+        segments,
+        source_stored,
+        source_capacity,
+        destination_stored,
+        destination_capacity,
+    )
+}
+
 fn roller_set(cells: &[(i64, i64)]) -> BTreeMap<VoxelCoord, StructuralElementId> {
     cells
         .iter()
@@ -273,9 +329,9 @@ fn near_full_mechanical_store_equalizes_without_reversing_or_creating_work() {
     assert_eq!(transfer.delivered(), Energy::from_nanojoules(1));
     assert_eq!(transfer.lost(), Energy::from_nanojoules(1));
     let before_revision = state.energy().revision();
-    let applied = apply_mechanical_transmission(
+    let applied = apply_line_transmission(
         &mut state,
-        MechanicalTransmissionPlan {
+        LineTransmissionPlan {
             transfers: vec![transfer],
         },
     );
@@ -389,9 +445,9 @@ fn receiver_power_limit_applies_to_delivered_shaft_work_not_pre_loss_draw() {
         two_roller_transfer.lost(),
         Energy::from_nanojoules(20_250_000_000)
     );
-    apply_mechanical_transmission(
+    apply_line_transmission(
         &mut state,
-        MechanicalTransmissionPlan {
+        LineTransmissionPlan {
             transfers: vec![transfer],
         },
     );

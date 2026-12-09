@@ -236,7 +236,7 @@ fn usage(reg: &Registries, usage: CommodityUse) -> Vec<String> {
             store(reg, id),
             store_route(reg, id)
         ),
-        TimberConstruction {
+        StructuralConstruction {
             member,
             required_mass,
         } => format!(

@@ -805,7 +805,7 @@ fn mining_destination_mount_reserves_future_settlement_structure_headroom() {
 fn mining_output_cracks_existing_shaft_before_same_tick_transmission() {
     use crate::content::{ENERGY_MECHANICAL_SMALL_DRIVE, STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING};
     use crate::energy::{
-        add_energy_store_with_initial_for_fixture, decide_mechanical_transmission,
+        add_energy_store_with_initial_for_fixture, decide_line_transmission,
         decide_passive_energy_dissipation,
     };
     use crate::logistics::place_energy_store_for_fixture;
@@ -915,7 +915,7 @@ fn mining_output_cracks_existing_shaft_before_same_tick_transmission() {
     assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
     let passive = decide_passive_energy_dissipation(&registries, &state);
     let initial_shaft =
-        decide_mechanical_transmission(&registries, &state, state.structures(), &passive, None);
+        decide_line_transmission(&registries, &state, state.structures(), &passive, None);
     assert_eq!(initial_shaft.energy_revision_steps(), 1);
     let matter_before = calculate_matter_accounting(&state).unwrap().total();
     let source_before = state.energy().get_store(shaft_source).unwrap().stored();

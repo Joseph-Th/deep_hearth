@@ -1,6 +1,8 @@
 //! Built-in axial structural response profiles.
 
-use super::{FORM_BOARD, FORM_HANDLE, FORM_LOG, MATERIAL_WOOD};
+use super::{
+    FORM_BOARD, FORM_ELECTRICAL_WINDING, FORM_HANDLE, FORM_LOG, MATERIAL_COPPER, MATERIAL_WOOD,
+};
 use crate::core::quantity::{Area, Length, Mass};
 use crate::material::{CommodityKey, MaterialRegistry};
 use crate::structural::{
@@ -14,6 +16,8 @@ pub const STRUCTURAL_PROFILE_AXIAL_TENSION: StructuralProfileId = StructuralProf
 /// opposed one-voxel mechanical ports. Unlike framing, it transmits shaft work.
 pub const STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING: StructuralProfileId =
     StructuralProfileId::new(3);
+/// A grounded pair of copper conductors represented by one cell's material stock.
+pub const STRUCTURAL_PROFILE_COPPER_CONDUCTOR: StructuralProfileId = StructuralProfileId::new(4);
 /// Familiar one-voxel timber post used by the first direct pointed-face build gesture.
 pub const BASIC_TIMBER_POST_LENGTH: Length = Length::from_micrometers(1_000_000);
 pub const BASIC_TIMBER_POST_CROSS_SECTION: Area = Area::from_square_millimeters(5_000);
@@ -24,18 +28,22 @@ pub const BASIC_TIMBER_COVER_PANEL_AREA: Area = Area::from_square_millimeters(1_
 /// A one-metre, ~195 g rough wood roller, fabricated from the ordinary 200 g handle form.
 pub const BASIC_TIMBER_DRIVE_COUPLING_LENGTH: Length = Length::from_micrometers(1_000_000);
 pub const BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION: Area = Area::from_square_millimeters(300);
+/// One metre of conductor stock: 53.76 g at the authored copper density.
+pub const BASIC_COPPER_CONDUCTOR_LENGTH: Length = Length::from_micrometers(1_000_000);
+pub const BASIC_COPPER_CONDUCTOR_CROSS_SECTION: Area = Area::from_square_millimeters(6);
 
-/// The authored one-cell members constructible through ordinary timber placement.
+/// The authored one-cell members constructible through ordinary placement.
 /// Both admission and definition-level discovery use these same physical specifications.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BasicTimberMember {
+pub enum BasicStructuralMember {
     Post,
     Panel,
     Roller,
+    Conductor,
 }
 
-impl BasicTimberMember {
-    pub const ALL: [Self; 3] = [Self::Post, Self::Panel, Self::Roller];
+impl BasicStructuralMember {
+    pub const ALL: [Self; 4] = [Self::Post, Self::Panel, Self::Roller, Self::Conductor];
 
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -43,19 +51,24 @@ impl BasicTimberMember {
             Self::Post => "timber shelter post and framing",
             Self::Panel => "timber shelter panel",
             Self::Roller => "timber mechanical transmission roller",
+            Self::Conductor => "copper electrical conductor",
         }
     }
 
     #[must_use]
     pub const fn commodity(self) -> CommodityKey {
-        CommodityKey::new(
-            MATERIAL_WOOD,
-            match self {
-                Self::Post => FORM_LOG,
-                Self::Panel => FORM_BOARD,
-                Self::Roller => FORM_HANDLE,
-            },
-        )
+        match self {
+            Self::Post => CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
+            Self::Panel => CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+            Self::Roller => CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE),
+            Self::Conductor => CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
+        }
+    }
+
+    /// Transmission segments cannot use timber face support.
+    #[must_use]
+    pub const fn requires_grounding(self) -> bool {
+        matches!(self, Self::Roller | Self::Conductor)
     }
 
     #[must_use]
@@ -77,6 +90,10 @@ impl BasicTimberMember {
                 BASIC_TIMBER_DRIVE_COUPLING_LENGTH,
                 BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION,
             ),
+            Self::Conductor => (
+                BASIC_COPPER_CONDUCTOR_LENGTH,
+                BASIC_COPPER_CONDUCTOR_CROSS_SECTION,
+            ),
         }
     }
 
@@ -85,6 +102,7 @@ impl BasicTimberMember {
         match self {
             Self::Post | Self::Panel => STRUCTURAL_PROFILE_AXIAL_COMPRESSION,
             Self::Roller => STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING,
+            Self::Conductor => STRUCTURAL_PROFILE_COPPER_CONDUCTOR,
         }
     }
 
@@ -93,7 +111,12 @@ impl BasicTimberMember {
         materials: &MaterialRegistry,
     ) -> Result<Mass, StructuralGeometryError> {
         let (length, area) = self.dimensions();
-        calculate_prismatic_material_mass_ceiling(materials, MATERIAL_WOOD, area, length)
+        calculate_prismatic_material_mass_ceiling(
+            materials,
+            self.commodity().material(),
+            area,
+            length,
+        )
     }
 }
 
@@ -118,6 +141,14 @@ pub(crate) fn build_structural_registry() -> StructuralRegistry {
         StructuralProfileDefinition::new(
             STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING,
             "timber mechanical transmission roller",
+            StructuralLoadMode::Compression,
+            550_000,
+            800_000,
+            850_000,
+        ),
+        StructuralProfileDefinition::new(
+            STRUCTURAL_PROFILE_COPPER_CONDUCTOR,
+            "copper electrical conductor",
             StructuralLoadMode::Compression,
             550_000,
             800_000,

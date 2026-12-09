@@ -185,7 +185,7 @@ fn fatal_simulation_boundary_clears_buffered_direct_actions_before_state_validat
             validate_buffer_player_secondary_use(
                 &state,
                 direction,
-                crate::logistics::BufferedSecondaryTarget::GroundedTimber {
+                crate::logistics::BufferedSecondaryTarget::GroundedMember {
                     destination: VoxelCoord::new(1, 0, 0),
                 },
             )

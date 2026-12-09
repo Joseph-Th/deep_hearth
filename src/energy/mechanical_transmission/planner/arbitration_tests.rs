@@ -12,7 +12,8 @@ fn candidate(
 ) -> ShaftPair {
     ShaftPair {
         run,
-        transfer: MechanicalTransmissionReceipt {
+        transfer: LineTransmissionReceipt {
+            carrier: EnergyCarrier::Mechanical,
             coupling: StructuralElementId::new(coupling),
             segments: 1,
             source: EnergyStoreId::new(source),

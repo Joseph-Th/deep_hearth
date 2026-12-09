@@ -17,11 +17,11 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Materials and inventory | Conserved lots, reservations, preservation, direct staging. Cache (75 kg, 4x), rack (150 kg), staging bay (250 kg, 1x), vessels (80/320 g), jar (1 L), rain/snow recharge, terrace pours/scoops. |
 | Prospecting and mining | Survey, mine and dress weathered copper (10%); local storage routes. Visible mineral faces. Reserves private. |
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste); proportional 100 g batches also available. Fresh food only; routed waste, flint/copper tools, kiln, molds, maintenance. |
-| Power | Crank, treadle, flywheels, buffers (960 kJ) and straight timber shafts (50 W; 20% loss/roller). No gears or electric networks. |
+| Power | Crank, treadle, flywheels, buffers (960 kJ), straight timber (50 W, 20% loss/cell) and copper lines (600 W, 5% loss/cell). |
 | Processing | Ore dressing, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, PbS+Fe, sealed tin/hematite reduction, graphite casts (80/320 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW input), heat-store upgrades. |
 | Opening wilderness acquisition | Forage, theft, raid escorts, alarms, armed patrols, food-backed truces, paid hauling/foraging and renewable provision agreements; light/boxes deter theft. |
 | Natural starts | Seeded hills, ores, trees, soils, six wild foods; transplants and timber/trimming decay. No starter supplies. Camp loop, 8h rest proven. |
-| Structures | Timed posts, framing, 195 g grounded shaft rollers, 6.5 kg grounded or supported panels from pack or exact-local unmounted storage; activate on completion. |
+| Structures | Timed posts/framing, grounded 195 g rollers and 53.76 g conductors, 6.5 kg grounded/supported panels from pack or local unmounted storage. |
 
 ## Current integration frontier
 
@@ -33,7 +33,7 @@ Missing ordinary edges:
 | First-person play + local menus | Other industrial controls, residency and remote discovery. |
 | Structural physics | Broader panels/joints, cascade demolition, and terrain support. |
 | Player equipment service/recovery | Maintenance-tool requirements and remote service transport. |
-| Finite energy stores | Branching, gears, electrical distribution and conversion beyond straight timber shaft runs. |
+| Finite energy stores | Branches, gearing, conversion and distribution beyond straight runs. |
 | Finite fluid stores | Pumping, pipes, chemical mixing and pressure networks. |
 | Industrial workshop/ore/foundry execution | Raw acquisition, dedicated ore bins, workshop parts and autonomous processing. |
 | Checked coordinates + compact chunks + geology | Regional geology-to-terrain and broader clue discovery. |
@@ -52,9 +52,9 @@ Owners may lack ordinary acquisition.
 | Crafting | Exact-lot crafting, assembly, service and upgrades from pack or local storage; iron head finishing. |
 | Logistics | 20 Hz body collision, carrying/load exertion, falling injury, equipment and inventory access, nine-slot hotbar, buffered actions. |
 | Loose surface matter | Finite gathering/drops; emergency fresh forage can spend vitality. Pickup respects capacity, heat, delay and work; timber loads deliberately. Deep residue obstructs storage footing. |
-| Energy and fluids | Finite energy/losses, shafts, campfire, drinking; exact local/downhill pouring forbids bare-hand fluid >353.15 K at touched ends. |
+| Energy and fluids | Finite energy/losses, shafts, conductors, campfire, drinking; exact local/downhill pouring forbids bare-hand fluid >353.15 K at touched ends. |
 | Storage | In-place enclosure and timed dismantling; equipment and empty energy-store recovery into local custody. |
-| Structures | Load/failure; framing/panels/rollers; mounting, safe support links, resumption and salvage in both clients. |
+| Structures | Load/failure; framing/panels/rollers/conductors; mounting, safe support links, resumption and salvage in both clients. |
 | Block world | Excavatable soil and bedrock, mineral provinces, biome trees, rooted forage, springs, ruins; finite water. |
 | Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, PNG capture, first-person controls, local survival/production menus, exact transfer entry, charge targets, shared saves. |
 
@@ -80,7 +80,7 @@ Canonical execution after controlled setup, not ordinary acquisition.
 | Advanced geology/mining | Mixed-grade world ore, regional topology, laboratory surveys, mechanized mining, drainage, ground control and tailings transport. |
 | Thermal/chemical industry | Environmental heat, vaporization, general combustion/emissions, gas transport/venting, alloy phases, other reduction/smelting, alloying, forging, machining and recycling. Campfire is not an atmospheric model. |
 | Maintenance/structures | Maintenance tools, broader panels/shapes, cascade salvage, bending/shear/torsion/buckling, and terrain support. |
-| Power networks | Shaft branches, belts, gearing, electrical distribution/protection, steam and transmission beyond straight contiguous timber roller runs. |
+| Power networks | Branches, belts, gearing, voltage/protection, steam and transmission beyond straight runs. |
 | Hydrology | General fluid transport, surface/ground water, channels, pumps, irrigation, wastewater, sanitation, chemical blending/contamination, and pressure-dependent behavior. |
 | Ecology and society | Seed planting, dynamic soil nutrients and moisture, tree reproduction, agriculture, lethal combat, mobile armed pursuit, temple physiology, functional relics, surface-to-temple messengers, recruitment, settlements, trade, migration, breached enclosures and extended raids. |
 | Industrial acquisition | Ordinary acquisition for industrial machinery, industrial energy systems, and supporting infrastructure. |

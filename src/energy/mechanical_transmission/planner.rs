@@ -5,8 +5,6 @@
 
 use std::cmp::Ordering;
 
-use crate::energy::EnergyCarrier;
-
 use super::*;
 
 mod arbitration;
@@ -15,7 +13,7 @@ use arbitration::select_shaft_pairs;
 #[derive(Clone, Copy)]
 struct ShaftPair {
     run: usize,
-    transfer: MechanicalTransmissionReceipt,
+    transfer: LineTransmissionReceipt,
 }
 
 struct ShaftRun {
@@ -26,6 +24,7 @@ struct ShaftRun {
 /// roller or endpoint to a transfer. Candidate evaluation is read-only, so a
 /// smaller early coordinate must not starve a more productive crossing run.
 fn available_shaft_pairs(
+    medium: LineMedium,
     registries: &Registries,
     state: &AppState,
     effective_structures: &StructureState,
@@ -40,13 +39,15 @@ fn available_shaft_pairs(
     // instead of filtering every post and panel in the settlement.
     let rollers = unique_roller_cells(
         effective_structures
-            .elements_with_profile(STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING)
+            .elements_with_profile(medium.member().profile())
             .filter(|member| {
-                is_usable_roller(member, dismantled_this_tick)
+                is_usable_segment(member, medium, dismantled_this_tick)
                     && state
                         .structures()
                         .get_element(member.id())
-                        .is_some_and(|before| is_usable_roller(before, dismantled_this_tick))
+                        .is_some_and(|before| {
+                            is_usable_segment(before, medium, dismantled_this_tick)
+                        })
             })
             .map(|member| (member.bounds().min(), member.id())),
     );
@@ -64,9 +65,17 @@ fn available_shaft_pairs(
             let previous_pairs = pairs.len();
             for left in state.logistics().energy_stores_at(low) {
                 for right in state.logistics().energy_stores_at(high) {
-                    if let Some(transfer) =
-                        plan_pair(registries, state, passive, path[0], segments, left, right)
-                    {
+                    if let Some(transfer) = medium.plan_pair(
+                        registries,
+                        state,
+                        passive,
+                        LineSpan {
+                            first: path[0],
+                            segments,
+                        },
+                        left,
+                        right,
+                    ) {
                         pairs.push(ShaftPair { run, transfer });
                     }
                 }
@@ -98,13 +107,14 @@ fn compare_pairs(a: &ShaftPair, b: &ShaftPair) -> Ordering {
 /// Candidate ranking is globally aware of intersecting runs and co-located
 /// endpoints; after selecting a transfer, rejected pairs may still compete
 /// through other non-overlapping paths.
-pub(crate) fn decide_mechanical_transmission(
+fn decide_medium_transmission(
+    medium: LineMedium,
     registries: &Registries,
     state: &AppState,
     effective_structures: &StructureState,
     passive: &PassiveEnergyDissipationPlan,
     dismantled_this_tick: Option<StructuralElementId>,
-) -> MechanicalTransmissionPlan {
+) -> Vec<LineTransmissionReceipt> {
     // A shaft cannot borrow same-tick ingress. If no indexed mechanical
     // source retains pre-tick work after passive loss, skip the structural
     // scan entirely, including in worlds with many unrelated buildings.
@@ -116,7 +126,7 @@ pub(crate) fn decide_mechanical_transmission(
                 .energy()
                 .get_store(definition)
                 .is_some_and(|definition| {
-                    definition.carrier() == EnergyCarrier::Mechanical
+                    definition.carrier() == medium.carrier()
                         && !definition.max_output_power().is_zero()
                 })
                 && stores.iter().any(|store| {
@@ -129,9 +139,10 @@ pub(crate) fn decide_mechanical_transmission(
                 })
         });
     if !has_work {
-        return MechanicalTransmissionPlan::default();
+        return Vec::new();
     }
     let (runs, mut pairs) = available_shaft_pairs(
+        medium,
         registries,
         state,
         effective_structures,
@@ -140,7 +151,30 @@ pub(crate) fn decide_mechanical_transmission(
     );
     pairs.sort_unstable_by(compare_pairs);
     let accepted = select_shaft_pairs(&pairs, &runs);
-    MechanicalTransmissionPlan {
-        transfers: accepted.into_iter().map(|pair| pair.transfer).collect(),
-    }
+    accepted.into_iter().map(|pair| pair.transfer).collect()
+}
+
+/// The two carriers cannot share a store or a material segment. Their
+/// disjoint arbitration results settle under one prebudgeted energy revision.
+pub(crate) fn decide_line_transmission(
+    registries: &Registries,
+    state: &AppState,
+    effective_structures: &StructureState,
+    passive: &PassiveEnergyDissipationPlan,
+    dismantled_this_tick: Option<StructuralElementId>,
+) -> LineTransmissionPlan {
+    let transfers = LineMedium::ALL
+        .into_iter()
+        .flat_map(|medium| {
+            decide_medium_transmission(
+                medium,
+                registries,
+                state,
+                effective_structures,
+                passive,
+                dismantled_this_tick,
+            )
+        })
+        .collect();
+    LineTransmissionPlan { transfers }
 }

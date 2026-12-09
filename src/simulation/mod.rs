@@ -30,14 +30,14 @@ pub fn validate_pointed_terrain_excavation(
     direct_actions::validate_pointed_terrain_excavation(registries, state, direction)
 }
 
-/// An exact-cell timber placement admitted by the same owners as pointed use.
+/// An exact-cell member placement admitted by the same owners as pointed use.
 #[must_use]
-pub enum ValidatedTimberPlacement {
+pub enum ValidatedMemberPlacement {
     Grounded(crate::structural::ValidatedPlayerGroundedStructuralConstructionStart),
     Supported(crate::structural::ValidatedPlayerSupportedStructuralConstructionStart),
 }
 
-impl ValidatedTimberPlacement {
+impl ValidatedMemberPlacement {
     pub fn commit(
         self,
         state: &mut crate::core::state::AppState,
@@ -52,10 +52,10 @@ impl ValidatedTimberPlacement {
     }
 }
 
-/// Nearby candidate cells for the ordinary timber placement catalogs. These
+/// Nearby candidate cells for the ordinary structural placement catalogs. These
 /// are not admission results: each selected stack/cell still requires the
 /// exact placement validator, including visibility, support and work checks.
-pub fn player_timber_placement_candidates(
+pub fn player_member_placement_candidates(
     registries: &crate::registry::Registries,
     state: &crate::core::state::AppState,
 ) -> std::collections::BTreeSet<crate::spatial::VoxelCoord> {
@@ -96,17 +96,17 @@ pub fn player_timber_placement_candidates(
     candidates
 }
 
-/// Validate exact destination placement of a grounded or supported timber post,
-/// grounded or supported timber panel, or grounded mechanical roller. All variants require a
+/// Validate exact destination placement of a grounded or supported timber post or panel,
+/// grounded mechanical roller, or grounded electrical conductor. All variants require a
 /// reachable visible air cell and the ordinary material, support and work checks.
 /// The stack must come from carried or exact-local unmounted custody.
-pub fn validate_start_player_timber_at(
+pub fn validate_start_player_member_at(
     registries: &crate::registry::Registries,
     state: &crate::core::state::AppState,
     stack: &crate::inventory::MaterialStackProjection,
     position: crate::spatial::VoxelCoord,
-) -> Result<ValidatedTimberPlacement, SecondaryActionOutcome> {
-    direct_actions::validate_timber_at(registries, state, stack, position)
+) -> Result<ValidatedMemberPlacement, SecondaryActionOutcome> {
+    direct_actions::validate_member_at(registries, state, stack, position)
 }
 
 /// Preview the physical destination of a pointed timber cover panel, without

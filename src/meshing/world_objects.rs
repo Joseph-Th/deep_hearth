@@ -290,6 +290,21 @@ fn roller(m: &mut Model, size: P, paint: Paint, section: f32, cracked: bool) {
     cylinder(m, a, b, r, if cracked { paint.tint(0.65) } else { paint });
 }
 
+fn conductor(m: &mut Model, size: P, paint: Paint, cracked: bool) {
+    // A neutral orientation, like the roller, is not a claimed network path.
+    for z in [0.43, 0.57] {
+        let z = size[2] * z;
+        let y = 0.025;
+        let r = 0.012;
+        if cracked {
+            cylinder(m, [0.0, y, z], [size[0] * 0.45, y, z], r, paint.tint(0.65));
+            cylinder(m, [size[0] * 0.55, y, z], [size[0], y, z], r, paint);
+        } else {
+            cylinder(m, [0.0, y, z], [size[0], y, z], r, paint);
+        }
+    }
+}
+
 pub(super) fn structure(
     textures: &BakedTextureArray,
     member: &StructuralElementRecord,
@@ -305,6 +320,8 @@ pub(super) fn structure(
     let mut m = Model::new(anchor, 0.0, [1.0; 3], light);
     if member.profile() == STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING {
         roller(&mut m, size, paint, area, cracked);
+    } else if member.profile() == STRUCTURAL_PROFILE_COPPER_CONDUCTOR {
+        conductor(&mut m, size, paint, cracked);
     } else if member.geometry().covers_horizontal_footprint() {
         cover(&mut m, size, length.min(size[1]), paint, cracked);
     } else {

@@ -133,7 +133,7 @@ fn graphical_recipe_book_covers_authored_craft_powered_and_assembly_definitions(
 
 #[test]
 fn graphical_shelter_discovery_matches_the_material_handbook() {
-    use deep_hearth::content::BasicTimberMember;
+    use deep_hearth::content::BasicStructuralMember;
 
     let mut scene = opening_scene("shelter-catalog");
     let before = snapshot(&scene);
@@ -144,8 +144,8 @@ fn graphical_shelter_discovery_matches_the_material_handbook() {
     live.key(&mut scene, KeyCode::Enter);
     let labels = menu_labels(&live, &scene);
     for (member, expected) in [
-        (BasicTimberMember::Post, "3250g timber log"),
-        (BasicTimberMember::Panel, "6500g timber board"),
+        (BasicStructuralMember::Post, "3250g timber log"),
+        (BasicStructuralMember::Panel, "6500g timber board"),
     ] {
         assert!(
             labels
@@ -163,7 +163,7 @@ fn graphical_shelter_discovery_matches_the_material_handbook() {
     assert!(
         !labels
             .iter()
-            .any(|label| label.contains(BasicTimberMember::Roller.name()))
+            .any(|label| label.contains(BasicStructuralMember::Roller.name()))
     );
     assert_eq!(snapshot(&scene), before);
 }

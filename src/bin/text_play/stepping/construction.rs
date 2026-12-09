@@ -1,13 +1,13 @@
-//! Exact timber placement and shelter preview over production admission.
+//! Exact structural member placement and shelter preview over production admission.
 
 use std::fmt::Write as _;
 
 use super::{Session, feedback, view};
-use deep_hearth::content::{BasicTimberMember, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER};
+use deep_hearth::content::{BasicStructuralMember, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER};
 use deep_hearth::logistics::{PlayerPanelCoverRelation, project_player_overhead_cover_footprint};
 use deep_hearth::simulation::{
-    SecondaryActionOutcome, ValidatedTimberPlacement, player_timber_placement_candidates,
-    validate_start_player_timber_at,
+    SecondaryActionOutcome, ValidatedMemberPlacement, player_member_placement_candidates,
+    validate_start_player_member_at,
 };
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::structural::{
@@ -193,34 +193,43 @@ impl Session {
         let inventory =
             deep_hearth::logistics::project_player_inventory(&self.registries, &self.state)
                 .map_err(|error| error.to_string())?;
-        let mass = |member: BasicTimberMember| {
+        let mass = |member: BasicStructuralMember| {
             member
                 .required_mass(self.registries.materials())
                 .map_err(|error| error.to_string())
         };
-        let post = mass(BasicTimberMember::Post)?;
-        let panel = mass(BasicTimberMember::Panel)?;
-        let roller = mass(BasicTimberMember::Roller)?;
+        let post = mass(BasicStructuralMember::Post)?;
+        let panel = mass(BasicStructuralMember::Panel)?;
+        let roller = mass(BasicStructuralMember::Roller)?;
+        let conductor = mass(BasicStructuralMember::Conductor)?;
         let mut report = format!(
             "Construction planning (plan-at STACK X Y Z; build-at STACK X Y Z):\n\
              Shelter: on level ground beside you, build three stacked post pieces (at foot level and one and two metres above), then attach a panel beside the top, over your head. Each post or framing piece requires {} g of timber log. On uneven ground, adjust the post height to your standing footprint.\n\
              Shape timber boards ('recipes find timber board') for grounded panels or supported roof panels over clear standing space beside a raised post. Each panel requires {} g of timber board.\n\
              Wood handles can form grounded mechanical rollers, requiring {} g per roller.\n\
+             Copper conductor windings form grounded electrical lines, requiring {} g per cell.\n\
              Carried and exact-local construction materials (container:stack for local supplies):\n",
             view::grams(post),
             view::grams(panel),
             view::grams(roller),
+            view::grams(conductor),
         );
         let mut found = false;
-        let candidates = player_timber_placement_candidates(&self.registries, &self.state);
+        let candidates = player_member_placement_candidates(&self.registries, &self.state);
         for (choice, stack) in crate::text_play::storage::stacks(&inventory) {
-            let Some(member) = BasicTimberMember::from_commodity(stack.commodity()) else {
+            let Some(member) = BasicStructuralMember::from_commodity(stack.commodity()) else {
                 continue;
             };
             let (purpose, required) = match member {
-                BasicTimberMember::Post => ("timber log | posts and framing", post),
-                BasicTimberMember::Panel => ("timber board | grounded and supported panels", panel),
-                BasicTimberMember::Roller => ("wood handle | grounded rollers", roller),
+                BasicStructuralMember::Post => ("timber log | posts and framing", post),
+                BasicStructuralMember::Panel => {
+                    ("timber board | grounded and supported panels", panel)
+                }
+                BasicStructuralMember::Roller => ("wood handle | grounded rollers", roller),
+                BasicStructuralMember::Conductor => (
+                    "copper conductor winding | grounded electrical lines",
+                    conductor,
+                ),
             };
             found = true;
             let _ = writeln!(
@@ -235,7 +244,7 @@ impl Session {
             }
         }
         if !found {
-            report.push_str("  (none; gather timber logs or craft boards/handles)\n");
+            report.push_str("  (none; gather timber logs or craft boards, handles or copper conductor windings)\n");
         }
         report.push_str("Use 'look' for your coordinates and nearby footing. Preview the exact clear, reachable destination with 'plan-at STACK X Y Z' before building; the preview checks material mass, support and work admission.\n");
         Ok(report)
@@ -258,15 +267,15 @@ impl Session {
             return;
         }
         let mut listed = false;
-        let footprint = if BasicTimberMember::from_commodity(stack.commodity())
-            == Some(BasicTimberMember::Panel)
+        let footprint = if BasicStructuralMember::from_commodity(stack.commodity())
+            == Some(BasicStructuralMember::Panel)
         {
             project_player_overhead_cover_footprint(&self.registries, &self.state)
         } else {
             None
         };
         for &position in candidates {
-            let status = match validate_start_player_timber_at(
+            let status = match validate_start_player_member_at(
                 &self.registries,
                 &self.state,
                 stack,
@@ -318,31 +327,33 @@ impl Session {
         preview: bool,
     ) -> Result<String, String> {
         let stack = self.construction_stack(choice)?;
-        let validated =
-            validate_start_player_timber_at(&self.registries, &self.state, &stack, position)
-                .map_err(|outcome| match outcome {
-                    SecondaryActionOutcome::NoStructuralPlacementTarget => {
-                        "destination is not a clear cell within pointing reach".to_owned()
-                    }
-                    SecondaryActionOutcome::MaterialNotContextual => {
-                        "build-at requires a timber log, board or handle stack".to_owned()
-                    }
-                    _ => feedback::secondary(&self.registries, &outcome),
-                })?;
+        let placement =
+            validate_start_player_member_at(&self.registries, &self.state, &stack, position);
+        let validated = placement.map_err(|outcome| match outcome {
+            SecondaryActionOutcome::NoStructuralPlacementTarget => {
+                "destination is not a clear cell within pointing reach".to_owned()
+            }
+            SecondaryActionOutcome::MaterialNotContextual => {
+                "build-at requires timber log, board, handle or copper conductor winding stock"
+                    .to_owned()
+            }
+            _ => feedback::secondary(&self.registries, &outcome),
+        })?;
         let coordinates = format!("({},{},{})", position.x(), position.y(), position.z());
-        let member = BasicTimberMember::from_commodity(stack.commodity());
-        let roller = member == Some(BasicTimberMember::Roller);
+        let member = BasicStructuralMember::from_commodity(stack.commodity());
+        let roller = member == Some(BasicStructuralMember::Roller);
+        let conductor = member == Some(BasicStructuralMember::Conductor);
         if preview {
             let (kind, mass, work) = match &validated {
-                ValidatedTimberPlacement::Grounded(plan) => {
-                    let kind = if member == Some(BasicTimberMember::Panel) {
+                ValidatedMemberPlacement::Grounded(plan) => {
+                    let kind = if member == Some(BasicStructuralMember::Panel) {
                         "grounded timber panel"
                     } else {
                         "grounded timber post"
                     };
                     (kind, plan.required_mass(), plan.work())
                 }
-                ValidatedTimberPlacement::Supported(plan) => {
+                ValidatedMemberPlacement::Supported(plan) => {
                     ("supported timber", plan.required_mass(), plan.work())
                 }
             };
@@ -353,6 +364,11 @@ impl Session {
                 "Requires {} g from stack {choice}; scheduled work {duration}.",
                 view::grams(mass)
             );
+            if conductor {
+                return Ok(format!(
+                    "Ready: grounded electrical conductor at {coordinates}. {cost}\nA contiguous straight run connects opposed electrical buffers, drawing at most 600 W before losses of 5% per cell. Idle endpoints equalize by capacity-normalized charge.\n"
+                ));
+            }
             if roller {
                 return Ok(format!(
                     "Ready: grounded mechanical roller at {coordinates}. {cost}\nA contiguous straight run transmits stored work between opposed buffers; each roller loses 20% of transmitted energy.\n"
@@ -361,7 +377,7 @@ impl Session {
             let mut report = format!(
                 "Ready: {kind} at {coordinates}; current material, support and work admission passed. {cost}\n"
             );
-            if member == Some(BasicTimberMember::Panel)
+            if member == Some(BasicStructuralMember::Panel)
                 && let Some(footprint) =
                     project_player_overhead_cover_footprint(&self.registries, &self.state)
             {
@@ -383,7 +399,9 @@ impl Session {
         validated
             .commit(&mut self.state)
             .map_err(|error| error.to_string())?;
-        let kind = if roller {
+        let kind = if conductor {
+            "Electrical conductor"
+        } else if roller {
             "Mechanical roller"
         } else {
             "Structural"

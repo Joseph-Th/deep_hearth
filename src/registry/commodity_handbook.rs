@@ -1,6 +1,6 @@
 //! Derived definition-level commodity sources and uses for player-facing handbook views.
 
-use crate::content::BasicTimberMember;
+use crate::content::BasicStructuralMember;
 use crate::core::quantity::Mass;
 use crate::core::time::TickSpan;
 use crate::energy::EnergyStoreDefinitionId;
@@ -113,8 +113,8 @@ pub enum CommodityUse {
         storage: StorageDefinitionId,
         required_mass: Mass,
     },
-    TimberConstruction {
-        member: BasicTimberMember,
+    StructuralConstruction {
+        member: BasicStructuralMember,
         required_mass: Mass,
     },
     EnergyStoreAssembly {
@@ -243,10 +243,10 @@ impl Registries {
                 shelf_life: food.shelf_life(),
             });
         }
-        if let Some(member) = BasicTimberMember::from_commodity(commodity)
+        if let Some(member) = BasicStructuralMember::from_commodity(commodity)
             && let Ok(required_mass) = member.required_mass(self.materials())
         {
-            uses.push(CommodityUse::TimberConstruction {
+            uses.push(CommodityUse::StructuralConstruction {
                 member,
                 required_mass,
             });

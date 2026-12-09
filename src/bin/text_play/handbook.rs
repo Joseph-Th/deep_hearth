@@ -274,7 +274,7 @@ fn use_label(registries: &Registries, usage: CommodityUse) -> String {
             grams(required_mass),
             store(registries, id)
         ),
-        CommodityUse::TimberConstruction { member, required_mass } => format!(
+        CommodityUse::StructuralConstruction { member, required_mass } => format!(
             "{} per {}; inspect 'plan-at' for nearby placement and 'structures' for recovery",
             grams(required_mass),
             member.name()

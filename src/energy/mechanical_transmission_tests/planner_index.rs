@@ -4,7 +4,8 @@ use super::crossing::materialize_roller_at;
 use super::*;
 use crate::content::{
     ENERGY_MECHANICAL_LARGE_DRIVE, ENERGY_MECHANICAL_SMALL_DRIVE, FORM_HANDLE, MATERIAL_WOOD,
-    STRUCTURAL_PROFILE_AXIAL_COMPRESSION, build_registries,
+    STRUCTURAL_PROFILE_AXIAL_COMPRESSION, STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING,
+    build_registries,
 };
 use crate::core::quantity::{Area, Length};
 use crate::core::state::validate_loaded_state;
@@ -43,7 +44,7 @@ fn unrelated_settlement_members_never_enter_shaft_discovery() {
 
     let passive = crate::energy::decide_passive_energy_dissipation(&registries, &state);
     let baseline =
-        decide_mechanical_transmission(&registries, &state, state.structures(), &passive, None);
+        decide_line_transmission(&registries, &state, state.structures(), &passive, None);
     assert_eq!(baseline.transfers.len(), 1);
     assert_eq!(baseline.transfers[0].coupling(), roller);
 
@@ -87,8 +88,7 @@ fn unrelated_settlement_members_never_enter_shaft_discovery() {
     );
 
     let passive = crate::energy::decide_passive_energy_dissipation(&registries, &state);
-    let planned =
-        decide_mechanical_transmission(&registries, &state, state.structures(), &passive, None);
+    let planned = decide_line_transmission(&registries, &state, state.structures(), &passive, None);
     assert_eq!(
         planned.transfers, baseline.transfers,
         "unrelated settlement members cannot change shaft discovery or physics"

@@ -382,7 +382,7 @@ fn buffered_secondary_use_requires_material_and_target_on_load() {
     validate_buffer_player_secondary_use(
         &state,
         direction,
-        crate::logistics::BufferedSecondaryTarget::GroundedTimber {
+        crate::logistics::BufferedSecondaryTarget::GroundedMember {
             destination: VoxelCoord::new(1, 0, 0),
         },
     )

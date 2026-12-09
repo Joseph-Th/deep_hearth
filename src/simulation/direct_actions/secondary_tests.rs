@@ -49,7 +49,7 @@ fn distinct_timber_stacks_still_require_explicit_cohort_selection() {
     let before = state.clone();
     let aim = ViewDirection::new(1_000_000, 0, 0).unwrap();
     assert_eq!(
-        attempt_selected_timber_placement(&registries, &mut state, timber, aim),
+        attempt_selected_member_placement(&registries, &mut state, timber, aim),
         Some(SecondaryActionOutcome::AmbiguousMaterialStacks { count: 2 })
     );
     assert_eq!(state, before);

@@ -93,7 +93,7 @@ impl PlayerPendingPrimaryBreak {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) enum BufferedSecondaryTarget {
-    GroundedTimber {
+    GroundedMember {
         destination: VoxelCoord,
     },
     SupportedTimber {

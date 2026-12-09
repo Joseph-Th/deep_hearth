@@ -4,7 +4,7 @@ use crate::combat::{PrimitiveAttackError, PrimitiveAttackOutcome, PrimitivePrepa
 use crate::core::time::{CONTROL_TICKS_PER_SIMULATION_TICK, ControlTick, SimulationTick};
 use crate::energy::{
     CombustionError, EnergyStoreAssemblyError, EnergyStoreDefinitionId, EnergyStoreId,
-    MechanicalTransmissionReceipt,
+    LineTransmissionReceipt,
 };
 use crate::equipment::{EquipmentId, EquipmentMaintenanceOutcome};
 use crate::geology::FieldProspectingOutcome;
@@ -363,7 +363,8 @@ pub struct TickOutcome {
     pub(super) block_excavation: Option<BlockExcavationOutcome>,
     pub(super) tree_felling: Option<TreeFellingOutcome>,
     pub(super) manual_power: Option<ManualPowerOutcome>,
-    pub(super) mechanical_transmissions: Vec<MechanicalTransmissionReceipt>,
+    pub(super) mechanical_transmissions: Vec<LineTransmissionReceipt>,
+    pub(super) electrical_transmissions: Vec<LineTransmissionReceipt>,
     pub(super) equipment_maintenance: Option<EquipmentMaintenanceOutcome>,
     pub(super) storage_enclosure_dismantling: Option<StorageEnclosureDismantlingOutcome>,
     pub(super) structural_construction: Option<StructuralElementId>,
@@ -433,8 +434,13 @@ impl TickOutcome {
     }
 
     /// Exact mechanical work transmitted and lost through built timber couplings.
-    pub fn mechanical_transmissions(&self) -> &[MechanicalTransmissionReceipt] {
+    pub fn mechanical_transmissions(&self) -> &[LineTransmissionReceipt] {
         &self.mechanical_transmissions
+    }
+
+    /// Exact electrical energy delivered and lost through built copper conductors.
+    pub fn electrical_transmissions(&self) -> &[LineTransmissionReceipt] {
+        &self.electrical_transmissions
     }
 
     /// Returns equipment condition recovery completed by direct maintenance this tick.
@@ -517,6 +523,7 @@ impl TickOutcome {
             tree_felling,
             manual_power,
             mechanical_transmissions,
+            electrical_transmissions,
             equipment_maintenance,
             storage_enclosure_dismantling,
             structural_construction,
@@ -538,6 +545,7 @@ impl TickOutcome {
             tree_felling.is_some(),
             manual_power.is_some(),
             !mechanical_transmissions.is_empty(),
+            !electrical_transmissions.is_empty(),
             equipment_maintenance.is_some(),
             storage_enclosure_dismantling.is_some(),
             structural_construction.is_some(),

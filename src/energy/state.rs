@@ -234,7 +234,7 @@ impl EnergyState {
 
     /// Settles one physically coupled shaft transfer; the difference is dissipated
     /// into bearing and shaft friction rather than a fictional energy store.
-    pub(super) fn transfer_mechanical_energy(
+    pub(super) fn transfer_line_energy(
         &mut self,
         source: EnergyStoreId,
         destination: EnergyStoreId,

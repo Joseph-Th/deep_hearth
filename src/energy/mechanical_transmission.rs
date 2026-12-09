@@ -1,17 +1,14 @@
-//! Material-built straight timber line shafts between finite mechanical accumulators.
+//! Material-built straight transmission lines between finite energy accumulators.
 //!
-//! Every active, supported roller is physical transmission. Runs of contiguous
-//! roller cells may connect opposed mechanical stores with one friction stage
-//! per roller. No free global bus or invisible persistent cable topology exists.
+//! Every active, grounded roller or copper conductor is physical transmission.
+//! Contiguous runs connect opposed stores of the same carrier with a loss stage
+//! per cell. No free global bus or invisible persistent network exists.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::content::{
-    BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION, BASIC_TIMBER_DRIVE_COUPLING_LENGTH, MATERIAL_WOOD,
-    STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING,
-};
-use crate::core::quantity::Energy;
+use crate::content::BasicStructuralMember;
+use crate::core::quantity::{Energy, Power};
 use crate::core::state::AppState;
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
@@ -19,13 +16,14 @@ use crate::structural::{
     StructuralElementId, StructuralElementRecord, StructuralLifecycle, StructureState,
 };
 
-use super::EnergyStoreId;
 use super::passive_dissipation::PassiveEnergyDissipationPlan;
+use super::{EnergyCarrier, EnergyStoreId};
 
-/// Visible transfer and loss at the shaft on one physical tick.
+/// Visible transfer and loss through one line on one physical tick.
 #[must_use]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MechanicalTransmissionReceipt {
+pub struct LineTransmissionReceipt {
+    carrier: EnergyCarrier,
     coupling: StructuralElementId,
     segments: u32,
     source: EnergyStoreId,
@@ -34,12 +32,16 @@ pub struct MechanicalTransmissionReceipt {
     delivered: Energy,
 }
 
-impl MechanicalTransmissionReceipt {
+impl LineTransmissionReceipt {
+    #[must_use]
+    pub const fn carrier(self) -> EnergyCarrier {
+        self.carrier
+    }
     #[must_use]
     pub const fn coupling(self) -> StructuralElementId {
         self.coupling
     }
-    /// Number of material-built rollers that transmitted this work.
+    /// Number of material-built segments that transmitted this energy.
     #[must_use]
     pub const fn segments(self) -> u32 {
         self.segments
@@ -64,44 +66,94 @@ impl MechanicalTransmissionReceipt {
     pub fn lost(self) -> Energy {
         self.drawn
             .checked_sub(self.delivered)
-            .expect("shaft delivery cannot exceed intake")
+            .expect("line delivery cannot exceed intake")
     }
 }
 
 #[derive(Default)]
-pub(crate) struct MechanicalTransmissionPlan {
-    transfers: Vec<MechanicalTransmissionReceipt>,
+pub(crate) struct LineTransmissionPlan {
+    transfers: Vec<LineTransmissionReceipt>,
 }
 
-impl MechanicalTransmissionPlan {
+impl LineTransmissionPlan {
     pub(crate) fn energy_revision_steps(&self) -> u64 {
         u64::from(!self.transfers.is_empty())
     }
 }
 
 mod physics;
-use physics::plan_pair;
 #[cfg(test)]
-use physics::{
-    bounded_shaft_transfer, compare_charge, delivered_after_rollers, equalizing_shaft_draw,
-    minimum_draw_for_delivery,
-};
+use physics::compare_charge;
 
-/// The rollers must remain complete, grounded, material-backed and sound.
-fn is_usable_roller(
+/// Each medium shares the exact finite transfer algorithm; its physical stock,
+/// carrier, bounded power and per-cell efficiency remain distinct.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LineMedium {
+    Timber,
+    Copper,
+}
+
+impl LineMedium {
+    const ALL: [Self; 2] = [Self::Timber, Self::Copper];
+
+    const fn member(self) -> BasicStructuralMember {
+        match self {
+            Self::Timber => BasicStructuralMember::Roller,
+            Self::Copper => BasicStructuralMember::Conductor,
+        }
+    }
+
+    const fn carrier(self) -> EnergyCarrier {
+        match self {
+            Self::Timber => EnergyCarrier::Mechanical,
+            Self::Copper => EnergyCarrier::Electrical,
+        }
+    }
+
+    const fn efficiency_ppm(self) -> u32 {
+        match self {
+            Self::Timber => 800_000,
+            Self::Copper => 950_000,
+        }
+    }
+
+    const fn power(self) -> Power {
+        match self {
+            Self::Timber => Power::from_microwatts(50_000_000),
+            Self::Copper => Power::from_microwatts(600_000_000),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct LineSpan {
+    first: StructuralElementId,
+    segments: u32,
+}
+
+/// The segments must remain complete, grounded, material-backed and sound.
+fn is_usable_segment(
     member: &StructuralElementRecord,
+    medium: LineMedium,
     dismantled_this_tick: Option<StructuralElementId>,
 ) -> bool {
-    member.profile() == STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING
+    let authored = medium.member();
+    let (length, area) = authored.dimensions();
+    member.profile() == authored.profile()
         && dismantled_this_tick != Some(member.id())
-        && member.material() == MATERIAL_WOOD
+        && member.material() == authored.commodity().material()
         && member.is_grounded()
-        && member.length() == BASIC_TIMBER_DRIVE_COUPLING_LENGTH
-        && member.cross_section() == BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION
+        && member.length() == length
+        && member.cross_section() == area
         && member.bounds().voxel_count() == Some(1)
         && member.lifecycle() == StructuralLifecycle::Active
         && !member.is_cracked()
         && !member.embodied_material().is_empty()
+        && (medium == LineMedium::Timber
+            || member
+                .embodied_material()
+                .iter()
+                .all(|trace| trace.profile().commodity() == authored.commodity()))
 }
 
 /// Narrow embodied structural members may legitimately overlap in one voxel.
@@ -169,12 +221,12 @@ fn discover_shaft_run(
 }
 
 mod planner;
-pub(crate) use planner::decide_mechanical_transmission;
+pub(crate) use planner::decide_line_transmission;
 
-pub(crate) fn apply_mechanical_transmission(
+pub(crate) fn apply_line_transmission(
     state: &mut AppState,
-    plan: MechanicalTransmissionPlan,
-) -> Vec<MechanicalTransmissionReceipt> {
+    plan: LineTransmissionPlan,
+) -> Vec<LineTransmissionReceipt> {
     if plan.transfers.is_empty() {
         return Vec::new();
     }
@@ -185,7 +237,7 @@ pub(crate) fn apply_mechanical_transmission(
         .expect("prevalidated transmission energy revision exhausted");
     let energy = state.energy_state_mut();
     for transfer in &plan.transfers {
-        energy.transfer_mechanical_energy(
+        energy.transfer_line_energy(
             transfer.source,
             transfer.destination,
             transfer.drawn,

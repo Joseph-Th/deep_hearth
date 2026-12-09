@@ -255,7 +255,7 @@ fn new_primary_input_cancels_queued_secondary_before_or_on_its_due_boundary() {
         validate_buffer_player_secondary_use(
             &state,
             direction,
-            crate::logistics::BufferedSecondaryTarget::GroundedTimber {
+            crate::logistics::BufferedSecondaryTarget::GroundedMember {
                 destination: VoxelCoord::new(1, 0, 0),
             },
         )

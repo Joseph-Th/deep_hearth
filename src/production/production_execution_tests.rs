@@ -973,7 +973,7 @@ fn production_completion_that_breaks_a_sound_roller_cannot_transmit_on_that_tick
     // Both stores and the active shaft can transmit before the production
     // output lands, so a rejection cannot be explained by an inert fixture.
     let passive = crate::energy::decide_passive_energy_dissipation(&registries, &state);
-    let original_plan = crate::energy::decide_mechanical_transmission(
+    let original_plan = crate::energy::decide_line_transmission(
         &registries,
         &state,
         state.structures(),
