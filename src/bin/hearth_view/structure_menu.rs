@@ -203,6 +203,9 @@ impl MemberBuildSite<'_> {
     }
 
     fn ready_label(&self, member: BasicStructuralMember, position: VoxelCoord) -> &'static str {
+        if member == BasicStructuralMember::Conductor {
+            return "ready | joins level face contacts";
+        }
         if member != BasicStructuralMember::Panel {
             return "ready";
         }
@@ -238,6 +241,12 @@ fn append_build_rows(scene: &Scene, player: VoxelCoord, rows: &mut Vec<CraftRow>
             site.append_stack_rows(stack, &source, rows);
         }
     }
+    rows.push(CraftRow {
+        label: "Copper: level face contacts join bends/branches; put buffers beside lines."
+            .to_owned(),
+        icon: Icon::Material(BasicStructuralMember::Conductor.commodity()),
+        action: None,
+    });
     rows.push(CraftRow {
         label: "Shelter on level ground: three stacked posts + overhead panel. I for recipes."
             .to_owned(),

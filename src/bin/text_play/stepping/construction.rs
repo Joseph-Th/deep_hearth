@@ -366,7 +366,7 @@ impl Session {
             );
             if conductor {
                 return Ok(format!(
-                    "Ready: grounded electrical conductor at {coordinates}. {cost}\nA contiguous straight run connects opposed electrical buffers, drawing at most 600 W before losses of 5% per cell. Idle endpoints equalize by capacity-normalized charge.\n"
+                    "Ready: grounded electrical conductor at {coordinates}. {cost}\nSame-height face contacts connect electrical buffers through bends and branches, drawing at most 600 W before losses of 5% per cell. Idle endpoints equalize by capacity-normalized charge; shared conductors serve one route per tick.\n"
                 ));
             }
             if roller {

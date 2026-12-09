@@ -640,6 +640,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     }
     out.push_str("Generation accepts decimal joules to 0.000000001 J, or target JOULES for a minimum post-work charge. Use the energy demand from a workshop, ore or thermal batch as the target, not as an addition to current charge. A satisfied target starts no work and never drains excess charge. Use fill to target full capacity (accounting for dissipation during generation). If the release capacity prevents an exact fill, the command reports the best attainable post-work charge; insufficient labor or equipment still blocks the request. Generation spends real player labor and reserves store capacity; exact admission checks wear, headroom, survival and work boundary. Stored mechanical energy may dissipate.\n");
     out.push_str("Line shafts: build mechanical buffers at opposite ends of a level straight run. Use plan-at STACK X Y Z and build-at STACK X Y Z with a wood handle for each grounded roller cell. A completed shaft equalizes charge automatically at up to 50 W with 20% loss per roller. Inspect each endpoint with power.\n");
+    out.push_str("Copper networks: build grounded copper conductors from winding stock with build-at. Same-height face contacts form bends and branches; place electrical buffers beside the conductors. Idle buffers exchange energy through shortest routes (600 W draw cap, 5% loss per cell). Shared cells cannot carry competing transfers on the same tick. See recipes find conductor.\n");
     Ok(out)
 }
 

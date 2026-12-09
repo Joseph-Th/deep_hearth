@@ -800,8 +800,12 @@ fn graphical_structure_menu_recovers_a_member_built_from_gathered_timber() {
     live.key(&mut scene, KeyCode::KeyN);
     assert_eq!(live.menu(), Some(Menu::Structures));
     let labels = menu_labels(&live, &scene);
-    assert_eq!(labels.len(), 1, "{labels:?}");
-    assert!(labels[0].contains("three stacked posts"), "{labels:?}");
+    assert_eq!(labels.len(), 2, "{labels:?}");
+    assert!(
+        labels[0].contains("level face contacts join bends/branches"),
+        "{labels:?}"
+    );
+    assert!(labels[1].contains("three stacked posts"), "{labels:?}");
     let snapshot = |scene: &Scene| {
         serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
             &scene.registries,
@@ -810,6 +814,10 @@ fn graphical_structure_menu_recovers_a_member_built_from_gathered_timber() {
         .unwrap()
     };
     let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::Enter);
+    assert_eq!(snapshot(&scene), before);
+    assert!(live.menu_open());
+    live.key(&mut scene, KeyCode::ArrowDown);
     live.key(&mut scene, KeyCode::Enter);
     assert_eq!(snapshot(&scene), before);
     assert!(live.menu_open());

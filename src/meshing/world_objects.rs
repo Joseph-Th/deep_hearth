@@ -291,16 +291,25 @@ fn roller(m: &mut Model, size: P, paint: Paint, section: f32, cracked: bool) {
 }
 
 fn conductor(m: &mut Model, size: P, paint: Paint, cracked: bool) {
-    // A neutral orientation, like the roller, is not a claimed network path.
-    for z in [0.43, 0.57] {
-        let z = size[2] * z;
-        let y = 0.025;
-        let r = 0.012;
-        if cracked {
-            cylinder(m, [0.0, y, z], [size[0] * 0.45, y, z], r, paint.tint(0.65));
-            cylinder(m, [size[0] * 0.55, y, z], [size[0], y, z], r, paint);
-        } else {
-            cylinder(m, [0.0, y, z], [size[0], y, z], r, paint);
+    // Stylized four-sided contact terminal. These are physical connection
+    // faces, not an assertion that current is flowing or a voltage diagram.
+    let center = [size[0] * 0.5, 0.035, size[2] * 0.5];
+    let contact = if cracked { paint.tint(0.65) } else { paint };
+    if !cracked {
+        m.box_part(center, [0.09, 0.028, 0.09], contact);
+    }
+    for axis in [0, 2] {
+        let transverse = 2 - axis;
+        for end in [0.0, size[axis]] {
+            let mut a = center;
+            let mut b = center;
+            a[axis] = end;
+            b[axis] += if end == 0.0 { -1.0 } else { 1.0 } * if cracked { 0.17 } else { 0.05 };
+            for offset in [-0.047, 0.047] {
+                a[transverse] = center[transverse] + offset;
+                b[transverse] = a[transverse];
+                cylinder(m, a, b, 0.014, contact);
+            }
         }
     }
 }
@@ -341,7 +350,13 @@ pub(super) fn structural_sample(textures: &BakedTextureArray, anchor: P, kind: u
         1 => beam(&mut m, [2.0, 1.0, 1.0], 2.0, 0.005, wood, false),
         2 => cover(&mut m, [1.0, 1.0, 1.0], 0.01, wood, false),
         3 => roller(&mut m, [1.0; 3], wood, 0.0003, false),
-        _ => beam(&mut m, [1.0; 3], 1.0, 0.005, wood, true),
+        4 => beam(&mut m, [1.0; 3], 1.0, 0.005, wood, true),
+        _ => conductor(
+            &mut m,
+            [1.0; 3],
+            material_paint(textures, MATERIAL_COPPER),
+            false,
+        ),
     }
     let mut mesh = SectionMesh::default();
     mesh.pass_mut(false).append(m.mesh);

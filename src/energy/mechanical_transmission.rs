@@ -1,8 +1,8 @@
-//! Material-built straight transmission lines between finite energy accumulators.
+//! Material-built transmission routes between finite energy accumulators.
 //!
-//! Every active, grounded roller or copper conductor is physical transmission.
-//! Contiguous runs connect opposed stores of the same carrier with a loss stage
-//! per cell. No free global bus or invisible persistent network exists.
+//! Timber rollers form straight shafts; copper cells join on horizontal faces.
+//! Routes connect stores of the same carrier with a loss stage per cell.
+//! No free global bus or invisible persistent network exists.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -182,8 +182,7 @@ fn unique_roller_cells(
     unique
 }
 
-/// A straight shaft can advance through a new cell only when that cell is
-/// represented by one intact ground-supported timber roller.
+/// Checked horizontal step for a straight shaft or copper face contact.
 fn shaft_neighbor(position: VoxelCoord, dx: i64, dz: i64, forward: bool) -> Option<VoxelCoord> {
     let (x, z) = if forward {
         (position.x().checked_add(dx)?, position.z().checked_add(dz)?)

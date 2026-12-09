@@ -1,10 +1,12 @@
-//! Physical topology limits for non-teleporting line shafts.
+//! Physical topology limits for material-built transmission routes.
 
 use std::cmp::Ordering;
 
 use super::*;
 use crate::energy::EnergyCarrier;
 
+#[path = "mechanical_transmission_tests/copper.rs"]
+mod copper;
 #[path = "mechanical_transmission_tests/crossing.rs"]
 mod crossing;
 #[path = "mechanical_transmission_tests/crowded.rs"]

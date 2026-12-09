@@ -1,13 +1,14 @@
-//! Tick-local selection of competing physical shaft runs and endpoint stores.
+//! Tick-local selection of physical line routes and endpoint stores.
 //!
-//! Materialized rollers and stored energy are authoritative; this planner only
-//! arbitrates which non-overlapping transfers will execute on the next tick.
+//! Materialized segments and stored energy are authoritative; this planner
+//! arbitrates which non-overlapping transfers execute on the next tick.
 
 use std::cmp::Ordering;
 
 use super::*;
 
 mod arbitration;
+mod copper;
 use arbitration::select_shaft_pairs;
 
 #[derive(Clone, Copy)]
@@ -20,10 +21,9 @@ struct ShaftRun {
     rollers: Vec<StructuralElementId>,
 }
 
-/// Search every physically complete straight run before committing any shared
-/// roller or endpoint to a transfer. Candidate evaluation is read-only, so a
-/// smaller early coordinate must not starve a more productive crossing run.
-fn available_shaft_pairs(
+/// Discover usable material segments once before dispatching topology discovery.
+/// Candidate evaluation is read-only and shared arbitration settles both media.
+fn available_line_pairs(
     medium: LineMedium,
     registries: &Registries,
     state: &AppState,
@@ -51,6 +51,9 @@ fn available_shaft_pairs(
             })
             .map(|member| (member.bounds().min(), member.id())),
     );
+    if medium == LineMedium::Copper {
+        return copper::available_copper_pairs(registries, state, passive, &rollers);
+    }
     let mut runs = Vec::new();
     let mut pairs = Vec::new();
     for position in rollers.keys().copied() {
@@ -141,7 +144,7 @@ fn decide_medium_transmission(
     if !has_work {
         return Vec::new();
     }
-    let (runs, mut pairs) = available_shaft_pairs(
+    let (runs, mut pairs) = available_line_pairs(
         medium,
         registries,
         state,
