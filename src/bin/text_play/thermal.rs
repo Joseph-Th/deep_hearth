@@ -436,20 +436,6 @@ fn batch_blocker(
                 ..
             },
         )) => sink_shortfall(registries, state, store, stored, requested, capacity),
-        PlayerThermalBatchError::Cooling(SensibleCoolingResolutionError::EnergySink(
-            EnergySinkError::StoreBusy { .. },
-        ))
-        | PlayerThermalBatchError::Casting(CastingResolutionError::EnergySink(
-            EnergySinkError::StoreBusy { .. },
-        ))
-        | PlayerThermalBatchError::Firing(SensibleHeatingResolutionError::Energy(
-            EnergySupplyError::StoreBusy { .. },
-        ))
-        | PlayerThermalBatchError::Melting(MeltingResolutionError::Energy(
-            EnergySupplyError::StoreBusy { .. },
-        )) => format!(
-            "{error}. Use 'wait finish' to await local production; refresh 'thermal' because stack indices can change at completion."
-        ),
         PlayerThermalBatchError::Start(StartPlayerProcessError::Process(
             StartProcessError::CapacityExceeded {
                 capacity,

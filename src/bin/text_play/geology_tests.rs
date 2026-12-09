@@ -1404,6 +1404,27 @@ fn natural_copper_workshop_continuation(session: &mut Session) {
     );
     assert_eq!(interrupted, run(&mut restored, "wait finish"));
     assert_eq!(snapshot(session), snapshot(&restored));
+    let before = snapshot(session);
+    for command in [
+        "generate 1 1 fill with 4",
+        "generate 1 1 target 400 with 4",
+        "generate 1 1 100 with 4",
+    ] {
+        let blocker = session.command(command).unwrap_err();
+        assert!(blocker.contains("reserved by production job"), "{blocker}");
+        assert!(
+            blocker.contains("'wait finish' until the store is released"),
+            "{blocker}"
+        );
+        assert!(blocker.contains("refresh 'power'"), "{blocker}");
+        assert_eq!(snapshot(session), before);
+    }
+    let menu = run(session, "power");
+    assert!(
+        menu.contains("'wait finish' until the store is released"),
+        "{menu}"
+    );
+    assert_eq!(snapshot(session), before);
     let done = run(session, "wait finish");
     assert!(done.contains("Received 500 g crushed copper ore"), "{done}");
     assert_eq!(done, run(&mut restored, "wait finish"));

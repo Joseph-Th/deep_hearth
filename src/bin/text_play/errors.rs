@@ -167,6 +167,22 @@ fn mining_admission_blocker(error: &MiningStartError) -> Option<String> {
     }
 }
 
+fn occupied_energy_store_blocker(error: &(dyn Error + 'static)) -> Option<String> {
+    if matches!(
+        error.downcast_ref::<EnergySupplyError>(),
+        Some(EnergySupplyError::StoreBusy { .. } | EnergySupplyError::StoreBusyManualPower { .. })
+    ) || matches!(
+        error.downcast_ref::<EnergySinkError>(),
+        Some(EnergySinkError::StoreBusy { .. } | EnergySinkError::StoreBusyManualPower { .. })
+    ) {
+        Some(format!(
+            "{error}. Use 'wait finish' until the store is released; refresh 'power' or the relevant process catalog before retrying."
+        ))
+    } else {
+        None
+    }
+}
+
 /// Canonical owners expose nested typed causes. Only an actual scheduling
 /// boundary failure warrants the text client's boundary command suggestion;
 /// unrelated errors retain their detailed owner diagnostic unchanged.
@@ -186,6 +202,9 @@ pub(super) fn work_start_error(error: impl Error + 'static) -> String {
         }
         if let Some(wear) = current.downcast_ref::<ActiveConditionDurationError>() {
             return condition_duration_blocker(wear);
+        }
+        if let Some(blocker) = occupied_energy_store_blocker(current) {
+            return blocker;
         }
         if let Some(EnergySupplyError::InsufficientEnergy {
             available,
