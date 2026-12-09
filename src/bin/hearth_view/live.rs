@@ -6,9 +6,11 @@ use crate::scene::{Scene, SceneChanges};
 use deep_hearth::core::quantity::Volume;
 use deep_hearth::core::time::{CONTROL_TICK_DURATION, ControlTick};
 use deep_hearth::energy::{
-    NearbyWarmthSource, player_nearby_warmth_source_lost, project_player_nearby_warmth_sources,
+    EnergyStoreId, NearbyWarmthSource, passive_dissipation_ticks_until_empty,
+    player_nearby_warmth_source_lost, project_player_nearby_warmth_sources,
 };
 use deep_hearth::fluid::{FluidStoreId, player_water_collection_status};
+use deep_hearth::inventory::{StockpileId, project_player_ambient_solid_cooling};
 use deep_hearth::kobolds::available_nearby_kobold_scouts;
 use deep_hearth::labor::PlayerWork;
 use deep_hearth::logistics::{
@@ -33,55 +35,119 @@ use winit::keyboard::KeyCode;
 const CONTROL_SECONDS: f64 = 0.05;
 const MAX_FRAME_SECONDS: f64 = 0.25;
 const WORK_SPEED: f64 = 20.0;
-const WATER_WATCH_TICKS: u64 = 3_600_000_000 / CONTROL_TICK_DURATION.microseconds();
+const LOCAL_WATCH_TICKS: u64 = 3_600_000_000 / CONTROL_TICK_DURATION.microseconds();
 
-/// Ephemeral adapter attention. The jar, fluid and clock remain entirely
+/// Ephemeral adapter attention. Custody and the clock remain entirely
 /// production-owned; arming a watch does not modify or persist them.
-struct WaterWatch {
-    store: FluidStoreId,
-    target: Volume,
+enum WatchTarget {
+    Water { store: FluidStoreId, target: Volume },
+    EnergyEmpty(EnergyStoreId),
+    Cooling(StockpileId),
+}
+
+struct LocalWatch {
+    target: WatchTarget,
     deadline: ControlTick,
     fires: Vec<NearbyWarmthSource>,
 }
 
-impl WaterWatch {
+fn local_energy_store(
+    scene: &Scene,
+    store: EnergyStoreId,
+) -> Option<&deep_hearth::energy::EnergyStoreRecord> {
+    scene
+        .state
+        .available_local_energy_stores()
+        .find(|record| record.id() == store)
+}
+
+impl WatchTarget {
     fn stop_reason(&self, scene: &Scene) -> Option<&'static str> {
-        let Some(status) =
-            player_water_collection_status(&scene.registries, &scene.state, self.store)
-        else {
-            return Some("Jar no longer local");
-        };
-        if status.stored >= self.target {
-            return Some("Water target reached");
+        match *self {
+            Self::Water { store, target } => {
+                let Some(status) =
+                    player_water_collection_status(&scene.registries, &scene.state, store)
+                else {
+                    return Some("Jar no longer local");
+                };
+                if status.stored >= target {
+                    return Some("Water target reached");
+                }
+                (!status.has_supply()).then_some("Water supply interrupted")
+            }
+            Self::EnergyEmpty(store) => {
+                let Some(record) = local_energy_store(scene, store) else {
+                    return Some("Energy store no longer local");
+                };
+                record.stored().is_zero().then_some("Energy store empty")
+            }
+            Self::Cooling(pile) => {
+                let Some(projection) =
+                    project_player_ambient_solid_cooling(&scene.registries, &scene.state, pile)
+                else {
+                    return Some("Cooling material no longer local");
+                };
+                match projection.handling_horizon() {
+                    Some(ticks) if ticks.is_zero() => Some("Ground solids hand-safe"),
+                    Some(_) => None,
+                    None => Some("Ambient air too hot for hand-safe cooling"),
+                }
+            }
         }
-        if !status.has_supply() {
-            return Some("Water supply interrupted");
+    }
+
+    fn label(&self, scene: &Scene) -> String {
+        match *self {
+            Self::Water { store, target } => {
+                let ml = |v: Volume| {
+                    let ul = v.microliters();
+                    if ul % 1000 == 0 {
+                        (ul / 1000).to_string()
+                    } else {
+                        format!("{}.{:03}", ul / 1000, ul % 1000)
+                    }
+                };
+                let stored = player_water_collection_status(&scene.registries, &scene.state, store)
+                    .map_or_else(|| "?".to_owned(), |s| ml(s.stored));
+                format!("Jar #{} {stored}/{} mL", store.value(), ml(target))
+            }
+            Self::EnergyEmpty(store) => {
+                let remaining = local_energy_store(scene, store).map_or_else(
+                    || "?".to_owned(),
+                    |r| r.stored().nanojoules().div_ceil(1_000_000_000).to_string(),
+                );
+                format!("H{} est. {remaining} J remaining", store.value())
+            }
+            Self::Cooling(pile) => {
+                let hottest =
+                    project_player_ambient_solid_cooling(&scene.registries, &scene.state, pile)
+                        .map_or_else(
+                            || "?".to_owned(),
+                            |p| {
+                                format!(
+                                    "{:.3}",
+                                    f64::from(p.hottest().millikelvin()) / 1000.0 - 273.15
+                                )
+                            },
+                        );
+                format!("Ground #{} hottest {hottest} C", pile.value())
+            }
+        }
+    }
+}
+
+impl LocalWatch {
+    fn stop_reason(&self, scene: &Scene) -> Option<&'static str> {
+        if let Some(reason) = self.target.stop_reason(scene) {
+            return Some(reason);
         }
         if player_nearby_warmth_source_lost(&scene.registries, &scene.state, &self.fires) {
             return Some("Nearby fire stopped providing warmth");
         }
         if scene.state.control_tick() >= self.deadline {
-            return Some("Water watch reached one-hour limit");
+            return Some("Watch reached one-hour limit");
         }
         work_speed_blocker(scene)
-    }
-
-    fn volume_label(&self, scene: &Scene) -> String {
-        let ml = |v: Volume| {
-            let ul = v.microliters();
-            if ul % 1000 == 0 {
-                (ul / 1000).to_string()
-            } else {
-                format!("{}.{:03}", ul / 1000, ul % 1000)
-            }
-        };
-        let stored = player_water_collection_status(&scene.registries, &scene.state, self.store)
-            .map_or_else(|| "?".to_owned(), |s| ml(s.stored));
-        format!(
-            "Jar #{} {stored}/{} mL",
-            self.store.value(),
-            ml(self.target)
-        )
     }
 }
 
@@ -140,7 +206,7 @@ pub struct Live {
     refresh: bool,
     accelerated_work: bool,
     work_speed_interrupted: bool,
-    water_watch: Option<WaterWatch>,
+    local_watch: Option<LocalWatch>,
     pub notice: String,
     completed: Option<(u64, String)>,
 }
@@ -524,7 +590,7 @@ impl Live {
         self.accelerated_work
     }
     pub fn release(&mut self) {
-        self.water_watch = None;
+        self.local_watch = None;
         self.accumulator = 0.0;
         self.accelerated_work = false;
         self.work_speed_interrupted = false;
@@ -709,7 +775,7 @@ impl Live {
                     Ok(message) => {
                         self.refresh = true;
                         self.notice = message;
-                        if !row.keeps_menu_open() || row.water_watch_store().is_some() {
+                        if !row.keeps_menu_open() || self.local_watch.is_some() {
                             self.menu = None;
                         }
                         self.cursor = 0;
@@ -729,6 +795,12 @@ impl Live {
     ) -> Result<String, String> {
         if let Some(store) = row.water_watch_store() {
             return self.arm_water_watch(scene, store, exact);
+        }
+        if let Some(store) = row.energy_watch_store() {
+            return self.arm_energy_watch(scene, store);
+        }
+        if let Some(pile) = row.cooling_watch_stockpile() {
+            return self.arm_cooling_watch(scene, pile);
         }
         match exact {
             Some(value) => row.execute_exact_quantity(scene, value),
@@ -759,41 +831,72 @@ impl Live {
         if !status.has_supply() {
             return Err("Jar needs rain collection or connected supply".to_owned());
         }
+        self.arm_local_watch(scene, WatchTarget::Water { store, target })
+    }
+
+    fn arm_energy_watch(&mut self, scene: &Scene, store: EnergyStoreId) -> Result<String, String> {
+        let record = local_energy_store(scene, store).ok_or("Select a local energy store")?;
+        if record.stored().is_zero() {
+            return Err("Energy store already empty".to_owned());
+        }
+        passive_dissipation_ticks_until_empty(
+            &scene.registries,
+            record.definition(),
+            record.stored(),
+        )
+        .map_err(|error| error.to_string())?
+        .ok_or("Store has no passive discharge; use an authored consuming operation")?;
+        self.arm_local_watch(scene, WatchTarget::EnergyEmpty(store))
+    }
+
+    fn arm_cooling_watch(&mut self, scene: &Scene, pile: StockpileId) -> Result<String, String> {
+        let projection =
+            project_player_ambient_solid_cooling(&scene.registries, &scene.state, pile)
+                .ok_or("Select local open ground containing solid material")?;
+        let horizon = projection
+            .handling_horizon()
+            .ok_or("Ambient air cannot cool the solids to hand-safe temperature")?;
+        if horizon.is_zero() {
+            return Err("Ground solids already hand-safe".to_owned());
+        }
+        self.arm_local_watch(scene, WatchTarget::Cooling(pile))
+    }
+
+    fn arm_local_watch(&mut self, scene: &Scene, target: WatchTarget) -> Result<String, String> {
         if scene.state.player_work().active().is_some()
             || scene.state.logistics().has_pending_direct_action()
         {
-            return Err("Finish active or queued work before watching water".to_owned());
+            return Err("Finish active or queued work before starting a watch".to_owned());
         }
         if let Some(reason) = work_speed_blocker(scene) {
             return Err(reason.to_owned());
         }
-        let watch = WaterWatch {
-            store,
+        let watch = LocalWatch {
             target,
             deadline: scene
                 .state
                 .control_tick()
-                .checked_add_steps(WATER_WATCH_TICKS)
+                .checked_add_steps(LOCAL_WATCH_TICKS)
                 .unwrap_or(ControlTick::MAX_COMPLETE),
             fires: project_player_nearby_warmth_sources(&scene.registries, &scene.state),
         };
-        let message = format!("Hold V: {}", watch.volume_label(scene));
-        self.water_watch = Some(watch);
+        let message = format!("Hold V: {}", watch.target.label(scene));
+        self.local_watch = Some(watch);
         self.work_speed_interrupted = false;
         Ok(message)
     }
 
-    pub fn water_watch_label(&self, scene: &Scene) -> Option<String> {
-        self.water_watch
+    pub fn watch_label(&self, scene: &Scene) -> Option<String> {
+        self.local_watch
             .as_ref()
-            .map(|watch| format!("Hold V: {}", watch.volume_label(scene)))
+            .map(|watch| format!("Hold V: {}", watch.target.label(scene)))
     }
 
-    fn stop_water_watch(&mut self, scene: &Scene, reason: &str) {
-        if let Some(watch) = self.water_watch.take() {
-            let volume = watch.volume_label(scene);
+    fn stop_local_watch(&mut self, scene: &Scene, reason: &str) {
+        if let Some(watch) = self.local_watch.take() {
+            let label = watch.target.label(scene);
             self.stop_work_speed(reason);
-            self.notice = format!("{reason} | {volume}. T to re-arm.");
+            self.notice = format!("{reason} | {label}. Re-arm in menu.");
         }
     }
 
@@ -814,7 +917,7 @@ impl Live {
                     Ok(message) => {
                         self.refresh = true;
                         self.notice = message;
-                        if !row.keeps_menu_open() || row.water_watch_store().is_some() {
+                        if !row.keeps_menu_open() || self.local_watch.is_some() {
                             self.menu = None;
                         }
                         self.cursor = 0;
@@ -928,17 +1031,17 @@ impl Live {
             && !self.drop
             && self.combat.is_none();
         let v_only = keys.len() == 1 && keys.contains(&KeyCode::KeyV);
-        if self.water_watch.is_some() && (!neutral || (!keys.is_empty() && !v_only)) {
-            self.stop_water_watch(scene, "Water watch cancelled by input");
+        if self.local_watch.is_some() && (!neutral || (!keys.is_empty() && !v_only)) {
+            self.stop_local_watch(scene, "Watch cancelled by input");
         }
         let wants_speed = v_only
             && neutral
             && !self.work_speed_interrupted
-            && (self.water_watch.is_some() || has_scheduled_work(scene));
+            && (self.local_watch.is_some() || has_scheduled_work(scene));
         if wants_speed {
             if let Some(reason) = work_speed_blocker(scene) {
-                if self.water_watch.is_some() {
-                    self.stop_water_watch(scene, reason);
+                if self.local_watch.is_some() {
+                    self.stop_local_watch(scene, reason);
                 } else {
                     self.stop_work_speed(reason);
                 }
@@ -990,7 +1093,7 @@ impl Live {
         completed: bool,
         sleep_fires: &[NearbyWarmthSource],
     ) -> bool {
-        if let Some(watch) = &self.water_watch {
+        if let Some(watch) = &self.local_watch {
             let reason = if completed || scene.state.player_work().active() != initial_work {
                 Some("Other work finished or changed")
             } else if scene.state.survival().player().map(|p| p.vitality()) < initial_vitality {
@@ -1002,7 +1105,7 @@ impl Live {
                 None
             };
             if let Some(reason) = reason {
-                self.stop_water_watch(scene, reason);
+                self.stop_local_watch(scene, reason);
                 return true;
             }
         } else if self.accelerated_work

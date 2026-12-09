@@ -45,16 +45,8 @@ fn finish_thermal(scene: &mut Scene) {
     panic!("thermal job did not finish");
 }
 
-#[test]
-fn graphical_sleep_warns_and_acceleration_stops_at_actual_fire_loss() {
-    use deep_hearth::core::quantity::Energy;
-    use deep_hearth::energy::{
-        passive_dissipation_ticks_until_empty, project_player_nearby_warmth_sources,
-    };
-    use deep_hearth::labor::PlayerWork;
-    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
-
-    let mut scene = opening_scene("sleep-finite-fire");
+fn camp_with_small_fire(label: &str) -> (Scene, Live) {
+    let mut scene = opening_scene(label);
     let mut live = Live::default();
     for _ in 0..3 {
         walk_cell(&mut scene, 1_000_000, 0);
@@ -84,6 +76,19 @@ fn graphical_sleep_warns_and_acceleration_stops_at_actual_fire_loss() {
     enter_exact_grams(&mut live, &mut scene, "10");
     assert!(live.notice.contains("10g"), "{}", live.notice);
     live.close_menu();
+    (scene, live)
+}
+
+#[test]
+fn graphical_sleep_warns_and_acceleration_stops_at_actual_fire_loss() {
+    use deep_hearth::core::quantity::Energy;
+    use deep_hearth::energy::{
+        passive_dissipation_ticks_until_empty, project_player_nearby_warmth_sources,
+    };
+    use deep_hearth::labor::PlayerWork;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+
+    let (mut scene, mut live) = camp_with_small_fire("sleep-finite-fire");
     choose(
         &mut live,
         &mut scene,
@@ -158,6 +163,108 @@ fn graphical_sleep_warns_and_acceleration_stops_at_actual_fire_loss() {
     assert_eq!(actual, expected);
     choose(&mut live, &mut scene, KeyCode::KeyL, "Wake from sleep");
     assert!(scene.state.player_work().active().is_none());
+}
+
+#[test]
+fn graphical_energy_watch_stops_at_empty_and_enables_recovery() {
+    use deep_hearth::core::quantity::Energy;
+    use deep_hearth::energy::passive_dissipation_ticks_until_empty;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+
+    let (mut scene, mut live) = camp_with_small_fire("energy-watch");
+    let fire = scene.state.available_local_energy_stores().next().unwrap();
+    let id = fire.id();
+    let deadline = scene.state.tick().value()
+        + passive_dissipation_ticks_until_empty(
+            &scene.registries,
+            fire.definition(),
+            fire.stored(),
+        )
+        .unwrap()
+        .unwrap()
+        .value();
+    let before = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    let matter = calculate_matter_accounting(&scene.state).unwrap().total();
+    let watch = format!("Watch H{} empty", id.value());
+    let recover = format!("Recover H{}", id.value());
+    let rows = crafting::rows(&scene, Menu::Thermal);
+    let row = rows.iter().find(|r| r.label.starts_with(&watch)).unwrap();
+    assert!(row.label.contains("without ingress | ready"));
+    assert!(
+        row.execute(&mut scene).is_err(),
+        "only live control may arm a watch"
+    );
+    assert!(
+        rows.iter()
+            .filter(|r| r.label.starts_with(&recover))
+            .all(|r| !r.label.ends_with("ready"))
+    );
+    select(&mut live, &mut scene, KeyCode::KeyK, |r| {
+        r.starts_with(&watch)
+    });
+    assert!(!live.menu_open());
+    assert!(live.watch_label(&scene).unwrap().contains("J remaining"));
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        before
+    );
+    // Opening a menu cancels the non-persistent watch without advancing time.
+    live.key(&mut scene, KeyCode::KeyK);
+    assert!(live.watch_label(&scene).is_none());
+    select(&mut live, &mut scene, KeyCode::KeyK, |r| {
+        r.starts_with(&watch)
+    });
+
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let keys = HashSet::from([KeyCode::KeyV]);
+    for _ in 0..100 {
+        live.advance(&mut scene, &mut camera, &keys, 0.25, true)
+            .unwrap();
+        if live.watch_label(&scene).is_none() {
+            break;
+        }
+    }
+    assert!(
+        live.notice.contains("Energy store empty"),
+        "{}",
+        live.notice
+    );
+    assert!(!live.accelerated_work());
+    assert_eq!(scene.state.tick().value(), deadline);
+    assert_eq!(
+        scene.state.energy().get_store(id).unwrap().stored(),
+        Energy::ZERO
+    );
+
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    while replay.control_tick() < scene.state.control_tick() {
+        let _ = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut replay,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
+    );
+    select(&mut live, &mut scene, KeyCode::KeyK, |r| {
+        r.starts_with(&recover) && r.contains("> pack") && r.ends_with("ready")
+    });
+    assert!(scene.state.energy().get_store(id).is_none());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
 }
 
 #[test]
@@ -359,6 +466,181 @@ fn graphical_thermal_menu_exposes_blocked_chemical_charges() {
         row.label
             .contains("176148J electrical, hot-solid ground + sealed exhaust receiver")
     }));
+}
+
+#[test]
+fn graphical_ambient_cooling_watch_makes_fired_ground_ware_hand_safe() {
+    use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    use deep_hearth::inventory::project_player_ambient_solid_cooling;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use deep_hearth::simulation::advance_neutral_control_span;
+    use std::num::NonZeroU64;
+
+    let mut scene = opening_scene("ambient-cooling-watch");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    gather(&mut live, &mut scene, "stone", 6);
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    gather(&mut live, &mut scene, "timber log", 4);
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    gather(&mut live, &mut scene, "clay-rich earth", 3);
+    craft(&mut live, &mut scene, "shape dry-clay greenware crock");
+    craft(
+        &mut live,
+        &mut scene,
+        "pack clay-rich earth into binder stock",
+    );
+    craft(
+        &mut live,
+        &mut scene,
+        "pack clay-rich earth into binder stock",
+    );
+    craft(&mut live, &mut scene, "shape timber boards");
+    // Use the known quiet camp site, rather than accelerating beside the den.
+    for _ in 0..2 {
+        walk_cell(&mut scene, 0, -1_000_000);
+    }
+    for _ in 0..5 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyG,
+        "stone pit kiln with clay lining",
+    );
+    for name in [
+        "Build fueled stone pit-kiln hearth",
+        "Build stone-ring campfire",
+    ] {
+        select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+            row.starts_with(name) && row.ends_with("ready")
+        });
+    }
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Designate open ground") && row.ends_with("ready")
+    });
+    let ground = player_open_ground_stockpile(&scene.state).unwrap();
+    let fire = scene
+        .state
+        .available_local_energy_stores()
+        .find(|s| s.definition() == deep_hearth::content::ENERGY_STONE_RING_CAMPFIRE)
+        .unwrap()
+        .id();
+    let kiln = scene
+        .state
+        .available_local_energy_stores()
+        .find(|s| s.id() != fire)
+        .unwrap()
+        .id();
+    for id in [kiln, fire, fire] {
+        let prefix = format!("Fuel H{} ", id.value());
+        select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+            row.starts_with(&prefix) && row.contains("timber log") && row.contains("MJ")
+        });
+        assert!(live.notice.starts_with("Fueled"), "{}", live.notice);
+    }
+    let ground_tag = format!("GROUND#{}", ground.value());
+    select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+        row.starts_with("Fire ") && row.contains(&ground_tag) && row.ends_with("ready")
+    });
+    finish_thermal(&mut scene);
+    let projection = |scene: &Scene| {
+        project_player_ambient_solid_cooling(&scene.registries, &scene.state, ground).unwrap()
+    };
+    assert_eq!(
+        projection(&scene).hottest(),
+        Temperature::from_millikelvin(1_100_000)
+    );
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let before = snapshot(&scene);
+    let matter = calculate_matter_accounting(&scene.state).unwrap().total();
+    let watch = format!("Watch #{} cool", ground.value());
+    select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+        row.starts_with(&watch) && row.ends_with("ready")
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.watch_label(&scene).unwrap().contains("826.850 C"));
+    assert_eq!(snapshot(&scene), before);
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let keys = HashSet::from([KeyCode::KeyV]);
+    live.advance(&mut scene, &mut camera, &keys, 0.25, true)
+        .unwrap();
+    assert!(live.accelerated_work(), "{}", live.notice);
+    live.close_menu();
+
+    // Advance the same canonical neutral path to the final cooling pulse.
+    // The watch itself must stop on the actual owner threshold, not an ETA.
+    let span = NonZeroU64::new(CONTROL_TICKS_PER_SIMULATION_TICK).unwrap();
+    while projection(&scene).handling_horizon().unwrap().value() > 20 {
+        let _ = advance_neutral_control_span(&scene.registries, &mut scene.state, span).unwrap();
+    }
+    scene.refresh_live(false).unwrap();
+    assert!(!projection(&scene).handling_horizon().unwrap().is_zero());
+    let checkpoint = snapshot(&scene);
+    select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+        row.starts_with(&watch) && row.ends_with("ready")
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    for _ in 0..50 {
+        live.advance(&mut scene, &mut camera, &keys, 0.25, true)
+            .unwrap();
+        if live.watch_label(&scene).is_none() {
+            break;
+        }
+    }
+    assert!(
+        live.notice.contains("Ground solids hand-safe"),
+        "{}",
+        live.notice
+    );
+    assert!(projection(&scene).handling_horizon().unwrap().is_zero());
+    assert!(!live.accelerated_work());
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    while !project_player_ambient_solid_cooling(&scene.registries, &replay, ground)
+        .unwrap()
+        .handling_horizon()
+        .unwrap()
+        .is_zero()
+    {
+        let _ = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut replay,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+        assert!(replay.control_tick() <= scene.state.control_tick());
+    }
+    assert_eq!(
+        snapshot(&scene),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
+    );
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with("Create 1 L ceramic jar from #") && row.ends_with("ready")
+    });
+    assert!(
+        live.notice.starts_with("Created water jar"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
 }
 
 #[test]
@@ -806,11 +1088,7 @@ fn exercise_collection_watch(
     live.key(scene, KeyCode::KeyX);
     enter_exact_grams(live, scene, "900.125");
     assert!(!live.menu_open(), "{}", live.notice);
-    assert!(
-        live.water_watch_label(scene)
-            .unwrap()
-            .contains("/900.125 mL")
-    );
+    assert!(live.watch_label(scene).unwrap().contains("/900.125 mL"));
     assert_eq!(snapshot(scene), initial);
 
     let mut camera = Camera {
@@ -825,7 +1103,7 @@ fn exercise_collection_watch(
     assert_eq!(scene.state.control_tick(), paused_at);
     for _ in 0..100 {
         live.advance(scene, &mut camera, &keys, 0.25, true).unwrap();
-        if live.water_watch_label(scene).is_none() {
+        if live.watch_label(scene).is_none() {
             break;
         }
     }
@@ -946,7 +1224,7 @@ fn exercise_collection_target(
     let keys = HashSet::from([KeyCode::KeyV]);
     for _ in 0..30 {
         live.advance(scene, &mut camera, &keys, 0.25, true).unwrap();
-        if live.water_watch_label(scene).is_none() {
+        if live.watch_label(scene).is_none() {
             break;
         }
     }

@@ -23,12 +23,22 @@ pub(super) enum PowerAction {
     Build(EnergyStoreDefinitionId, StockpileId),
     Upgrade(EnergyStoreId, EnergyStoreDefinitionId, StockpileId),
     Recover(EnergyStoreId, StockpileId),
+    WatchEmpty(EnergyStoreId),
     Generate {
         method: ManualPowerMethodId,
         gear: EquipmentId,
         store: EnergyStoreId,
         amount: Option<Energy>,
     },
+}
+
+impl CraftRow {
+    pub(crate) fn energy_watch_store(&self) -> Option<EnergyStoreId> {
+        match &self.action {
+            Some(Action::Power(PowerAction::WatchEmpty(store))) => Some(*store),
+            _ => None,
+        }
+    }
 }
 
 pub(super) fn joules(energy: Energy) -> String {
@@ -74,7 +84,7 @@ fn empty_store_status(scene: &Scene, id: EnergyStoreId, stored: Energy) -> Strin
     });
     let guidance = match horizon {
         Some(Some(ticks)) => format!(
-            "~{} to empty without ingress",
+            "est. {} to empty without ingress",
             super::duration_label(Some(ticks))
         ),
         Some(None) => "no passive loss; consume charge".to_owned(),
@@ -119,6 +129,7 @@ pub(super) fn recovery_rows(
     if store.embodied_mass().is_zero() {
         return;
     }
+    watch_empty_row(scene, store, icon, rows);
     let name = scene
         .registries
         .energy()
@@ -161,6 +172,36 @@ pub(super) fn recovery_rows(
                 .map(|_| Action::Power(PowerAction::Recover(id, destination))),
         });
     }
+}
+
+fn watch_empty_row(
+    scene: &Scene,
+    store: &deep_hearth::energy::EnergyStoreRecord,
+    icon: Icon,
+    rows: &mut Vec<CraftRow>,
+) {
+    if store.stored().is_zero() {
+        return;
+    }
+    let estimate = passive_dissipation_ticks_until_empty(
+        &scene.registries,
+        store.definition(),
+        store.stored(),
+    );
+    let status = match &estimate {
+        Ok(Some(ticks)) => format!(
+            "est. {} without ingress | ready",
+            super::duration_label(Some(*ticks))
+        ),
+        Ok(None) => "no passive loss; consume charge".to_owned(),
+        Err(error) => error.to_string(),
+    };
+    rows.push(CraftRow {
+        label: format!("Watch H{} empty | {status}", store.id().value()),
+        icon,
+        action: matches!(estimate, Ok(Some(_)))
+            .then_some(Action::Power(PowerAction::WatchEmpty(store.id()))),
+    });
 }
 
 fn generate(
@@ -291,6 +332,7 @@ impl PowerAction {
                     outcome.recovered_lots().len()
                 ))
             }
+            Self::WatchEmpty(_) => Err("Arm an energy watch through live controls".to_owned()),
             Self::Generate { .. } => unreachable!("generation handled above"),
         }
     }

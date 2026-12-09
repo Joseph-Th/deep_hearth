@@ -147,7 +147,7 @@ impl Hud {
             load,
             inventory,
             message: live
-                .water_watch_label(scene)
+                .watch_label(scene)
                 .unwrap_or_else(|| live.notice.clone()),
             paused: !captured,
             target,

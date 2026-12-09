@@ -11,7 +11,9 @@ use deep_hearth::energy::{
     validate_combust_stack_fuel_mass,
 };
 use deep_hearth::equipment::EquipmentId;
-use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
+use deep_hearth::inventory::{
+    MaterialStackProjection, StockpileId, project_player_ambient_solid_cooling,
+};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::production::{
     ProcessId, ProductionOccupancyRelease, project_player_local_production_jobs,
@@ -28,6 +30,7 @@ mod smelting_menu;
 pub(super) enum ThermalAction {
     Smelt(Box<smelting_menu::SmeltAction>),
     Build(EnergyStoreDefinitionId, StockpileId),
+    WatchCooling(StockpileId),
     Fuel {
         store: EnergyStoreId,
         stack: MaterialStackProjection,
@@ -40,6 +43,15 @@ pub(super) enum ThermalAction {
         energy: EnergyStoreId,
         destination: StockpileId,
     },
+}
+
+impl CraftRow {
+    pub(crate) fn cooling_watch_stockpile(&self) -> Option<StockpileId> {
+        match &self.action {
+            Some(Action::Thermal(ThermalAction::WatchCooling(pile))) => Some(*pile),
+            _ => None,
+        }
+    }
 }
 
 impl ThermalAction {
@@ -84,6 +96,7 @@ impl ThermalAction {
         let reg = &scene.registries;
         let state = &mut scene.state;
         match self {
+            Self::WatchCooling(_) => Err("Arm a cooling watch through live controls".to_owned()),
             Self::Smelt(action) => action.execute(scene),
             Self::Build(id, source) => {
                 let store = validate_assemble_energy_store(reg, state, *id, *source)
@@ -585,6 +598,54 @@ fn batch_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
     }
 }
 
+fn ambient_cooling_rows(
+    scene: &Scene,
+    inventory: &PlayerInventoryProjection,
+    rows: &mut Vec<CraftRow>,
+) {
+    for pile in inventory.local_containers() {
+        let id = pile.stockpile();
+        let Some(projection) =
+            project_player_ambient_solid_cooling(&scene.registries, &scene.state, id)
+        else {
+            continue;
+        };
+        let horizon = projection.handling_horizon();
+        if horizon.is_some_and(|ticks| ticks.is_zero()) {
+            continue;
+        }
+        let Some(stack) = pile
+            .stacks()
+            .iter()
+            .find(|stack| stack.temperature() == projection.hottest())
+        else {
+            continue;
+        };
+        let status = horizon.map_or_else(
+            || "air too hot".to_owned(),
+            |ticks| format!("est. {} | ready", super::duration_label(Some(ticks))),
+        );
+        rows.push(CraftRow {
+            label: format!(
+                "Watch #{} cool | {:.1} C > hand-safe | {status}",
+                id.value(),
+                f64::from(projection.hottest().millikelvin()) / 1000.0 - 273.15,
+            ),
+            icon: Icon::Material(stack.commodity()),
+            action: horizon.map(|_| Action::Thermal(ThermalAction::WatchCooling(id))),
+        });
+        rows.push(CraftRow {
+            label: format!(
+                "Ground #{} air {:.1} C | estimate assumes unchanged air",
+                id.value(),
+                f64::from(projection.ambient().millikelvin()) / 1000.0 - 273.15,
+            ),
+            icon: Icon::Material(stack.commodity()),
+            action: None,
+        });
+    }
+}
+
 fn schedule_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     let recipes = player_thermal_recipes(&scene.registries);
     for job in project_player_local_production_jobs(&scene.state) {
@@ -631,6 +692,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     };
     let mut rows = Vec::new();
     schedule_rows(scene, &mut rows);
+    ambient_cooling_rows(scene, &inventory, &mut rows);
     local_rows(scene, &inventory, &mut rows);
     batch_rows(scene, &inventory, &mut rows);
     smelting_menu::rows(scene, &inventory, &mut rows);
