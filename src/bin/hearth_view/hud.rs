@@ -146,7 +146,9 @@ impl Hud {
             environment: Environment::project(scene, camera),
             load,
             inventory,
-            message: live.notice.clone(),
+            message: live
+                .water_watch_label(scene)
+                .unwrap_or_else(|| live.notice.clone()),
             paused: !captured,
             target,
             highlight,
@@ -764,7 +766,7 @@ impl Canvas {
                 x - 120.0,
                 y + 110.0,
                 1.5,
-                "20X WORK - RELEASE V TO STOP",
+                "20X TIME - RELEASE V TO STOP",
                 GOLD,
                 28,
             );
@@ -814,7 +816,7 @@ impl Canvas {
             16.0,
             self.height - 17.0,
             1.4,
-            "E PACK F CRAFT G GEAR I BOOK F1 MAT H GET T STORE J GARDEN K HEAT L FOOD/DEN M ORE N BUILD P PWR O MILL U FAB Q DROP R SPAWN V WORK ESC",
+            "E PACK F CRAFT G GEAR I BOOK F1 MAT H GET T STORE J GARDEN K HEAT L FOOD/DEN M ORE N BUILD P PWR O MILL U FAB Q DROP R SPAWN V TIME ESC",
             MUTED,
             140,
         );

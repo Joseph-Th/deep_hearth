@@ -610,6 +610,7 @@ fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
         row.starts_with("Enable rain collection #") && row.ends_with("ready")
     });
     assert!(scene.state.fluid().collects_rain(jar));
+    exercise_collection_watch(&mut live, &mut scene, jar);
     select(&mut live, &mut scene, KeyCode::KeyT, |row| {
         row.starts_with("Stop rain collection #") && row.ends_with("ready")
     });
@@ -706,4 +707,273 @@ fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
         conserved
     );
     deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+fn exercise_collection_watch(
+    live: &mut Live,
+    scene: &mut Scene,
+    jar: deep_hearth::fluid::FluidStoreId,
+) {
+    use deep_hearth::core::quantity::{Energy, Volume};
+    use deep_hearth::energy::{
+        passive_dissipation_ticks_until_empty, project_player_nearby_warmth_sources,
+    };
+    use deep_hearth::fluid::{calculate_fluid_volume_accounting, player_water_collection_status};
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let checkpoint = snapshot(scene);
+    let rows = crafting::rows(scene, Menu::Storage);
+    assert!(
+        rows.iter()
+            .any(|row| row.label.contains("100/500 mL/h rain/downpour"))
+    );
+    select(live, scene, KeyCode::KeyT, |row| {
+        row.starts_with("Take jar #") && row.ends_with("ready")
+    });
+    assert!(player_water_collection_status(&scene.registries, &scene.state, jar).is_none());
+    assert!(
+        !crafting::rows(scene, Menu::Storage)
+            .iter()
+            .any(|r| r.water_watch_store().is_some())
+    );
+    live.close_menu();
+    // Reuse the real carried jar at a camp away from the provisioned den.
+    for _ in 0..2 {
+        walk_cell(scene, 0, -1_000_000);
+    }
+    for _ in 0..2 {
+        walk_cell(scene, 1_000_000, 0);
+    }
+    gather(live, scene, "stone | 1000 g", 1);
+    walk_cell(scene, -1_000_000, 0);
+    walk_cell(scene, 0, 1_000_000);
+    gather(live, scene, "timber log | 1000 g", 1);
+    walk_cell(scene, 0, -1_000_000);
+    for _ in 0..4 {
+        walk_cell(scene, 1_000_000, 0);
+    }
+    select(live, scene, KeyCode::KeyT, |row| {
+        row.starts_with("Place carried jar") && row.ends_with("ready")
+    });
+    select(live, scene, KeyCode::KeyK, |row| {
+        row.starts_with("Build stone-ring campfire") && row.ends_with("ready")
+    });
+    live.close_menu();
+    live.key(scene, KeyCode::KeyK);
+    let fuel = menu_labels(live, scene)
+        .iter()
+        .position(|row| row.starts_with("Fuel H") && row.contains("timber log"))
+        .expect("carried fuel row");
+    for _ in 0..fuel {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    enter_exact_grams(live, scene, "10");
+    assert!(live.notice.contains("10g"), "{}", live.notice);
+
+    let fire = project_player_nearby_warmth_sources(&scene.registries, &scene.state)[0];
+    let runway =
+        passive_dissipation_ticks_until_empty(&scene.registries, fire.definition(), fire.stored())
+            .unwrap()
+            .unwrap()
+            .value();
+    let expires = scene.state.tick().value() + runway;
+    let initial = snapshot(scene);
+    let water_before = calculate_fluid_volume_accounting(&scene.state).unwrap();
+    assert!(
+        work_speed_blocker(scene).is_none(),
+        "{:?}",
+        work_speed_blocker(scene)
+    );
+    live.close_menu();
+    live.key(scene, KeyCode::KeyT);
+    let index = menu_labels(live, scene)
+        .iter()
+        .position(|row| row.starts_with("Watch jar #") && row.ends_with("ready"))
+        .expect("ready collection watch");
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    enter_exact_grams(live, scene, "1000.001");
+    assert!(
+        live.notice.contains("within jar capacity"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(snapshot(scene), initial);
+    live.key(scene, KeyCode::KeyX);
+    enter_exact_grams(live, scene, "900.125");
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(
+        live.water_watch_label(scene)
+            .unwrap()
+            .contains("/900.125 mL")
+    );
+    assert_eq!(snapshot(scene), initial);
+
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let keys = HashSet::from([KeyCode::KeyV]);
+    let paused_at = scene.state.control_tick();
+    live.advance(scene, &mut camera, &keys, 0.25, false)
+        .unwrap();
+    assert_eq!(scene.state.control_tick(), paused_at);
+    for _ in 0..100 {
+        live.advance(scene, &mut camera, &keys, 0.25, true).unwrap();
+        if live.water_watch_label(scene).is_none() {
+            break;
+        }
+    }
+    assert!(!live.accelerated_work());
+    assert!(
+        live.notice.contains("Nearby fire stopped providing warmth"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(scene.state.tick().value(), expires);
+    assert_eq!(
+        scene
+            .state
+            .energy()
+            .get_store(fire.store())
+            .unwrap()
+            .stored(),
+        Energy::ZERO
+    );
+    let after = calculate_fluid_volume_accounting(&scene.state).unwrap();
+    assert_eq!(
+        after.total().microliters(),
+        water_before.total().microliters() + after.rainwater_ingress().microliters()
+            - water_before.rainwater_ingress().microliters()
+    );
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&initial)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    while replay.control_tick() < scene.state.control_tick() {
+        let _ = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut replay,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        snapshot(scene),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
+    );
+    assert!(
+        scene.state.fluid().get_store(jar).unwrap().stored_volume()
+            < Volume::from_microliters(900_125)
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+
+    exercise_collection_target(live, scene, jar);
+
+    // Restore the earlier workshop branch for the existing carrying/pour proof.
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    scene.refresh_live(true).unwrap();
+    *live = Live::default();
+}
+
+fn exercise_collection_target(
+    live: &mut Live,
+    scene: &mut Scene,
+    jar: deep_hearth::fluid::FluidStoreId,
+) {
+    use deep_hearth::core::quantity::Volume;
+    use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use deep_hearth::simulation::advance_neutral_control_span;
+    use std::num::NonZeroU64;
+
+    select(live, scene, KeyCode::KeyK, |row| {
+        row.starts_with("Fuel H") && row.contains("timber log") && row.contains("MJ")
+    });
+    assert!(live.notice.starts_with("Fueled"), "{}", live.notice);
+    live.close_menu();
+    let stored = |scene: &Scene| scene.state.fluid().get_store(jar).unwrap().stored_volume();
+    // Wait normally for the first observed increase, not a hidden future
+    // weather sample. Once rain has actually entered the jar, ask for one
+    // additional microliter and verify a stop on the first satisfying tick.
+    let before = stored(scene);
+    let until = scene.state.tick().value() + 1000;
+    while stored(scene) <= before && scene.state.tick().value() < until {
+        let _ = advance_neutral_control_span(
+            &scene.registries,
+            &mut scene.state,
+            NonZeroU64::new(CONTROL_TICKS_PER_SIMULATION_TICK).unwrap(),
+        )
+        .unwrap();
+    }
+    assert!(
+        stored(scene) > before,
+        "no natural rain reached the placed jar"
+    );
+    assert!(
+        work_speed_blocker(scene).is_none(),
+        "{:?}",
+        work_speed_blocker(scene)
+    );
+    let target_ul = stored(scene).microliters() + 1;
+    let target = Volume::from_microliters(target_ul);
+    let amount = format!("{}.{:03}", target_ul / 1000, target_ul % 1000);
+    let checkpoint =
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    live.key(scene, KeyCode::KeyT);
+    let index = menu_labels(live, scene)
+        .iter()
+        .position(|row| row.starts_with("Watch jar #") && row.ends_with("ready"))
+        .unwrap();
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    enter_exact_grams(live, scene, &amount);
+    assert!(!live.menu_open(), "{}", live.notice);
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let keys = HashSet::from([KeyCode::KeyV]);
+    for _ in 0..30 {
+        live.advance(scene, &mut camera, &keys, 0.25, true).unwrap();
+        if live.water_watch_label(scene).is_none() {
+            break;
+        }
+    }
+    assert!(
+        live.notice.contains("Water target reached"),
+        "{}",
+        live.notice
+    );
+    assert!(stored(scene) >= target);
+    assert!(!live.accelerated_work());
+
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    while replay.fluid().get_store(jar).unwrap().stored_volume() < target {
+        let _ = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut replay,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+        assert!(replay.control_tick() <= scene.state.control_tick());
+    }
+    assert_eq!(scene.state.control_tick(), replay.control_tick());
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
+    );
 }

@@ -125,11 +125,7 @@ pub(super) enum TimedWaitMode {
     Work,
     QueuedAdmission,
     EnergyEmpty(deep_hearth::energy::EnergyStoreId),
-    RainCollection(
-        deep_hearth::fluid::FluidStoreId,
-        deep_hearth::core::quantity::Volume,
-    ),
-    WaterDelivery(
+    WaterCollection(
         deep_hearth::fluid::FluidStoreId,
         deep_hearth::core::quantity::Volume,
     ),
@@ -464,55 +460,40 @@ impl Session {
                 return Ok(Some(TimedStop::HorizonReached));
             }
         }
-        if let TimedWaitMode::RainCollection(store, target)
-        | TimedWaitMode::WaterDelivery(store, target) = mode
-        {
-            return self.water_watch_stop(mode, store, target, starting_position);
+        if let TimedWaitMode::WaterCollection(store, target) = mode {
+            return self.water_watch_stop(store, target, starting_position);
         }
         Ok(None)
     }
 
     fn water_watch_stop(
         &self,
-        mode: TimedWaitMode,
         store: deep_hearth::fluid::FluidStoreId,
         target: deep_hearth::core::quantity::Volume,
         starting_position: VoxelCoord,
     ) -> Result<Option<TimedStop>, String> {
-        if self.player_position()? != starting_position
-            || self.state.logistics().fluid_store_position(store) != Some(starting_position)
-            || self.state.logistics().carried_water_jar() == Some(store)
-        {
+        if self.player_position()? != starting_position {
             return Ok(Some(TimedStop::Interrupted));
         }
-        let Some(record) = self.state.fluid().get_store(store) else {
+        let Some(status) = deep_hearth::fluid::player_water_collection_status(
+            &self.registries,
+            &self.state,
+            store,
+        ) else {
             return Ok(Some(TimedStop::Interrupted));
         };
-        if record.stored_volume() >= target {
+        if status.stored >= target {
             return Ok(Some(TimedStop::HorizonReached));
         }
-        let supplied = if matches!(mode, TimedWaitMode::RainCollection(..)) {
-            self.state.fluid().collects_rain(store)
-                && deep_hearth::world::has_open_sky(
-                    &self.registries,
-                    &self.state,
-                    starting_position,
-                )
-        } else {
-            !deep_hearth::fluid::player_incoming_water_feeds(&self.registries, &self.state, store)
-                .is_empty()
-        };
-        Ok((!supplied).then_some(TimedStop::Interrupted))
+        Ok((!status.has_supply()).then_some(TimedStop::Interrupted))
     }
 
     fn watched_fires(&self, mode: TimedWaitMode) -> Vec<NearbyWarmthSource> {
         if matches!(
             self.state.player_work().active(),
             Some(PlayerWork::Sleeping { .. })
-        ) || matches!(
-            mode,
-            TimedWaitMode::RainCollection(..) | TimedWaitMode::WaterDelivery(..)
-        ) {
+        ) || matches!(mode, TimedWaitMode::WaterCollection(..))
+        {
             project_player_nearby_warmth_sources(&self.registries, &self.state)
         } else {
             Vec::new()
@@ -535,10 +516,7 @@ impl Session {
                     "Sleep watch interrupted: a nearby fire stopped providing warmth. Use 'wake' to end sleep before tending fuel, or reassess before continuing.",
                 ));
             }
-            if matches!(
-                mode,
-                TimedWaitMode::RainCollection(..) | TimedWaitMode::WaterDelivery(..)
-            ) {
+            if matches!(mode, TimedWaitMode::WaterCollection(..)) {
                 return Ok(Some(
                     "Water collection watch interrupted: a nearby fire stopped providing warmth. Reassess or tend fuel before continuing.",
                 ));
@@ -547,7 +525,7 @@ impl Session {
         let current = view::local_cues(&self.registries, &self.state);
         let attention = match mode {
             TimedWaitMode::Ordinary | TimedWaitMode::EnergyEmpty(_) => previous.changed(&current),
-            TimedWaitMode::RainCollection(..) | TimedWaitMode::WaterDelivery(..) => {
+            TimedWaitMode::WaterCollection(..) => {
                 previous.watch_attention(&current, self.player_position()?)
             }
             TimedWaitMode::Work | TimedWaitMode::QueuedAdmission => {

@@ -7,7 +7,8 @@ use deep_hearth::core::quantity::Volume;
 use deep_hearth::fluid::{
     FluidContents, FluidStoreId, FluidStoreRecord, IncomingWaterFeed, PlayerFluidRoute,
     PlayerFluidTransferRoute, WATER_JAR_BODY_MASS, WaterJarAction, player_fluid_transfer_routes,
-    player_gravity_channel_feeds, player_incoming_water_feeds, validate_water_jar_action,
+    player_gravity_channel_feeds, player_incoming_water_feeds, player_water_collection_status,
+    rain_collection_aperture_per_tick, validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -23,11 +24,23 @@ pub(in crate::crafting) enum WaterAction {
         destination_before: Option<FluidContents>,
     },
     Drink(FluidStoreId),
+    Watch(FluidStoreId),
+}
+
+// A watch is adapter attention, not a durable simulation job. Only Live may
+// arm it, so choosing this row never silently advances the world.
+impl CraftRow {
+    pub(crate) fn water_watch_store(&self) -> Option<FluidStoreId> {
+        match &self.action {
+            Some(Action::Storage(StorageAction::Water(WaterAction::Watch(store)))) => Some(*store),
+            _ => None,
+        }
+    }
 }
 
 impl WaterAction {
     pub(super) fn supports_exact_volume(&self) -> bool {
-        matches!(self, Self::Pour { .. })
+        matches!(self, Self::Pour { .. } | Self::Watch(_))
     }
 
     pub(super) fn execute_exact_volume(
@@ -105,6 +118,7 @@ impl WaterAction {
                 };
                 self.execute_exact_volume(scene, volume)
             }
+            Self::Watch(_) => Err("Arm a collection watch through live controls".to_owned()),
             Self::Drink(store) => {
                 let Some(plan) =
                     validate_drink_store_to_full(reg, state, *store).map_err(|e| e.to_string())?
@@ -217,6 +231,7 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
                 WaterJarAction::Drop,
             ));
         } else {
+            collection_rows(scene, rows, id);
             let collecting = state.fluid().collects_rain(id);
             rows.push(handling_row(
                 scene,
@@ -261,6 +276,62 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         }
     }
     pour_rows(scene, rows);
+}
+
+fn collection_rows(scene: &Scene, rows: &mut Vec<CraftRow>, jar: FluidStoreId) {
+    use deep_hearth::world::{Precipitation, assess_player_weather};
+
+    let Some(status) = player_water_collection_status(&scene.registries, &scene.state, jar) else {
+        return;
+    };
+    if status.exposed_rain {
+        let rain = rain_collection_aperture_per_tick(Precipitation::Rain);
+        let downpour = rain_collection_aperture_per_tick(Precipitation::Downpour);
+        rows.push(CraftRow {
+            label: format!(
+                "Rain #{}: up to {}/{} mL/h rain/downpour",
+                jar.value(),
+                ml(Volume::from_microliters(rain.microliters() * 1000)),
+                ml(Volume::from_microliters(downpour.microliters() * 1000)),
+            ),
+            icon: icon(),
+            action: None,
+        });
+        if let Some(weather) = assess_player_weather(&scene.registries, &scene.state) {
+            rows.push(CraftRow {
+                label: format!(
+                    "{} now: up to {} mL/3.6s, not a forecast",
+                    weather.precipitation().name(),
+                    ml(rain_collection_aperture_per_tick(weather.precipitation())),
+                ),
+                icon: icon(),
+                action: None,
+            });
+        }
+    } else if scene.state.fluid().collects_rain(jar) {
+        rows.push(CraftRow {
+            label: format!("Rain #{}: paused under cover", jar.value()),
+            icon: icon(),
+            action: None,
+        });
+    }
+    let readiness = if status.stored >= status.capacity {
+        "already full"
+    } else if status.has_supply() {
+        "ready"
+    } else {
+        "needs rain or connected supply"
+    };
+    rows.push(CraftRow {
+        label: format!(
+            "Watch jar #{} to fill (X target) | {readiness}",
+            jar.value()
+        ),
+        icon: icon(),
+        action: (readiness == "ready").then_some(Action::Storage(StorageAction::Water(
+            WaterAction::Watch(jar),
+        ))),
+    });
 }
 
 fn incoming_feed_rows(scene: &Scene, rows: &mut Vec<CraftRow>, jar: FluidStoreId) {

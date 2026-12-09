@@ -397,19 +397,10 @@ pub(super) fn wait_collect(
     } else {
         parse_decimal_ml(target, "collection target")?
     };
-    if !record.is_water_jar()
-        || session.state.logistics().carried_water_jar() == Some(id)
-        || session.state.logistics().fluid_store_position(id) != Some(session.player_position()?)
-    {
-        return Err("select a ground water jar from 'water'".to_owned());
-    }
-    let rain = session.state.fluid().collects_rain(id)
-        && deep_hearth::world::has_open_sky(
-            &session.registries,
-            &session.state,
-            session.player_position()?,
-        );
-    let label = if rain {
+    let status =
+        deep_hearth::fluid::player_water_collection_status(&session.registries, &session.state, id)
+            .ok_or("select a ground water jar from 'water'")?;
+    let label = if status.exposed_rain {
         "Rain collector"
     } else {
         "Receiving jar"
@@ -420,17 +411,13 @@ pub(super) fn wait_collect(
     if record.stored_volume() >= target {
         return Ok(format!("{label} already meets the target.\n"));
     }
-    if !rain && player_incoming_water_feeds(&session.registries, &session.state, id).is_empty() {
+    if !status.has_supply() {
         return Err(
             "jar needs enabled rain collection under open sky or a feasible connected water supply"
                 .to_owned(),
         );
     }
-    let mode = if rain {
-        TimedWaitMode::RainCollection(id, target)
-    } else {
-        TimedWaitMode::WaterDelivery(id, target)
-    };
+    let mode = TimedWaitMode::WaterCollection(id, target);
     if session.state.player_work().active().is_some()
         || session.state.logistics().has_pending_direct_action()
     {

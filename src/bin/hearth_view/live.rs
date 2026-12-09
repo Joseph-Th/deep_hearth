@@ -3,9 +3,12 @@
 use crate::camera::Camera;
 use crate::crafting::{self, Menu};
 use crate::scene::{Scene, SceneChanges};
+use deep_hearth::core::quantity::Volume;
+use deep_hearth::core::time::{CONTROL_TICK_DURATION, ControlTick};
 use deep_hearth::energy::{
     NearbyWarmthSource, player_nearby_warmth_source_lost, project_player_nearby_warmth_sources,
 };
+use deep_hearth::fluid::{FluidStoreId, player_water_collection_status};
 use deep_hearth::kobolds::available_nearby_kobold_scouts;
 use deep_hearth::labor::PlayerWork;
 use deep_hearth::logistics::{
@@ -30,6 +33,57 @@ use winit::keyboard::KeyCode;
 const CONTROL_SECONDS: f64 = 0.05;
 const MAX_FRAME_SECONDS: f64 = 0.25;
 const WORK_SPEED: f64 = 20.0;
+const WATER_WATCH_TICKS: u64 = 3_600_000_000 / CONTROL_TICK_DURATION.microseconds();
+
+/// Ephemeral adapter attention. The jar, fluid and clock remain entirely
+/// production-owned; arming a watch does not modify or persist them.
+struct WaterWatch {
+    store: FluidStoreId,
+    target: Volume,
+    deadline: ControlTick,
+    fires: Vec<NearbyWarmthSource>,
+}
+
+impl WaterWatch {
+    fn stop_reason(&self, scene: &Scene) -> Option<&'static str> {
+        let Some(status) =
+            player_water_collection_status(&scene.registries, &scene.state, self.store)
+        else {
+            return Some("Jar no longer local");
+        };
+        if status.stored >= self.target {
+            return Some("Water target reached");
+        }
+        if !status.has_supply() {
+            return Some("Water supply interrupted");
+        }
+        if player_nearby_warmth_source_lost(&scene.registries, &scene.state, &self.fires) {
+            return Some("Nearby fire stopped providing warmth");
+        }
+        if scene.state.control_tick() >= self.deadline {
+            return Some("Water watch reached one-hour limit");
+        }
+        work_speed_blocker(scene)
+    }
+
+    fn volume_label(&self, scene: &Scene) -> String {
+        let ml = |v: Volume| {
+            let ul = v.microliters();
+            if ul % 1000 == 0 {
+                (ul / 1000).to_string()
+            } else {
+                format!("{}.{:03}", ul / 1000, ul % 1000)
+            }
+        };
+        let stored = player_water_collection_status(&scene.registries, &scene.state, self.store)
+            .map_or_else(|| "?".to_owned(), |s| ml(s.stored));
+        format!(
+            "Jar #{} {stored}/{} mL",
+            self.store.value(),
+            ml(self.target)
+        )
+    }
+}
 
 #[derive(Clone, Copy)]
 enum CombatKey {
@@ -86,6 +140,7 @@ pub struct Live {
     refresh: bool,
     accelerated_work: bool,
     work_speed_interrupted: bool,
+    water_watch: Option<WaterWatch>,
     pub notice: String,
     completed: Option<(u64, String)>,
 }
@@ -469,6 +524,7 @@ impl Live {
         self.accelerated_work
     }
     pub fn release(&mut self) {
+        self.water_watch = None;
         self.accumulator = 0.0;
         self.accelerated_work = false;
         self.work_speed_interrupted = false;
@@ -649,11 +705,11 @@ impl Live {
                             .to_owned();
                     return;
                 }
-                match row.execute(scene) {
+                match self.execute_menu_row(scene, row, None) {
                     Ok(message) => {
                         self.refresh = true;
                         self.notice = message;
-                        if !row.keeps_menu_open() {
+                        if !row.keeps_menu_open() || row.water_watch_store().is_some() {
                             self.menu = None;
                         }
                         self.cursor = 0;
@@ -662,6 +718,82 @@ impl Live {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn execute_menu_row(
+        &mut self,
+        scene: &mut Scene,
+        row: &crafting::CraftRow,
+        exact: Option<u128>,
+    ) -> Result<String, String> {
+        if let Some(store) = row.water_watch_store() {
+            return self.arm_water_watch(scene, store, exact);
+        }
+        match exact {
+            Some(value) => row.execute_exact_quantity(scene, value),
+            None => row.execute(scene),
+        }
+    }
+
+    fn arm_water_watch(
+        &mut self,
+        scene: &Scene,
+        store: FluidStoreId,
+        exact: Option<u128>,
+    ) -> Result<String, String> {
+        let status = player_water_collection_status(&scene.registries, &scene.state, store)
+            .ok_or("Select a local ground water jar")?;
+        let target = match exact {
+            Some(value) => {
+                Volume::from_microliters(u64::try_from(value).map_err(|_| "Volume too large")?)
+            }
+            None => status.capacity,
+        };
+        if target.is_zero() || target > status.capacity {
+            return Err("Target must be positive and within jar capacity".to_owned());
+        }
+        if status.stored >= target {
+            return Err("Jar already meets target".to_owned());
+        }
+        if !status.has_supply() {
+            return Err("Jar needs rain collection or connected supply".to_owned());
+        }
+        if scene.state.player_work().active().is_some()
+            || scene.state.logistics().has_pending_direct_action()
+        {
+            return Err("Finish active or queued work before watching water".to_owned());
+        }
+        if let Some(reason) = work_speed_blocker(scene) {
+            return Err(reason.to_owned());
+        }
+        let watch = WaterWatch {
+            store,
+            target,
+            deadline: scene
+                .state
+                .control_tick()
+                .checked_add_steps(WATER_WATCH_TICKS)
+                .unwrap_or(ControlTick::MAX_COMPLETE),
+            fires: project_player_nearby_warmth_sources(&scene.registries, &scene.state),
+        };
+        let message = format!("Hold V: {}", watch.volume_label(scene));
+        self.water_watch = Some(watch);
+        self.work_speed_interrupted = false;
+        Ok(message)
+    }
+
+    pub fn water_watch_label(&self, scene: &Scene) -> Option<String> {
+        self.water_watch
+            .as_ref()
+            .map(|watch| format!("Hold V: {}", watch.volume_label(scene)))
+    }
+
+    fn stop_water_watch(&mut self, scene: &Scene, reason: &str) {
+        if let Some(watch) = self.water_watch.take() {
+            let volume = watch.volume_label(scene);
+            self.stop_work_speed(reason);
+            self.notice = format!("{reason} | {volume}. T to re-arm.");
         }
     }
 
@@ -677,12 +809,12 @@ impl Live {
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
                 match parse_quantity_entry(&entry, kind)
-                    .and_then(|value| row.execute_exact_quantity(scene, value))
+                    .and_then(|value| self.execute_menu_row(scene, &row, Some(value)))
                 {
                     Ok(message) => {
                         self.refresh = true;
                         self.notice = message;
-                        if !row.keeps_menu_open() {
+                        if !row.keeps_menu_open() || row.water_watch_store().is_some() {
                             self.menu = None;
                         }
                         self.cursor = 0;
@@ -788,20 +920,28 @@ impl Live {
             self.accumulator = 0.0;
             return;
         }
-        let wants_speed = keys.len() == 1
-            && keys.contains(&KeyCode::KeyV)
-            && !self.primary_held
+        let neutral = !self.primary_held
             && !self.secondary_held
             && !self.primary_pressed
             && !self.secondary_pressed
             && self.slot.is_none()
             && !self.drop
-            && self.combat.is_none()
+            && self.combat.is_none();
+        let v_only = keys.len() == 1 && keys.contains(&KeyCode::KeyV);
+        if self.water_watch.is_some() && (!neutral || (!keys.is_empty() && !v_only)) {
+            self.stop_water_watch(scene, "Water watch cancelled by input");
+        }
+        let wants_speed = v_only
+            && neutral
             && !self.work_speed_interrupted
-            && has_scheduled_work(scene);
+            && (self.water_watch.is_some() || has_scheduled_work(scene));
         if wants_speed {
             if let Some(reason) = work_speed_blocker(scene) {
-                self.stop_work_speed(reason);
+                if self.water_watch.is_some() {
+                    self.stop_water_watch(scene, reason);
+                } else {
+                    self.stop_work_speed(reason);
+                }
             } else {
                 self.accelerated_work = true;
             }
@@ -839,6 +979,46 @@ impl Live {
             return work_speed_blocker(scene);
         }
         None
+    }
+
+    fn stop_timing_after_tick(
+        &mut self,
+        scene: &Scene,
+        initial_work: Option<PlayerWork>,
+        initial_vitality: Option<Vitality>,
+        outcome: &deep_hearth::simulation::ControlTickOutcome,
+        completed: bool,
+        sleep_fires: &[NearbyWarmthSource],
+    ) -> bool {
+        if let Some(watch) = &self.water_watch {
+            let reason = if completed || scene.state.player_work().active() != initial_work {
+                Some("Other work finished or changed")
+            } else if scene.state.survival().player().map(|p| p.vitality()) < initial_vitality {
+                Some("Vitality decreased")
+            } else if outcome.simulation().is_some() || scene.state.control_tick() >= watch.deadline
+            {
+                watch.stop_reason(scene)
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                self.stop_water_watch(scene, reason);
+                return true;
+            }
+        } else if self.accelerated_work
+            && let Some(reason) = Self::acceleration_stop_reason(
+                scene,
+                initial_work,
+                initial_vitality,
+                outcome,
+                completed,
+                sleep_fires,
+            )
+        {
+            self.stop_work_speed(reason);
+            return true;
+        }
+        false
     }
 
     pub fn advance(
@@ -884,17 +1064,14 @@ impl Live {
             if let Some(action) = outcome.active_selection_drop() {
                 self.notice = format!("{action:?}");
             }
-            if self.accelerated_work
-                && let Some(reason) = Self::acceleration_stop_reason(
-                    scene,
-                    initial_work,
-                    initial_vitality,
-                    &outcome,
-                    completed,
-                    &sleep_fires,
-                )
-            {
-                self.stop_work_speed(reason);
+            if self.stop_timing_after_tick(
+                scene,
+                initial_work,
+                initial_vitality,
+                &outcome,
+                completed,
+                &sleep_fires,
+            ) {
                 break;
             }
         }
