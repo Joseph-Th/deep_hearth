@@ -9,7 +9,7 @@ use deep_hearth::core::quantity::Mass;
 use deep_hearth::inventory::{
     MaterialStackProjection, PlayerStoragePlacementError, StockpileId, StockpileStorageError,
     StorageDefinitionId, StorageEnclosureConstructionError, StorageEnclosureDismantlingError,
-    validate_build_storage_enclosure, validate_place_player_storage,
+    project_material_stacks, validate_build_storage_enclosure, validate_place_player_storage,
     validate_place_player_storage_from, validate_start_storage_enclosure_dismantling,
 };
 use deep_hearth::logistics::{
@@ -356,7 +356,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
         output.push_str("  None currently placeable. Use 'storage all' to inspect blockers.\n");
     }
     output.push_str(
-        "Local containers (stash CONTAINER STACK|NAME [grams] / withdraw CONTAINER STACK|NAME [grams] / transfer FROM TO STACK|NAME [grams]):\nEnclose an existing open pile with 'enclose TARGET DEFINITION_ID [from SOURCE]'; its current capacity is retained. Use 'storage all' for body requirements.\n",
+        "Local containers (stash CONTAINER STACK|NAME [grams] / withdraw CONTAINER STACK|NAME [grams] / transfer FROM TO STACK|NAME [grams]):\nUse 'all NAME' instead of a single stack selection to move matching cohorts in display order, up to 32 moves; stops at a blocker or partial move. No quantity follows the name.\nEnclose an existing open pile with 'enclose TARGET DEFINITION_ID [from SOURCE]'; its current capacity is retained. Use 'storage all' for body requirements.\n",
     );
     if projection.local_containers().is_empty() {
         output.push_str("  (none)\n");
@@ -550,6 +550,65 @@ pub(super) fn resolve_stack_amount<'a>(
     Ok((unique_transfer_stack(&matches, &name)?, None))
 }
 
+// Explicit bulk transfers are a bounded sequence of ordinary quick moves,
+// not an atomic transaction or a merged material selection. Reproject after
+// each commit so later row changes cannot redirect the intended commodity.
+fn move_named_cohorts(
+    registries: &Registries,
+    state: &mut AppState,
+    source: StockpileId,
+    destination: StockpileId,
+    name: &str,
+) -> Result<String, String> {
+    const LIMIT: usize = 32;
+    let mut total = Mass::ZERO;
+    let mut count = 0;
+    let mut report = String::new();
+    let stop = loop {
+        let stacks = project_material_stacks(registries, state, source)
+            .map_err(|error| error.to_string())?;
+        let matches = named_stack_matches(registries, &stacks, name);
+        let Some((_, stack)) = matches.first() else {
+            if count == 0 {
+                return Err(format!(
+                    "no stack named {name:?} in the source inventory; inspect inventory"
+                ));
+            }
+            break "All matching material moved.".to_owned();
+        };
+        if count == LIMIT {
+            break format!(
+                "Stopped at the {LIMIT}-move limit; matching material remains. Repeat the command to continue."
+            );
+        }
+        let moved = match validate_quick_move_player_stack(registries, state, stack, destination)
+            .map_err(|error| transfer_blocker(registries, error))
+            .and_then(|plan| plan.commit(state).map_err(|error| error.to_string()))
+        {
+            Ok(outcome) => outcome.mass(),
+            Err(error) if count == 0 => return Err(error),
+            Err(error) => break format!("Stopped: {error}. Matching material remains."),
+        };
+        count += 1;
+        total = total
+            .checked_add(moved)
+            .expect("bounded by initial source mass");
+        let _ = writeln!(
+            report,
+            "  Moved {} g at {} C.",
+            view::grams(moved),
+            view::celsius(stack.temperature())
+        );
+        if moved < stack.mass() {
+            break "Stopped after a partial move (destination capacity or handling limit); matching material remains.".to_owned();
+        }
+    };
+    Ok(format!(
+        "Bulk transfer: {} g {name} in {count} moves.\n{report}{stop}\n",
+        view::grams(total)
+    ))
+}
+
 pub fn move_stack(
     registries: &Registries,
     state: &mut AppState,
@@ -572,6 +631,19 @@ pub fn move_stack(
     } else {
         (projection.carried().stacks(), container.stockpile())
     };
+    if let ["all", name @ ..] = selection {
+        return move_named_cohorts(
+            registries,
+            state,
+            if take_from_container {
+                container.stockpile()
+            } else {
+                projection.carried().stockpile()
+            },
+            destination,
+            &name.join(" "),
+        );
+    }
     let (stack, requested) = resolve_stack_amount(registries, source, selection, "transfer mass")?;
     let commodity = registries
         .materials()
@@ -625,6 +697,15 @@ pub(super) fn transfer_local(
         .ok_or("no local destination container at that index")?;
     if from == to {
         return Err("source and destination must be distinct containers".to_owned());
+    }
+    if let ["all", name @ ..] = selection {
+        return move_named_cohorts(
+            registries,
+            state,
+            source.stockpile(),
+            target.stockpile(),
+            &name.join(" "),
+        );
     }
     let (stack, requested) =
         resolve_stack_amount(registries, source.stacks(), selection, "transfer mass")?;

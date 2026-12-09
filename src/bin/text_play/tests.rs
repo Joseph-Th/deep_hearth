@@ -3167,17 +3167,98 @@ fn named_storage_transfers_preserve_distinct_thermal_cohorts() {
         assert!(session.command(command).is_err(), "{command}");
         assert_eq!(snapshot(&session), before);
     }
+    let mut bulk = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for invalid in [
+        "stash 1 all",
+        "stash 1 all stone",
+        "stash 1 all timber log 1",
+    ] {
+        assert!(bulk.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&bulk), before);
+    }
+    let catalog = bulk.command("storage").unwrap().0;
+    assert!(catalog.contains("'all NAME'"), "{catalog}");
+    let report = bulk.command("stash 1 all TIMBER LOG").unwrap().0;
+    assert!(report.contains("1000 g TIMBER LOG in 2 moves"), "{report}");
+    assert!(report.contains("All matching material moved"), "{report}");
     session.command("stash 1 1").unwrap();
     session.command("stash 1 timber log").unwrap();
     let stored = snapshot(&session);
+    assert_eq!(snapshot(&bulk), stored);
     let error = session.command("withdraw 1 timber log").unwrap_err();
     assert!(error.contains("multiple stacks"), "{error}");
     assert_eq!(snapshot(&session), stored);
+    let report = bulk.command("withdraw 1 all timber log").unwrap().0;
+    assert!(report.contains("1000 g timber log in 2 moves"), "{report}");
     session.command("withdraw 1 1").unwrap();
     session.command("withdraw 1 timber log").unwrap();
+    assert_eq!(snapshot(&bulk), snapshot(&session));
     let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
     assert_eq!(inventory.carried().stacks().len(), 2);
     assert!(inventory.local_containers()[0].stacks().is_empty());
+    validate_persistable_state(&session.registries, &session.state).unwrap();
+}
+
+#[test]
+fn bulk_local_transfer_reports_partial_capacity_and_retains_remaining_cohort() {
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::logistics::validate_allocate_player_ground_stockpile;
+    use deep_hearth::matter::calculate_matter_accounting;
+
+    let mut session = stone_campfire_from_wilderness();
+    session.command("ground").unwrap();
+    split_single_stack_into_thermal_cohorts(&mut session);
+    session.command("stash 1 all timber log").unwrap();
+    let target = validate_allocate_player_ground_stockpile(
+        &session.registries,
+        &session.state,
+        Mass::from_milligrams(500_000),
+    )
+    .unwrap()
+    .commit(&mut session.state)
+    .unwrap();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(inv.local_containers()[1].stockpile(), target);
+    let before = snapshot(&session);
+    let mut manual = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let report = session.command("transfer 1 2 all timber log").unwrap().0;
+    assert!(report.contains("500 g timber log in 2 moves"), "{report}");
+    assert!(report.contains("Stopped after a partial move"), "{report}");
+    manual.command("transfer 1 2 1").unwrap();
+    manual.command("transfer 1 2 1").unwrap();
+    assert_eq!(snapshot(&session), snapshot(&manual));
+    let inv = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(
+        inv.local_containers()[0].stored(),
+        Mass::from_milligrams(500_000)
+    );
+    assert_eq!(
+        inv.local_containers()[1].stored(),
+        Mass::from_milligrams(500_000)
+    );
+    assert_eq!(inv.local_containers()[1].stacks().len(), 2);
+    let before = snapshot(&session);
+    assert!(session.command("transfer 1 2 all timber log").is_err());
+    assert_eq!(snapshot(&session), before);
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
     validate_persistable_state(&session.registries, &session.state).unwrap();
 }
 
