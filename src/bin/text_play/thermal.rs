@@ -657,14 +657,15 @@ pub(super) fn build(
     .map_err(|e| fire::assembly_blocker(registries, e))?
     .commit(state)
     .map_err(|e| e.to_string())?;
-    Ok(format!(
-        "Built {} (store {}).\n",
+    Ok(power::construction_receipt(
         registries
             .energy()
             .get_store(definition)
             .expect("authored store")
             .name(),
-        store.value()
+        store,
+        &stores(registries, state),
+        "thermal",
     ))
 }
 

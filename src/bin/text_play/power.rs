@@ -751,11 +751,31 @@ pub(super) fn build(
         .map_err(|e| fire::assembly_blocker(registries, e))?
         .commit(state)
         .map_err(|e| e.to_string())?;
-    Ok(format!(
-        "Built {} (store {}).\n",
+    Ok(construction_receipt(
         definition.name(),
-        store.value()
+        store,
+        &stores(registries, state),
+        "power",
     ))
+}
+
+/// Distinguish the current operation catalog's selection from the durable
+/// identity used by recovery and passive-emptying watches.
+pub(super) fn construction_receipt(
+    name: &str,
+    store: EnergyStoreId,
+    local: &[EnergyStoreId],
+    catalog: &str,
+) -> String {
+    let selection = local
+        .iter()
+        .position(|&candidate| candidate == store)
+        .map(|index| format!(" (local {catalog} store {})", index + 1))
+        .unwrap_or_default();
+    format!(
+        "Built {name}{selection}. Stable store ID {} for 'recover-energy' or 'wait empty'; inspect '{catalog}' for current operation choices.\n",
+        store.value()
+    )
 }
 
 pub(super) fn upgrade(

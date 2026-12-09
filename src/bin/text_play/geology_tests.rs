@@ -1540,6 +1540,52 @@ fn powered_ore_menus_discover_missing_authored_infrastructure_without_mutation()
 }
 
 #[test]
+fn energy_construction_receipts_distinguish_local_rows_from_recovery_ids() {
+    let mut session = Session::new(24318).unwrap();
+    move_along(
+        &mut session,
+        &[
+            "trek e 1 steady",
+            "trek e 2 steady",
+            "begin gather 1 4000",
+            "wait finish",
+            "build-fire",
+            "craft 9",
+            "wait finish",
+            "trek w 1 steady",
+            "trek s 1 steady",
+            "begin gather 1 1000",
+            "wait finish",
+            "craft 8",
+            "wait finish",
+            "trek n 1 steady",
+            "trek e 1 steady",
+        ],
+    );
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let power = run(&mut session, "build-power 5");
+    assert!(power.contains("local power store 1"), "{power}");
+    assert!(power.contains("Stable store ID 2"), "{power}");
+    let thermal = run(&mut session, "build-heat 17");
+    assert!(thermal.contains("local thermal store 1"), "{thermal}");
+    assert!(thermal.contains("Stable store ID 3"), "{thermal}");
+    let power_ids = super::power::stores(&session.registries, &session.state);
+    let thermal_ids = super::thermal::stores(&session.registries, &session.state);
+    assert_eq!(power_ids[0].value(), 2);
+    assert_eq!(thermal_ids[0].value(), 3);
+    run(&mut session, "recover-energy 3");
+    assert!(super::thermal::stores(&session.registries, &session.state).is_empty());
+    assert_eq!(
+        super::power::stores(&session.registries, &session.state),
+        power_ids
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+}
+
+#[test]
 fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
     use deep_hearth::core::quantity::{Energy, Mass};
     let mut session = Session::new(24318).unwrap();
