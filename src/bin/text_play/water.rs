@@ -6,8 +6,9 @@ use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
 use deep_hearth::fluid::{
     FluidStoreRecord, PlayerFluidRoute, PlayerFluidTransferRoute, WATER_JAR_BODY_MASS,
     WATER_JAR_CAPACITY, WATER_JAR_RESERVED_MASS, WaterJarAction, WaterJarError,
-    player_fluid_transfer_routes, validate_fill_fluid_between_local_stores,
-    validate_transfer_fluid_between_local_stores, validate_water_jar_action,
+    player_fluid_transfer_routes, player_gravity_channel_feeds,
+    validate_fill_fluid_between_local_stores, validate_transfer_fluid_between_local_stores,
+    validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -149,10 +150,29 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
             }
         }
     }
+    append_channel_feeds(registries, state, &mut output);
     append_downhill_routes(registries, state, &mut output);
     append_scoop_routes(registries, state, &mut output);
     output.push_str("Use 'fill' to pour up to available source and receiving capacity; ordinary temperature and load constraints still apply. Pour indices use this water catalog; drink indices use the drink catalog. Refresh after moving or changing custody.\n");
     output
+}
+
+fn append_channel_feeds(registries: &Registries, state: &AppState, output: &mut String) {
+    for feed in player_gravity_channel_feeds(registries, state) {
+        let Some(position) = state.logistics().fluid_store_position(feed.destination) else {
+            continue;
+        };
+        let _ = writeln!(
+            output,
+            "  Automatic channel #{} -> ground jar #{} at ({},{},{}) | {} mL/3.6 s possible; lift jar or dismantle channel to stop",
+            feed.source.value(),
+            feed.destination.value(),
+            position.x(),
+            position.y(),
+            position.z(),
+            view::milliliters(feed.volume)
+        );
+    }
 }
 
 fn append_rain_status(

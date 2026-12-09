@@ -56,7 +56,7 @@ fn volume(contents: Option<FluidContents>) -> Volume {
 }
 
 /// No source changes if the destination cannot receive even a partial exact batch.
-fn exchange(
+pub(super) fn exchange(
     source: &mut Option<FluidContents>,
     destination: &mut Option<FluidContents>,
     maximum: Volume,

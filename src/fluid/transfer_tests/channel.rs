@@ -16,8 +16,12 @@ use crate::world::{
     validate_generate_chunk,
 };
 
-#[test]
-fn built_copper_channel_delivers_to_lower_vessel_and_rejects_a_broken_route() {
+const UPPER: VoxelCoord = VoxelCoord::new(8, 40, 8);
+const LOWER: VoxelCoord = VoxelCoord::new(11, 39, 8);
+const LIP: VoxelCoord = VoxelCoord::new(11, 40, 8);
+const MEMBERS: [VoxelCoord; 2] = [VoxelCoord::new(9, 40, 8), VoxelCoord::new(10, 40, 8)];
+
+fn channel_world() -> (Registries, AppState) {
     let registries = build_registries();
     let mut state = AppState::new();
     validate_generate_chunk(
@@ -30,10 +34,6 @@ fn built_copper_channel_delivers_to_lower_vessel_and_rejects_a_broken_route() {
     .unwrap()
     .commit(&mut state)
     .unwrap();
-    let upper = VoxelCoord::new(8, 40, 8);
-    let lower = VoxelCoord::new(11, 39, 8);
-    let lip = VoxelCoord::new(11, 40, 8);
-    let members = [VoxelCoord::new(9, 40, 8), VoxelCoord::new(10, 40, 8)];
     for x in 8..=11 {
         let floor = if x == 11 { 38 } else { 39 };
         set_generated_block_for_test(
@@ -51,6 +51,13 @@ fn built_copper_channel_delivers_to_lower_vessel_and_rejects_a_broken_route() {
             );
         }
     }
+    (registries, state)
+}
+
+#[test]
+fn built_copper_channel_delivers_to_lower_vessel_and_rejects_a_broken_route() {
+    let (registries, mut state) = channel_world();
+    let (upper, lower, lip, members) = (UPPER, LOWER, LIP, MEMBERS);
     let spring = add_fluid_store_with_contents_for_fixture(
         &registries,
         &mut state,
@@ -196,6 +203,185 @@ fn built_copper_channel_delivers_to_lower_vessel_and_rejects_a_broken_route() {
             .unwrap()
             .total()
             .unwrap(),
+        energy
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+fn stationary_reservoir(
+    registries: &Registries,
+    state: &mut AppState,
+    position: VoxelCoord,
+    microliters: u64,
+) -> FluidStoreId {
+    let id = add_fluid_store_with_contents_for_fixture(
+        registries,
+        state,
+        Volume::from_microliters(1_000_000),
+        FLUID_WATER,
+        Volume::from_microliters(microliters),
+        ROOM_TEMPERATURE,
+    )
+    .unwrap();
+    validate_place_fluid_store(state, id, position)
+        .unwrap()
+        .commit(state)
+        .unwrap();
+    id
+}
+
+fn next_channel_tick(
+    registries: &Registries,
+    state: &mut AppState,
+) -> Vec<crate::fluid::GravityChannelFeed> {
+    for _ in 0..crate::core::time::CONTROL_TICKS_PER_SIMULATION_TICK {
+        let outcome = advance_control_tick(registries, state).unwrap();
+        if let Some(slow) = outcome.simulation() {
+            return slow.gravity_channel_feeds().to_vec();
+        }
+    }
+    panic!("control interval did not reach simulation boundary");
+}
+
+#[test]
+fn stationary_jars_feed_automatically_until_full_and_disconnect_when_lifted() {
+    use crate::fluid::{GravityChannelFeed, player_gravity_channel_feeds};
+    use crate::logistics::relocate_player_for_test;
+
+    let (registries, mut state) = channel_world();
+    let inlet_reservoir = stationary_reservoir(&registries, &mut state, UPPER, 750_000);
+    let outlet_reservoir = stationary_reservoir(&registries, &mut state, LOWER, 985_123);
+    let pack = validate_admit_player(&registries, &state, LOWER)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    let channel = BasicStructuralMember::Channel;
+    for (commodity, mass) in [
+        (
+            CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+            Mass::from_milligrams(3_200_000),
+        ),
+        (channel.commodity(), Mass::from_milligrams(896_000)),
+    ] {
+        deposit_lot_for_test(
+            &registries,
+            &mut state,
+            pack,
+            commodity,
+            mass,
+            ROOM_TEMPERATURE,
+        )
+        .unwrap();
+    }
+    let dest = validate_water_jar_action(&registries, &state, WaterJarAction::Create)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let _ = validate_fill_fluid_between_local_stores(&registries, &state, outlet_reservoir, dest)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    relocate_player_for_test(&mut state, UPPER);
+    let source = validate_water_jar_action(&registries, &state, WaterJarAction::Create)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    for position in MEMBERS {
+        let inventory = project_player_inventory(&registries, &state).unwrap();
+        let stock = inventory
+            .carried()
+            .stacks()
+            .iter()
+            .find(|stack| stack.commodity() == channel.commodity())
+            .unwrap();
+        let _ = validate_start_player_member_at(&registries, &state, stock, position)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        for _ in 0..300 {
+            if state.player_work().active().is_none() {
+                break;
+            }
+            assert!(next_channel_tick(&registries, &mut state).is_empty());
+        }
+        assert!(state.player_work().active().is_none());
+    }
+    let _ = validate_fill_fluid_between_local_stores(&registries, &state, inlet_reservoir, source)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+
+    let initial = state.clone();
+    let expected = GravityChannelFeed {
+        source,
+        destination: dest,
+        volume: Volume::from_microliters(10_000),
+    };
+    assert_eq!(
+        player_gravity_channel_feeds(&registries, &state),
+        vec![expected]
+    );
+    assert_eq!(initial, state);
+    let water = calculate_fluid_volume_accounting(&state).unwrap();
+    let energy = calculate_explicit_energy_accounting(&registries, &state)
+        .unwrap()
+        .fluid_material_thermal();
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+
+    assert_eq!(next_channel_tick(&registries, &mut state), vec![expected]);
+    assert_eq!(next_channel_tick(&registries, &mut replay), vec![expected]);
+    assert_eq!(state, replay);
+    assert_eq!(
+        state.fluid().get_store(dest).unwrap().stored_volume(),
+        Volume::from_microliters(995_123)
+    );
+
+    let mut obstructed = state.clone();
+    set_generated_block_for_test(registries.world(), &mut obstructed, LIP, BLOCK_STATE_STONE);
+    assert!(next_channel_tick(&registries, &mut obstructed).is_empty());
+    assert_eq!(
+        obstructed.fluid().get_store(dest).unwrap().stored_volume(),
+        Volume::from_microliters(995_123)
+    );
+
+    validate_water_jar_action(&registries, &state, WaterJarAction::Pickup(source))
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert!(player_gravity_channel_feeds(&registries, &state).is_empty());
+    assert!(next_channel_tick(&registries, &mut state).is_empty());
+    validate_water_jar_action(&registries, &state, WaterJarAction::Drop)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    relocate_player_for_test(&mut state, LOWER);
+    assert!(player_gravity_channel_feeds(&registries, &state).is_empty());
+    assert_eq!(
+        next_channel_tick(&registries, &mut state),
+        vec![GravityChannelFeed {
+            volume: Volume::from_microliters(4_877),
+            ..expected
+        }]
+    );
+    assert!(next_channel_tick(&registries, &mut state).is_empty());
+    assert_eq!(
+        state.fluid().get_store(dest).unwrap().stored_volume(),
+        Volume::from_microliters(1_000_000)
+    );
+    assert_eq!(
+        state.fluid().get_store(source).unwrap().stored_volume(),
+        Volume::from_microliters(735_123)
+    );
+    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), water);
+    assert_eq!(
+        calculate_explicit_energy_accounting(&registries, &state)
+            .unwrap()
+            .fluid_material_thermal(),
         energy
     );
     assert_eq!(validate_loaded_state(&registries, &state), Ok(()));

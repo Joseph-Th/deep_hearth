@@ -2,6 +2,7 @@
 
 mod accounting;
 mod catchment;
+mod channel_flow;
 mod definitions;
 mod egress;
 #[cfg(any(test, feature = "test-gameplay"))]
@@ -15,6 +16,11 @@ mod state;
 mod structural_integration;
 mod transfer;
 mod water_jar;
+
+pub(crate) use channel_flow::apply_gravity_channel_flow;
+pub use channel_flow::{
+    GRAVITY_CHANNEL_VOLUME_PER_TICK, GravityChannelFeed, player_gravity_channel_feeds,
+};
 
 pub use accounting::{
     FluidVolumeAccounting, FluidVolumeAccountingError, calculate_fluid_volume_accounting,

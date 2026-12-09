@@ -1,9 +1,8 @@
-//! Bounded manually fed gravity channels between a carried jar and a lower vessel.
+//! Shared bounded gravity channel topology for manual pours and passive feeds.
 //!
 //! Grounded copper troughs follow one cardinal level run; their small
 //! built-in grade is below voxel resolution. Water exits over a clear lower
-//! lip. No persistent pipe contents, pumping, automatic flow or branching
-//! are implied by this direct, conservative transfer.
+//! lip. No persistent pipe contents, pumping or branching are implied.
 
 use std::collections::BTreeSet;
 
@@ -11,13 +10,13 @@ use crate::content::BasicStructuralMember;
 use crate::core::state::AppState;
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
-use crate::structural::StructuralLifecycle;
+use crate::structural::{StructuralElementId, StructuralLifecycle};
 
 use super::FluidStoreId;
 
 const MAX_CHANNEL_CELLS: u8 = 8;
 
-fn step(position: VoxelCoord, dx: i64, dz: i64) -> Option<VoxelCoord> {
+pub(in crate::fluid) fn step(position: VoxelCoord, dx: i64, dz: i64) -> Option<VoxelCoord> {
     Some(VoxelCoord::new(
         position.x().checked_add(dx)?,
         position.y(),
@@ -25,7 +24,11 @@ fn step(position: VoxelCoord, dx: i64, dz: i64) -> Option<VoxelCoord> {
     ))
 }
 
-fn clear(registries: &Registries, state: &AppState, position: VoxelCoord) -> bool {
+pub(in crate::fluid) fn clear(
+    registries: &Registries,
+    state: &AppState,
+    position: VoxelCoord,
+) -> bool {
     !state.structures().blocks_full_cell(position)
         && state
             .world()
@@ -33,11 +36,15 @@ fn clear(registries: &Registries, state: &AppState, position: VoxelCoord) -> boo
             == Some(false)
 }
 
-fn sound_channel(registries: &Registries, state: &AppState, position: VoxelCoord) -> bool {
+fn sound_channel(
+    registries: &Registries,
+    state: &AppState,
+    position: VoxelCoord,
+) -> Option<StructuralElementId> {
     if !clear(registries, state, position)
         || crate::world::generated_position_lacks_fixed_footing(registries, state, position)
     {
-        return false;
+        return None;
     }
     let kind = BasicStructuralMember::Channel;
     let (length, area) = kind.dimensions();
@@ -45,10 +52,8 @@ fn sound_channel(registries: &Registries, state: &AppState, position: VoxelCoord
         .structures()
         .elements_covering(position)
         .filter(|member| !member.embodied_material().is_empty());
-    let Some(member) = members.next() else {
-        return false;
-    };
-    members.next().is_none()
+    let member = members.next()?;
+    (members.next().is_none()
         && member.profile() == kind.profile()
         && member.material() == kind.commodity().material()
         && member.is_grounded()
@@ -60,28 +65,36 @@ fn sound_channel(registries: &Registries, state: &AppState, position: VoxelCoord
         && member
             .embodied_material()
             .iter()
-            .all(|trace| trace.profile().commodity() == kind.commodity())
+            .all(|trace| trace.profile().commodity() == kind.commodity()))
+    .then_some(member.id())
+}
+
+pub(in crate::fluid) struct ChannelRoute {
+    pub(in crate::fluid) destination: FluidStoreId,
+    pub(in crate::fluid) segments: Vec<StructuralElementId>,
 }
 
 /// Follow an uninterrupted level cardinal run. The first non-channel cell
 /// is its sole outlet; there must be a clear vertical drop into a lower store.
 /// Query only the bounded cells and outlet position, never remote store scans.
-pub(super) fn channel_destinations(
+pub(in crate::fluid) fn channel_routes(
     registries: &Registries,
     state: &AppState,
     source: VoxelCoord,
-) -> BTreeSet<FluidStoreId> {
-    let mut destinations = BTreeSet::new();
+) -> Vec<ChannelRoute> {
+    let mut destinations = Vec::new();
     let Some(lower_y) = source.y().checked_sub(1) else {
         return destinations;
     };
     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
         let mut cursor = source;
+        let mut segments = Vec::new();
         for count in 0..=MAX_CHANNEL_CELLS {
             let Some(next) = step(cursor, dx, dz) else {
                 break;
             };
-            if sound_channel(registries, state, next) {
+            if let Some(id) = sound_channel(registries, state, next) {
+                segments.push(id);
                 cursor = next;
                 continue;
             }
@@ -91,11 +104,27 @@ pub(super) fn channel_destinations(
             {
                 let outlet = VoxelCoord::new(next.x(), lower_y, next.z());
                 if clear(registries, state, outlet) {
-                    destinations.extend(state.logistics().fluid_stores_at(outlet));
+                    destinations.extend(state.logistics().fluid_stores_at(outlet).map(
+                        |destination| ChannelRoute {
+                            destination,
+                            segments: segments.clone(),
+                        },
+                    ));
                 }
             }
             break;
         }
     }
     destinations
+}
+
+pub(super) fn channel_destinations(
+    registries: &Registries,
+    state: &AppState,
+    source: VoxelCoord,
+) -> BTreeSet<FluidStoreId> {
+    channel_routes(registries, state, source)
+        .into_iter()
+        .map(|route| route.destination)
+        .collect()
 }

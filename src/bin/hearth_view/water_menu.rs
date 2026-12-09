@@ -6,7 +6,8 @@ use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
 use deep_hearth::core::quantity::Volume;
 use deep_hearth::fluid::{
     FluidContents, FluidStoreId, FluidStoreRecord, PlayerFluidRoute, PlayerFluidTransferRoute,
-    WATER_JAR_BODY_MASS, WaterJarAction, player_fluid_transfer_routes, validate_water_jar_action,
+    WATER_JAR_BODY_MASS, WaterJarAction, player_fluid_transfer_routes,
+    player_gravity_channel_feeds, validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -187,6 +188,7 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             ));
         }
     }
+    channel_feed_rows(scene, rows);
     if !local.iter().any(|s| s.is_water_jar()) {
         pour_rows(scene, rows);
         return;
@@ -257,6 +259,21 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         }
     }
     pour_rows(scene, rows);
+}
+
+fn channel_feed_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    for feed in player_gravity_channel_feeds(&scene.registries, &scene.state) {
+        rows.push(CraftRow {
+            label: format!(
+                "Auto channel #{} > jar #{} | {} mL/3.6s possible | lift jar to stop",
+                feed.source.value(),
+                feed.destination.value(),
+                ml(feed.volume)
+            ),
+            icon: icon(),
+            action: None,
+        });
+    }
 }
 
 fn pour_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {

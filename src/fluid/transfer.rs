@@ -32,7 +32,7 @@ mod errors;
 pub use errors::{FluidTransferCommitError, FluidTransferError};
 
 mod catalog;
-mod channel;
+pub(super) mod channel;
 
 pub use catalog::{
     PlayerFluidRoute, PlayerFluidTransferOption, PlayerFluidTransferRoute,
