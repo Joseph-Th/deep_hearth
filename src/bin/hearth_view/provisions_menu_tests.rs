@@ -452,6 +452,32 @@ fn graphical_provisions_gathers_preserves_stores_eats_and_drinks() {
         "{labels:?}"
     );
     assert_eq!(snapshot(&scene), before);
+    let rows = crafting::rows(&scene, Menu::Provisions);
+    let food = rows
+        .iter()
+        .find(|row| row.label.starts_with('P') && row.label.contains("berries"))
+        .unwrap();
+    let water = rows
+        .iter()
+        .find(|row| row.label.starts_with("Local water"))
+        .unwrap();
+    assert_eq!(
+        food.execute_exact_quantity(&mut scene, 9_999).unwrap_err(),
+        "Meal 9.999 g below minimum 10 g"
+    );
+    assert_eq!(
+        water
+            .execute_exact_quantity(&mut scene, 249_999)
+            .unwrap_err(),
+        "Drink 249.999 mL below minimum 250 mL"
+    );
+    assert_eq!(
+        water
+            .execute_exact_quantity(&mut scene, 750_001)
+            .unwrap_err(),
+        "Drink 750.001 mL exceeds limit 750 mL"
+    );
+    assert_eq!(snapshot(&scene), before);
     live.close_menu();
     let berries_before = mass_at(&scene, pack, berry);
     let fruit_before = assess_survival(&scene.registries, &scene.state)

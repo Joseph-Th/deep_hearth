@@ -67,6 +67,27 @@ fn exact_mixed_meal_uses_local_custody_and_replays_without_rounding() {
         assert!(session.command(&invalid).is_err(), "{invalid}");
         assert_eq!(snapshot(&session), before);
     }
+    assert_eq!(
+        session
+            .command(&format!("meal 1:{berry_index} 9.999"))
+            .unwrap_err(),
+        "Meal of 9.999 g is below the minimum of 10 g."
+    );
+    assert_eq!(
+        session
+            .command(&format!("meal 1:{berry_index} 300 1:{nut_index} 300"))
+            .unwrap_err(),
+        "Meal of 600 g exceeds the limit of 500 g."
+    );
+    assert_eq!(snapshot(&session), before);
+    play(&mut session, "wait 1");
+    let unsettled = snapshot(&session);
+    let rejection = session
+        .command(&format!("meal 1:{berry_index} 25.125"))
+        .unwrap_err();
+    assert!(rejection.contains("'wait boundary'"), "{rejection}");
+    assert_eq!(snapshot(&session), unsettled);
+    play(&mut session, "wait boundary");
     let command = format!("meal 1:{berry_index} 25.125 1:{berry_index} 10 1:{nut_index} 40.375");
     assert!(play(&mut session, &command).contains("Eating 75.5 g"));
     assert_eq!(

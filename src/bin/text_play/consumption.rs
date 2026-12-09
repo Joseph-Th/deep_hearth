@@ -109,7 +109,7 @@ impl Session {
 
     fn start_meal(&mut self, portions: &[FoodStackPortion<'_>]) -> Result<String, String> {
         let outcome = validate_eat_stack_portions(&self.registries, &self.state, portions)
-            .map_err(|error| error.to_string())?
+            .map_err(super::errors::work_start_error)?
             .commit(&mut self.state)
             .map_err(|error| error.to_string())?;
         Ok(format!(
@@ -126,7 +126,7 @@ impl Session {
                 .collect::<Vec<_>>();
         let store = sources[parse_index(index, sources.len())? - 1].store();
         let outcome = validate_drink(&self.registries, &self.state, store, volume)
-            .map_err(|error| error.to_string())?
+            .map_err(super::errors::work_start_error)?
             .commit(&mut self.state)
             .map_err(|error| error.to_string())?;
         Ok(format!(

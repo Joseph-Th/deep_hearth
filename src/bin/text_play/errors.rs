@@ -88,14 +88,46 @@ pub(super) fn tree_felling_blocker(error: &TreeFellingStartError) -> String {
     .to_owned()
 }
 
-fn consumption_busy(error: &(dyn Error + 'static)) -> bool {
-    matches!(
-        error.downcast_ref::<EatError>(),
-        Some(EatError::PlayerBusy { .. })
-    ) || matches!(
-        error.downcast_ref::<DrinkError>(),
-        Some(DrinkError::PlayerBusy { .. })
-    )
+fn consumption_blocker(error: &(dyn Error + 'static)) -> Option<String> {
+    if let Some(error) = error.downcast_ref::<EatError>() {
+        return match error {
+            EatError::PlayerBusy { .. } => Some(BUSY_WORK_GUIDANCE.to_owned()),
+            EatError::MealMassBelowIntakeMinimum { mass, minimum } => Some(format!(
+                "Meal of {} g is below the minimum of {} g.",
+                view::grams(*mass),
+                view::grams(*minimum)
+            )),
+            EatError::MealMassExceedsIntakeLimit { mass, maximum } => Some(format!(
+                "Meal of {} g exceeds the limit of {} g.",
+                view::grams(*mass),
+                view::grams(*maximum)
+            )),
+            _ => None,
+        };
+    }
+    match error.downcast_ref::<DrinkError>()? {
+        DrinkError::PlayerBusy { .. } => Some(BUSY_WORK_GUIDANCE.to_owned()),
+        DrinkError::DrinkVolumeBelowIntakeMinimum { volume, minimum } => Some(format!(
+            "Drink of {} mL is below the minimum of {} mL.",
+            view::milliliters(*volume),
+            view::milliliters(*minimum)
+        )),
+        DrinkError::DrinkVolumeExceedsIntakeLimit { volume, maximum } => Some(format!(
+            "Drink of {} mL exceeds the limit of {} mL.",
+            view::milliliters(*volume),
+            view::milliliters(*maximum)
+        )),
+        DrinkError::InsufficientVolume {
+            available,
+            requested,
+            ..
+        } => Some(format!(
+            "Drink source contains {} mL; requested {} mL.",
+            view::milliliters(*available),
+            view::milliliters(*requested)
+        )),
+        _ => None,
+    }
 }
 
 pub(super) fn condition_duration_blocker(error: &ActiveConditionDurationError) -> String {
@@ -149,8 +181,8 @@ pub(super) fn work_start_error(error: impl Error + 'static) -> String {
         {
             return blocker;
         }
-        if consumption_busy(current) {
-            return BUSY_WORK_GUIDANCE.to_owned();
+        if let Some(blocker) = consumption_blocker(current) {
+            return blocker;
         }
         if let Some(wear) = current.downcast_ref::<ActiveConditionDurationError>() {
             return condition_duration_blocker(wear);

@@ -285,12 +285,29 @@ fn natural_wilderness_reaches_portable_water_without_provisioned_resources() {
         "{remaining}"
     );
     primitive_command(&mut session, "wait boundary");
+    primitive_command(&mut session, "wait 1");
+    let unsettled = snapshot(&session);
+    let rejection = session.command("drink 1 250.125").unwrap_err();
+    assert!(rejection.contains("'wait boundary'"), "{rejection}");
+    assert_eq!(snapshot(&session), unsettled);
+    primitive_command(&mut session, "wait boundary");
     let before = snapshot(&session);
     let conserved = calculate_fluid_volume_accounting(&session.state).unwrap();
-    for invalid in ["drink 1 249.999", "drink 1 750.001", "drink 1 250.0001"] {
-        assert!(session.command(invalid).is_err(), "{invalid}");
+    for (invalid, expected) in [
+        (
+            "drink 1 249.999",
+            "Drink of 249.999 mL is below the minimum of 250 mL.",
+        ),
+        (
+            "drink 1 750.001",
+            "Drink of 750.001 mL exceeds the limit of 750 mL.",
+        ),
+    ] {
+        assert_eq!(session.command(invalid).unwrap_err(), expected);
         assert_eq!(snapshot(&session), before);
     }
+    assert!(session.command("drink 1 250.0001").is_err());
+    assert_eq!(snapshot(&session), before);
     assert!(primitive_command(&mut session, "drink 1 250.125").contains("Drinking 250.125 mL"));
     let jar = session.state.logistics().carried_water_jar().unwrap();
     assert_eq!(

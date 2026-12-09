@@ -11,8 +11,8 @@ use deep_hearth::labor::{PlayerWork, validate_start_player_sleep, wake_player};
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
 use deep_hearth::survival::{
-    DrinkError, DrinkStoreToTargetError, EatError, EatStackToTargetError, FoodCategory,
-    FoodFreshness, FoodStackPortion, assess_food_stack_freshness, assess_survival,
+    DrinkError, DrinkStoreToTargetError, EatError, EatStackPortionsError, EatStackToTargetError,
+    FoodCategory, FoodFreshness, FoodStackPortion, assess_food_stack_freshness, assess_survival,
     available_local_drink_sources, validate_drink, validate_drink_store_to_full,
     validate_eat_stack_portions, validate_eat_stack_to_full,
 };
@@ -57,7 +57,10 @@ impl ProvisionAction {
             &scene.state,
             &[FoodStackPortion::new(stack, mass)],
         )
-        .map_err(|e| e.to_string())?
+        .map_err(|e| match e {
+            EatStackPortionsError::Eat(error) => exact_meal_blocker(&error),
+            other => other.to_string(),
+        })?
         .commit(&mut scene.state)
         .map_err(|e| e.to_string())?;
         Ok(format!("Eating {} g", grams(outcome.total_mass())))
@@ -81,7 +84,7 @@ impl ProvisionAction {
             return Err("Water source changed; inspect it again".to_owned());
         }
         let outcome = validate_drink(&scene.registries, &scene.state, *store, volume)
-            .map_err(|e| e.to_string())?
+            .map_err(|e| exact_drink_blocker(&e))?
             .commit(&mut scene.state)
             .map_err(|e| e.to_string())?;
         Ok(format!("Drinking {} mL", ml(outcome.volume())))
@@ -148,33 +151,72 @@ fn celsius(temperature: Temperature) -> f64 {
 
 fn meal_blocker(error: &EatStackToTargetError) -> String {
     match error {
-        EatStackToTargetError::Eat(EatError::SimulationBoundary(_)) => {
-            "press B to settle".to_owned()
-        }
-        EatStackToTargetError::Eat(EatError::PlayerBusy { .. }) => "finish current work".to_owned(),
-        EatStackToTargetError::Eat(EatError::Spoiled { .. }) => "spoiled; cannot eat".to_owned(),
-        EatStackToTargetError::Eat(EatError::TemperatureOutsideConsumptionRange {
+        EatStackToTargetError::Eat(error) => exact_meal_blocker(error),
+        _ => error.to_string(),
+    }
+}
+
+fn exact_meal_blocker(error: &EatError) -> String {
+    match error {
+        EatError::SimulationBoundary(_) => "press B to settle".to_owned(),
+        EatError::PlayerBusy { .. } => "finish current work".to_owned(),
+        EatError::Spoiled { .. } => "spoiled; cannot eat".to_owned(),
+        EatError::TemperatureOutsideConsumptionRange {
             temperature,
             minimum,
             maximum,
             ..
-        }) => format!(
+        } => format!(
             "{:.3}C; needs {:.3}-{:.3}C",
             celsius(*temperature),
             celsius(*minimum),
             celsius(*maximum)
         ),
+        EatError::MealMassBelowIntakeMinimum { mass, minimum } => {
+            format!(
+                "Meal {} g below minimum {} g",
+                grams(*mass),
+                grams(*minimum)
+            )
+        }
+        EatError::MealMassExceedsIntakeLimit { mass, maximum } => {
+            format!(
+                "Meal {} g exceeds limit {} g",
+                grams(*mass),
+                grams(*maximum)
+            )
+        }
         _ => error.to_string(),
     }
 }
 
 fn drink_blocker(error: &DrinkStoreToTargetError) -> String {
     match error {
-        DrinkStoreToTargetError::Drink(DrinkError::SimulationBoundary(_)) => {
-            "press B to settle".to_owned()
+        DrinkStoreToTargetError::Drink(error) => exact_drink_blocker(error),
+        _ => error.to_string(),
+    }
+}
+
+fn exact_drink_blocker(error: &DrinkError) -> String {
+    match error {
+        DrinkError::SimulationBoundary(_) => "press B to settle".to_owned(),
+        DrinkError::PlayerBusy { .. } => "finish current work".to_owned(),
+        DrinkError::DrinkVolumeBelowIntakeMinimum { volume, minimum } => {
+            format!("Drink {} mL below minimum {} mL", ml(*volume), ml(*minimum))
         }
-        DrinkStoreToTargetError::Drink(DrinkError::PlayerBusy { .. }) => {
-            "finish current work".to_owned()
+        DrinkError::DrinkVolumeExceedsIntakeLimit { volume, maximum } => {
+            format!("Drink {} mL exceeds limit {} mL", ml(*volume), ml(*maximum))
+        }
+        DrinkError::InsufficientVolume {
+            available,
+            requested,
+            ..
+        } => {
+            format!(
+                "Source has {} mL; requested {} mL",
+                ml(*available),
+                ml(*requested)
+            )
         }
         _ => error.to_string(),
     }
