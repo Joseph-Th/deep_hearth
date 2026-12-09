@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 
 use deep_hearth::core::quantity::{Energy, Mass};
 use deep_hearth::energy::{
-    EnergyCarrier, EnergyStoreDefinition, EnergyStoreDefinitionId, EnergyStoreId,
-    EnergySupplyError, validate_assemble_energy_store,
+    EnergyCarrier, EnergySinkError, EnergyStoreDefinition, EnergyStoreDefinitionId, EnergyStoreId,
+    EnergySupplyError, passive_dissipation_ticks_until_empty, validate_assemble_energy_store,
 };
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
@@ -302,13 +302,92 @@ pub(super) fn catalog(
     Ok(out)
 }
 
+fn supply_shortfall(
+    registries: &Registries,
+    state: &AppState,
+    store: EnergyStoreId,
+    available: Energy,
+    requested: Energy,
+) -> String {
+    let record = state.energy().get_store(store).expect("local energy store");
+    let definition = registries
+        .energy()
+        .get_store(record.definition())
+        .expect("authored store");
+    let carrier = definition.carrier();
+    let mut message = format!(
+        "Energy store has {} available; batch requires {}.",
+        energy_label(carrier, available),
+        energy_label(carrier, requested)
+    );
+    if requested > definition.capacity() {
+        message.push_str(
+            " Demand exceeds this store's capacity; choose a smaller batch or a larger store.",
+        );
+    } else if carrier == EnergyCarrier::Electrical {
+        if let Some(index) = power::stores(registries, state)
+            .iter()
+            .position(|id| *id == store)
+        {
+            let _ = write!(
+                message,
+                " For power store {}, target {} (total charge, not additional energy); inspect 'power' for a generator.",
+                index + 1,
+                power::joule_label(requested)
+            );
+        }
+    } else if definition.combustion_profile().is_some()
+        && let Some(index) = stores(registries, state).iter().position(|id| *id == store)
+    {
+        let _ = write!(
+            message,
+            " Fuel heat store {} with 'feed-heat {} STACK [grams]'; inspect 'thermal' for accepted fuels and current charge limits. Reassess after fueling.",
+            index + 1,
+            index + 1
+        );
+    }
+    message
+}
+
+fn sink_shortfall(
+    registries: &Registries,
+    state: &AppState,
+    store: EnergyStoreId,
+    stored: Energy,
+    requested: Energy,
+    capacity: Energy,
+) -> String {
+    let mut message = format!(
+        "Heat sink would contain {} before completion / {} capacity; batch releases {}.",
+        fire::energy_label(stored),
+        fire::energy_label(capacity),
+        fire::energy_label(requested)
+    );
+    if requested > capacity {
+        message.push_str(" Even an empty sink cannot accept this batch; choose a smaller batch or a larger sink.");
+    } else if state.energy().get_store(store).is_some_and(|record| {
+        matches!(
+            passive_dissipation_ticks_until_empty(registries, record.definition(), record.stored()),
+            Ok(Some(_))
+        )
+    }) {
+        let _ = write!(
+            message,
+            " Let the sink dissipate heat or use 'wait empty {}' for a bounded watch; then reassess the batch.",
+            store.value()
+        );
+    } else {
+        message.push_str(" Choose another compatible sink or a smaller batch.");
+    }
+    message
+}
+
 fn batch_blocker(
     registries: &Registries,
     state: &AppState,
     store: EnergyStoreId,
     error: PlayerThermalBatchError,
 ) -> String {
-    let carrier = store_carrier(registries, state, store);
     match error {
         PlayerThermalBatchError::Firing(SensibleHeatingResolutionError::WrongFiringInput {
             expected,
@@ -340,37 +419,37 @@ fn batch_blocker(
                 requested,
                 ..
             },
-        )) => {
-            let mut message = format!(
-                "Energy store has {} available; batch requires {}.",
-                energy_label(carrier, available),
-                energy_label(carrier, requested)
-            );
-            if carrier == EnergyCarrier::Electrical {
-                let record = state
-                    .energy()
-                    .get_store(store)
-                    .expect("local electrical store");
-                let definition = registries
-                    .energy()
-                    .get_store(record.definition())
-                    .expect("authored store");
-                if requested > definition.capacity() {
-                    message.push_str(" Demand exceeds this store's capacity; choose a smaller batch or a larger store.");
-                } else if let Some(index) = power::stores(registries, state)
-                    .iter()
-                    .position(|id| *id == store)
-                {
-                    let _ = write!(
-                        message,
-                        " For power store {}, target {} (total charge, not additional energy); inspect 'power' for a generator.",
-                        index + 1,
-                        power::joule_label(requested)
-                    );
-                }
-            }
-            message
-        }
+        )) => supply_shortfall(registries, state, store, available, requested),
+        PlayerThermalBatchError::Cooling(SensibleCoolingResolutionError::EnergySink(
+            EnergySinkError::InsufficientCapacity {
+                stored,
+                requested,
+                capacity,
+                ..
+            },
+        ))
+        | PlayerThermalBatchError::Casting(CastingResolutionError::EnergySink(
+            EnergySinkError::InsufficientCapacity {
+                stored,
+                requested,
+                capacity,
+                ..
+            },
+        )) => sink_shortfall(registries, state, store, stored, requested, capacity),
+        PlayerThermalBatchError::Cooling(SensibleCoolingResolutionError::EnergySink(
+            EnergySinkError::StoreBusy { .. },
+        ))
+        | PlayerThermalBatchError::Casting(CastingResolutionError::EnergySink(
+            EnergySinkError::StoreBusy { .. },
+        ))
+        | PlayerThermalBatchError::Firing(SensibleHeatingResolutionError::Energy(
+            EnergySupplyError::StoreBusy { .. },
+        ))
+        | PlayerThermalBatchError::Melting(MeltingResolutionError::Energy(
+            EnergySupplyError::StoreBusy { .. },
+        )) => format!(
+            "{error}. Use 'wait finish' to await local production; refresh 'thermal' because stack indices can change at completion."
+        ),
         PlayerThermalBatchError::Start(StartPlayerProcessError::Process(
             StartProcessError::CapacityExceeded {
                 capacity,
@@ -711,3 +790,7 @@ impl ThermalOrder {
         Ok(report)
     }
 }
+
+#[cfg(test)]
+#[path = "thermal_feedback_tests.rs"]
+mod feedback_tests;

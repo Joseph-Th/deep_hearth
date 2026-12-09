@@ -1657,6 +1657,8 @@ fn ceramic_workshop_fires_and_cools_the_gathered_player_stack() {
         error.contains("0.000 MJ available; batch requires 1.161864 MJ"),
         "{error}"
     );
+    assert!(error.contains("feed-heat 1 STACK [grams]"), "{error}");
+    assert!(error.contains("Reassess after fueling"), "{error}");
     assert!(catalog.contains(&error), "{catalog}");
     assert_eq!(snapshot(&session), before);
     let fuel = format!(
