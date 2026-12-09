@@ -24,7 +24,8 @@ pub use planning::{
     PoweredOreReplenishmentConstraint, assess_powered_ore_mass_envelope,
 };
 pub use player_powered_ore::{
-    PlayerPoweredOreOperation, PlayerPoweredOreOption, PlayerPoweredOreOptionError,
+    PlayerPoweredOreCatalog, PlayerPoweredOreChargeNeed, PlayerPoweredOreOperation,
+    PlayerPoweredOreOption, PlayerPoweredOreOptionError, player_local_powered_ore_catalog,
     player_local_powered_ore_options, validate_start_player_powered_ore_option,
     validate_start_player_powered_ore_option_routed,
 };

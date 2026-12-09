@@ -7,9 +7,10 @@ use deep_hearth::core::quantity::Mass;
 use deep_hearth::inventory::StockpileId;
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::ore_processing::{
-    PlayerPoweredOreOperation, PlayerPoweredOreOptionError, ScreeningBatchError,
-    ScreeningResolutionError, player_local_powered_ore_options,
-    resolve_representable_screening_mass, validate_start_player_powered_ore_option_routed,
+    PlayerPoweredOreChargeNeed, PlayerPoweredOreOperation, PlayerPoweredOreOptionError,
+    ScreeningBatchError, ScreeningResolutionError, player_local_powered_ore_catalog,
+    player_local_powered_ore_options, resolve_representable_screening_mass,
+    validate_start_player_powered_ore_option_routed,
 };
 use deep_hearth::registry::ProcessExecutionFamily;
 use deep_hearth::{AppState, Registries};
@@ -40,6 +41,24 @@ fn verb(operation: PlayerPoweredOreOperation) -> &'static str {
     }
 }
 
+fn equipment_label(
+    inventory: &PlayerInventoryProjection,
+    stations: &[deep_hearth::equipment::EquipmentId],
+    equipment: deep_hearth::equipment::EquipmentId,
+) -> Result<String, String> {
+    if let Some(i) = stations.iter().position(|id| *id == equipment) {
+        Ok(format!("gear {}", i + 1))
+    } else if let Some(i) = inventory
+        .equipment()
+        .iter()
+        .position(|item| item.equipment() == equipment)
+    {
+        Ok(format!("carried equipment {}", i + 1))
+    } else {
+        Err("powered ore option has no visible equipment".to_owned())
+    }
+}
+
 pub(super) fn command(
     registries: &Registries,
     state: &mut AppState,
@@ -60,8 +79,9 @@ fn catalog(
     operation: PlayerPoweredOreOperation,
     query: Option<&str>,
 ) -> Result<String, String> {
-    let options = player_local_powered_ore_options(registries, state, operation)
+    let preview = player_local_powered_ore_catalog(registries, state, operation)
         .map_err(|e| e.to_string())?;
+    let options = preview.options;
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let stations = equipment::local_stationary(state);
     let stores = power::stores(registries, state);
@@ -102,17 +122,7 @@ fn catalog(
             .get_equipment(option.equipment())
             .and_then(|record| registries.equipment().get_equipment(record.definition()))
             .map_or("equipment", |d| d.name());
-        let tool = if let Some(i) = stations.iter().position(|id| *id == option.equipment()) {
-            format!("gear {}", i + 1)
-        } else if let Some(i) = inventory
-            .equipment()
-            .iter()
-            .position(|item| item.equipment() == option.equipment())
-        {
-            format!("carried equipment {}", i + 1)
-        } else {
-            return Err("powered ore option has no visible equipment".to_owned());
-        };
+        let tool = equipment_label(&inventory, &stations, option.equipment())?;
         let store = stores
             .iter()
             .position(|id| *id == option.energy_store())
@@ -187,9 +197,70 @@ fn catalog(
             );
         }
     } else if matches == 0 {
-        out.push_str("  No matching feasible local powered batch. Clear or change the filter.\n");
+        out.push_str("  No matching feasible local powered batch.\n");
     }
+    append_charge_needs(
+        registries,
+        state,
+        &inventory,
+        &preview.charge_needs,
+        query.as_deref(),
+        &mut out,
+    )?;
     Ok(out)
+}
+
+/// Charge-limited feed candidates are unnumbered: they cannot be selected as
+/// commands until the ordinary menu resolves the charged route.
+fn append_charge_needs(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    needs: &[PlayerPoweredOreChargeNeed],
+    query: Option<&str>,
+    out: &mut String,
+) -> Result<(), String> {
+    let stations = equipment::local_stationary(state);
+    let stores = power::stores(registries, state);
+    let mut count = 0;
+    for need in needs {
+        let process = registries
+            .production()
+            .get_process(need.process)
+            .expect("authored process")
+            .name();
+        let feed = registries
+            .materials()
+            .commodity_name(need.feed_stack.commodity())
+            .unwrap_or("material");
+        if query.is_some_and(|q| {
+            !process.to_lowercase().contains(q) && !feed.to_lowercase().contains(q)
+        }) {
+            continue;
+        }
+        let stack = storage::stacks(inventory)
+            .find(|(_, stack)| *stack == &need.feed_stack)
+            .ok_or("charge candidate has no matching visible stack")?
+            .0;
+        let tool = equipment_label(inventory, &stations, need.equipment)?;
+        let store = stores
+            .iter()
+            .position(|&id| id == need.store)
+            .ok_or("charge candidate has no visible power store")?
+            + 1;
+        let _ = writeln!(
+            out,
+            "  Charge-limited: {process} | stack {stack}: {feed} | {tool}, power store {store} | {} g needs {} total, {} available",
+            view::grams(need.mass),
+            power::joule_label(need.required_energy),
+            power::joule_label(need.available_energy),
+        );
+        count += 1;
+    }
+    if count != 0 {
+        out.push_str("  Inspect 'power' for a compatible generator and use 'target JOULES' with the total charge above. Refresh the ore choices after charging; output custody and full admission remain to be checked. Charge-limited candidates are not numbered work choices.\n");
+    }
+    Ok(())
 }
 
 /// Explain observable feed shape even when equipment, charge or custody

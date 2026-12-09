@@ -1659,14 +1659,25 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
                 !menu.contains("stone toggle crusher (assemble 10)"),
                 "{menu}"
             );
+            assert!(menu.contains("Charge-limited: crush ore"), "{menu}");
+            assert!(
+                menu.contains("200 g needs 200 J total, 0 J available"),
+                "{menu}"
+            );
+            assert!(menu.contains("not numbered work choices"), "{menu}");
         }
         if command == "separate" {
             assert!(
                 !menu.contains("stone rocking separator (assemble 11)"),
                 "{menu}"
             );
+            assert!(
+                !menu.contains("Charge-limited:"),
+                "uncrushed ore is not suitable: {menu}"
+            );
         }
     }
+    assert!(!run(&mut session, "crush find hematite").contains("Charge-limited:"));
     assert!(catalog.contains("need 20 g copper reinforcement (0 g available in selected source)"));
     assert!(
         session
@@ -1695,6 +1706,7 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
         .next()
         .unwrap()
         .id();
+    assert_charge_limited_ore_recovery(&session, store);
     let crank = super::equipment::local_stationary(&session.state)[0];
     let condition = session
         .state
@@ -2020,6 +2032,88 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
 
 fn snapshot(session: &Session) -> Vec<u8> {
     serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
+}
+
+/// Play the charge-limited route on a separate continuation of the same
+/// ordinary worksite, preserving the original test's generation experiments.
+fn assert_charge_limited_ore_recovery(
+    session: &Session,
+    store: deep_hearth::energy::EnergyStoreId,
+) {
+    let mut player = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(session))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut player, "generate 1 1 target 100 at 1");
+    finish_work(&mut player);
+    let before = snapshot(&player);
+    let partial = run(&mut player, "crush find copper");
+    assert!(partial.contains("max 100 g"), "{partial}");
+    assert!(
+        partial.contains("200 g needs 200 J total, 100 J available"),
+        "{partial}"
+    );
+    assert_eq!(snapshot(&player), before);
+    run(&mut player, "generate 1 1 target 200 at 1");
+    finish_work(&mut player);
+    let charged = run(&mut player, "crush");
+    assert!(charged.contains("max 200 g"), "{charged}");
+    assert!(!charged.contains("Charge-limited:"), "{charged}");
+    run(&mut player, "crush 1 200");
+    let done = finish_charge_recovery_batch(&mut player);
+    assert!(done.contains("Received 200 g crushed copper ore"), "{done}");
+    assert!(
+        player
+            .state
+            .energy()
+            .get_store(store)
+            .unwrap()
+            .stored()
+            .is_zero()
+    );
+    let before = snapshot(&player);
+    let empty = run(&mut player, "separate find copper");
+    assert!(
+        empty.contains("Charge-limited: separate native copper from crushed ore"),
+        "{empty}"
+    );
+    assert!(
+        empty.contains("200 g needs 50 J total, 0 J available"),
+        "{empty}"
+    );
+    assert!(player.command("separate 1").is_err());
+    assert_eq!(snapshot(&player), before);
+    run(&mut player, "generate 1 1 target 50 at 1");
+    finish_work(&mut player);
+    let ready = run(&mut player, "separate find copper");
+    assert!(ready.contains("1. separate native copper"), "{ready}");
+    assert!(!ready.contains("Charge-limited:"), "{ready}");
+    run(&mut player, "separate 1 200");
+    let done = finish_charge_recovery_batch(&mut player);
+    assert!(done.contains("Received 18 g native copper"), "{done}");
+    assert_eq!(
+        calculate_matter_accounting(&player.state).unwrap().total(),
+        calculate_matter_accounting(&session.state).unwrap().total()
+    );
+}
+
+fn finish_charge_recovery_batch(session: &mut Session) -> String {
+    let mut output = String::new();
+    for _ in 0..10 {
+        if session.state.production().jobs().next().is_none() {
+            break;
+        }
+        output.push_str(&run(session, "wait finish"));
+    }
+    assert!(
+        session.state.production().jobs().next().is_none(),
+        "{output}"
+    );
+    output
 }
 
 fn run(session: &mut Session, command: &str) -> String {

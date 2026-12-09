@@ -10,7 +10,7 @@ use std::fmt::{Display, Formatter};
 use crate::core::quantity::{Energy, Mass};
 use crate::core::state::AppState;
 use crate::core::time::TickSpan;
-use crate::energy::EnergyStoreId;
+use crate::energy::{EnergyStoreId, EnergySupplyError};
 use crate::equipment::EquipmentId;
 use crate::inventory::{
     MaterialLotSelection, MaterialStackProjection, MaterialStackProjectionError, StockpileId,
@@ -27,9 +27,10 @@ use crate::registry::Registries;
 
 use super::{
     ComminutionRequest, ComminutionResolutionError, ConstituentSeparationProcessDefinition,
-    ConstituentSeparationRequest, ConstituentSeparationResolutionError, ResolvedComminution,
-    ResolvedConstituentSeparation, ResolvedScreening, ScreeningProcessDefinition, ScreeningRequest,
-    ScreeningResolutionError, assess_powered_ore_mass_envelope, resolve_comminution_process,
+    ConstituentSeparationRequest, ConstituentSeparationResolutionError, PoweredOreMassEnvelope,
+    ResolvedComminution, ResolvedConstituentSeparation, ResolvedScreening,
+    ScreeningProcessDefinition, ScreeningRequest, ScreeningResolutionError,
+    assess_powered_ore_mass_envelope, resolve_comminution_process,
     resolve_constituent_separation_process, resolve_representable_screening_mass,
     resolve_screening_process,
 };
@@ -116,6 +117,26 @@ pub enum PlayerPoweredOreOperation {
     Comminution,
     Separation,
     Screening,
+}
+
+/// A resolved input and provider for which the exact ore resolver reports
+/// insufficient stored energy. This is not an executable choice: output
+/// custody and full start admission must still be checked after charging.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerPoweredOreChargeNeed {
+    pub feed_stack: MaterialStackProjection,
+    pub process: ProcessId,
+    pub equipment: EquipmentId,
+    pub store: EnergyStoreId,
+    pub mass: Mass,
+    pub available_energy: Energy,
+    pub required_energy: Energy,
+}
+
+/// Read-only worksite catalog. Only `options` are numbered execution choices.
+pub struct PlayerPoweredOreCatalog {
+    pub options: Vec<PlayerPoweredOreOption>,
+    pub charge_needs: Vec<PlayerPoweredOreChargeNeed>,
 }
 
 enum ResolvedPoweredOreBatch {
@@ -225,6 +246,24 @@ pub fn player_local_powered_ore_options(
     state: &AppState,
     operation: PlayerPoweredOreOperation,
 ) -> Result<Vec<PlayerPoweredOreOption>, PlayerInventoryProjectionError> {
+    Ok(project_local_catalog(registries, state, operation, false)?.options)
+}
+
+/// Include charge-limited candidates without changing ready row numbering.
+pub fn player_local_powered_ore_catalog(
+    registries: &Registries,
+    state: &AppState,
+    operation: PlayerPoweredOreOperation,
+) -> Result<PlayerPoweredOreCatalog, PlayerInventoryProjectionError> {
+    project_local_catalog(registries, state, operation, true)
+}
+
+fn project_local_catalog(
+    registries: &Registries,
+    state: &AppState,
+    operation: PlayerPoweredOreOperation,
+    include_charge_needs: bool,
+) -> Result<PlayerPoweredOreCatalog, PlayerInventoryProjectionError> {
     let inventory = project_player_inventory(registries, state)?;
     let stores = state
         .available_local_energy_stores()
@@ -250,7 +289,10 @@ pub fn player_local_powered_ore_options(
                 .map(|record| record.stockpile()),
         )
         .collect::<Vec<_>>();
-    let mut options = Vec::new();
+    let mut catalog = PlayerPoweredOreCatalog {
+        options: Vec::new(),
+        charge_needs: Vec::new(),
+    };
     // Capability, condition, and energy envelopes do not depend on feed lots or
     // output destinations. A worksite may hold many separate grade/temperature
     // stacks of one ore form: assess its physical providers once per input form
@@ -271,17 +313,22 @@ pub fn player_local_powered_ore_options(
                     )
                 });
             for &capacity in capacities.iter() {
+                if include_charge_needs
+                    && let Some(need) = charge_need_for_stack(registries, state, stack, capacity)
+                {
+                    catalog.charge_needs.push(need);
+                }
                 for &destination in &destinations {
                     if let Some(option) =
                         ready_option_for_route(registries, state, stack, capacity, destination)
                     {
-                        options.push(option);
+                        catalog.options.push(option);
                     }
                 }
             }
         }
     }
-    Ok(options)
+    Ok(catalog)
 }
 
 /// Shared process, machine, and power limit for every stack of an input form.
@@ -291,7 +338,95 @@ struct AvailablePoweredOreCapacity {
     process: ProcessId,
     machine: EquipmentId,
     store: EnergyStoreId,
-    maximum_mass: Mass,
+    envelope: PoweredOreMassEnvelope,
+}
+
+fn bounded_feed_mass(
+    registries: &Registries,
+    stack: &MaterialStackProjection,
+    process: ProcessId,
+    limit: Mass,
+) -> Option<Mass> {
+    let mass = stack.mass().min(limit);
+    let mass = match registries.ore_processing().get_screening(process) {
+        Some(definition) => resolve_representable_screening_mass(
+            definition,
+            stack.particle_size_distribution()?,
+            mass,
+        )
+        .ok()?,
+        None => mass,
+    };
+    (!mass.is_zero()).then_some(mass)
+}
+
+fn charge_need_for_stack(
+    registries: &Registries,
+    state: &AppState,
+    stack: &MaterialStackProjection,
+    capacity: AvailablePoweredOreCapacity,
+) -> Option<PlayerPoweredOreChargeNeed> {
+    let AvailablePoweredOreCapacity {
+        process,
+        machine,
+        store,
+        envelope,
+    } = capacity;
+    let mass = bounded_feed_mass(
+        registries,
+        stack,
+        process,
+        envelope.maximum_mass_with_replenished_energy(),
+    )?;
+    if mass <= envelope.maximum_mass() {
+        return None;
+    }
+    let selections = stack
+        .selections_for_mass(state, stack.stockpile(), mass)
+        .ok()?;
+    let error = resolve_batch(
+        registries,
+        state,
+        process,
+        stack.stockpile(),
+        &selections,
+        machine,
+        store,
+    )
+    .err()?;
+    let (available_energy, required_energy) = match error {
+        PlayerPoweredOreOptionError::Comminution(ComminutionResolutionError::Energy(
+            EnergySupplyError::InsufficientEnergy {
+                available,
+                requested,
+                ..
+            },
+        ))
+        | PlayerPoweredOreOptionError::Separation(ConstituentSeparationResolutionError::Energy(
+            EnergySupplyError::InsufficientEnergy {
+                available,
+                requested,
+                ..
+            },
+        ))
+        | PlayerPoweredOreOptionError::Screening(ScreeningResolutionError::Energy(
+            EnergySupplyError::InsufficientEnergy {
+                available,
+                requested,
+                ..
+            },
+        )) => (available, requested),
+        _ => return None,
+    };
+    Some(PlayerPoweredOreChargeNeed {
+        feed_stack: stack.clone(),
+        process,
+        equipment: machine,
+        store,
+        mass,
+        available_energy,
+        required_energy,
+    })
 }
 
 /// Each combination is checked by canonical process admission rather than by
@@ -307,7 +442,7 @@ fn ready_option_for_route(
         process,
         machine,
         store,
-        maximum_mass,
+        envelope,
     } = capacity;
     let stockpile = state.inventory().get_stockpile(destination)?;
     let headroom = if destination == stack.stockpile() {
@@ -315,19 +450,12 @@ fn ready_option_for_route(
     } else {
         stockpile.available_capacity()
     };
-    let mass = stack.mass().min(maximum_mass).min(headroom);
-    let mass = match registries.ore_processing().get_screening(process) {
-        Some(definition) => resolve_representable_screening_mass(
-            definition,
-            stack.particle_size_distribution()?,
-            mass,
-        )
-        .ok()?,
-        None => mass,
-    };
-    if mass.is_zero() {
-        return None;
-    }
+    let mass = bounded_feed_mass(
+        registries,
+        stack,
+        process,
+        envelope.maximum_mass().min(headroom),
+    )?;
     let selections = stack
         .selections_for_mass(state, stack.stockpile(), mass)
         .ok()?;
@@ -400,9 +528,9 @@ fn available_capacities_for_form(
                     process,
                     machine,
                     store,
-                    maximum_mass: envelope.maximum_mass(),
+                    envelope,
                 };
-                if !capacity.maximum_mass.is_zero() {
+                if !envelope.maximum_mass_with_replenished_energy().is_zero() {
                     capacities.push(capacity);
                 }
             }
