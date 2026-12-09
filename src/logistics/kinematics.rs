@@ -109,8 +109,8 @@ impl Display for PlayerBodyMotionError {
 impl Error for PlayerBodyMotionError {}
 
 pub use cover::{
-    PlayerOverheadCoverAssessment, PlayerOverheadCoverFootprint, assess_player_overhead_cover,
-    project_player_overhead_cover_footprint,
+    PlayerOverheadCoverAssessment, PlayerOverheadCoverFootprint, PlayerPanelCoverRelation,
+    assess_player_overhead_cover, project_player_overhead_cover_footprint,
 };
 pub use walk_projection::{
     PlayerWalkProjection, PlayerWalkProjectionError, project_player_adjacent_walk,

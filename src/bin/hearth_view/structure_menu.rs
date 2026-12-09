@@ -3,11 +3,15 @@
 use super::{Action, CraftRow};
 use crate::{icons::Icon, scene::Scene};
 use deep_hearth::content::{
-    FORM_BOARD, FORM_HANDLE, FORM_LOG, MATERIAL_WOOD,
-    STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER as HAND_SET,
+    BasicTimberMember, FORM_LOG, MATERIAL_WOOD, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER as HAND_SET,
 };
-use deep_hearth::inventory::{MaterialStackChoice, StockpileId, resolve_material_stack_choice};
-use deep_hearth::logistics::project_player_inventory;
+use deep_hearth::inventory::{
+    MaterialStackChoice, MaterialStackProjection, StockpileId, resolve_material_stack_choice,
+};
+use deep_hearth::logistics::{
+    PlayerOverheadCoverFootprint, PlayerPanelCoverRelation, project_player_inventory,
+    project_player_overhead_cover_footprint,
+};
 use deep_hearth::material::CommodityKey;
 use deep_hearth::simulation::{
     SecondaryActionOutcome, player_timber_placement_candidates, validate_start_player_timber_at,
@@ -111,74 +115,133 @@ fn placement_blocker(outcome: &SecondaryActionOutcome) -> String {
     }
 }
 
+struct TimberBuildSite<'a> {
+    scene: &'a Scene,
+    player: VoxelCoord,
+    candidates: std::collections::BTreeSet<VoxelCoord>,
+    footprint: Option<PlayerOverheadCoverFootprint>,
+}
+
+impl TimberBuildSite<'_> {
+    fn append_stack_rows(
+        &self,
+        stack: &MaterialStackProjection,
+        source: &str,
+        rows: &mut Vec<CraftRow>,
+    ) {
+        let reg = &self.scene.registries;
+        let state = &self.scene.state;
+        let commodity = stack.commodity();
+        let Some(member) = BasicTimberMember::from_commodity(commodity) else {
+            return;
+        };
+        let kind = match member {
+            BasicTimberMember::Post => "framing",
+            BasicTimberMember::Panel => "panel",
+            BasicTimberMember::Roller => "roller",
+        };
+        let icon = Icon::Material(commodity);
+        let supply = |detail: String| CraftRow {
+            label: format!("Supply {source} {kind} {detail}"),
+            icon,
+            action: None,
+        };
+        if state
+            .inventory()
+            .get_stockpile(stack.stockpile())
+            .is_some_and(|record| record.supported_by().is_some())
+        {
+            rows.push(supply("mounted | withdraw before building".to_owned()));
+            return;
+        }
+        let Ok(required) = member.required_mass(reg.materials()) else {
+            return;
+        };
+        if stack.mass() < required {
+            rows.push(CraftRow {
+                label: format!(
+                    "Supply {source} {kind}: need {} g | have {} g",
+                    super::geology_menu::grams(required),
+                    super::geology_menu::grams(stack.mass()),
+                ),
+                icon,
+                action: None,
+            });
+            return;
+        }
+        let first = rows.len();
+        for &position in &self.candidates {
+            let result = validate_start_player_timber_at(reg, state, stack, position);
+            let status = match &result {
+                Ok(_) => self.ready_label(member, position).to_owned(),
+                Err(SecondaryActionOutcome::StructuralPlacementRejected(
+                    PlayerGroundedStructuralConstructionError::Construction(
+                        PlayerStructuralConstructionError::Work(error),
+                    ),
+                )) => error.to_string(),
+                _ => continue,
+            };
+            let label = format!(
+                "Build {kind} E{:+} Y{:+} S{:+} from {source} | {status}",
+                position.x() - self.player.x(),
+                position.y() - self.player.y(),
+                position.z() - self.player.z(),
+            );
+            rows.push(CraftRow {
+                label,
+                icon,
+                action: result
+                    .ok()
+                    .map(|_| Action::Member(MemberAction::Build(stack.choice(), position))),
+            });
+        }
+        if rows.len() == first {
+            rows.push(supply("| no admissible cell - check supports".to_owned()));
+        }
+    }
+
+    fn ready_label(&self, member: BasicTimberMember, position: VoxelCoord) -> &'static str {
+        if member != BasicTimberMember::Panel {
+            return "ready";
+        }
+        match self.footprint.map(|body| body.panel_relation(position)) {
+            Some(PlayerPanelCoverRelation::EntireFootprint) => "ready | roof here on completion",
+            Some(PlayerPanelCoverRelation::Partial) => "ready | partial roof - center body",
+            Some(PlayerPanelCoverRelation::BelowClearance) => "ready | below head clearance",
+            Some(PlayerPanelCoverRelation::OutsideFootprint) => "ready | panel away from body",
+            None => "ready",
+        }
+    }
+}
+
 fn append_build_rows(scene: &Scene, player: VoxelCoord, rows: &mut Vec<CraftRow>) {
     let reg = &scene.registries;
     let state = &scene.state;
     let Ok(inventory) = project_player_inventory(reg, state) else {
         return;
     };
-    let candidates = player_timber_placement_candidates(reg, state);
+    let site = TimberBuildSite {
+        scene,
+        player,
+        candidates: player_timber_placement_candidates(reg, state),
+        footprint: project_player_overhead_cover_footprint(reg, state),
+    };
     for pile in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
         for (index, stack) in pile.stacks().iter().enumerate() {
-            let commodity = stack.commodity();
-            if commodity.material() != MATERIAL_WOOD {
-                continue;
-            }
-            let kind = match commodity.form() {
-                FORM_LOG => "framing",
-                FORM_BOARD => "panel",
-                FORM_HANDLE => "roller",
-                _ => continue,
+            let source = if pile.stockpile() == inventory.carried().stockpile() {
+                format!("P:{}", index + 1)
+            } else {
+                format!("#{}:{}", pile.stockpile().value(), index + 1)
             };
-            let icon = Icon::Material(commodity);
-            if state
-                .inventory()
-                .get_stockpile(pile.stockpile())
-                .is_some_and(|record| record.supported_by().is_some())
-            {
-                rows.push(CraftRow {
-                    label: format!(
-                        "Supply #{0}:{1} {kind} mounted | withdraw before building",
-                        pile.stockpile().value(),
-                        index + 1
-                    ),
-                    icon,
-                    action: None,
-                });
-                continue;
-            }
-            for &position in &candidates {
-                let result = validate_start_player_timber_at(reg, state, stack, position);
-                let status = match &result {
-                    Ok(_) => "ready".to_owned(),
-                    Err(SecondaryActionOutcome::StructuralPlacementRejected(
-                        PlayerGroundedStructuralConstructionError::Construction(
-                            PlayerStructuralConstructionError::Work(error),
-                        ),
-                    )) => error.to_string(),
-                    _ => continue,
-                };
-                let source = if pile.stockpile() == inventory.carried().stockpile() {
-                    format!("P:{}", index + 1)
-                } else {
-                    format!("#{}:{}", pile.stockpile().value(), index + 1)
-                };
-                let label = format!(
-                    "Build {kind} E{:+} Y{:+} S{:+} from {source} | {status}",
-                    position.x() - player.x(),
-                    position.y() - player.y(),
-                    position.z() - player.z(),
-                );
-                rows.push(CraftRow {
-                    label,
-                    icon,
-                    action: result
-                        .ok()
-                        .map(|_| Action::Member(MemberAction::Build(stack.choice(), position))),
-                });
-            }
+            site.append_stack_rows(stack, &source, rows);
         }
     }
+    rows.push(CraftRow {
+        label: "Shelter on level ground: three stacked posts + overhead panel. I for recipes."
+            .to_owned(),
+        icon: Icon::Material(BasicTimberMember::Post.commodity()),
+        action: None,
+    });
 }
 
 fn row<T, E: std::fmt::Display>(

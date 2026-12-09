@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "alignment_tests.rs"]
 mod alignment_tests;
+#[path = "first_day_tests.rs"]
+mod first_day_tests;
 #[path = "provisions_play_tests.rs"]
 mod provisions_play_tests;
 #[path = "shaft_tests.rs"]

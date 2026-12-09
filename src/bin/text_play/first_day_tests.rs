@@ -1,0 +1,205 @@
+//! One unprovisioned natural-world route through the complete first-session camp loop.
+
+use super::*;
+
+fn run(session: &mut Session, command: &str) -> String {
+    session
+        .command(command)
+        .unwrap_or_else(|error| panic!("{command}: {error}"))
+        .0
+}
+
+#[test]
+fn natural_first_session_builds_provisioned_camp_and_restores_wake_debt() {
+    use deep_hearth::core::quantity::{Energy, Mass};
+    use deep_hearth::labor::{SleepSurface, local_sleep_surface};
+    use deep_hearth::logistics::{
+        PlayerOverheadCoverAssessment, assess_player_overhead_cover, project_player_inventory,
+    };
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::survival::Vitality;
+
+    let mut session = Session::new_natural(6_778_354_106_851_074_104).unwrap();
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert!(inventory.carried().stacks().is_empty());
+    assert!(inventory.equipment().is_empty());
+    // Real travel, gathering, primitive tool acquisition, and felling. No
+    // delivered starter resources, tools or structures.
+    for command in [
+        "trek w 3 rugged steady",
+        "trek n 1 rugged steady",
+        "gather 1 2000",
+        "wait finish",
+        "build-fire",
+        "trek s 8 rugged steady",
+        "trek e 2 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "craft 8",
+        "wait finish",
+        "trek w 2 rugged steady",
+        "trek n 8 rugged steady",
+        "feed-fire 1 2",
+        "begin craft 7",
+        "wait finish",
+        "assemble 23",
+        "take 1",
+        "equip 1",
+        "trek s 8 rugged steady",
+        "trek e 3 rugged steady",
+        "break at 325 -13 -13",
+        "wait finish",
+        "trek e 1 rugged steady",
+        "gather 1 max repeat 3",
+        "build-at 1 326 -13 -13",
+        "wait finish",
+        "build-at 1 326 -12 -13",
+        "wait finish",
+        "craft 14 9 with 1",
+        "wait finish",
+        "gather 1 max",
+        "wait finish",
+        "build-at 1 326 -11 -13",
+        "wait finish",
+        "build-at 4 325 -11 -13",
+        "wait finish",
+    ] {
+        run(&mut session, command);
+    }
+    assert_eq!(
+        assess_player_overhead_cover(&session.registries, &session.state),
+        Some(PlayerOverheadCoverAssessment::Covered)
+    );
+
+    // Provision from real finite spring and shrub, then return to the camp.
+    for command in ["trek s 15 rugged steady", "trek w 11 rugged steady"] {
+        run(&mut session, command);
+    }
+    let thirsty = session.state.survival().player().unwrap().hydration();
+    run(&mut session, "drink 1");
+    run(&mut session, "wait finish");
+    assert!(session.state.survival().player().unwrap().hydration() > thirsty);
+    for command in [
+        "trek n 11 rugged steady",
+        "trek w 2 rugged steady",
+        "gather 1 max",
+        "wait finish",
+    ] {
+        run(&mut session, command);
+    }
+    let hungry = session
+        .state
+        .survival()
+        .player()
+        .unwrap()
+        .metabolic_energy();
+    run(&mut session, "eat berries");
+    run(&mut session, "wait finish");
+    assert!(
+        session
+            .state
+            .survival()
+            .player()
+            .unwrap()
+            .metabolic_energy()
+            > hungry
+    );
+    for command in [
+        "trek e 2 rugged steady",
+        "trek s 11 rugged steady",
+        "trek e 11 rugged steady",
+        "trek n 15 rugged steady",
+        "gather 1 max repeat 2",
+        "begin craft 14 9 with 1",
+        "wait finish",
+        "assemble 68",
+        "craft 16",
+        "wait finish",
+        "place-store 1",
+        "stash 1 berries",
+        "trek w 4 rugged steady",
+        "trek n 8 rugged steady",
+        "gather 1 1000",
+        "wait finish",
+        "trek s 8 rugged steady",
+        "trek e 4 rugged steady",
+        "build-fire",
+        "feed-fire 1 1",
+        "feed-fire 1 1",
+    ] {
+        run(&mut session, command);
+    }
+    assert_eq!(local_sleep_surface(&session.state), SleepSurface::Platform);
+    assert_eq!(
+        assess_player_overhead_cover(&session.registries, &session.state),
+        Some(PlayerOverheadCoverAssessment::Covered)
+    );
+    let provisions = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(provisions.local_containers().len(), 1);
+    let chest = &provisions.local_containers()[0];
+    assert_eq!(chest.stored(), Mass::from_milligrams(500_000));
+    assert_eq!(
+        session
+            .registries
+            .materials()
+            .commodity_name(chest.stacks()[0].commodity()),
+        Some("berries")
+    );
+    let before = snapshot(&session);
+    assert!(run(&mut session, "sleep").contains("wait boundary"));
+    let error = session.command("sleep 60").unwrap_err();
+    assert!(
+        error.contains("Run 'wait boundary', then retry."),
+        "{error}"
+    );
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "wait boundary");
+    let before_rest = *session.state.survival().player().unwrap();
+    assert!(before_rest.wake_debt_ticks() > 1000);
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    assert!(run(&mut session, "sleep 60").contains("removes 3 wake-debt ticks per tick"));
+
+    // Sleep is real scheduled work; trusted loading while sleeping must
+    // preserve the precise time, finite fuel, stored food and recovery.
+    let checkpoint = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(
+        run(&mut session, "wait finish"),
+        run(&mut replay, "wait finish")
+    );
+    assert!(session.state.player_work().active().is_none());
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    let after = session.state.survival().player().unwrap();
+    assert_eq!(after.vitality(), Vitality::MAXIMUM);
+    assert_eq!(after.thermal_comfort_ppm(), 1_000_000);
+    assert_eq!(after.wetness_ppm(), 0);
+    assert_eq!(after.wake_debt_ticks(), 0);
+    assert!(after.hydration() < before_rest.hydration());
+    assert!(after.metabolic_energy() < before_rest.metabolic_energy());
+    let fire = session
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap();
+    assert!(fire.stored() > Energy::ZERO);
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    assert_eq!(
+        project_player_inventory(&session.registries, &session.state)
+            .unwrap()
+            .local_containers()[0]
+            .stored(),
+        Mass::from_milligrams(500_000)
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}

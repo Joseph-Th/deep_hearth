@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use super::{Session, feedback, view};
 use deep_hearth::content::{BasicTimberMember, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER};
-use deep_hearth::logistics::project_player_overhead_cover_footprint;
+use deep_hearth::logistics::{PlayerPanelCoverRelation, project_player_overhead_cover_footprint};
 use deep_hearth::simulation::{
     SecondaryActionOutcome, ValidatedTimberPlacement, player_timber_placement_candidates,
     validate_start_player_timber_at,
@@ -272,18 +272,20 @@ impl Session {
                 stack,
                 position,
             ) {
-                Ok(_) => if let Some(footprint) = footprint {
-                    if !footprint.intersects_column(position) {
+                Ok(_) => match footprint.map(|footprint| footprint.panel_relation(position)) {
+                    Some(PlayerPanelCoverRelation::OutsideFootprint) => {
                         "ready | panel away from current standing position"
-                    } else if position.y() < footprint.minimum_y() {
+                    }
+                    Some(PlayerPanelCoverRelation::BelowClearance) => {
                         "ready | panel below head clearance"
-                    } else if !footprint.fits_single_column() {
+                    }
+                    Some(PlayerPanelCoverRelation::Partial) => {
                         "ready | partial overhead cover (center or cover other cells)"
-                    } else {
+                    }
+                    Some(PlayerPanelCoverRelation::EntireFootprint) => {
                         "ready | overhead cover at current standing position when completed"
                     }
-                } else {
-                    "ready"
+                    None => "ready",
                 }
                 .to_owned(),
                 Err(
@@ -363,18 +365,17 @@ impl Session {
                 && let Some(footprint) =
                     project_player_overhead_cover_footprint(&self.registries, &self.state)
             {
-                if !footprint.intersects_column(position) {
-                    report.push_str("Shelter preview: this panel is not over your current standing position; it will not provide overhead cover here.\n");
-                } else if position.y() < footprint.minimum_y() {
-                    let _ = writeln!(
-                        report,
-                        "Shelter preview: panel is below head clearance; overhead cover here requires a panel at height {} or higher. This placement may obstruct movement.",
-                        footprint.minimum_y(),
-                    );
-                } else if !footprint.fits_single_column() {
-                    report.push_str("Shelter preview: the player straddles multiple cells; one panel alone will not cover the complete standing footprint. Move toward the cell center or cover the other cells.\n");
-                } else {
-                    report.push_str("Shelter preview: this panel is above the entire current standing footprint and is positioned to provide overhead cover when completed. It does not block wind from the sides.\n");
+                match footprint.panel_relation(position) {
+                    PlayerPanelCoverRelation::OutsideFootprint => report.push_str("Shelter preview: this panel is not over your current standing position; it will not provide overhead cover here.\n"),
+                    PlayerPanelCoverRelation::BelowClearance => {
+                        let _ = writeln!(
+                            report,
+                            "Shelter preview: panel is below head clearance; overhead cover here requires a panel at height {} or higher. This placement may obstruct movement.",
+                            footprint.minimum_y(),
+                        );
+                    }
+                    PlayerPanelCoverRelation::Partial => report.push_str("Shelter preview: the player straddles multiple cells; one panel alone will not cover the complete standing footprint. Move toward the cell center or cover the other cells.\n"),
+                    PlayerPanelCoverRelation::EntireFootprint => report.push_str("Shelter preview: this panel is above the entire current standing footprint and is positioned to provide overhead cover when completed. It does not block wind from the sides.\n"),
                 }
             }
             return Ok(report);

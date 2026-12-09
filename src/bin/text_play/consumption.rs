@@ -36,13 +36,13 @@ fn sleep_surface(state: &deep_hearth::AppState) -> String {
 impl Session {
     pub(super) fn sleep(&mut self, args: &[&str]) -> Result<String, String> {
         use deep_hearth::core::time::TickSpan;
-        use deep_hearth::labor::validate_start_player_sleep;
+        use deep_hearth::labor::{SleepError, validate_start_player_sleep};
         let [minutes] = args else {
             if !args.is_empty() {
                 return Err("usage: sleep MINUTES (1-480)".to_owned());
             }
             return Ok(format!(
-                "{}\nSleep on fixed ground at a work boundary: sleep MINUTES (1-480); wait finish advances up to an hour, wake ends sleep. Warmth, food and water are required for restorative rest; all world systems keep running. {}\n",
+                "{}\nSleep on fixed ground: use 'wait boundary' to settle, then sleep MINUTES (1-480); 'wait finish' advances up to an hour, 'wake' ends sleep. Warmth, food and water are required for restorative rest; all world systems keep running. {}\n",
                 view::status(&self.registries, &self.state),
                 sleep_surface(&self.state)
             ));
@@ -54,7 +54,10 @@ impl Session {
             .ok_or("sleep requires 1-480 whole minutes")?;
         let duration = TickSpan::new((minutes * 50).div_ceil(3));
         validate_start_player_sleep(&self.registries, &self.state, duration)
-            .map_err(|error| error.to_string())?
+            .map_err(|error| match error {
+                SleepError::Work(work) => super::errors::work_blocker(&work),
+                other => other.to_string(),
+            })?
             .commit(&mut self.state)
             .map_err(|error| error.to_string())?;
         Ok(format!(

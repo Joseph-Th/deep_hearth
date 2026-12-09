@@ -799,7 +799,20 @@ fn graphical_structure_menu_recovers_a_member_built_from_gathered_timber() {
     let mut live = Live::default();
     live.key(&mut scene, KeyCode::KeyN);
     assert_eq!(live.menu(), Some(Menu::Structures));
-    assert!(menu_labels(&live, &scene).is_empty());
+    let labels = menu_labels(&live, &scene);
+    assert_eq!(labels.len(), 1, "{labels:?}");
+    assert!(labels[0].contains("three stacked posts"), "{labels:?}");
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &scene.registries,
+            &scene.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::Enter);
+    assert_eq!(snapshot(&scene), before);
+    assert!(live.menu_open());
     live.close_menu();
     walk_cell(&mut scene, 1_000_000, 0);
     walk_cell(&mut scene, 1_000_000, 0);
@@ -1000,6 +1013,113 @@ fn graphical_structure_menu_builds_grounded_panel_from_carried_boards() {
     assert_eq!(
         calculate_matter_accounting(&scene.state).unwrap().total(),
         before
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
+fn graphical_structure_menu_guides_shortfalls_and_builds_overhead_cover() {
+    use deep_hearth::logistics::{PlayerOverheadCoverAssessment, assess_player_overhead_cover};
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::persistence::SaveEnvelope;
+
+    let mut scene = opening_scene("roof-menu");
+    let mut live = Live::default();
+    for _ in 0..2 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    walk_cell(&mut scene, 0, 1_000_000);
+    choose(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+    finish_work(&mut scene);
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let before = snapshot(&scene);
+    let labels: Vec<_> = crate::crafting::rows(&scene, Menu::Structures)
+        .into_iter()
+        .map(|row| row.label)
+        .collect();
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.contains("framing: need 3250 g | have 1000 g")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.contains("three stacked posts")),
+        "{labels:?}"
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label.starts_with("Build framing")),
+        "{labels:?}"
+    );
+    assert_eq!(snapshot(&scene), before);
+
+    for _ in 0..9 {
+        choose(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+        finish_work(&mut scene);
+    }
+    for height in 0..3 {
+        choose(
+            &mut live,
+            &mut scene,
+            KeyCode::KeyN,
+            &format!("Build framing E+0 Y+{height} S+1"),
+        );
+        finish_work(&mut scene);
+    }
+    for _ in 0..9 {
+        choose(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+        finish_work(&mut scene);
+        choose(&mut live, &mut scene, KeyCode::KeyF, "shape timber boards");
+        finish_work(&mut scene);
+    }
+    let before = snapshot(&scene);
+    let labels: Vec<_> = crate::crafting::rows(&scene, Menu::Structures)
+        .into_iter()
+        .map(|row| row.label)
+        .collect();
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.starts_with("Build panel E+0 Y+2 S+0")
+                && label.contains("roof here on completion")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.contains("panel away from body")),
+        "{labels:?}"
+    );
+    assert_eq!(snapshot(&scene), before);
+    let total = calculate_matter_accounting(&scene.state).unwrap().total();
+    assert_eq!(
+        assess_player_overhead_cover(&scene.registries, &scene.state),
+        Some(PlayerOverheadCoverAssessment::Open)
+    );
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyN,
+        "roof here on completion",
+    );
+    assert_eq!(
+        assess_player_overhead_cover(&scene.registries, &scene.state),
+        Some(PlayerOverheadCoverAssessment::Open)
+    );
+    finish_work(&mut scene);
+    assert_eq!(
+        assess_player_overhead_cover(&scene.registries, &scene.state),
+        Some(PlayerOverheadCoverAssessment::Covered)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        total
     );
     deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
 }

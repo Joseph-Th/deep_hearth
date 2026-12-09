@@ -34,7 +34,31 @@ pub struct PlayerOverheadCoverFootprint {
     minimum_y: i64,
 }
 
+/// Geometric effect of one opaque, full-cell panel relative to the player's
+/// current body. This does not admit construction or predict existing cover.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerPanelCoverRelation {
+    OutsideFootprint,
+    BelowClearance,
+    Partial,
+    EntireFootprint,
+}
+
 impl PlayerOverheadCoverFootprint {
+    /// Classify a proposed panel using the same footprint as actual cover.
+    #[must_use]
+    pub const fn panel_relation(self, position: VoxelCoord) -> PlayerPanelCoverRelation {
+        if !self.intersects_column(position) {
+            PlayerPanelCoverRelation::OutsideFootprint
+        } else if position.y() < self.minimum_y {
+            PlayerPanelCoverRelation::BelowClearance
+        } else if !self.fits_single_column() {
+            PlayerPanelCoverRelation::Partial
+        } else {
+            PlayerPanelCoverRelation::EntireFootprint
+        }
+    }
+
     #[must_use]
     pub const fn minimum_y(self) -> i64 {
         self.minimum_y
@@ -128,3 +152,6 @@ pub fn assess_player_overhead_cover(
         PlayerOverheadCoverAssessment::Covered
     })
 }
+#[cfg(test)]
+#[path = "cover_tests.rs"]
+mod tests;
