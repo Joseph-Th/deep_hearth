@@ -1,4 +1,4 @@
-//! Local player control of the integral flap on a built gravity channel.
+//! Local player control of embodied channel gates and conductor contacts.
 
 use std::fmt::{Display, Formatter};
 
@@ -11,7 +11,7 @@ use crate::registry::Registries;
 use super::{StructuralElementId, StructuralLifecycle, bounds_are_within_player_reach};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChannelGateError {
+pub enum MemberControlError {
     PlayerNotAdmitted,
     PlayerDead,
     PlayerBusy,
@@ -19,29 +19,33 @@ pub enum ChannelGateError {
     NeedFixedFooting,
     NotReachable,
     NotUsableChannel,
+    NotUsableConductor,
     Unchanged,
     RevisionExhausted,
     Stale,
 }
 
-impl Display for ChannelGateError {
+impl Display for MemberControlError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::PlayerNotAdmitted => "channel control requires an admitted player",
-            Self::PlayerDead => "dead player cannot operate a channel gate",
+            Self::PlayerNotAdmitted => "utility control requires an admitted player",
+            Self::PlayerDead => "dead player cannot operate a utility control",
             Self::PlayerBusy => "finish active work before operating a channel gate",
             Self::PreparedStrike => "lower the prepared weapon before operating a channel gate",
-            Self::NeedFixedFooting => "stand on fixed ground to operate a channel gate",
-            Self::NotReachable => "approach a visible reachable channel",
+            Self::NeedFixedFooting => "stand on fixed ground to operate a utility control",
+            Self::NotReachable => "approach a visible reachable utility member",
+            Self::NotUsableConductor => {
+                "switch requires a completed sound grounded copper conductor"
+            }
             Self::NotUsableChannel => "gate requires a completed sound grounded copper channel",
-            Self::Unchanged => "channel gate is already in the requested position",
+            Self::Unchanged => "utility control is already in the requested position",
             Self::RevisionExhausted => "structural revision space is exhausted",
-            Self::Stale => "channel gate action became stale; inspect the channel again",
+            Self::Stale => "utility control action became stale; inspect the member again",
         })
     }
 }
 
-impl std::error::Error for ChannelGateError {}
+impl std::error::Error for MemberControlError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Snapshot {
@@ -68,23 +72,23 @@ impl Snapshot {
 
 #[must_use]
 #[derive(Debug, PartialEq, Eq)]
-pub struct ValidatedChannelGateChange {
+pub struct ValidatedMemberControlChange {
     action: PlayerActionGuard,
     expected: Snapshot,
     element: StructuralElementId,
-    closed: bool,
+    blocked: bool,
 }
 
-impl ValidatedChannelGateChange {
-    pub fn commit(self, state: &mut AppState) -> Result<(), ChannelGateError> {
+impl ValidatedMemberControlChange {
+    pub fn commit(self, state: &mut AppState) -> Result<(), MemberControlError> {
         if self.expected != Snapshot::capture(state) || self.action.precheck(state).is_err() {
-            return Err(ChannelGateError::Stale);
+            return Err(MemberControlError::Stale);
         }
         if !state.can_spend_structure_revisions(1) {
-            return Err(ChannelGateError::RevisionExhausted);
+            return Err(MemberControlError::RevisionExhausted);
         }
         let structures = state.structure_state_mut();
-        structures.set_channel_gate_closed(self.element, self.closed);
+        structures.set_utility_blocked(self.element, self.blocked);
         structures.apply_revision(self.expected.structures + 1);
         Ok(())
     }
@@ -97,26 +101,59 @@ pub fn validate_channel_gate_change(
     state: &AppState,
     element: StructuralElementId,
     closed: bool,
-) -> Result<ValidatedChannelGateChange, ChannelGateError> {
+) -> Result<ValidatedMemberControlChange, MemberControlError> {
+    validate_control(registries, state, element, closed, false)
+}
+
+/// Open or close the integral four-face conductor isolation contact.
+pub fn validate_conductor_switch_change(
+    registries: &Registries,
+    state: &AppState,
+    element: StructuralElementId,
+    open: bool,
+) -> Result<ValidatedMemberControlChange, MemberControlError> {
+    validate_control(registries, state, element, open, true)
+}
+
+fn validate_control(
+    registries: &Registries,
+    state: &AppState,
+    element: StructuralElementId,
+    blocked: bool,
+    electrical: bool,
+) -> Result<ValidatedMemberControlChange, MemberControlError> {
     let action = validate_player_action(state).map_err(|error| match error {
-        PlayerActionValidationError::PlayerNotAdmitted => ChannelGateError::PlayerNotAdmitted,
-        PlayerActionValidationError::PlayerDead => ChannelGateError::PlayerDead,
+        PlayerActionValidationError::PlayerNotAdmitted => MemberControlError::PlayerNotAdmitted,
+        PlayerActionValidationError::PlayerDead => MemberControlError::PlayerDead,
     })?;
     if state.player_work().active().is_some() || state.logistics().has_pending_direct_action() {
-        return Err(ChannelGateError::PlayerBusy);
+        return Err(MemberControlError::PlayerBusy);
     }
     if state.combat().has_prepared_strike() {
-        return Err(ChannelGateError::PreparedStrike);
+        return Err(MemberControlError::PreparedStrike);
     }
     if !player_stationary_placement_supported(registries, state) {
-        return Err(ChannelGateError::NeedFixedFooting);
+        return Err(MemberControlError::NeedFixedFooting);
     }
     let member = state
         .structures()
         .get_element(element)
         .filter(|member| bounds_are_within_player_reach(registries, state, member.bounds()))
-        .ok_or(ChannelGateError::NotReachable)?;
-    if !member.has_channel_gate()
+        .ok_or(MemberControlError::NotReachable)?;
+    let (supported, already_blocked, invalid) = if electrical {
+        (
+            member.has_conductor_switch(),
+            member.conductor_switch_open(),
+            MemberControlError::NotUsableConductor,
+        )
+    } else {
+        (
+            member.has_channel_gate(),
+            member.channel_gate_closed(),
+            MemberControlError::NotUsableChannel,
+        )
+    };
+    if !supported
         || member.lifecycle() != StructuralLifecycle::Active
         || member.is_cracked()
         || crate::world::generated_position_lacks_fixed_footing(
@@ -125,18 +162,18 @@ pub fn validate_channel_gate_change(
             member.bounds().min(),
         )
     {
-        return Err(ChannelGateError::NotUsableChannel);
+        return Err(invalid);
     }
-    if member.channel_gate_closed() == closed {
-        return Err(ChannelGateError::Unchanged);
+    if already_blocked == blocked {
+        return Err(MemberControlError::Unchanged);
     }
     if !state.can_spend_structure_revisions(1) {
-        return Err(ChannelGateError::RevisionExhausted);
+        return Err(MemberControlError::RevisionExhausted);
     }
-    Ok(ValidatedChannelGateChange {
+    Ok(ValidatedMemberControlChange {
         action,
         expected: Snapshot::capture(state),
         element,
-        closed,
+        blocked,
     })
 }

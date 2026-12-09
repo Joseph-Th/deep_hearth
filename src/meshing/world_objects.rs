@@ -290,13 +290,25 @@ fn roller(m: &mut Model, size: P, paint: Paint, section: f32, cracked: bool) {
     cylinder(m, a, b, r, if cracked { paint.tint(0.65) } else { paint });
 }
 
-fn conductor(m: &mut Model, size: P, paint: Paint, cracked: bool) {
+fn conductor(m: &mut Model, size: P, paint: Paint, cracked: bool, isolated: bool) {
     // Stylized four-sided contact terminal. These are physical connection
     // faces, not an assertion that current is flowing or a voltage diagram.
     let center = [size[0] * 0.5, 0.035, size[2] * 0.5];
     let contact = if cracked { paint.tint(0.65) } else { paint };
-    if !cracked {
+    if !cracked && !isolated {
         m.box_part(center, [0.09, 0.028, 0.09], contact);
+    }
+    if !cracked {
+        // Visible contact bridge: horizontal when connected, raised when open.
+        let base = [center[0] + 0.15, center[1], center[2]];
+        m.box_part(base, [0.035, 0.025, 0.055], contact.tint(0.7));
+        let tip = if isolated {
+            [base[0] - 0.04, base[1] + 0.19, base[2]]
+        } else {
+            [center[0] - 0.10, center[1] + 0.035, center[2]]
+        };
+        cylinder(m, base, tip, 0.025, contact);
+        m.box_part(tip, [0.035; 3], contact.tint(0.7));
     }
     for axis in [0, 2] {
         let transverse = 2 - axis;
@@ -304,7 +316,8 @@ fn conductor(m: &mut Model, size: P, paint: Paint, cracked: bool) {
             let mut a = center;
             let mut b = center;
             a[axis] = end;
-            b[axis] += if end == 0.0 { -1.0 } else { 1.0 } * if cracked { 0.17 } else { 0.05 };
+            b[axis] +=
+                if end == 0.0 { -1.0 } else { 1.0 } * if cracked || isolated { 0.17 } else { 0.05 };
             for offset in [-0.047, 0.047] {
                 a[transverse] = center[transverse] + offset;
                 b[transverse] = a[transverse];
@@ -404,7 +417,7 @@ pub(super) fn structure(
     if member.profile() == STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING {
         roller(&mut m, size, paint, area, cracked);
     } else if member.profile() == STRUCTURAL_PROFILE_COPPER_CONDUCTOR {
-        conductor(&mut m, size, paint, cracked);
+        conductor(&mut m, size, paint, cracked, member.conductor_switch_open());
     } else if member.profile() == STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION {
         geared_junction(&mut m, size, paint, cracked);
     } else if member.profile() == STRUCTURAL_PROFILE_COPPER_CHANNEL {
@@ -434,6 +447,14 @@ pub(super) fn structural_sample(textures: &BakedTextureArray, anchor: P, kind: u
             [1.0; 3],
             material_paint(textures, MATERIAL_COPPER),
             false,
+            false,
+        ),
+        9 => conductor(
+            &mut m,
+            [1.0; 3],
+            material_paint(textures, MATERIAL_COPPER),
+            false,
+            true,
         ),
         6 => geared_junction(&mut m, [1.0; 3], wood, false),
         _ => water_channel(

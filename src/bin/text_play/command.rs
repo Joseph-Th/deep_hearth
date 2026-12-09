@@ -551,6 +551,9 @@ impl Session {
                 power::recover(&self.registries, &mut self.state, args)?
             }
             "power" if args.is_empty() => power::catalog(&self.registries, &self.state)?,
+            "power" if args.first() == Some(&"switch") => {
+                power::switch(&self.registries, &mut self.state, &args[1..])?
+            }
             "build-power" if args.len() == 1 || matches!(args, [_, "from", _]) => power::build(
                 &self.registries,
                 &mut self.state,

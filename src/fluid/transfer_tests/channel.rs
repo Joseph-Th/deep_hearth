@@ -379,7 +379,7 @@ fn stationary_jars_feed_automatically_until_full_and_disconnect_when_lifted() {
     );
 
     // Close and reopen without moving either vessel or changing the channel's matter.
-    use crate::structural::{ChannelGateError, validate_channel_gate_change};
+    use crate::structural::{MemberControlError, validate_channel_gate_change};
     let gate = state
         .structures()
         .elements()
@@ -394,10 +394,13 @@ fn stationary_jars_feed_automatically_until_full_and_disconnect_when_lifted() {
         .commit(&mut state)
         .unwrap();
     assert_eq!(state.structures().revision(), revision + 1);
-    assert_eq!(stale_close.commit(&mut state), Err(ChannelGateError::Stale));
+    assert_eq!(
+        stale_close.commit(&mut state),
+        Err(MemberControlError::Stale)
+    );
     assert_eq!(
         validate_channel_gate_change(&registries, &state, gate, true).err(),
-        Some(ChannelGateError::Unchanged)
+        Some(MemberControlError::Unchanged)
     );
     assert!(player_gravity_channel_feeds(&registries, &state).is_empty());
     let closed_save = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();

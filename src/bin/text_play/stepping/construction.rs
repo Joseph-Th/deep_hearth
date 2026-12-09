@@ -209,7 +209,7 @@ impl Session {
              Shelter: on level ground beside you, build three stacked post pieces (at foot level and one and two metres above), then attach a panel beside the top, over your head. Each post or framing piece requires {} g of timber log. On uneven ground, adjust the post height to your standing footprint.\n\
              Shape timber boards ('recipes find timber board') for grounded panels or supported roof panels over clear standing space beside a raised post. Each panel requires {} g of timber board.\n\
              Wood handles can form grounded mechanical rollers, requiring {} g per roller.\n\
-             Copper conductor windings form grounded electrical lines, requiring {} g per cell.\n\
+             Copper conductor windings form grounded electrical lines, requiring {} g per cell. Inspect power to open or close their isolation contacts.\n\
              Timber flywheel stock forms grounded 1:1 geared shaft junctions, requiring {} g per junction.\n\
              Copper reinforcement plate stock forms gravity water channels, requiring {} g per cell.\n\
              Carried and exact-local construction materials (container:stack for local supplies):\n",

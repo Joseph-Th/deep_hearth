@@ -168,7 +168,7 @@ fn build_record(
         loads: Default::default(),
         lifecycle: StructuralLifecycle::Planned,
         is_cracked: false,
-        channel_gate_closed: false,
+        utility_blocked: false,
         created_at: state.tick(),
     }
 }

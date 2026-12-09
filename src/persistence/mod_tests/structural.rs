@@ -70,27 +70,27 @@ fn structural_graph_damage_and_load_round_trip_exactly() {
 }
 
 #[test]
-fn trusted_load_rejects_closed_gate_on_non_channel_and_missing_gate_state() {
+fn trusted_load_rejects_blocked_control_on_non_utility_member_and_missing_state() {
     let registries = build_registries();
     let mut state = AppState::new();
     let member = make_test_structural_element(&registries, &mut state, 0, 0, true);
     activate_test_structural_element(&registries, &mut state, member);
     let mut encoded = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
     let key = member.value().to_string();
-    encoded["state"]["systems"]["structures"]["elements"][&key]["channel_gate_closed"] =
+    encoded["state"]["systems"]["structures"]["elements"][&key]["utility_blocked"] =
         serde_json::json!(true);
     assert_eq!(
         serde_json::from_value::<LoadedSaveEnvelope>(encoded.clone())
             .unwrap()
             .into_state(&registries),
         Err(LoadError::InvalidState(StateValidationError::Structure(
-            StructureValidationError::InvalidChannelGate { element: member }
+            StructureValidationError::InvalidUtilityControl { element: member }
         )))
     );
     encoded["state"]["systems"]["structures"]["elements"][&key]
         .as_object_mut()
         .unwrap()
-        .remove("channel_gate_closed");
+        .remove("utility_blocked");
     assert!(serde_json::from_value::<LoadedSaveEnvelope>(encoded).is_err());
 }
 

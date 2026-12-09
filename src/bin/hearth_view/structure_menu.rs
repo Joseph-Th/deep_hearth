@@ -23,8 +23,8 @@ use deep_hearth::structural::{
     PlayerSupportOption, StructuralElementId, StructuralLifecycle,
     available_player_local_structural_members, player_structural_support_options,
     validate_cancel_player_structural_plan, validate_channel_gate_change,
-    validate_start_player_structural_construction, validate_start_player_structural_dismantling,
-    validate_start_player_structural_dismantling_to,
+    validate_conductor_switch_change, validate_start_player_structural_construction,
+    validate_start_player_structural_dismantling, validate_start_player_structural_dismantling_to,
 };
 
 #[derive(Clone)]
@@ -34,12 +34,16 @@ pub(super) enum MemberAction {
     Dismantle(StructuralElementId, Option<StockpileId>),
     Cancel(StructuralElementId),
     Gate(StructuralElementId, bool),
+    Switch(StructuralElementId, bool),
     Build(MaterialStackChoice, VoxelCoord),
 }
 
 impl MemberAction {
     pub(super) fn needs_boundary(&self) -> bool {
-        !matches!(self, Self::Cancel(_) | Self::Support(_) | Self::Gate(_, _))
+        !matches!(
+            self,
+            Self::Cancel(_) | Self::Support(_) | Self::Gate(_, _) | Self::Switch(_, _)
+        )
     }
 
     pub(super) fn execute(self, scene: &mut Scene) -> Result<String, String> {
@@ -59,6 +63,21 @@ impl MemberAction {
                     "Channel #{} gate {}",
                     id.value(),
                     if closed { "closed" } else { "opened" }
+                ))
+            }
+            Self::Switch(id, open) => {
+                validate_conductor_switch_change(reg, state, id, open)
+                    .map_err(|e| e.to_string())?
+                    .commit(state)
+                    .map_err(|e| e.to_string())?;
+                Ok(format!(
+                    "Conductor #{} switch {}",
+                    id.value(),
+                    if open {
+                        "opened (isolated)"
+                    } else {
+                        "closed (connected)"
+                    }
                 ))
             }
             Self::Finish(id) => {
@@ -293,6 +312,44 @@ fn row<T, E: std::fmt::Display>(
     }
 }
 
+fn append_control_rows(
+    scene: &Scene,
+    member: &deep_hearth::structural::StructuralElementRecord,
+    icon: Icon,
+    rows: &mut Vec<CraftRow>,
+) {
+    let reg = &scene.registries;
+    let state = &scene.state;
+    let id = member.id();
+    if member.has_channel_gate() {
+        let closed = member.channel_gate_closed();
+        rows.push(row(
+            &format!(
+                "{} channel #{} gate",
+                if closed { "Open" } else { "Close" },
+                id.value()
+            ),
+            icon,
+            MemberAction::Gate(id, !closed),
+            validate_channel_gate_change(reg, state, id, !closed),
+        ));
+    }
+    if member.has_conductor_switch() {
+        let open = member.conductor_switch_open();
+        rows.push(row(
+            &format!(
+                "{} conductor #{} switch ({})",
+                if open { "Close" } else { "Open" },
+                id.value(),
+                if open { "isolated" } else { "connected" }
+            ),
+            icon,
+            MemberAction::Switch(id, !open),
+            validate_conductor_switch_change(reg, state, id, !open),
+        ));
+    }
+}
+
 pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let reg = &scene.registries;
     let state = &scene.state;
@@ -325,19 +382,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             p.y() - player.y(),
             p.z() - player.z()
         );
-        if member.has_channel_gate() {
-            let closed = member.channel_gate_closed();
-            rows.push(row(
-                &format!(
-                    "{} channel #{} gate",
-                    if closed { "Open" } else { "Close" },
-                    id.value()
-                ),
-                icon,
-                MemberAction::Gate(id, !closed),
-                validate_channel_gate_change(reg, state, id, !closed),
-            ));
-        }
+        append_control_rows(scene, member, icon, &mut rows);
         if member.embodied_mass().is_zero() {
             rows.push(row(
                 &format!("Cancel {label}"),

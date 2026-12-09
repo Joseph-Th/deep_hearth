@@ -326,11 +326,71 @@ fn ordinary_copper_conductor_transfers_electrical_charge_and_disconnects() {
         Mass::from_milligrams(6_240)
     );
 
+    use crate::structural::{
+        MemberControlError, validate_channel_gate_change, validate_conductor_switch_change,
+    };
+    assert!(conductor.has_conductor_switch());
+    assert!(!conductor.conductor_switch_open());
+    assert_eq!(
+        validate_channel_gate_change(&registries, &state, id, true).err(),
+        Some(MemberControlError::NotUsableChannel)
+    );
+    let before_switch = state.clone();
+    let open = validate_conductor_switch_change(&registries, &state, id, true).unwrap();
+    let stale = validate_conductor_switch_change(&registries, &state, id, true).unwrap();
+    assert_eq!(state, before_switch);
+    open.commit(&mut state).unwrap();
+    assert_eq!(
+        state.structures().revision(),
+        before_switch.structures().revision() + 1
+    );
+    assert_eq!(stale.commit(&mut state), Err(MemberControlError::Stale));
+    assert_eq!(
+        validate_conductor_switch_change(&registries, &state, id, true).err(),
+        Some(MemberControlError::Unchanged)
+    );
+    assert!(
+        state
+            .structures()
+            .get_element(id)
+            .unwrap()
+            .conductor_switch_open()
+    );
     let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
     let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
         .unwrap()
         .into_state(&registries)
         .unwrap();
+    assert_eq!(state, replay);
+    let isolated_energy = state.energy().clone();
+    for _ in 0..CONTROL_TICKS_PER_SIMULATION_TICK {
+        let step = advance_control_tick(&registries, &mut state).unwrap();
+        let replay_step = advance_control_tick(&registries, &mut replay).unwrap();
+        assert_eq!(step.simulation(), replay_step.simulation());
+        if let Some(slow) = step.simulation() {
+            assert!(slow.electrical_transmissions().is_empty());
+        }
+    }
+    assert_eq!(state, replay);
+    assert_eq!(state.energy(), &isolated_energy);
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        baseline
+    );
+    for branch in [&mut state, &mut replay] {
+        validate_conductor_switch_change(&registries, branch, id, false)
+            .unwrap()
+            .commit(branch)
+            .unwrap();
+        assert!(
+            !branch
+                .structures()
+                .get_element(id)
+                .unwrap()
+                .conductor_switch_open()
+        );
+    }
+    assert_eq!(state, replay);
     let source_before = state.energy().get_store(source).unwrap().stored();
     let mut receipts = Vec::new();
     for _ in 0..CONTROL_TICKS_PER_SIMULATION_TICK {

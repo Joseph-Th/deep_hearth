@@ -147,6 +147,7 @@ fn is_usable_segment(
         && member.bounds().voxel_count() == Some(1)
         && member.lifecycle() == StructuralLifecycle::Active
         && !member.is_cracked()
+        && !member.conductor_switch_open()
         && !member.embodied_material().is_empty()
         && (authored == BasicStructuralMember::Roller
             || member

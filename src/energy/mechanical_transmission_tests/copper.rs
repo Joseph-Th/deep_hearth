@@ -21,13 +21,25 @@ fn cell(x: i64, z: i64) -> VoxelCoord {
 }
 
 fn conductor(registries: &Registries, state: &mut AppState, x: i64, z: i64) -> StructuralElementId {
+    conductor_at(registries, state, cell(x, z))
+}
+
+fn conductor_at(
+    registries: &Registries,
+    state: &mut AppState,
+    position: VoxelCoord,
+) -> StructuralElementId {
     let member = add_structural_element(
         registries,
         state,
         STRUCTURAL_PROFILE_COPPER_CONDUCTOR,
         MATERIAL_COPPER,
         make_test_structural_geometry(
-            VoxelBounds::new(cell(x, z), VoxelCoord::new(x + 1, 1, z + 1)).unwrap(),
+            VoxelBounds::new(
+                position,
+                VoxelCoord::new(position.x() + 1, position.y() + 1, position.z() + 1),
+            )
+            .unwrap(),
             Length::from_micrometers(1_000_000),
             Area::from_square_millimeters(6),
         ),
@@ -184,4 +196,89 @@ fn disjoint_copper_routes_share_one_revision_even_in_a_connected_network() {
         .collect();
     assert_eq!(paths, BTreeSet::from([(a, b, 1), (c, d, 1)]));
     assert_eq!(state.energy().revision(), revision + 1);
+}
+
+#[test]
+fn reachable_conductor_switch_recomputes_intact_detour_without_destroying_matter() {
+    use crate::content::BLOCK_STATE_STONE;
+    use crate::matter::calculate_matter_accounting;
+    use crate::player::validate_admit_player;
+    use crate::structural::{MemberControlError, validate_conductor_switch_change};
+    use crate::world::{
+        BlockStateId, ChunkCoord, WorldGenerationSeed, set_generated_block_for_test,
+        validate_generate_chunk,
+    };
+
+    let registries = build_registries();
+    let mut state = AppState::new();
+    validate_generate_chunk(
+        &registries,
+        &state,
+        WorldGenerationSeed::new(0x5A17_C0DE),
+        ChunkCoord::new(0, 0),
+        BLOCK_STATE_STONE,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    for x in 7..=11 {
+        for z in 7..=9 {
+            set_generated_block_for_test(
+                registries.world(),
+                &mut state,
+                VoxelCoord::new(x, 39, z),
+                BLOCK_STATE_STONE,
+            );
+            for y in 40..=42 {
+                set_generated_block_for_test(
+                    registries.world(),
+                    &mut state,
+                    VoxelCoord::new(x, y, z),
+                    BlockStateId::AIR,
+                );
+            }
+        }
+    }
+    let source = buffer(&registries, &mut state, VoxelCoord::new(7, 40, 8), true);
+    let destination = buffer(&registries, &mut state, VoxelCoord::new(11, 40, 8), false);
+    let direct = conductor_at(&registries, &mut state, VoxelCoord::new(9, 40, 8));
+    for (x, z) in [(8, 8), (10, 8), (8, 9), (9, 9), (10, 9)] {
+        conductor_at(&registries, &mut state, VoxelCoord::new(x, 40, z));
+    }
+    assert_eq!(
+        validate_conductor_switch_change(&registries, &state, direct, true).err(),
+        Some(MemberControlError::PlayerNotAdmitted)
+    );
+    validate_admit_player(&registries, &state, VoxelCoord::new(9, 40, 7))
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let short = plan_without(&registries, &state, None).transfers[0];
+    assert_eq!(short.segments(), 3);
+    validate_conductor_switch_change(&registries, &state, direct, true)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let isolated = state.structures().get_element(direct).unwrap();
+    assert!(isolated.conductor_switch_open() && !isolated.is_cracked());
+    let long = plan_without(&registries, &state, None).transfers[0];
+    assert_eq!(
+        (long.source(), long.destination(), long.segments()),
+        (source, destination, 5)
+    );
+    assert!(long.delivered() < short.delivered());
+    validate_conductor_switch_change(&registries, &state, direct, false)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(
+        plan_without(&registries, &state, None).transfers,
+        vec![short]
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(
+        crate::core::state::validate_loaded_state(&registries, &state),
+        Ok(())
+    );
 }

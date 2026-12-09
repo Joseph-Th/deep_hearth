@@ -641,8 +641,69 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     }
     out.push_str("Generation accepts decimal joules to 0.000000001 J, or target JOULES for a minimum post-work charge. Use the energy demand from a workshop, ore or thermal batch as the target, not as an addition to current charge. A satisfied target starts no work and never drains excess charge. Use fill to target full capacity (accounting for dissipation during generation). If the release capacity prevents an exact fill, the command reports the best attainable post-work charge; insufficient labor or equipment still blocks the request. Generation spends real player labor and reserves store capacity; exact admission checks wear, headroom, survival and work boundary. Stored mechanical energy may dissipate.\n");
     out.push_str("Line shafts: build mechanical buffers at opposite ends of a level straight run. Use plan-at STACK X Y Z and build-at STACK X Y Z with a wood handle for each grounded roller cell. Use timber flywheel stock to build 1:1 geared junctions where shafts turn or branch; plain rollers never turn. Connected idle buffers equalize at up to 50 W with 20% loss per segment. See recipes find geared shaft junction. Inspect each endpoint with power.\n");
-    out.push_str("Copper networks: build grounded copper conductors from winding stock with build-at. Same-height face contacts form bends and branches; place electrical buffers beside the conductors. Idle buffers exchange energy through shortest routes (600 W draw cap, 5% loss per cell). Shared cells cannot carry competing transfers on the same tick. See recipes find conductor.\n");
+    out.push_str("Copper networks: build grounded copper conductors from winding stock with build-at. Same-height face contacts form bends and branches; place electrical buffers beside the conductors. Idle buffers exchange energy through shortest routes (600 W draw cap, 5% loss per cell). Shared cells cannot carry competing transfers on the same tick. Approach a conductor and use power switch ID open|close; opening isolates all four faces, and intact detours can still conduct. See recipes find conductor.\n");
+    append_switches(registries, state, &mut out);
     Ok(out)
+}
+
+fn append_switches(registries: &Registries, state: &AppState, out: &mut String) {
+    use deep_hearth::structural::{
+        available_player_local_structural_members, validate_conductor_switch_change,
+    };
+    for member in available_player_local_structural_members(registries, state) {
+        if !member.has_conductor_switch() {
+            continue;
+        }
+        let open = member.conductor_switch_open();
+        let status = validate_conductor_switch_change(registries, state, member.id(), !open)
+            .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
+        let _ = writeln!(
+            out,
+            "  Conductor #{} switch {} | power switch {} {} | {status}",
+            member.id().value(),
+            if open {
+                "open (isolated)"
+            } else {
+                "closed (connected)"
+            },
+            member.id().value(),
+            if open { "close" } else { "open" }
+        );
+    }
+}
+
+pub(super) fn switch(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    use deep_hearth::structural::{StructuralElementId, validate_conductor_switch_change};
+    let [id, position] = args else {
+        return Err("usage: power switch ID open|close".to_owned());
+    };
+    let id = id
+        .parse::<u32>()
+        .ok()
+        .filter(|id| *id != 0)
+        .ok_or("conductor ID must be a positive integer")?;
+    let open = match *position {
+        "open" => true,
+        "close" => false,
+        _ => return Err("usage: power switch ID open|close".to_owned()),
+    };
+    validate_conductor_switch_change(registries, state, StructuralElementId::new(id), open)
+        .map_err(|error| error.to_string())?
+        .commit(state)
+        .map_err(|error| error.to_string())?;
+    Ok(format!(
+        "Conductor #{id} switch {}.\n{}",
+        if open {
+            "opened (isolated)"
+        } else {
+            "closed (connected)"
+        },
+        catalog(registries, state)?
+    ))
 }
 
 fn append_converters(registries: &Registries, state: &AppState, out: &mut String) {

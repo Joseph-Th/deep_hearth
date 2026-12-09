@@ -173,7 +173,7 @@ pub struct StructuralElementRecord {
     pub(in crate::structural) loads: BTreeMap<StructuralLoadKind, Force>,
     pub(in crate::structural) lifecycle: StructuralLifecycle,
     pub(in crate::structural) is_cracked: bool,
-    pub(in crate::structural) channel_gate_closed: bool,
+    pub(in crate::structural) utility_blocked: bool,
     pub(in crate::structural) created_at: SimulationTick,
 }
 
@@ -222,7 +222,17 @@ impl StructuralElementRecord {
     /// The flap shares the channel's existing material stock.
     #[must_use]
     pub fn has_channel_gate(&self) -> bool {
-        let kind = crate::content::BasicStructuralMember::Channel;
+        self.matches_utility_member(crate::content::BasicStructuralMember::Channel)
+    }
+
+    /// Copper conductor terminals include a movable isolation contact
+    /// accounted for in the existing conductor's winding stock.
+    #[must_use]
+    pub fn has_conductor_switch(&self) -> bool {
+        self.matches_utility_member(crate::content::BasicStructuralMember::Conductor)
+    }
+
+    fn matches_utility_member(&self, kind: crate::content::BasicStructuralMember) -> bool {
         let (length, area) = kind.dimensions();
         self.profile() == kind.profile()
             && self.material() == kind.commodity().material()
@@ -239,8 +249,14 @@ impl StructuralElementRecord {
 
     /// Closed gates obstruct both passive delivery and manual pouring.
     #[must_use]
-    pub const fn channel_gate_closed(&self) -> bool {
-        self.channel_gate_closed
+    pub fn channel_gate_closed(&self) -> bool {
+        self.has_channel_gate() && self.utility_blocked
+    }
+
+    /// An open electrical contact isolates all four horizontal faces.
+    #[must_use]
+    pub fn conductor_switch_open(&self) -> bool {
+        self.has_conductor_switch() && self.utility_blocked
     }
 
     /// Exact matter currently owned by this structural member.

@@ -48,10 +48,11 @@ pub(super) fn validate_structural_element(
     let traced_mass = validate_element_embodiment(materials, record, current_tick)?;
     validate_element_mass_and_loads(materials, record, traced_mass, gravity)?;
     validate_element_lifecycle(record, current_tick)?;
-    if record.channel_gate_closed()
-        && (!record.has_channel_gate() || record.lifecycle() == StructuralLifecycle::Planned)
+    if record.utility_blocked
+        && (!(record.has_channel_gate() || record.has_conductor_switch())
+            || record.lifecycle() == StructuralLifecycle::Planned)
     {
-        return Err(StructureValidationError::InvalidChannelGate { element: id });
+        return Err(StructureValidationError::InvalidUtilityControl { element: id });
     }
     if !state.supports_by_element.contains_key(&id)
         || !state.dependents_by_support.contains_key(&id)

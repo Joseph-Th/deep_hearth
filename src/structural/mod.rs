@@ -22,7 +22,8 @@ mod support_index;
 mod test_support;
 
 pub use channel_gate::{
-    ChannelGateError, ValidatedChannelGateChange, validate_channel_gate_change,
+    MemberControlError, ValidatedMemberControlChange, validate_channel_gate_change,
+    validate_conductor_switch_change,
 };
 
 pub use analysis::{
