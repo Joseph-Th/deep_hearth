@@ -1,0 +1,217 @@
+//! Verify ordinary assembly, finite work, custody, and deterministic continuation.
+
+use super::*;
+use crate::content::{
+    BLOCK_STATE_STONE, ENERGY_ELECTRICAL_BUFFER, ENERGY_MECHANICAL_SMALL_DRIVE, build_registries,
+};
+use crate::core::state::validate_loaded_state;
+use crate::equipment::validate_assemble_equipment;
+use crate::inventory::deposit_lot_for_test;
+use crate::logistics::{
+    place_energy_store_for_fixture, relocate_player_for_test, validate_pickup_equipment,
+};
+use crate::matter::calculate_matter_accounting;
+use crate::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+use crate::player::validate_admit_player;
+use crate::simulation::advance_control_tick;
+use crate::world::{
+    BlockStateId, ChunkCoord, WorldGenerationSeed, set_generated_block_for_test,
+    validate_generate_chunk,
+};
+
+use super::super::{
+    add_energy_store_with_initial_for_fixture, calculate_explicit_energy_accounting,
+};
+
+const SITE: VoxelCoord = VoxelCoord::new(8, 40, 8);
+const NEAR: VoxelCoord = VoxelCoord::new(9, 40, 8);
+
+fn next_flows(registries: &Registries, state: &mut AppState) -> Vec<DynamoFlow> {
+    for _ in 0..crate::core::time::CONTROL_TICKS_PER_SIMULATION_TICK {
+        let outcome = advance_control_tick(registries, state).unwrap();
+        if let Some(slow) = outcome.simulation() {
+            return slow.dynamo_flows().to_vec();
+        }
+    }
+    panic!("expected simulation boundary");
+}
+
+#[test]
+fn conversion_exactly_inverts_quantized_loss_without_overdrawing() {
+    assert_eq!(bounded_conversion(0, 100), None);
+    assert_eq!(bounded_conversion(100, 0), None);
+    assert_eq!(bounded_conversion(1, 100), None);
+    assert_eq!(bounded_conversion(4, 100), Some((4, 3)));
+    assert_eq!(bounded_conversion(4, 1), Some((2, 1)));
+    assert_eq!(bounded_conversion(u128::MAX, 1), Some((2, 1)));
+    for input in 0..100 {
+        for cap in 0..100 {
+            if let Some((draw, delivery)) = bounded_conversion(input, cap) {
+                assert!(draw <= input && delivery <= cap);
+                assert_eq!(delivery, draw * 3 / 4);
+                assert!((draw - 1) * 3 / 4 < delivery);
+            }
+        }
+    }
+}
+
+#[test]
+fn assembled_dynamo_converts_real_work_with_exact_capacity_loss_and_save_replay() {
+    let registries = build_registries();
+    let mut state = AppState::new();
+    validate_generate_chunk(
+        &registries,
+        &state,
+        WorldGenerationSeed::new(0xD1A0_2026),
+        ChunkCoord::new(0, 0),
+        BLOCK_STATE_STONE,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    for x in [8, 9] {
+        set_generated_block_for_test(
+            registries.world(),
+            &mut state,
+            VoxelCoord::new(x, 39, 8),
+            BLOCK_STATE_STONE,
+        );
+        for y in 40..=42 {
+            set_generated_block_for_test(
+                registries.world(),
+                &mut state,
+                VoxelCoord::new(x, y, 8),
+                BlockStateId::AIR,
+            );
+        }
+    }
+    let initial_charge = Energy::from_nanojoules(1_000_000_000_000);
+    let capacity = registries
+        .energy()
+        .get_store(ENERGY_ELECTRICAL_BUFFER)
+        .unwrap()
+        .capacity();
+    let initial_sink = capacity
+        .checked_sub(Energy::from_nanojoules(405_000_000_001))
+        .unwrap();
+    let source = add_energy_store_with_initial_for_fixture(
+        &registries,
+        &mut state,
+        ENERGY_MECHANICAL_SMALL_DRIVE,
+        initial_charge,
+    )
+    .unwrap();
+    let destination = add_energy_store_with_initial_for_fixture(
+        &registries,
+        &mut state,
+        ENERGY_ELECTRICAL_BUFFER,
+        initial_sink,
+    )
+    .unwrap();
+    place_energy_store_for_fixture(&mut state, source, SITE);
+    place_energy_store_for_fixture(&mut state, destination, SITE);
+    let pack = validate_admit_player(&registries, &state, SITE)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    let definition = registries
+        .equipment()
+        .get_equipment(EQUIPMENT_SHAFT_DYNAMO)
+        .unwrap();
+    for input in definition.assembly_profile().unwrap().inputs() {
+        deposit_lot_for_test(
+            &registries,
+            &mut state,
+            pack,
+            input.commodity(),
+            input.mass(),
+            crate::core::quantity::Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let dynamo = validate_assemble_equipment(&registries, &state, EQUIPMENT_SHAFT_DYNAMO, pack)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    let expected = DynamoFlow {
+        dynamo,
+        source,
+        destination,
+        drawn: Energy::from_nanojoules(540_000_000_000),
+        delivered: Energy::from_nanojoules(405_000_000_000),
+    };
+    let initial = state.clone();
+    assert_eq!(
+        player_dynamo_status(&registries, &state)[0].flow,
+        Some(expected)
+    );
+    assert_eq!(initial, state);
+    let mut away = state.clone();
+    relocate_player_for_test(&mut away, NEAR);
+    assert!(player_dynamo_status(&registries, &away).is_empty());
+    assert_eq!(next_flows(&registries, &mut away), vec![expected]);
+    let mut disconnected = state.clone();
+    validate_pickup_equipment(&registries, &disconnected, dynamo)
+        .unwrap()
+        .commit(&mut disconnected)
+        .unwrap();
+    assert!(next_flows(&registries, &mut disconnected).is_empty());
+    assert_eq!(
+        disconnected.energy().get_store(source).unwrap().stored(),
+        initial_charge
+    );
+    let stored = calculate_explicit_energy_accounting(&registries, &state)
+        .unwrap()
+        .stored();
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(next_flows(&registries, &mut state), vec![expected]);
+    assert_eq!(next_flows(&registries, &mut replay), vec![expected]);
+    assert_eq!(state, replay);
+    let last = DynamoFlow {
+        drawn: Energy::from_nanojoules(2),
+        delivered: Energy::from_nanojoules(1),
+        ..expected
+    };
+    assert_eq!(next_flows(&registries, &mut state), vec![last]);
+    assert!(next_flows(&registries, &mut state).is_empty());
+    assert_eq!(
+        state.energy().get_store(destination).unwrap().stored(),
+        capacity
+    );
+    assert_eq!(
+        state.energy().get_store(source).unwrap().stored(),
+        initial_charge
+            .checked_sub(expected.drawn)
+            .unwrap()
+            .checked_sub(last.drawn)
+            .unwrap()
+    );
+    assert_eq!(
+        calculate_explicit_energy_accounting(&registries, &state)
+            .unwrap()
+            .stored(),
+        stored
+            .checked_sub(expected.lost())
+            .unwrap()
+            .checked_sub(last.lost())
+            .unwrap()
+    );
+    assert_eq!(
+        state
+            .equipment()
+            .get_equipment(dynamo)
+            .unwrap()
+            .condition()
+            .parts_per_million(),
+        999_998
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}

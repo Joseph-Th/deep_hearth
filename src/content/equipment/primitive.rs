@@ -85,6 +85,7 @@ pub(super) fn definitions() -> Vec<EquipmentDefinition> {
         foundry::clay_faced_stone_casting_bed(),
         foundry::four_cavity_stone_ingot_mold(),
         copper_lift_pump(),
+        shaft_dynamo(),
         timber_sleep_platform(),
         bedded_sleep_platform(),
     ]
@@ -114,6 +115,38 @@ fn copper_lift_pump() -> EquipmentDefinition {
         thresholds(),
     )
     .with_assembly_component_maintenance(handle)
+}
+
+/// Mechanically driven generator with its own winding and rotor stock.
+fn shaft_dynamo() -> EquipmentDefinition {
+    use super::authoring::{EquipmentDefinitionAuthoringExt, assembled_definition, thresholds};
+    use crate::content::{
+        EQUIPMENT_SHAFT_DYNAMO, FORM_BOARD, FORM_ELECTRICAL_WINDING, FORM_FLYWHEEL, MATERIAL_WOOD,
+    };
+    use crate::core::quantity::Mass;
+    let winding = CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING);
+    assembled_definition(
+        EQUIPMENT_SHAFT_DYNAMO,
+        "copper-wound shaft dynamo",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(winding, Mass::from_milligrams(216_000)),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                Mass::from_milligrams(160_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                Mass::from_milligrams(1_600_000),
+            ),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_WOOD, FORM_FLYWHEEL),
+                Mass::from_milligrams(1_950_000),
+            ),
+        ]),
+        crate::capability::CapabilityProfile::default(),
+        thresholds(),
+    )
+    .with_assembly_component_maintenance(winding)
 }
 
 /// Raised slatted sleeping platform assembled from ordinary sawn timber.

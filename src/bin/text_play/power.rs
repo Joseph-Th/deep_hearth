@@ -560,6 +560,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     append_build_catalog(registries, state, &inventory, &mut out);
     let local = stores(registries, state);
     append_local_catalog(registries, state, &inventory, &local, &mut out);
+    append_dynamos(registries, state, &mut out);
     let tools = inventory
         .equipment()
         .iter()
@@ -642,6 +643,29 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     out.push_str("Line shafts: build mechanical buffers at opposite ends of a level straight run. Use plan-at STACK X Y Z and build-at STACK X Y Z with a wood handle for each grounded roller cell. Use timber flywheel stock to build 1:1 geared junctions where shafts turn or branch; plain rollers never turn. Connected idle buffers equalize at up to 50 W with 20% loss per segment. See recipes find geared shaft junction. Inspect each endpoint with power.\n");
     out.push_str("Copper networks: build grounded copper conductors from winding stock with build-at. Same-height face contacts form bends and branches; place electrical buffers beside the conductors. Idle buffers exchange energy through shortest routes (600 W draw cap, 5% loss per cell). Shared cells cannot carry competing transfers on the same tick. See recipes find conductor.\n");
     Ok(out)
+}
+
+fn append_dynamos(registries: &Registries, state: &AppState, out: &mut String) {
+    out.push_str("Shaft dynamo: assemble 73 beside mechanical and electrical buffers in the same cell. Automatic conversion draws up to 150 W at 75% efficiency; take the dynamo to disconnect. See 'gear find shaft dynamo'.\n");
+    for status in deep_hearth::energy::player_dynamo_status(registries, state) {
+        let _ = write!(
+            out,
+            "  Dynamo #{} | {}",
+            status.dynamo.value(),
+            status.readiness
+        );
+        if let Some(flow) = status.flow {
+            let _ = write!(
+                out,
+                " | #{} -> #{} | {} drawn -> {} delivered per 3.6 s",
+                flow.source.value(),
+                flow.destination.value(),
+                joule_label(flow.drawn),
+                joule_label(flow.delivered)
+            );
+        }
+        let _ = writeln!(out);
+    }
 }
 
 pub(super) fn build(

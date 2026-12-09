@@ -589,9 +589,32 @@ fn lift_pump(m: &mut Model, p: Parts) {
     wheel(m, [-0.26, 0.68, -0.27], 0.25, 0.035, p.a);
 }
 
+fn shaft_dynamo(m: &mut Model, p: Parts) {
+    frame(m, p.a, 0.32, 0.28, 0.44);
+    let copper = Paint::color([0.68, 0.32, 0.12]);
+    let center = [0.0, 0.66, 0.0];
+    cylinder(m, [-0.36, 0.66, 0.0], [0.36, 0.66, 0.0], 0.075, p.b);
+    cylinder(m, [-0.17, 0.66, 0.0], [0.17, 0.66, 0.0], 0.19, p.b);
+    for x in [-0.12, -0.04, 0.04, 0.12] {
+        cylinder(
+            m,
+            [x - 0.025, 0.66, 0.0],
+            [x + 0.025, 0.66, 0.0],
+            0.22,
+            copper,
+        );
+    }
+    wheel(m, [0.0, 0.66, -0.32], 0.30, 0.035, p.a);
+    m.box_part([center[0], 0.96, center[2]], [0.20, 0.04, 0.12], p.a);
+    for x in [-0.11, 0.11] {
+        cylinder(m, [x, 0.96, 0.0], [x, 1.09, 0.0], 0.026, copper);
+    }
+}
+
 fn shape(m: &mut Model, p: Parts, id: EquipmentDefinitionId) -> Option<()> {
     match id {
         EQUIPMENT_COPPER_LIFT_PUMP => lift_pump(m, p),
+        EQUIPMENT_SHAFT_DYNAMO => shaft_dynamo(m, p),
         EQUIPMENT_JAW_CRUSHER
         | EQUIPMENT_STONE_CRUSHER
         | EQUIPMENT_COPPER_REINFORCED_STONE_CRUSHER => crusher(

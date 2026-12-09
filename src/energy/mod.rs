@@ -6,6 +6,7 @@ mod combustion_execution;
 mod construction_execution;
 mod definitions;
 mod disassembly_execution;
+mod dynamo;
 #[cfg(any(test, feature = "test-gameplay"))]
 mod fixture_execution;
 mod illumination;
@@ -44,6 +45,8 @@ pub use disassembly_execution::{
     EnergyStoreDisassemblyCommitError, EnergyStoreDisassemblyError, EnergyStoreDisassemblyOutcome,
     ValidatedEnergyStoreDisassembly, validate_disassemble_energy_store,
 };
+pub use dynamo::{DynamoFlow, DynamoStatus, player_dynamo_status};
+pub(crate) use dynamo::{apply_dynamo_conversion, idle_dynamo_ports};
 pub(crate) use integration::integrate_power_or_saturate;
 pub use integration::{
     PowerDurationError, PowerIntegration, PowerIntegrationError, PowerRemainder,
