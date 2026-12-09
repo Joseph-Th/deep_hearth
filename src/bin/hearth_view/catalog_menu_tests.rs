@@ -132,6 +132,95 @@ fn graphical_recipe_book_covers_authored_craft_powered_and_assembly_definitions(
 }
 
 #[test]
+fn graphical_shelter_discovery_matches_the_material_handbook() {
+    use deep_hearth::content::BasicTimberMember;
+
+    let mut scene = opening_scene("shelter-catalog");
+    let before = snapshot(&scene);
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::KeyI);
+    live.key(&mut scene, KeyCode::Slash);
+    live.catalog_text("SHELTER");
+    live.key(&mut scene, KeyCode::Enter);
+    let labels = menu_labels(&live, &scene);
+    for (member, expected) in [
+        (BasicTimberMember::Post, "3250g timber log"),
+        (BasicTimberMember::Panel, "6500g timber board"),
+    ] {
+        assert!(
+            labels
+                .iter()
+                .any(|label| label.contains(member.name()) && label.contains("N structure"))
+        );
+        assert!(labels.iter().any(|label| label.contains(expected)));
+        let rows = crafting::handbook_rows(&scene, "", Some(member.commodity()));
+        assert!(
+            rows.iter()
+                .any(|row| row.label.contains(member.name())
+                    && row.label.contains("N build/recover"))
+        );
+    }
+    assert!(
+        !labels
+            .iter()
+            .any(|label| label.contains(BasicTimberMember::Roller.name()))
+    );
+    assert_eq!(snapshot(&scene), before);
+}
+
+#[test]
+fn graphical_recipe_book_exposes_buildable_storage_and_energy_before_acquisition() {
+    let mut scene = opening_scene("infrastructure-catalog");
+    let before = snapshot(&scene);
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::KeyI);
+    let labels = menu_labels(&live, &scene);
+    let reg = &scene.registries;
+    for definition in reg.storage().definitions() {
+        let label = format!("BUILD STORAGE: {} | T store", definition.name());
+        assert!(labels.contains(&label), "{label}");
+    }
+    for definition in reg.energy().definitions() {
+        let route = if definition.carrier() == deep_hearth::energy::EnergyCarrier::Thermal {
+            "K heat"
+        } else {
+            "P power"
+        };
+        let label = format!("BUILD ENERGY: {} | {route}", definition.name());
+        assert_eq!(
+            labels.contains(&label),
+            definition.assembly_profile().is_some(),
+            "{label}"
+        );
+    }
+    for (query, expected) in [
+        ("stone-ring campfire", "1000g stone"),
+        (
+            "rough timber field box",
+            "1600g rough timber field box body",
+        ),
+        ("stone flywheel accumulator", "900g stone flywheel"),
+    ] {
+        live.key(&mut scene, KeyCode::Slash);
+        live.catalog_text(query);
+        live.key(&mut scene, KeyCode::Enter);
+        let labels = menu_labels(&live, &scene);
+        assert!(
+            labels
+                .iter()
+                .any(|label| label.contains(query) && label.starts_with("BUILD ")),
+            "{labels:?}"
+        );
+        assert!(
+            labels.iter().any(|label| label.contains(expected)),
+            "{labels:?}"
+        );
+        live.key(&mut scene, KeyCode::Backspace);
+    }
+    assert_eq!(snapshot(&scene), before);
+}
+
+#[test]
 fn graphical_recipe_book_search_keeps_full_matching_group_and_does_not_advance_time() {
     let mut scene = opening_scene("catalog-search");
     let mut live = Live::default();

@@ -84,6 +84,7 @@ pub(super) fn append_requirement(
 
 /// Discover construction routes by object name without implying local readiness.
 pub(super) fn append_build_search_matches(registries: &Registries, query: &str, out: &mut String) {
+    append_timber_search_matches(registries, query, out);
     for definition in registries.storage().definitions() {
         if !definition.name().to_ascii_lowercase().contains(query) {
             continue;
@@ -120,6 +121,23 @@ pub(super) fn append_build_search_matches(registries: &Registries, query: &str, 
         for input in assembly.inputs() {
             append_requirement(registries, input.commodity(), input.mass(), out);
         }
+    }
+}
+
+fn append_timber_search_matches(registries: &Registries, query: &str, out: &mut String) {
+    for member in deep_hearth::content::BasicTimberMember::ALL {
+        if !member.name().contains(query) {
+            continue;
+        }
+        let Ok(required_mass) = member.required_mass(registries.materials()) else {
+            continue;
+        };
+        let _ = writeln!(
+            out,
+            "Matching structural construction: {}. Inspect 'plan-at' for current readiness.",
+            member.name()
+        );
+        append_requirement(registries, member.commodity(), required_mass, out);
     }
 }
 

@@ -4,7 +4,7 @@ use super::{CraftRow, geology_menu::grams};
 use crate::icons::Icon;
 use deep_hearth::Registries;
 use deep_hearth::core::quantity::Mass;
-use deep_hearth::material::CommodityKey;
+use deep_hearth::material::{CommodityKey, MaterialAssemblyProfile};
 use deep_hearth::production::ProcessId;
 use deep_hearth::registry::{ProcessEnergyRole, ProcessEquipmentRole};
 
@@ -137,35 +137,83 @@ fn append_matching(rows: &mut Vec<CraftRow>, group: Vec<CraftRow>, query: &str) 
     }
 }
 
+fn assembly_rows(
+    reg: &Registries,
+    title: String,
+    icon: Icon,
+    assembly: &MaterialAssemblyProfile,
+) -> Vec<CraftRow> {
+    let mut group = vec![info(title, icon)];
+    for input in assembly.inputs() {
+        group.push(info(
+            format!(
+                "  Input: {}",
+                material(reg, input.commodity(), input.mass())
+            ),
+            Icon::Material(input.commodity()),
+        ));
+    }
+    group
+}
+
+fn append_infrastructure_rows(reg: &Registries, query: &str, rows: &mut Vec<CraftRow>) {
+    for definition in reg.storage().definitions() {
+        let assembly = definition.assembly_profile();
+        let icon = Icon::Material(assembly.inputs()[0].commodity());
+        let title = format!("BUILD STORAGE: {} | T store", definition.name());
+        append_matching(rows, assembly_rows(reg, title, icon, assembly), query);
+    }
+    for definition in reg.energy().definitions() {
+        let Some(assembly) = definition.assembly_profile() else {
+            continue;
+        };
+        let route = if definition.carrier() == deep_hearth::energy::EnergyCarrier::Thermal {
+            "K heat"
+        } else {
+            "P power"
+        };
+        let icon = Icon::Material(assembly.inputs()[0].commodity());
+        let title = format!("BUILD ENERGY: {} | {route}", definition.name());
+        append_matching(rows, assembly_rows(reg, title, icon, assembly), query);
+    }
+}
+
 pub(super) fn rows(reg: &Registries, query: &str) -> Vec<CraftRow> {
     let query = query.trim().to_ascii_lowercase();
     let mut rows = Vec::new();
     for recipe in reg.crafting().definitions() {
         append_matching(&mut rows, recipe_rows(reg, recipe), &query);
     }
+    for member in deep_hearth::content::BasicTimberMember::ALL {
+        let Ok(required_mass) = member.required_mass(reg.materials()) else {
+            continue;
+        };
+        let key = member.commodity();
+        let icon = Icon::Material(key);
+        append_matching(
+            &mut rows,
+            vec![
+                info(format!("BUILD: {} | N structure", member.name()), icon),
+                info(
+                    format!("  Input: {}", material(reg, key, required_mass)),
+                    icon,
+                ),
+            ],
+            &query,
+        );
+    }
     for definition in reg.equipment().definitions() {
         let Some(assembly) = definition.assembly_profile() else {
             continue;
         };
         let icon = Icon::Equipment(definition.id());
-        let mut group = vec![info(
-            format!(
-                "ASSEMBLE #{}: {} | G gear",
-                definition.id().value(),
-                definition.name()
-            ),
-            icon,
-        )];
-        for input in assembly.inputs() {
-            group.push(info(
-                format!(
-                    "  Input: {}",
-                    material(reg, input.commodity(), input.mass())
-                ),
-                Icon::Material(input.commodity()),
-            ));
-        }
-        append_matching(&mut rows, group, &query);
+        let title = format!(
+            "ASSEMBLE #{}: {} | G gear",
+            definition.id().value(),
+            definition.name()
+        );
+        append_matching(&mut rows, assembly_rows(reg, title, icon, assembly), &query);
     }
+    append_infrastructure_rows(reg, &query, &mut rows);
     rows
 }

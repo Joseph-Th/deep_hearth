@@ -1,11 +1,8 @@
 //! Canonical timber post, framing, and cover placement using shared physical targeting.
 
 use crate::content::{
-    BASIC_TIMBER_COVER_PANEL_AREA, BASIC_TIMBER_COVER_PANEL_THICKNESS,
-    BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION, BASIC_TIMBER_DRIVE_COUPLING_LENGTH,
-    BASIC_TIMBER_POST_CROSS_SECTION, BASIC_TIMBER_POST_LENGTH, FORM_BOARD, FORM_HANDLE, FORM_LOG,
-    MATERIAL_WOOD, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER, STRUCTURAL_PROFILE_AXIAL_COMPRESSION,
-    STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING,
+    BasicTimberMember, FORM_BOARD, FORM_HANDLE, FORM_LOG, MATERIAL_WOOD,
+    STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
 };
 use crate::core::state::AppState;
 use crate::logistics::BufferedSecondaryTarget;
@@ -51,20 +48,15 @@ fn validate_supported_timber(
     crate::structural::ValidatedPlayerSupportedStructuralConstructionStart,
     SecondaryActionOutcome,
 > {
-    let (length, area) = match stack.commodity() {
-        commodity if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_LOG) => {
-            (BASIC_TIMBER_POST_LENGTH, BASIC_TIMBER_POST_CROSS_SECTION)
-        }
-        commodity if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_BOARD) => (
-            BASIC_TIMBER_COVER_PANEL_THICKNESS,
-            BASIC_TIMBER_COVER_PANEL_AREA,
-        ),
+    let member = match BasicTimberMember::from_commodity(stack.commodity()) {
+        Some(member @ (BasicTimberMember::Post | BasicTimberMember::Panel)) => member,
         _ => return Err(SecondaryActionOutcome::MaterialNotContextual),
     };
+    let (length, area) = member.dimensions();
     let geometry = StructuralElementGeometry::new(bounds, length, area)
         .unwrap_or_else(|error| panic!("built-in timber geometry is invalid: {error}"));
     let plan = MultiSupportedStructuralElementPlan::new(
-        STRUCTURAL_PROFILE_AXIAL_COMPRESSION,
+        member.profile(),
         MATERIAL_WOOD,
         geometry,
         supports,
@@ -257,27 +249,12 @@ fn validate_grounded_timber(
     stack: &crate::inventory::MaterialStackProjection,
     bounds: VoxelBounds,
 ) -> Result<ValidatedPlayerGroundedStructuralConstructionStart, SecondaryActionOutcome> {
-    let (length, area, profile) = match stack.commodity() {
-        commodity if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE) => (
-            BASIC_TIMBER_DRIVE_COUPLING_LENGTH,
-            BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION,
-            STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING,
-        ),
-        commodity if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_LOG) => (
-            BASIC_TIMBER_POST_LENGTH,
-            BASIC_TIMBER_POST_CROSS_SECTION,
-            STRUCTURAL_PROFILE_AXIAL_COMPRESSION,
-        ),
-        commodity if commodity == CommodityKey::new(MATERIAL_WOOD, FORM_BOARD) => (
-            BASIC_TIMBER_COVER_PANEL_THICKNESS,
-            BASIC_TIMBER_COVER_PANEL_AREA,
-            STRUCTURAL_PROFILE_AXIAL_COMPRESSION,
-        ),
-        _ => return Err(SecondaryActionOutcome::MaterialNotContextual),
-    };
+    let member = BasicTimberMember::from_commodity(stack.commodity())
+        .ok_or(SecondaryActionOutcome::MaterialNotContextual)?;
+    let (length, area) = member.dimensions();
     let geometry = StructuralElementGeometry::new(bounds, length, area)
         .unwrap_or_else(|error| panic!("built-in grounded timber geometry is invalid: {error}"));
-    let plan = GroundedStructuralElementPlan::new(profile, MATERIAL_WOOD, geometry);
+    let plan = GroundedStructuralElementPlan::new(member.profile(), MATERIAL_WOOD, geometry);
     validate_start_player_grounded_structural_construction_from_stack(
         registries,
         state,

@@ -3,12 +3,7 @@
 use std::fmt::Write as _;
 
 use super::{Session, feedback, view};
-use deep_hearth::content::{
-    BASIC_TIMBER_COVER_PANEL_AREA, BASIC_TIMBER_COVER_PANEL_THICKNESS,
-    BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION, BASIC_TIMBER_DRIVE_COUPLING_LENGTH,
-    BASIC_TIMBER_POST_CROSS_SECTION, BASIC_TIMBER_POST_LENGTH, FORM_BOARD, FORM_HANDLE, FORM_LOG,
-    MATERIAL_WOOD, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
-};
+use deep_hearth::content::{BasicTimberMember, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER};
 use deep_hearth::logistics::project_player_overhead_cover_footprint;
 use deep_hearth::simulation::{
     SecondaryActionOutcome, ValidatedTimberPlacement, player_timber_placement_candidates,
@@ -18,9 +13,9 @@ use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::structural::{
     PlayerGroundedStructuralConstructionError, PlayerStructuralConstructionError,
     StructuralElementId, StructuralLifecycle, available_player_local_structural_members,
-    calculate_prismatic_material_mass_ceiling, player_structural_support_options,
-    validate_cancel_player_structural_plan, validate_start_player_structural_construction,
-    validate_start_player_structural_dismantling, validate_start_player_structural_dismantling_to,
+    player_structural_support_options, validate_cancel_player_structural_plan,
+    validate_start_player_structural_construction, validate_start_player_structural_dismantling,
+    validate_start_player_structural_dismantling_to,
 };
 
 const HAND_SET: deep_hearth::labor::StructuralConstructionMethodId =
@@ -198,24 +193,14 @@ impl Session {
         let inventory =
             deep_hearth::logistics::project_player_inventory(&self.registries, &self.state)
                 .map_err(|error| error.to_string())?;
-        let mass = |area, length| {
-            calculate_prismatic_material_mass_ceiling(
-                self.registries.materials(),
-                MATERIAL_WOOD,
-                area,
-                length,
-            )
-            .map_err(|error| error.to_string())
+        let mass = |member: BasicTimberMember| {
+            member
+                .required_mass(self.registries.materials())
+                .map_err(|error| error.to_string())
         };
-        let post = mass(BASIC_TIMBER_POST_CROSS_SECTION, BASIC_TIMBER_POST_LENGTH)?;
-        let panel = mass(
-            BASIC_TIMBER_COVER_PANEL_AREA,
-            BASIC_TIMBER_COVER_PANEL_THICKNESS,
-        )?;
-        let roller = mass(
-            BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION,
-            BASIC_TIMBER_DRIVE_COUPLING_LENGTH,
-        )?;
+        let post = mass(BasicTimberMember::Post)?;
+        let panel = mass(BasicTimberMember::Panel)?;
+        let roller = mass(BasicTimberMember::Roller)?;
         let mut report = format!(
             "Construction planning (plan-at STACK X Y Z; build-at STACK X Y Z):\n\
              Shelter: use timber logs directly for a grounded post, then extend the post upward with logs. Each post or framing piece requires {} g of timber log.\n\
@@ -229,15 +214,13 @@ impl Session {
         let mut found = false;
         let candidates = player_timber_placement_candidates(&self.registries, &self.state);
         for (choice, stack) in crate::text_play::storage::stacks(&inventory) {
-            let commodity = stack.commodity();
-            if commodity.material() != MATERIAL_WOOD {
+            let Some(member) = BasicTimberMember::from_commodity(stack.commodity()) else {
                 continue;
-            }
-            let (purpose, required) = match commodity.form() {
-                FORM_LOG => ("timber log | posts and framing", post),
-                FORM_BOARD => ("timber board | grounded and supported panels", panel),
-                FORM_HANDLE => ("wood handle | grounded rollers", roller),
-                _ => continue,
+            };
+            let (purpose, required) = match member {
+                BasicTimberMember::Post => ("timber log | posts and framing", post),
+                BasicTimberMember::Panel => ("timber board | grounded and supported panels", panel),
+                BasicTimberMember::Roller => ("wood handle | grounded rollers", roller),
             };
             found = true;
             let _ = writeln!(
@@ -325,11 +308,12 @@ impl Session {
                     _ => feedback::secondary(&self.registries, &outcome),
                 })?;
         let coordinates = format!("({},{},{})", position.x(), position.y(), position.z());
-        let roller = stack.commodity().form() == FORM_HANDLE;
+        let member = BasicTimberMember::from_commodity(stack.commodity());
+        let roller = member == Some(BasicTimberMember::Roller);
         if preview {
             let (kind, mass, work) = match &validated {
                 ValidatedTimberPlacement::Grounded(plan) => {
-                    let kind = if stack.commodity().form() == FORM_BOARD {
+                    let kind = if member == Some(BasicTimberMember::Panel) {
                         "grounded timber panel"
                     } else {
                         "grounded timber post"
@@ -355,7 +339,7 @@ impl Session {
             let mut report = format!(
                 "Ready: {kind} at {coordinates}; current material, support and work admission passed. {cost}\n"
             );
-            if stack.commodity().form() == FORM_BOARD
+            if member == Some(BasicTimberMember::Panel)
                 && let Some(footprint) =
                     project_player_overhead_cover_footprint(&self.registries, &self.state)
             {

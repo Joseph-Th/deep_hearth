@@ -236,6 +236,14 @@ fn usage(reg: &Registries, usage: CommodityUse) -> Vec<String> {
             store(reg, id),
             store_route(reg, id)
         ),
+        TimberConstruction {
+            member,
+            required_mass,
+        } => format!(
+            "{} per {} | N build/recover",
+            mass(required_mass),
+            member.name()
+        ),
         EnergyStoreUpgrade {
             from,
             to,

@@ -120,6 +120,59 @@ fn recipe_search_connects_storage_and_energy_construction_to_material_sources() 
 }
 
 #[test]
+fn timber_construction_is_discoverable_before_acquiring_materials() {
+    use deep_hearth::content::BasicTimberMember;
+
+    let mut session = Session::new_natural(16_273_940_651_373_997_505).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&session);
+    for (member, query, expected) in [
+        (BasicTimberMember::Post, "shelter", "3250 g timber log"),
+        (BasicTimberMember::Panel, "shelter", "6500 g timber board"),
+        (BasicTimberMember::Roller, "roller", "195 g wood handle"),
+    ] {
+        let name = session
+            .registries
+            .materials()
+            .commodity_name(member.commodity())
+            .unwrap()
+            .to_owned();
+        let mass = member
+            .required_mass(session.registries.materials())
+            .unwrap();
+        let entry = session
+            .registries
+            .commodity_handbook_entry(member.commodity())
+            .unwrap();
+        assert!(entry.uses().contains(&CommodityUse::TimberConstruction {
+            member,
+            required_mass: mass
+        }));
+        let report = session.command(&format!("recipes find {query}")).unwrap().0;
+        assert!(report.contains(member.name()), "{report}");
+        assert!(report.contains(expected), "{report}");
+        assert!(
+            report.contains("'plan-at' for current readiness"),
+            "{report}"
+        );
+        assert!(report.contains(&format!("'materials {name}'")), "{report}");
+        let report = session.command(&format!("materials {name}")).unwrap().0;
+        assert!(
+            report.contains(&format!("{} per {}", grams(mass), member.name())),
+            "{report}"
+        );
+        assert!(report.contains("'plan-at'"), "{report}");
+    }
+    assert_eq!(snapshot(&session), before);
+}
+
+#[test]
 fn handbook_exposes_excavation_and_edibility_without_world_access() {
     let registries = deep_hearth::build_registries();
     for block in registries.world().blocks() {
