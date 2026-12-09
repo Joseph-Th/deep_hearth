@@ -21,7 +21,7 @@ pub(crate) fn publish_new_save(destination: &Path, bytes: &[u8]) -> Result<(), S
         .map_err(|error| format!("cannot create save directory: {error}"))?;
     if destination.exists() {
         return Err(format!(
-            "save slot already exists: {}",
+            "save slot already exists: {}; choose a new slot name (existing saves are never overwritten)",
             destination.display()
         ));
     }
@@ -60,7 +60,7 @@ pub(crate) fn publish_new_save(destination: &Path, bytes: &[u8]) -> Result<(), S
     match published {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(format!(
-            "save slot already exists: {}",
+            "save slot already exists: {}; choose a new slot name (existing saves are never overwritten)",
             destination.display()
         )),
         Err(error) => Err(format!("save publication failed: {error}")),

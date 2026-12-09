@@ -105,7 +105,7 @@ pub(super) fn ground(registries: &Registries, state: &mut AppState) -> Result<St
             })
     {
         return Ok(format!(
-            "Open ground stockpile already available as container {}. Use it as a thermal output destination.\n",
+            "Open ground stockpile already available as container {}. Inspect 'gather', 'storage', or 'thermal' for local material routes.\n",
             index + 1
         ));
     }
@@ -117,7 +117,7 @@ pub(super) fn ground(registries: &Registries, state: &mut AppState) -> Result<St
     .map_err(|e| e.to_string())?
     .commit(state)
     .map_err(|e| e.to_string())?;
-    Ok("Designated a 10000 g open ground stockpile. It holds solids, including hot fired ceramics, without an enclosure or preservation bonus. Use storage for its local container index.\n".to_owned())
+    Ok("Designated a 10000 g open ground stockpile. It holds solids, including hot fired ceramics, without an enclosure or preservation bonus. Use 'storage' for its local container index, or 'gather' for direct staging choices.\n".to_owned())
 }
 
 fn dismantling_blocker(error: StorageEnclosureDismantlingError) -> String {

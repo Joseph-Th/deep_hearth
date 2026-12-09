@@ -1559,6 +1559,89 @@ fn repeated_gathering_stays_warm_during_paid_exertion_and_stops_at_finite_supply
 }
 
 #[test]
+fn full_pack_gathering_explains_and_executes_direct_ground_staging() {
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::matter::calculate_matter_accounting;
+
+    let mut session = Session::new(24318).unwrap();
+    for command in ["trek e 1 steady", "trek e 1 steady", "trek s 1 steady"] {
+        session.command(command).unwrap();
+    }
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let report = session.command("gather 1 max repeat 6").unwrap().0;
+    assert!(report.contains("5 batches completed"), "{report}");
+    assert!(report.contains("gather N max to CONTAINER"), "{report}");
+    let before = snapshot(&session);
+    for command in ["gather", "look"] {
+        let catalog = session.command(command).unwrap().0;
+        assert!(catalog.contains("no carrying space"), "{catalog}");
+        assert!(catalog.contains("Use 'ground'"), "{catalog}");
+    }
+    for command in ["gather 1 max", "gather 1 max repeat 2", "gather 1 100"] {
+        let error = session.command(command).unwrap_err();
+        assert!(error.contains("No destination space"), "{error}");
+        assert!(error.contains("Use 'ground'"), "{error}");
+    }
+    assert_eq!(snapshot(&session), before);
+    session.command("ground").unwrap();
+    let catalog = session.command("gather").unwrap().0;
+    assert!(
+        catalog.contains("gather 1 max to 1 | up to 5000 g now"),
+        "{catalog}"
+    );
+    session.command("gather 1 max to 1").unwrap();
+    session.command("wait finish").unwrap();
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(
+        inventory.carried().stacks()[0].mass(),
+        Mass::from_milligrams(25_000_000)
+    );
+    assert_eq!(
+        inventory.local_containers()[0].stacks()[0].mass(),
+        Mass::from_milligrams(5_000_000)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    validate_persistable_state(&session.registries, &session.state).unwrap();
+}
+
+#[test]
+fn consumption_catalogs_disclose_authored_exact_portion_limits() {
+    let mut session = Session::new(24318).unwrap();
+    let direct = session
+        .registries
+        .survival()
+        .physiology()
+        .direct_consumption();
+    let food = session.command("eat").unwrap().0;
+    assert!(
+        food.contains(&format!(
+            "Meal total: {}-{} g",
+            view::grams(direct.minimum_meal_mass()),
+            view::grams(direct.maximum_meal_mass())
+        )),
+        "{food}"
+    );
+    for command in ["trek e 1 steady", "trek s 1 steady"] {
+        session.command(command).unwrap();
+    }
+    let before = snapshot(&session);
+    let water = session.command("drink").unwrap().0;
+    assert!(
+        water.contains(&format!(
+            "Drink portion: {}-{} mL",
+            view::milliliters(direct.minimum_drink_volume()),
+            view::milliliters(direct.maximum_drink_volume())
+        )),
+        "{water}"
+    );
+    assert!(water.contains("smaller sip must empty"), "{water}");
+    assert_eq!(snapshot(&session), before);
+}
+
+#[test]
 fn gathering_reprojects_the_same_rooted_source_after_automatic_loose_pickup() {
     use deep_hearth::core::quantity::Mass;
     use deep_hearth::core::state::validate_loaded_state;

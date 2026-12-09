@@ -152,6 +152,12 @@ fn append_material_recipe_routes(
             thermal.join(" / ")
         );
     }
+    if producers.is_empty() && powered.is_empty() && thermal.is_empty() {
+        let _ = writeln!(
+            output,
+            "       Acquisition: inspect 'materials {name}' for authored sources."
+        );
+    }
 }
 
 fn assembly_catalog(

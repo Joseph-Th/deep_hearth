@@ -24,6 +24,13 @@ pub fn food_options(registries: &Registries, state: &AppState) -> Result<String,
     let mut output = String::from(
         "Food (eat STACK | C:STACK | exact carried NAME; eat STACK GRAMS, eat NAME GRAMS (carried), or meal STACK GRAMS [STACK GRAMS ...] at a work boundary):\n",
     );
+    let direct = registries.survival().physiology().direct_consumption();
+    let _ = writeln!(
+        output,
+        "  Meal total: {}-{} g; smaller portions only when exhausting the selected food.",
+        grams(direct.minimum_meal_mass()),
+        grams(direct.maximum_meal_mass())
+    );
     if let Some(assessment) = deep_hearth::survival::assess_survival(registries, state) {
         use deep_hearth::survival::FoodCategory::{Fruit, Grain, Protein};
         let nutrition = assessment.nutrition();
@@ -99,6 +106,13 @@ pub(super) fn drink_sources_report(
         return None;
     }
     let mut output = String::from("Drink here (drink N; drink N ML at a work boundary):\n");
+    let direct = registries.survival().physiology().direct_consumption();
+    let _ = writeln!(
+        output,
+        "  Drink portion: {}-{} mL; a smaller sip must empty the selected finite source.",
+        milliliters(direct.minimum_drink_volume()),
+        milliliters(direct.maximum_drink_volume())
+    );
     for (index, source) in sources.iter().enumerate() {
         let celsius = celsius(source.temperature());
         let portion = match preview_drink_store_portion(registries, state, source.store()) {
@@ -278,6 +292,16 @@ pub fn gather_options(
                 }
             }
         }
+    }
+    if options
+        .iter()
+        .any(|option| option.maximum_mass_at(state).is_zero())
+    {
+        let _ = writeln!(
+            output,
+            "{}",
+            crate::text_play::gathering::GATHER_STORAGE_GUIDANCE
+        );
     }
     output
 }

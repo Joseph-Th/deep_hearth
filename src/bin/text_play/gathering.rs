@@ -19,6 +19,8 @@ use deep_hearth::surface::{
 };
 use deep_hearth::{AppState, Registries};
 
+pub(super) const GATHER_STORAGE_GUIDANCE: &str = "Use 'ground' to designate open ground storage if available, then refresh 'gather' for direct staging routes (gather N max to CONTAINER), or free space with 'stash'.";
+
 /// A single read-only assessment shared by the gathering catalog and commands.
 pub(super) struct DefaultGatheringBatch {
     pub(super) suggested: Mass,
@@ -226,10 +228,12 @@ impl Session {
             return self.gather_repeated(option, requested_mass, count);
         }
         let mass = requested_mass.resolve(&self.registries, &self.state, option);
-        if !matches!(requested_mass, GatheringQuantity::Exact(_)) && mass.is_zero() {
-            return Err("no destination space for the suggested gathering batch".to_owned());
-        }
         let limit = option.maximum_mass_at(&self.state);
+        if limit.is_zero() {
+            return Err(format!(
+                "No destination space for gathering. {GATHER_STORAGE_GUIDANCE}"
+            ));
+        }
         if mass.is_zero() || mass > limit {
             return Err(format!(
                 "requested {} g; gather quantity must be positive and at most {} g. Refresh 'gather' for the current row, then use 'gather N max' for the largest affordable batch",
@@ -336,6 +340,18 @@ impl Session {
             };
             let mass = requested_mass.resolve(&self.registries, &self.state, option);
             let limit = option.maximum_mass_at(&self.state);
+            if limit.is_zero() {
+                if completed == 0 {
+                    return Err(format!(
+                        "No destination space for gathering. {GATHER_STORAGE_GUIDANCE}"
+                    ));
+                }
+                let _ = writeln!(
+                    output,
+                    "Gather repeat: no destination space after {completed} completed batches. {GATHER_STORAGE_GUIDANCE}"
+                );
+                break;
+            }
             if mass.is_zero() || mass > limit {
                 if completed == 0 {
                     return Err(format!(
