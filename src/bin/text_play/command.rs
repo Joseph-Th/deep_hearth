@@ -670,7 +670,7 @@ impl Session {
             PlayerDirectControlInput::NEUTRAL,
             scale - remainder,
             false,
-            super::stepping::TimedWaitMode::Ordinary,
+            super::stepping::TimedWaitMode::Work,
         )?;
         let mut report = alignment.output;
         if alignment.stop != super::stepping::TimedStop::HorizonReached {

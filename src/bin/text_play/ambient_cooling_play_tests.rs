@@ -175,8 +175,66 @@ fn natural_cooling_and_energy_watches_stop_at_real_boundaries() {
         calculate_matter_accounting(&session.state).unwrap().total(),
         conserved
     );
+    verify_work_alignment_beside_rain_collector(&mut session);
     deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
         .unwrap();
+}
+
+/// A newly available source deserves attention, but a continuously filling
+/// already-observed jar must not obstruct work at every subsequent boundary.
+fn verify_work_alignment_beside_rain_collector(session: &mut Session) {
+    primitive_command(session, "jar collect 1");
+    let jar = session
+        .state
+        .available_local_fluid_stores()
+        .find(|store| store.is_water_jar())
+        .unwrap()
+        .id();
+    primitive_command(session, "wait 1");
+    let first = primitive_command(session, "begin craft 7");
+    assert!(
+        first.contains("Drinkable water at your position has changed"),
+        "{first}"
+    );
+    assert!(first.contains("Begin interrupted"), "{first}");
+    assert!(session.state.player_work().active().is_none());
+    let first_volume = session
+        .state
+        .fluid()
+        .get_store(jar)
+        .unwrap()
+        .stored_volume();
+    assert!(!first_volume.is_zero());
+
+    primitive_command(session, "wait 1");
+    let registries = build_registries();
+    let state = serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(session))
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    let mut manual = Session {
+        registries,
+        state,
+        seed: None,
+    };
+    primitive_command(&mut manual, "wait boundary");
+    let expected = primitive_command(&mut manual, "craft 7");
+    let actual = primitive_command(session, "begin craft 7");
+    assert!(actual.contains("Begin: advanced"), "{actual}");
+    assert!(actual.ends_with(&expected), "{actual}");
+    assert!(
+        session
+            .state
+            .fluid()
+            .get_store(jar)
+            .unwrap()
+            .stored_volume()
+            > first_volume
+    );
+    assert_eq!(snapshot(session), snapshot(&manual));
+    finish_primitive_work(session);
+    finish_primitive_work(&mut manual);
+    assert_eq!(snapshot(session), snapshot(&manual));
 }
 
 #[test]

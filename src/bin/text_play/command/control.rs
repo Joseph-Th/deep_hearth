@@ -162,7 +162,13 @@ impl Session {
                 if remainder == 0 {
                     "Already on a simulation boundary; scheduled work can start now.\n".to_owned()
                 } else {
-                    self.advance_many(PlayerDirectControlInput::NEUTRAL, scale - remainder, false)?
+                    self.advance_many_with_report(
+                        PlayerDirectControlInput::NEUTRAL,
+                        scale - remainder,
+                        false,
+                        TimedWaitMode::Work,
+                    )?
+                    .output
                 }
             }
             "wait" if let ["until", phase] = args => {
