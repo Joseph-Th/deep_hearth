@@ -114,8 +114,8 @@ pub(super) fn gallery(
             }
         }
         ModelGallery::Structures => {
-            for i in 0..6 {
-                let at = pedestal(stage, plinth, i, 3, 2.1, 1.7);
+            for i in 0..7 {
+                let at = pedestal(stage, plinth, i, 4, 1.8, 1.7);
                 result.push(structural_sample(
                     textures,
                     [at[0] - 0.5, at[1], at[2] - 0.5],

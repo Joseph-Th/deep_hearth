@@ -155,6 +155,11 @@ fn structural_construction_is_discoverable_before_acquiring_materials() {
             "conductor",
             "53.76 g copper conductor winding",
         ),
+        (
+            BasicStructuralMember::GearedJunction,
+            "geared shaft junction",
+            "1950 g timber flywheel",
+        ),
     ] {
         let name = session
             .registries

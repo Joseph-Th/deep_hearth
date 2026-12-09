@@ -25,8 +25,7 @@ fn finish(session: &mut Session) -> String {
     panic!("work did not finish: {output}")
 }
 
-#[test]
-fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work() {
+fn build_source(with_gear_stock: bool) -> Session {
     let mut session = Session::new(24318).unwrap();
     for command in [
         "e 20",
@@ -46,6 +45,17 @@ fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work
         "gather 1 3000",
         "craft 14 3",
         "craft 73 3",
+    ] {
+        run(&mut session, command);
+        finish(&mut session);
+    }
+    if with_gear_stock {
+        run(&mut session, "gather 1 3000");
+        finish(&mut session);
+        run(&mut session, "craft 35");
+        finish(&mut session);
+    }
+    for command in [
         "trek w 2 steady",
         "trek n 1 steady",
         "wait boundary",
@@ -55,6 +65,12 @@ fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work
         run(&mut session, command);
         finish(&mut session);
     }
+    session
+}
+
+#[test]
+fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work() {
+    let mut session = build_source(false);
     let source = session
         .state
         .available_local_energy_stores()
@@ -170,6 +186,96 @@ fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work
     assert!(session.state.energy().get_store(source).unwrap().stored() > Energy::ZERO);
     run(&mut session, "trek s 2 steady");
     assert!(run(&mut session, "power").contains("144 J / 500 J"));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
+fn crafted_geared_junction_transmits_around_a_corner() {
+    use deep_hearth::content::{FORM_FLYWHEEL, STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION};
+
+    let mut session = build_source(true);
+    let source = session
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap()
+        .id();
+    assert_eq!(session.player_position().unwrap(), VoxelCoord::new(8, 2, 8));
+    run(&mut session, "trek s 1 steady");
+    run(&mut session, "trek e 1 steady");
+    run(&mut session, "wait boundary");
+    assert_eq!(session.player_position().unwrap(), VoxelCoord::new(9, 2, 9));
+    run(&mut session, "build-power 5");
+    let destination = session
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap()
+        .id();
+    assert_ne!(source, destination);
+    run(&mut session, "trek w 1 steady");
+    run(&mut session, "trek n 1 steady");
+    run(&mut session, "wait boundary");
+    let stock = CommodityKey::new(MATERIAL_WOOD, FORM_FLYWHEEL);
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let index = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .position(|s| s.commodity() == stock)
+        .unwrap()
+        + 1;
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    let preview = run(&mut session, &format!("plan-at {index} 8 2 9"));
+    assert!(preview.contains("geared"), "{preview}");
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, &format!("build-at {index} 8 2 9"));
+    let saved = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(finish(&mut session), finish(&mut replay));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    let junction = session
+        .state
+        .structures()
+        .elements()
+        .find(|member| member.profile() == STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION)
+        .unwrap();
+    assert_eq!(junction.lifecycle(), StructuralLifecycle::Active);
+    assert_eq!(junction.embodied_mass(), Mass::from_milligrams(1_950_000));
+    assert_eq!(
+        session
+            .state
+            .energy()
+            .get_store(destination)
+            .unwrap()
+            .stored(),
+        Energy::ZERO
+    );
+    run(&mut session, "generate 1 1 400 at 1");
+    finish(&mut session);
+    run(&mut session, "wait 72");
+    assert_eq!(
+        session
+            .state
+            .energy()
+            .get_store(destination)
+            .unwrap()
+            .stored(),
+        Energy::from_nanojoules(144_000_000_000)
+    );
     assert_eq!(
         calculate_matter_accounting(&session.state).unwrap().total(),
         conserved

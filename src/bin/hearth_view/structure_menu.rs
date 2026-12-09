@@ -141,6 +141,7 @@ impl MemberBuildSite<'_> {
             BasicStructuralMember::Panel => "panel",
             BasicStructuralMember::Roller => "roller",
             BasicStructuralMember::Conductor => "conductor",
+            BasicStructuralMember::GearedJunction => "geared junction",
         };
         let icon = Icon::Material(commodity);
         let supply = |detail: String| CraftRow {
@@ -206,6 +207,9 @@ impl MemberBuildSite<'_> {
         if member == BasicStructuralMember::Conductor {
             return "ready | joins level face contacts";
         }
+        if member == BasicStructuralMember::GearedJunction {
+            return "ready | turns level shafts 1:1";
+        }
         if member != BasicStructuralMember::Panel {
             return "ready";
         }
@@ -242,7 +246,7 @@ fn append_build_rows(scene: &Scene, player: VoxelCoord, rows: &mut Vec<CraftRow>
         }
     }
     rows.push(CraftRow {
-        label: "Copper: level face contacts join bends/branches; put buffers beside lines."
+        label: "Copper: level face contacts join bends/branches; timber gears turn shafts."
             .to_owned(),
         icon: Icon::Material(BasicStructuralMember::Conductor.commodity()),
         action: None,

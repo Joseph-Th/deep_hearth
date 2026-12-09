@@ -314,6 +314,47 @@ fn conductor(m: &mut Model, size: P, paint: Paint, cracked: bool) {
     }
 }
 
+/// Exposed wooden 1:1 coupling with a neutral four-port orientation.
+fn geared_junction(m: &mut Model, size: P, paint: Paint, cracked: bool) {
+    let center = [size[0] * 0.5, 0.21, size[2] * 0.5];
+    let paint = if cracked { paint.tint(0.65) } else { paint };
+    m.box_part(
+        [center[0], 0.035, center[2]],
+        [0.23, 0.035, 0.23],
+        paint.tint(0.8),
+    );
+    for (axis, offset) in [(0, -0.12), (2, 0.12)] {
+        let transverse = 2 - axis;
+        let mut a = center;
+        let mut b = center;
+        a[axis] = 0.0;
+        b[axis] = size[axis];
+        if cracked {
+            let mut inner = center;
+            inner[axis] -= 0.08;
+            cylinder(m, a, inner, 0.035, paint);
+            inner[axis] += 0.16;
+            cylinder(m, inner, b, 0.035, paint);
+        } else {
+            cylinder(m, a, b, 0.035, paint);
+        }
+        let mut wheel = center;
+        wheel[axis] += offset;
+        a = wheel;
+        b = wheel;
+        a[axis] -= 0.04;
+        b[axis] += 0.04;
+        cylinder(m, a, b, 0.145, paint.tint(0.9));
+        for tooth in 0..12 {
+            let angle = tooth as f32 * std::f32::consts::TAU / 12.0;
+            let mut position = wheel;
+            position[1] += 0.15 * angle.sin();
+            position[transverse] += 0.15 * angle.cos();
+            m.box_part(position, [0.028; 3], paint);
+        }
+    }
+}
+
 pub(super) fn structure(
     textures: &BakedTextureArray,
     member: &StructuralElementRecord,
@@ -331,6 +372,8 @@ pub(super) fn structure(
         roller(&mut m, size, paint, area, cracked);
     } else if member.profile() == STRUCTURAL_PROFILE_COPPER_CONDUCTOR {
         conductor(&mut m, size, paint, cracked);
+    } else if member.profile() == STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION {
+        geared_junction(&mut m, size, paint, cracked);
     } else if member.geometry().covers_horizontal_footprint() {
         cover(&mut m, size, length.min(size[1]), paint, cracked);
     } else {
@@ -351,12 +394,13 @@ pub(super) fn structural_sample(textures: &BakedTextureArray, anchor: P, kind: u
         2 => cover(&mut m, [1.0, 1.0, 1.0], 0.01, wood, false),
         3 => roller(&mut m, [1.0; 3], wood, 0.0003, false),
         4 => beam(&mut m, [1.0; 3], 1.0, 0.005, wood, true),
-        _ => conductor(
+        5 => conductor(
             &mut m,
             [1.0; 3],
             material_paint(textures, MATERIAL_COPPER),
             false,
         ),
+        _ => geared_junction(&mut m, [1.0; 3], wood, false),
     }
     let mut mesh = SectionMesh::default();
     mesh.pass_mut(false).append(m.mesh);

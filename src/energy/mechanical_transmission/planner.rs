@@ -8,7 +8,7 @@ use std::cmp::Ordering;
 use super::*;
 
 mod arbitration;
-mod copper;
+mod network;
 use arbitration::select_shaft_pairs;
 
 #[derive(Clone, Copy)]
@@ -21,46 +21,49 @@ struct ShaftRun {
     rollers: Vec<StructuralElementId>,
 }
 
-/// Discover usable material segments once before dispatching topology discovery.
-/// Candidate evaluation is read-only and shared arbitration settles both media.
-fn available_line_pairs(
+/// Use indexed authored profiles and require both pre-tick and effective
+/// structural eligibility. Newly completed segments cannot transmit this tick.
+fn available_cells(
     medium: LineMedium,
-    registries: &Registries,
     state: &AppState,
-    effective_structures: &StructureState,
-    passive: &PassiveEnergyDissipationPlan,
-    dismantled_this_tick: Option<StructuralElementId>,
-) -> (Vec<ShaftRun>, Vec<ShaftPair>) {
-    // The shaft must exist and be usable both before the tick and after
-    // earlier structural settlement. A newly activated roller cannot spend
-    // work until the following tick, while a cracked or failed existing roller
-    // disconnects immediately rather than transmitting through debris.
-    // Only authored drive couplings can be rollers, so query that profile
-    // instead of filtering every post and panel in the settlement.
-    let rollers = unique_roller_cells(
-        effective_structures
-            .elements_with_profile(medium.member().profile())
-            .filter(|member| {
-                is_usable_segment(member, medium, dismantled_this_tick)
+    effective: &StructureState,
+    dismantled: Option<StructuralElementId>,
+) -> BTreeMap<VoxelCoord, StructuralElementId> {
+    let profiles = [
+        Some(medium.member()),
+        (medium == LineMedium::Timber).then_some(BasicStructuralMember::GearedJunction),
+    ];
+    unique_roller_cells(profiles.into_iter().flatten().flat_map(|authored| {
+        effective
+            .elements_with_profile(authored.profile())
+            .filter(move |member| {
+                is_usable_segment(member, authored, dismantled)
                     && state
                         .structures()
                         .get_element(member.id())
-                        .is_some_and(|before| {
-                            is_usable_segment(before, medium, dismantled_this_tick)
-                        })
+                        .is_some_and(|before| is_usable_segment(before, authored, dismantled))
             })
-            .map(|member| (member.bounds().min(), member.id())),
-    );
-    if medium == LineMedium::Copper {
-        return copper::available_copper_pairs(registries, state, passive, &rollers);
-    }
+            .map(|member| (member.bounds().min(), member.id()))
+    }))
+}
+
+fn available_straight_pairs(
+    registries: &Registries,
+    state: &AppState,
+    passive: &PassiveEnergyDissipationPlan,
+    cells: &BTreeMap<VoxelCoord, StructuralElementId>,
+    junction_ids: &BTreeSet<StructuralElementId>,
+) -> (Vec<ShaftRun>, Vec<ShaftPair>) {
     let mut runs = Vec::new();
     let mut pairs = Vec::new();
-    for position in rollers.keys().copied() {
+    for position in cells.keys().copied() {
         for (dx, dz) in [(1_i64, 0_i64), (0, 1)] {
-            let Some((path, low, high)) = discover_shaft_run(&rollers, position, dx, dz) else {
+            let Some((path, low, high)) = discover_shaft_run(cells, position, dx, dz) else {
                 continue;
             };
+            if path.iter().any(|id| junction_ids.contains(id)) {
+                continue;
+            }
             let Ok(segments) = u32::try_from(path.len()) else {
                 continue;
             };
@@ -68,7 +71,7 @@ fn available_line_pairs(
             let previous_pairs = pairs.len();
             for left in state.logistics().energy_stores_at(low) {
                 for right in state.logistics().energy_stores_at(high) {
-                    if let Some(transfer) = medium.plan_pair(
+                    if let Some(transfer) = LineMedium::Timber.plan_pair(
                         registries,
                         state,
                         passive,
@@ -84,11 +87,59 @@ fn available_line_pairs(
                 }
             }
             if pairs.len() > previous_pairs {
-                // Retain one physical path per run, regardless of the number
-                // of stores competing for its two endpoint positions.
                 runs.push(ShaftRun { rollers: path });
             }
         }
+    }
+    (runs, pairs)
+}
+
+/// Existing pure straight shafts retain their original ordering. Geared paths
+/// join the same arbitration without double-counting a straight candidate.
+fn available_line_pairs(
+    medium: LineMedium,
+    registries: &Registries,
+    state: &AppState,
+    effective_structures: &StructureState,
+    passive: &PassiveEnergyDissipationPlan,
+    dismantled_this_tick: Option<StructuralElementId>,
+) -> (Vec<ShaftRun>, Vec<ShaftPair>) {
+    let cells = available_cells(medium, state, effective_structures, dismantled_this_tick);
+    if medium == LineMedium::Copper {
+        return network::available_network_pairs(
+            registries,
+            state,
+            passive,
+            network::RouteNetwork::copper(&cells),
+        );
+    }
+    let junctions: BTreeSet<_> = cells
+        .iter()
+        .filter_map(|(&cell, &id)| {
+            effective_structures
+                .get_element(id)
+                .is_some_and(|member| {
+                    member.profile() == BasicStructuralMember::GearedJunction.profile()
+                })
+                .then_some(cell)
+        })
+        .collect();
+    let junction_ids = junctions.iter().map(|cell| cells[cell]).collect();
+    let (mut runs, mut pairs) =
+        available_straight_pairs(registries, state, passive, &cells, &junction_ids);
+    if !junctions.is_empty() {
+        let (extra_runs, extra_pairs) = network::available_network_pairs(
+            registries,
+            state,
+            passive,
+            network::RouteNetwork::geared(&cells, &junctions),
+        );
+        let offset = runs.len();
+        pairs.extend(extra_pairs.into_iter().map(|pair| ShaftPair {
+            run: pair.run + offset,
+            transfer: pair.transfer,
+        }));
+        runs.extend(extra_runs);
     }
     (runs, pairs)
 }

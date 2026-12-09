@@ -1,7 +1,8 @@
 //! Built-in axial structural response profiles.
 
 use super::{
-    FORM_BOARD, FORM_ELECTRICAL_WINDING, FORM_HANDLE, FORM_LOG, MATERIAL_COPPER, MATERIAL_WOOD,
+    FORM_BOARD, FORM_ELECTRICAL_WINDING, FORM_FLYWHEEL, FORM_HANDLE, FORM_LOG, MATERIAL_COPPER,
+    MATERIAL_WOOD,
 };
 use crate::core::quantity::{Area, Length, Mass};
 use crate::material::{CommodityKey, MaterialRegistry};
@@ -18,6 +19,9 @@ pub const STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING: StructuralProfileId =
     StructuralProfileId::new(3);
 /// A grounded pair of copper conductors represented by one cell's material stock.
 pub const STRUCTURAL_PROFILE_COPPER_CONDUCTOR: StructuralProfileId = StructuralProfileId::new(4);
+/// A timber 1:1 geared coupling redirects mechanical work between axes.
+pub const STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION: StructuralProfileId =
+    StructuralProfileId::new(5);
 /// Familiar one-voxel timber post used by the first direct pointed-face build gesture.
 pub const BASIC_TIMBER_POST_LENGTH: Length = Length::from_micrometers(1_000_000);
 pub const BASIC_TIMBER_POST_CROSS_SECTION: Area = Area::from_square_millimeters(5_000);
@@ -31,6 +35,9 @@ pub const BASIC_TIMBER_DRIVE_COUPLING_CROSS_SECTION: Area = Area::from_square_mi
 /// One metre of conductor stock: 53.76 g at the authored copper density.
 pub const BASIC_COPPER_CONDUCTOR_LENGTH: Length = Length::from_micrometers(1_000_000);
 pub const BASIC_COPPER_CONDUCTOR_CROSS_SECTION: Area = Area::from_square_millimeters(6);
+/// Equivalent timber prism for a 1.95 kg geared coupling shaped from wheel stock.
+pub const BASIC_TIMBER_GEARED_JUNCTION_LENGTH: Length = Length::from_micrometers(1_000_000);
+pub const BASIC_TIMBER_GEARED_JUNCTION_CROSS_SECTION: Area = Area::from_square_millimeters(3_000);
 
 /// The authored one-cell members constructible through ordinary placement.
 /// Both admission and definition-level discovery use these same physical specifications.
@@ -40,10 +47,17 @@ pub enum BasicStructuralMember {
     Panel,
     Roller,
     Conductor,
+    GearedJunction,
 }
 
 impl BasicStructuralMember {
-    pub const ALL: [Self; 4] = [Self::Post, Self::Panel, Self::Roller, Self::Conductor];
+    pub const ALL: [Self; 5] = [
+        Self::Post,
+        Self::Panel,
+        Self::Roller,
+        Self::Conductor,
+        Self::GearedJunction,
+    ];
 
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -52,6 +66,7 @@ impl BasicStructuralMember {
             Self::Panel => "timber shelter panel",
             Self::Roller => "timber mechanical transmission roller",
             Self::Conductor => "copper electrical conductor",
+            Self::GearedJunction => "timber geared shaft junction",
         }
     }
 
@@ -62,13 +77,14 @@ impl BasicStructuralMember {
             Self::Panel => CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
             Self::Roller => CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE),
             Self::Conductor => CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
+            Self::GearedJunction => CommodityKey::new(MATERIAL_WOOD, FORM_FLYWHEEL),
         }
     }
 
     /// Transmission segments cannot use timber face support.
     #[must_use]
     pub const fn requires_grounding(self) -> bool {
-        matches!(self, Self::Roller | Self::Conductor)
+        matches!(self, Self::Roller | Self::Conductor | Self::GearedJunction)
     }
 
     #[must_use]
@@ -94,6 +110,10 @@ impl BasicStructuralMember {
                 BASIC_COPPER_CONDUCTOR_LENGTH,
                 BASIC_COPPER_CONDUCTOR_CROSS_SECTION,
             ),
+            Self::GearedJunction => (
+                BASIC_TIMBER_GEARED_JUNCTION_LENGTH,
+                BASIC_TIMBER_GEARED_JUNCTION_CROSS_SECTION,
+            ),
         }
     }
 
@@ -103,6 +123,7 @@ impl BasicStructuralMember {
             Self::Post | Self::Panel => STRUCTURAL_PROFILE_AXIAL_COMPRESSION,
             Self::Roller => STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING,
             Self::Conductor => STRUCTURAL_PROFILE_COPPER_CONDUCTOR,
+            Self::GearedJunction => STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION,
         }
     }
 
@@ -149,6 +170,14 @@ pub(crate) fn build_structural_registry() -> StructuralRegistry {
         StructuralProfileDefinition::new(
             STRUCTURAL_PROFILE_COPPER_CONDUCTOR,
             "copper electrical conductor",
+            StructuralLoadMode::Compression,
+            550_000,
+            800_000,
+            850_000,
+        ),
+        StructuralProfileDefinition::new(
+            STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION,
+            "timber geared shaft junction",
             StructuralLoadMode::Compression,
             550_000,
             800_000,

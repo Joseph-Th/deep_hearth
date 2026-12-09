@@ -135,7 +135,7 @@ fn initial_camera(scene: &Scene, options: &Options) -> Camera {
                 (Vec3::new(0.0, 2.8, -4.0), -20.0_f32)
             }
             ModelGallery::Materials(_) => (Vec3::new(0.0, 2.25, -2.35), -25.0_f32),
-            ModelGallery::Structures => (Vec3::new(0.0, 2.8, -3.9), -19.0_f32),
+            ModelGallery::Structures => (Vec3::new(0.0, 3.1, -4.6), -19.0_f32),
             ModelGallery::Utilities => (Vec3::new(0.0, 1.65, -2.5), -18.0_f32),
             ModelGallery::Tools | ModelGallery::Variants => (Vec3::new(0.0, 2.2, -3.0), -15.0_f32),
         };

@@ -1,7 +1,7 @@
 //! Material-built transmission routes between finite energy accumulators.
 //!
-//! Timber rollers form straight shafts; copper cells join on horizontal faces.
-//! Routes connect stores of the same carrier with a loss stage per cell.
+//! Timber rollers form straight shafts, geared junctions allow turns, and copper
+//! cells join on horizontal faces. Each route loses energy at every cell.
 //! No free global bus or invisible persistent network exists.
 
 use std::collections::btree_map::Entry;
@@ -134,10 +134,9 @@ struct LineSpan {
 /// The segments must remain complete, grounded, material-backed and sound.
 fn is_usable_segment(
     member: &StructuralElementRecord,
-    medium: LineMedium,
+    authored: BasicStructuralMember,
     dismantled_this_tick: Option<StructuralElementId>,
 ) -> bool {
-    let authored = medium.member();
     let (length, area) = authored.dimensions();
     member.profile() == authored.profile()
         && dismantled_this_tick != Some(member.id())
@@ -149,7 +148,7 @@ fn is_usable_segment(
         && member.lifecycle() == StructuralLifecycle::Active
         && !member.is_cracked()
         && !member.embodied_material().is_empty()
-        && (medium == LineMedium::Timber
+        && (authored == BasicStructuralMember::Roller
             || member
                 .embodied_material()
                 .iter()

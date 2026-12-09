@@ -11,6 +11,8 @@ mod copper;
 mod crossing;
 #[path = "mechanical_transmission_tests/crowded.rs"]
 mod crowded;
+#[path = "mechanical_transmission_tests/geared.rs"]
+mod geared;
 #[path = "mechanical_transmission_tests/planner_index.rs"]
 mod planner_index;
 
