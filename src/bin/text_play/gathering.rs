@@ -7,10 +7,11 @@ use super::{
     command::{parse_index, parse_repeat_count},
     quantity::parse_decimal_grams,
     stepping::{AdmissionWatch, BatchReceipt},
-    view,
+    storage, view,
 };
 use deep_hearth::core::quantity::Mass;
 use deep_hearth::labor::PlayerWork;
+use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::simulation::{PlayerDirectControlInput, SecondaryControlIntent};
 use deep_hearth::surface::{
     PlayerSurfaceGatheringOption, SurfaceGatheringError, assess_affordable_player_gathering_mass,
@@ -109,12 +110,19 @@ impl GatheringOrder {
         state: &AppState,
         args: &[&str],
     ) -> Result<Self, String> {
+        let (args, destination) = if let [rest @ .., "to", target] = args {
+            let inventory =
+                project_player_inventory(registries, state).map_err(|error| error.to_string())?;
+            (rest, Some(storage::destination(&inventory, target)?))
+        } else {
+            (args, None)
+        };
         let (index, grams, count) = match args {
             [index] => (*index, None, None),
             [index, grams] => (*index, Some(*grams), None),
             [index, "repeat", count] => (*index, None, Some(*count)),
             [index, grams, "repeat", count] => (*index, Some(*grams), Some(*count)),
-            _ => return Err("use gather N [grams|max] [repeat COUNT]".to_owned()),
+            _ => return Err("use gather N [grams|max] [repeat COUNT] [to CONTAINER]".to_owned()),
         };
         let repetitions = count.map(parse_repeat_count).transpose()?;
         let requested_mass = match grams {
@@ -135,7 +143,8 @@ impl GatheringOrder {
         let index = parse_index(index, options.len()).map_err(|error| {
             format!("{error}; inspect 'gather' for local choices and visible resources")
         })?;
-        let option = options[index - 1];
+        let option =
+            destination.map_or(options[index - 1], |id| options[index - 1].to_stockpile(id));
         Ok(Self {
             option,
             requested_mass,
@@ -160,16 +169,45 @@ impl GatheringOrder {
     }
 }
 
+fn append_storage_routes(
+    registries: &Registries,
+    state: &AppState,
+    options: &[PlayerSurfaceGatheringOption],
+    output: &mut String,
+) -> Result<(), String> {
+    let inventory =
+        project_player_inventory(registries, state).map_err(|error| error.to_string())?;
+    if options.is_empty() || inventory.local_containers().is_empty() {
+        return Ok(());
+    }
+    output.push_str("Direct staging (gather N [grams|max] [repeat COUNT] to CONTAINER):\n");
+    for (i, option) in options.iter().enumerate() {
+        for (j, container) in inventory.local_containers().iter().enumerate() {
+            let route = option.to_stockpile(container.stockpile());
+            let limit = route.maximum_mass_at(state);
+            if limit.is_zero() {
+                continue;
+            }
+            let assessment = DefaultGatheringBatch::assess_limit(registries, state, route, limit);
+            let status = match assessment.affordable {
+                Ok(mass) if mass.is_zero() => "no affordable positive batch".to_owned(),
+                Ok(mass) => format!("up to {} g now", view::grams(mass)),
+                Err(error) => error.to_string(),
+            };
+            let _ = writeln!(output, "  gather {} max to {} | {status}", i + 1, j + 1);
+        }
+    }
+    Ok(())
+}
+
 impl Session {
     pub(super) fn gather(&mut self, args: &[&str]) -> Result<String, String> {
         if args.is_empty() {
             let options = player_surface_gathering_options(&self.registries, &self.state)
                 .map_err(|error| error.to_string())?;
-            return Ok(view::gather_options(
-                &self.registries,
-                &self.state,
-                &options,
-            ));
+            let mut output = view::gather_options(&self.registries, &self.state, &options);
+            append_storage_routes(&self.registries, &self.state, &options, &mut output)?;
+            return Ok(output);
         }
         let order = GatheringOrder::resolve(&self.registries, &self.state, args)?;
         self.execute_gathering_order(order)
@@ -189,7 +227,7 @@ impl Session {
         }
         let mass = requested_mass.resolve(&self.registries, &self.state, option);
         if !matches!(requested_mass, GatheringQuantity::Exact(_)) && mass.is_zero() {
-            return Err("no carrying space for the suggested gathering batch".to_owned());
+            return Err("no destination space for the suggested gathering batch".to_owned());
         }
         let limit = option.maximum_mass_at(&self.state);
         if mass.is_zero() || mass > limit {
@@ -201,6 +239,13 @@ impl Session {
         }
         let admission = self.start_gathering(option, mass)?;
         let mut output = admission.output;
+        if let Some(destination) = option.selected_destination() {
+            let _ = writeln!(
+                output,
+                "Selected gathering destination: stockpile #{}.",
+                destination.value()
+            );
+        }
         if admission.interrupted {
             output.push_str("Gathering command stopped after an event or changed condition.\n");
         }
@@ -250,7 +295,7 @@ impl Session {
                     option = next;
                 }
                 _ => {
-                    output.push_str("Gathering stopped: the original source or carrying space changed after a nearby pickup.\n");
+                    output.push_str("Gathering stopped: the original source or destination space changed after a nearby pickup.\n");
                     return Ok(GatheringAdmission {
                         output,
                         interrupted: false,
@@ -299,9 +344,14 @@ impl Session {
                         view::grams(limit)
                     ));
                 }
+                let space = if original.selected_destination().is_some() {
+                    "destination space"
+                } else {
+                    "carrying space"
+                };
                 let _ = writeln!(
                     output,
-                    "Gather repeat: insufficient remaining source or carrying space after {completed} batches. Refresh 'gather' and use 'gather N max' to collect an affordable remainder, if available."
+                    "Gather repeat: insufficient remaining source or {space} after {completed} batches. Refresh 'gather' and use 'gather N max' with the same destination, if available."
                 );
                 break;
             }

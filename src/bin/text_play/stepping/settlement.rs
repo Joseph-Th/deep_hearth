@@ -23,9 +23,19 @@ impl Session {
         let mut interrupt = false;
         let mut batch = None;
         if let Some(gathered) = simulation.surface_gathering() {
+            let destination = if self
+                .state
+                .logistics()
+                .player()
+                .is_some_and(|player| player.carried_stockpile() == gathered.destination())
+            {
+                String::new()
+            } else {
+                format!(" into stockpile #{}", gathered.destination().value())
+            };
             let _ = writeln!(
                 output,
-                "Gathered: {} g collected; {} g remains at the source.",
+                "Gathered: {} g collected{destination}; {} g remains at the source.",
                 view::grams(gathered.gathered_mass()),
                 view::grams(gathered.remaining_mass()),
             );

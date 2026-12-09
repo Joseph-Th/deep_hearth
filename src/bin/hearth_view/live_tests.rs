@@ -1294,6 +1294,92 @@ fn graphical_ground_designation_reuses_local_custody() {
 }
 
 #[test]
+fn graphical_storage_gathers_stone_directly_into_local_ground() {
+    use deep_hearth::content::{FORM_LUMP, MATERIAL_STONE};
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::matter::calculate_matter_accounting;
+
+    let mut scene = opening_scene("gather-to-ground");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    let total = calculate_matter_accounting(&scene.state).unwrap().total();
+    live.key(&mut scene, KeyCode::KeyT);
+    live.key(&mut scene, KeyCode::KeyB);
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|label| label.starts_with("Designate open ground") && label.ends_with("ready"))
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    let ground = deep_hearth::logistics::player_open_ground_stockpile(&scene.state).unwrap();
+    live.key(&mut scene, KeyCode::Home);
+    let prefix = format!("Gather stone to #{}", ground.value());
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|label| label.starts_with(&prefix))
+        .expect("direct staging row");
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    enter_exact_grams(&mut live, &mut scene, "1234.567");
+    assert!(!live.menu_open(), "{}", live.notice);
+    let mass = Mass::from_milligrams(1_234_567);
+    let stone = CommodityKey::new(MATERIAL_STONE, FORM_LUMP);
+    let pack = scene
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .reserved_inbound(),
+        mass
+    );
+    finish_work(&mut scene);
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(stone),
+        mass
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .reserved_inbound(),
+        Mass::ZERO
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(stone),
+        Mass::ZERO
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        total
+    );
+}
+
+#[test]
 fn graphical_storage_encloses_staged_material_without_replacing_ground_pile() {
     use deep_hearth::content::{
         FORM_CHIP, FORM_ROUGH_BOX_BODY, MATERIAL_WOOD, STORAGE_ROUGH_TIMBER_FIELD_BOX,

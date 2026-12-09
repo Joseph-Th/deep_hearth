@@ -207,7 +207,11 @@ pub fn completion(
             return Some(mass("Felled tree", tree.wood()));
         }
         if let Some(gather) = slow.surface_gathering() {
-            return Some(mass("Gathered", gather.gathered_mass()));
+            return Some(gathering_destination_label(
+                scene,
+                gather.destination(),
+                mass("Gathered", gather.gathered_mass()),
+            ));
         }
         if slow.field_prospecting().is_some() {
             return Some("Survey complete; inspect geology (M)".to_owned());
@@ -237,6 +241,22 @@ pub fn completion(
     outcome
         .surface_drop_pickup()
         .map(|pickup| mass("Picked up", pickup.picked_mass()))
+}
+
+fn gathering_destination_label(
+    scene: &Scene,
+    destination: deep_hearth::inventory::StockpileId,
+    mut label: String,
+) -> String {
+    if scene
+        .state
+        .logistics()
+        .player()
+        .is_some_and(|player| player.carried_stockpile() != destination)
+    {
+        label.push_str(&format!(" to #{}", destination.value()));
+    }
+    label
 }
 
 /// Unattended work is observable only through outputs at the current player's

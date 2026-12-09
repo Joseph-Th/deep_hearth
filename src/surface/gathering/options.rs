@@ -4,7 +4,9 @@ use crate::core::arithmetic::NORMALIZED_PARTS_PER_MILLION;
 use crate::core::quantity::{Energy, Mass, Temperature};
 use crate::core::state::AppState;
 use crate::core::time::TickSpan;
+use crate::inventory::StockpileId;
 use crate::labor::SurfaceGatheringDefinition;
+use crate::logistics::validate_player_stockpile_access;
 use crate::material::CommodityKey;
 use crate::registry::Registries;
 use crate::survival::{
@@ -28,6 +30,7 @@ use super::{
 pub struct PlayerSurfaceGatheringOption {
     pub(super) expected_surface_revision: u64,
     pub(super) resource: SurfaceResourceId,
+    destination: Option<StockpileId>,
     source_mass: Mass,
     temperature: Temperature,
     pub(super) definition: SurfaceGatheringDefinition,
@@ -93,17 +96,47 @@ impl PlayerSurfaceGatheringOption {
             .into_iter()
             .find(|option| {
                 option.resource == self.resource && option.definition.id() == self.definition.id()
+            })
+            .map(|mut option| {
+                option.destination = self.destination;
+                option
             }))
     }
 
-    /// Physical batch ceiling given the observed source and current unreserved
-    /// carrying capacity. Canonical admission must still revalidate the option.
+    /// Select an explicit destination for the same observed source and technique.
+    /// The caller should use a currently projected local stockpile. Admission
+    /// rechecks access, footing, storage compatibility, capacity and attention.
+    #[must_use]
+    pub const fn to_stockpile(mut self, destination: StockpileId) -> Self {
+        self.destination = Some(destination);
+        self
+    }
+
+    #[must_use]
+    pub const fn selected_destination(self) -> Option<StockpileId> {
+        self.destination
+    }
+
+    pub(super) fn destination_at(self, state: &AppState) -> Option<StockpileId> {
+        self.destination.or_else(|| {
+            state
+                .logistics()
+                .player()
+                .map(|player| player.carried_stockpile())
+        })
+    }
+
+    /// Physical batch ceiling given the observed source and the selected
+    /// destination's current unreserved capacity. Do not inspect remote piles.
+    /// Canonical admission must still revalidate the option.
     #[must_use]
     pub fn maximum_mass_at(self, state: &AppState) -> Mass {
-        let capacity = state
-            .logistics()
-            .player()
-            .and_then(|player| state.inventory().get_stockpile(player.carried_stockpile()))
+        let capacity = self
+            .destination_at(state)
+            .filter(|id| {
+                self.destination.is_none() || validate_player_stockpile_access(state, *id).is_ok()
+            })
+            .and_then(|id| state.inventory().get_stockpile(id))
             .map_or(Mass::ZERO, |stockpile| stockpile.available_capacity());
         self.source_mass
             .min(self.definition.maximum_batch_mass())
@@ -244,6 +277,7 @@ pub fn player_surface_gathering_options(
             options.push(PlayerSurfaceGatheringOption {
                 expected_surface_revision,
                 resource: resource.id(),
+                destination: None,
                 source_mass: resource.remaining_mass(),
                 temperature: resource.temperature(),
                 definition,

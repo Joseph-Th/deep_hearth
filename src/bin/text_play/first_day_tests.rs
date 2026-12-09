@@ -234,6 +234,110 @@ fn natural_first_session_builds_provisioned_camp_and_restores_wake_debt() {
 }
 
 #[test]
+fn natural_gathering_stages_directly_into_ground_and_replays() {
+    use deep_hearth::content::{FORM_LUMP, MATERIAL_STONE};
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::world::HabitatKind;
+
+    let mut session =
+        Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
+    for command in ["trek s 4 rugged steady", "trek w 6 rugged steady", "ground"] {
+        run(&mut session, command);
+    }
+    let ground = deep_hearth::logistics::player_open_ground_stockpile(&session.state).unwrap();
+    let pack = session
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    let stone = CommodityKey::new(MATERIAL_STONE, FORM_LUMP);
+    let mass = Mass::from_milligrams(1_000_000);
+    let before = calculate_matter_accounting(&session.state).unwrap().total();
+    let menu = run(&mut session, "gather");
+    assert!(menu.contains("gather 1 max to 1 | up to"), "{menu}");
+    let notice = run(&mut session, "begin gather 1 1000 to 1");
+    assert!(
+        notice.contains("Selected gathering destination"),
+        "{notice}"
+    );
+    let reserved = session.state.inventory().get_stockpile(ground).unwrap();
+    assert_eq!(reserved.reserved_inbound(), mass);
+    assert_eq!(reserved.get_mass(stone), Mass::ZERO);
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(stone),
+        Mass::ZERO
+    );
+    let checkpoint = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let receipt = run(&mut session, "wait finish");
+    assert!(receipt.contains("Gathered: 1000 g"), "{receipt}");
+    assert_eq!(run(&mut replay, "wait finish"), receipt);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(stone),
+        mass
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(stone),
+        Mass::ZERO
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        before
+    );
+
+    let receipt = run(&mut session, "begin gather 1 100 repeat 2 to 1");
+    assert!(receipt.contains("2 batches completed"), "{receipt}");
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(stone),
+        Mass::from_milligrams(1_200_000)
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(stone),
+        Mass::ZERO
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        before
+    );
+}
+
+#[test]
 fn natural_sleep_watch_stops_at_finite_fire_loss_and_replays() {
     use deep_hearth::core::quantity::Energy;
     use deep_hearth::energy::{

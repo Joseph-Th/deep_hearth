@@ -17,6 +17,11 @@ use deep_hearth::logistics::{
     validate_transfer_local_stack,
 };
 
+use deep_hearth::surface::{
+    PlayerSurfaceGatheringOption, assess_affordable_player_gathering_mass,
+    player_surface_gathering_options, validate_start_player_surface_gathering_option,
+};
+
 #[path = "water_menu.rs"]
 mod water_menu;
 
@@ -30,6 +35,10 @@ pub(super) enum StorageAction {
         source: StockpileId,
     },
     DesignateGround,
+    Gather {
+        option: PlayerSurfaceGatheringOption,
+        mass: Mass,
+    },
     Move {
         stack: MaterialStackProjection,
         destination: StockpileId,
@@ -90,7 +99,7 @@ impl StorageAction {
     }
 
     pub(super) fn supports_exact_mass(&self) -> bool {
-        matches!(self, Self::Move { .. })
+        matches!(self, Self::Move { .. } | Self::Gather { .. })
     }
 
     pub(super) fn execute_exact_mass(
@@ -98,6 +107,9 @@ impl StorageAction {
         scene: &mut Scene,
         mass: Mass,
     ) -> Result<String, String> {
+        if let Self::Gather { option, .. } = self {
+            return start_gathering(scene, *option, mass);
+        }
         let Self::Move { stack, destination } = self else {
             return Err("Select a storage transfer".to_owned());
         };
@@ -127,12 +139,12 @@ impl StorageAction {
     }
 
     pub(super) fn needs_boundary(&self) -> bool {
-        matches!(self, Self::Dismantle { .. })
+        matches!(self, Self::Dismantle { .. } | Self::Gather { .. })
             || matches!(self, Self::Water(action) if action.needs_boundary())
     }
 
     pub(super) fn keeps_menu_open(&self) -> bool {
-        !matches!(self, Self::Dismantle { .. })
+        !matches!(self, Self::Dismantle { .. } | Self::Gather { .. })
             && !matches!(self, Self::Water(action) if action.needs_boundary())
     }
 
@@ -141,6 +153,7 @@ impl StorageAction {
         let state = &mut scene.state;
         match self {
             Self::Water(action) => action.execute(scene),
+            Self::Gather { option, mass } => start_gathering(scene, *option, *mass),
             Self::DesignateGround => {
                 if let Some(id) = player_open_ground_stockpile(state) {
                     return Ok(format!("Open ground #{} already available", id.value()));
@@ -193,6 +206,65 @@ impl StorageAction {
                 Ok("Started dismantling storage".to_owned())
             }
         }
+    }
+}
+
+fn start_gathering(
+    scene: &mut Scene,
+    option: PlayerSurfaceGatheringOption,
+    mass: Mass,
+) -> Result<String, String> {
+    validate_start_player_surface_gathering_option(&scene.registries, &scene.state, option, mass)
+        .map_err(|error| error.to_string())?
+        .commit(&mut scene.state)
+        .map_err(|error| error.to_string())?;
+    let destination = option
+        .selected_destination()
+        .expect("storage gathering destination");
+    Ok(format!(
+        "Started gathering {} to #{}",
+        grams(mass),
+        destination.value()
+    ))
+}
+
+fn gathering_rows(scene: &Scene, destination: StockpileId, rows: &mut Vec<CraftRow>) {
+    let Ok(options) = player_surface_gathering_options(&scene.registries, &scene.state) else {
+        return;
+    };
+    for option in options {
+        let option = option.to_stockpile(destination);
+        let limit = option.maximum_mass_at(&scene.state);
+        if limit.is_zero() {
+            continue;
+        }
+        let (mass, status) = match assess_affordable_player_gathering_mass(
+            &scene.registries,
+            &scene.state,
+            option,
+            limit,
+        ) {
+            Ok(mass) if !mass.is_zero() => {
+                (mass, super::duration_label(option.duration_for_mass(mass)))
+            }
+            Ok(_) => (Mass::ZERO, "no affordable batch".to_owned()),
+            Err(error) => (Mass::ZERO, error.to_string()),
+        };
+        let name = scene
+            .registries
+            .materials()
+            .commodity_name(option.commodity())
+            .unwrap_or("material");
+        rows.push(CraftRow {
+            label: format!(
+                "Gather {name} to #{} | {} | {status}",
+                destination.value(),
+                grams(if mass.is_zero() { limit } else { mass })
+            ),
+            icon: Icon::Material(option.commodity()),
+            action: (!mass.is_zero())
+                .then_some(Action::Storage(StorageAction::Gather { option, mass })),
+        });
     }
 }
 
@@ -351,6 +423,7 @@ fn local_rows(
             });
         }
     }
+    gathering_rows(scene, local.stockpile(), rows);
     for (index, stack) in local.stacks().iter().enumerate() {
         rows.push(move_row(
             scene,

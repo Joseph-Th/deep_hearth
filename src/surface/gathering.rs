@@ -224,12 +224,13 @@ fn validate_player_gathering_option_with_mode(
             actual_surface_revision,
         });
     }
-    validate_player_gathering_with_mode(
+    let destination = option
+        .destination_at(state)
+        .ok_or(SurfaceGatheringError::PlayerNotLocated)?;
+    validate_start_surface_gathering_with_mode(
         registries,
         state,
-        option.definition.id(),
-        option.resource,
-        mass,
+        SurfaceGatheringRequest::new(option.definition.id(), option.resource, destination, mass),
         preview_off_boundary,
     )
 }
