@@ -349,6 +349,9 @@ impl Session {
             "drink" if args.len() == 1 => self.drink(args[0])?,
             "drink" if args.len() == 2 => self.drink_exact(args[0], args[1])?,
             "water" if args.is_empty() => water::catalog(&self.registries, &self.state),
+            "water" if args.first() == Some(&"gate") => {
+                water::gate(&self.registries, &mut self.state, &args[1..])?
+            }
             "jar" => water::jar(&self.registries, &mut self.state, args)?,
             "pour" if args.len() == 3 => water::pour(&self.registries, &mut self.state, args)?,
             "pour-down" | "scoop" if args.len() == 2 => {

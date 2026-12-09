@@ -11,6 +11,11 @@ impl Display for StructureValidationError {
                 formatter.write_str("structural next-id cursor must be nonzero")
             }
             Self::ZeroElementId => formatter.write_str("structural element ID must be nonzero"),
+            Self::InvalidChannelGate { element } => write!(
+                formatter,
+                "structural element {} has a closed gate without a completed copper channel",
+                element.value()
+            ),
             Self::NextElementIdNotAboveAllocated { next, highest } => write!(
                 formatter,
                 "structural next-id cursor {next} is not above allocated element {}",

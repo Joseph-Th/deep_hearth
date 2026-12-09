@@ -265,7 +265,7 @@ fn channel_feed_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     for feed in player_gravity_channel_feeds(&scene.registries, &scene.state) {
         rows.push(CraftRow {
             label: format!(
-                "Auto channel #{} > jar #{} | {} mL/3.6s possible | lift jar to stop",
+                "Auto channel #{} > jar #{} | {} mL/3.6s possible | close gate in structures menu",
                 feed.source.value(),
                 feed.destination.value(),
                 ml(feed.volume)

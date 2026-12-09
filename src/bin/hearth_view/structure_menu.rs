@@ -22,8 +22,9 @@ use deep_hearth::structural::{
     PlayerGroundedStructuralConstructionError, PlayerStructuralConstructionError,
     PlayerSupportOption, StructuralElementId, StructuralLifecycle,
     available_player_local_structural_members, player_structural_support_options,
-    validate_cancel_player_structural_plan, validate_start_player_structural_construction,
-    validate_start_player_structural_dismantling, validate_start_player_structural_dismantling_to,
+    validate_cancel_player_structural_plan, validate_channel_gate_change,
+    validate_start_player_structural_construction, validate_start_player_structural_dismantling,
+    validate_start_player_structural_dismantling_to,
 };
 
 #[derive(Clone)]
@@ -32,12 +33,13 @@ pub(super) enum MemberAction {
     Finish(StructuralElementId),
     Dismantle(StructuralElementId, Option<StockpileId>),
     Cancel(StructuralElementId),
+    Gate(StructuralElementId, bool),
     Build(MaterialStackChoice, VoxelCoord),
 }
 
 impl MemberAction {
     pub(super) fn needs_boundary(&self) -> bool {
-        !matches!(self, Self::Cancel(_) | Self::Support(_))
+        !matches!(self, Self::Cancel(_) | Self::Support(_) | Self::Gate(_, _))
     }
 
     pub(super) fn execute(self, scene: &mut Scene) -> Result<String, String> {
@@ -47,6 +49,17 @@ impl MemberAction {
             Self::Support(option) => {
                 option.execute(reg, state).map_err(|e| e.to_string())?;
                 Ok(format!("Completed: {option}"))
+            }
+            Self::Gate(id, closed) => {
+                validate_channel_gate_change(reg, state, id, closed)
+                    .map_err(|e| e.to_string())?
+                    .commit(state)
+                    .map_err(|e| e.to_string())?;
+                Ok(format!(
+                    "Channel #{} gate {}",
+                    id.value(),
+                    if closed { "closed" } else { "opened" }
+                ))
             }
             Self::Finish(id) => {
                 let _ =
@@ -312,6 +325,19 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             p.y() - player.y(),
             p.z() - player.z()
         );
+        if member.has_channel_gate() {
+            let closed = member.channel_gate_closed();
+            rows.push(row(
+                &format!(
+                    "{} channel #{} gate",
+                    if closed { "Open" } else { "Close" },
+                    id.value()
+                ),
+                icon,
+                MemberAction::Gate(id, !closed),
+                validate_channel_gate_change(reg, state, id, !closed),
+            ));
+        }
         if member.embodied_mass().is_zero() {
             rows.push(row(
                 &format!("Cancel {label}"),

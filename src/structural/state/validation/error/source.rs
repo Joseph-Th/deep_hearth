@@ -15,6 +15,7 @@ impl Error for StructureValidationError {
             | Self::UnknownProfile { .. }
             | Self::UnknownMaterial { .. }
             | Self::NonStructuralMaterial { .. }
+            | Self::InvalidChannelGate { .. }
             | Self::ZeroCrossSection { .. }
             | Self::ZeroLength { .. }
             | Self::EmbodiedMassGeometryMismatch { .. }

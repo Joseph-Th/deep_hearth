@@ -466,6 +466,16 @@ impl StructureState {
         }
     }
 
+    pub(super) fn set_channel_gate_closed(&mut self, element: StructuralElementId, closed: bool) {
+        let record = self
+            .elements
+            .get_mut(&element)
+            .expect("prevalidated channel gate");
+        assert!(record.has_channel_gate() && record.lifecycle == StructuralLifecycle::Active);
+        assert_ne!(record.channel_gate_closed, closed);
+        record.channel_gate_closed = closed;
+    }
+
     pub(super) fn apply_damage(&mut self, element: StructuralElementId, failed: bool) {
         let record = self
             .elements

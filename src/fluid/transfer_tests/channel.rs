@@ -156,6 +156,31 @@ fn built_copper_channel_delivers_to_lower_vessel_and_rejects_a_broken_route() {
         .unwrap();
     assert_eq!((route.source(), route.destination()), (jar, dest));
     assert_eq!(state, before);
+    let gate = state
+        .structures()
+        .elements()
+        .find(|member| member.bounds().min() == MEMBERS[0])
+        .unwrap()
+        .id();
+    let mut gated = state.clone();
+    let stale_pour = route.validate(&registries, &gated, None).unwrap();
+    crate::structural::validate_channel_gate_change(&registries, &gated, gate, true)
+        .unwrap()
+        .commit(&mut gated)
+        .unwrap();
+    let gated_before = gated.clone();
+    assert_eq!(
+        route.validate(&registries, &gated, None).err(),
+        Some(FluidTransferError::InvalidChannelRoute { destination: dest })
+    );
+    assert!(stale_pour.commit(&mut gated).is_err());
+    assert_eq!(gated, gated_before);
+    crate::structural::validate_channel_gate_change(&registries, &gated, gate, false)
+        .unwrap()
+        .commit(&mut gated)
+        .unwrap();
+    assert!(route.validate(&registries, &gated, None).is_ok());
+
     let stale = route.validate(&registries, &state, None).unwrap();
     let mut blocked = state.clone();
     set_generated_block_for_test(registries.world(), &mut blocked, lip, BLOCK_STATE_STONE);
@@ -340,6 +365,60 @@ fn stationary_jars_feed_automatically_until_full_and_disconnect_when_lifted() {
         state.fluid().get_store(dest).unwrap().stored_volume(),
         Volume::from_microliters(995_123)
     );
+
+    // Close and reopen without moving either vessel or changing the channel's matter.
+    use crate::structural::{ChannelGateError, validate_channel_gate_change};
+    let gate = state
+        .structures()
+        .elements()
+        .find(|member| member.bounds().min() == MEMBERS[0])
+        .unwrap()
+        .id();
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let revision = state.structures().revision();
+    let stale_close = validate_channel_gate_change(&registries, &state, gate, true).unwrap();
+    validate_channel_gate_change(&registries, &state, gate, true)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(state.structures().revision(), revision + 1);
+    assert_eq!(stale_close.commit(&mut state), Err(ChannelGateError::Stale));
+    assert_eq!(
+        validate_channel_gate_change(&registries, &state, gate, true).err(),
+        Some(ChannelGateError::Unchanged)
+    );
+    assert!(player_gravity_channel_feeds(&registries, &state).is_empty());
+    let closed_save = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut closed_replay = serde_json::from_slice::<LoadedSaveEnvelope>(&closed_save)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert!(
+        closed_replay
+            .structures()
+            .get_element(gate)
+            .unwrap()
+            .channel_gate_closed()
+    );
+    assert!(next_channel_tick(&registries, &mut state).is_empty());
+    assert!(next_channel_tick(&registries, &mut closed_replay).is_empty());
+    assert_eq!(state, closed_replay);
+    assert_eq!(
+        state.fluid().get_store(dest).unwrap().stored_volume(),
+        Volume::from_microliters(995_123)
+    );
+    for branch in [&mut state, &mut closed_replay] {
+        validate_channel_gate_change(&registries, branch, gate, false)
+            .unwrap()
+            .commit(branch)
+            .unwrap();
+        assert_eq!(
+            player_gravity_channel_feeds(&registries, branch)[0].volume,
+            Volume::from_microliters(4_877)
+        );
+    }
+    assert_eq!(state, closed_replay);
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
 
     let mut obstructed = state.clone();
     set_generated_block_for_test(registries.world(), &mut obstructed, LIP, BLOCK_STATE_STONE);

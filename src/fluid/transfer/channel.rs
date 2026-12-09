@@ -6,7 +6,6 @@
 
 use std::collections::BTreeSet;
 
-use crate::content::BasicStructuralMember;
 use crate::core::state::AppState;
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
@@ -46,26 +45,16 @@ fn sound_channel(
     {
         return None;
     }
-    let kind = BasicStructuralMember::Channel;
-    let (length, area) = kind.dimensions();
     let mut members = state
         .structures()
         .elements_covering(position)
         .filter(|member| !member.embodied_material().is_empty());
     let member = members.next()?;
     (members.next().is_none()
-        && member.profile() == kind.profile()
-        && member.material() == kind.commodity().material()
-        && member.is_grounded()
-        && member.length() == length
-        && member.cross_section() == area
-        && member.bounds().voxel_count() == Some(1)
+        && member.has_channel_gate()
         && member.lifecycle() == StructuralLifecycle::Active
         && !member.is_cracked()
-        && member
-            .embodied_material()
-            .iter()
-            .all(|trace| trace.profile().commodity() == kind.commodity()))
+        && !member.channel_gate_closed())
     .then_some(member.id())
 }
 

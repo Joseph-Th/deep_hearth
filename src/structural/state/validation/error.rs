@@ -37,6 +37,9 @@ pub enum StructureValidationError {
         element: StructuralElementId,
         material: MaterialId,
     },
+    InvalidChannelGate {
+        element: StructuralElementId,
+    },
     ZeroCrossSection {
         element: StructuralElementId,
     },

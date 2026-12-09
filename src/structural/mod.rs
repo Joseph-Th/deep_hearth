@@ -1,6 +1,7 @@
 //! Owns structural definitions, support graphs, load analysis, damage, and canonical mutation.
 
 mod analysis;
+mod channel_gate;
 mod construction_execution;
 mod definitions;
 mod dismantling;
@@ -19,6 +20,10 @@ mod structural_execution;
 mod support_index;
 #[cfg(test)]
 mod test_support;
+
+pub use channel_gate::{
+    ChannelGateError, ValidatedChannelGateChange, validate_channel_gate_change,
+};
 
 pub use analysis::{
     StructuralAnalysis, StructuralAnalysisError, StructuralAssessment, StructuralDamageEvent,

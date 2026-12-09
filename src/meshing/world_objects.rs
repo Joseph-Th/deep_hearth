@@ -357,7 +357,7 @@ fn geared_junction(m: &mut Model, size: P, paint: Paint, cracked: bool) {
 
 /// Narrow folded trough in a neutral display orientation, as with rollers.
 /// A cracked trough shows a physical gap; no water is invented by rendering.
-fn water_channel(m: &mut Model, size: P, paint: Paint, cracked: bool) {
+fn water_channel(m: &mut Model, size: P, paint: Paint, cracked: bool, closed: bool) {
     let ranges = if cracked {
         [(0.0, 0.44), (0.56, 1.0)]
     } else {
@@ -374,6 +374,17 @@ fn water_channel(m: &mut Model, size: P, paint: Paint, cracked: bool) {
         for side in [-1.0, 1.0] {
             m.box_part([x, 0.05, z + side * 0.044], [half, 0.027, 0.008], paint);
         }
+    }
+    if !cracked {
+        let x = size[0] * 0.5;
+        let z = size[2] * 0.5;
+        // A thin folded flap pivots beside the trough when open.
+        let (at, half) = if closed {
+            ([x, 0.057, z], [0.009, 0.042, 0.044])
+        } else {
+            ([x + 0.044, 0.057, z + 0.044], [0.044, 0.042, 0.009])
+        };
+        m.box_part(at, half, paint.tint(0.62));
     }
 }
 
@@ -397,7 +408,7 @@ pub(super) fn structure(
     } else if member.profile() == STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION {
         geared_junction(&mut m, size, paint, cracked);
     } else if member.profile() == STRUCTURAL_PROFILE_COPPER_CHANNEL {
-        water_channel(&mut m, size, paint, cracked);
+        water_channel(&mut m, size, paint, cracked, member.channel_gate_closed());
     } else if member.geometry().covers_horizontal_footprint() {
         cover(&mut m, size, length.min(size[1]), paint, cracked);
     } else {
@@ -430,6 +441,7 @@ pub(super) fn structural_sample(textures: &BakedTextureArray, anchor: P, kind: u
             [1.0; 3],
             material_paint(textures, MATERIAL_COPPER),
             false,
+            kind == 8,
         ),
     }
     let mut mesh = SectionMesh::default();

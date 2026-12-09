@@ -173,6 +173,7 @@ pub struct StructuralElementRecord {
     pub(in crate::structural) loads: BTreeMap<StructuralLoadKind, Force>,
     pub(in crate::structural) lifecycle: StructuralLifecycle,
     pub(in crate::structural) is_cracked: bool,
+    pub(in crate::structural) channel_gate_closed: bool,
     pub(in crate::structural) created_at: SimulationTick,
 }
 
@@ -215,6 +216,31 @@ impl StructuralElementRecord {
     #[must_use]
     pub const fn is_grounded(&self) -> bool {
         self.configuration.is_grounded
+    }
+
+    /// Copper channel segments include an integral folded sluice flap.
+    /// The flap shares the channel's existing material stock.
+    #[must_use]
+    pub fn has_channel_gate(&self) -> bool {
+        let kind = crate::content::BasicStructuralMember::Channel;
+        let (length, area) = kind.dimensions();
+        self.profile() == kind.profile()
+            && self.material() == kind.commodity().material()
+            && self.is_grounded()
+            && self.length() == length
+            && self.cross_section() == area
+            && self.bounds().voxel_count() == Some(1)
+            && !self.embodied_material.is_empty()
+            && self
+                .embodied_material
+                .iter()
+                .all(|trace| trace.profile().commodity() == kind.commodity())
+    }
+
+    /// Closed gates obstruct both passive delivery and manual pouring.
+    #[must_use]
+    pub const fn channel_gate_closed(&self) -> bool {
+        self.channel_gate_closed
     }
 
     /// Exact matter currently owned by this structural member.

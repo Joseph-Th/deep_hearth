@@ -150,11 +150,64 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
             }
         }
     }
+    append_channel_gates(registries, state, &mut output);
     append_channel_feeds(registries, state, &mut output);
     append_downhill_routes(registries, state, &mut output);
     append_scoop_routes(registries, state, &mut output);
     output.push_str("Use 'fill' to pour up to available source and receiving capacity; ordinary temperature and load constraints still apply. Pour indices use this water catalog; drink indices use the drink catalog. Refresh after moving or changing custody.\n");
     output
+}
+
+fn append_channel_gates(registries: &Registries, state: &AppState, output: &mut String) {
+    use deep_hearth::structural::{
+        available_player_local_structural_members, validate_channel_gate_change,
+    };
+    for member in available_player_local_structural_members(registries, state) {
+        if !member.has_channel_gate() {
+            continue;
+        }
+        let closed = member.channel_gate_closed();
+        let status = validate_channel_gate_change(registries, state, member.id(), !closed)
+            .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
+        let _ = writeln!(
+            output,
+            "  Copper channel #{} gate {} | water gate {} {} | {status}",
+            member.id().value(),
+            if closed { "closed" } else { "open" },
+            member.id().value(),
+            if closed { "open" } else { "close" }
+        );
+    }
+}
+
+pub(super) fn gate(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    use deep_hearth::structural::{StructuralElementId, validate_channel_gate_change};
+    let [id, position] = args else {
+        return Err("usage: water gate ID open|close".to_owned());
+    };
+    let id = id
+        .parse::<u32>()
+        .ok()
+        .filter(|id| *id != 0)
+        .ok_or("channel ID must be a positive integer")?;
+    let closed = match *position {
+        "open" => false,
+        "close" => true,
+        _ => return Err("usage: water gate ID open|close".to_owned()),
+    };
+    validate_channel_gate_change(registries, state, StructuralElementId::new(id), closed)
+        .map_err(|e| e.to_string())?
+        .commit(state)
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Channel #{id} gate {}.\n{}",
+        if closed { "closed" } else { "opened" },
+        catalog(registries, state)
+    ))
 }
 
 fn append_channel_feeds(registries: &Registries, state: &AppState, output: &mut String) {
@@ -164,7 +217,7 @@ fn append_channel_feeds(registries: &Registries, state: &AppState, output: &mut 
         };
         let _ = writeln!(
             output,
-            "  Automatic channel #{} -> ground jar #{} at ({},{},{}) | {} mL/3.6 s possible; lift jar or dismantle channel to stop",
+            "  Automatic channel #{} -> ground jar #{} at ({},{},{}) | {} mL/3.6 s possible; close gate or lift jar to stop",
             feed.source.value(),
             feed.destination.value(),
             position.x(),
