@@ -1,6 +1,6 @@
-//! Finite mechanical lift from a stationary lower water source into a higher jar.
+//! Finite mechanical lift into an adjacent upper jar or a connected gravity trough.
 //! The assembled pump includes a one-voxel riser and swiveling outlet; no
-//! remote pipe contents, pressure solver, or free mechanical work are implied.
+//! retained pipe contents, pressure solver, or free mechanical work are implied.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,11 +16,12 @@ use crate::energy::{
 use crate::equipment::{EquipmentId, equipment_occupancy};
 use crate::maintenance::Condition;
 use crate::spatial::VoxelCoord;
+use crate::structural::StructuralElementId;
 use crate::{AppState, Registries};
 
 use super::catchment::exchange;
-use super::channel_flow::{GravityChannelFeed, grounded_port};
-use super::transfer::channel::{clear, step};
+use super::channel_flow::{GravityChannelSettlement, grounded_port};
+use super::transfer::channel::{ChannelRoute, channel_routes, clear, step};
 use super::{FluidContents, FluidStoreId};
 
 const MAX_LIFT_UL: u64 = 10_000;
@@ -35,6 +36,8 @@ pub struct WaterLiftFlow {
     pub drive: EnergyStoreId,
     pub volume: Volume,
     pub spent: Energy,
+    /// Number of downstream gravity-channel cells; zero for a direct upper jar.
+    pub channel_segments: u8,
 }
 
 /// Local, non-reserving assessment of an installed pump.
@@ -49,7 +52,7 @@ type PumpDrives = BTreeMap<EquipmentId, Vec<EnergyStoreId>>;
 
 struct PumpSite {
     sources: Vec<FluidStoreId>,
-    receivers: Vec<FluidStoreId>,
+    receivers: Vec<ChannelRoute>,
 }
 
 struct PumpPlan {
@@ -58,6 +61,7 @@ struct PumpPlan {
     source_after: Option<FluidContents>,
     destination_after: FluidContents,
     condition: Condition,
+    segments: Vec<StructuralElementId>,
 }
 
 fn pump_position(
@@ -125,21 +129,32 @@ fn pump_site(registries: &Registries, state: &AppState, position: VoxelCoord) ->
         })
         .collect();
     let above = VoxelCoord::new(position.x(), position.y().checked_add(1)?, position.z());
-    let mut receivers = Vec::new();
+    let mut receivers = channel_routes(registries, state, above);
     for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
         let Some(outlet) = step(above, dx, dz) else {
             continue;
         };
-        receivers.extend(state.logistics().fluid_stores_at(outlet).filter(|&id| {
-            grounded_port(registries, state, id).is_some_and(|(record, _)| {
-                record.is_water_jar()
-                    && record
-                        .contents()
-                        .is_none_or(|contents| contents.fluid() == FLUID_WATER)
-            })
-        }));
+        receivers.extend(
+            state
+                .logistics()
+                .fluid_stores_at(outlet)
+                .map(|destination| ChannelRoute {
+                    destination,
+                    segments: Vec::new(),
+                }),
+        );
     }
-    receivers.sort_unstable();
+    receivers.retain(|route| {
+        grounded_port(registries, state, route.destination).is_some_and(|(record, _)| {
+            record.is_water_jar()
+                && record
+                    .contents()
+                    .is_none_or(|contents| contents.fluid() == FLUID_WATER)
+        })
+    });
+    // Prefer shorter routes, then stable destination identity. Keep alternate
+    // routes available when another pump already occupies a channel segment.
+    receivers.sort_by_key(|route| (route.segments.len(), route.destination));
     Some(PumpSite { sources, receivers })
 }
 
@@ -148,9 +163,10 @@ fn lift_batch(
     state: &AppState,
     pump: EquipmentId,
     source: FluidStoreId,
-    destination: FluidStoreId,
+    route: &ChannelRoute,
     drive: EnergyStoreId,
 ) -> Option<PumpPlan> {
+    let destination = route.destination;
     let access = assess_energy_supply_access(registries, state, drive).ok()?;
     if access.carrier() != EnergyCarrier::Mechanical {
         return None;
@@ -186,11 +202,13 @@ fn lift_batch(
             drive,
             volume,
             spent,
+            channel_segments: u8::try_from(route.segments.len()).ok()?,
         },
         energy,
         source_after,
         destination_after: destination_after?,
         condition,
+        segments: route.segments.clone(),
     })
 }
 
@@ -198,12 +216,14 @@ fn lift_batch(
 struct UsedPorts {
     water: BTreeSet<FluidStoreId>,
     energy: BTreeSet<EnergyStoreId>,
+    segments: BTreeSet<StructuralElementId>,
 }
 
 impl UsedPorts {
-    fn after_flows(gravity: &[GravityChannelFeed], lines: &[LineTransmissionReceipt]) -> Self {
+    fn after_flows(gravity: &GravityChannelSettlement, lines: &[LineTransmissionReceipt]) -> Self {
         Self {
             water: gravity
+                .feeds
                 .iter()
                 .flat_map(|feed| [feed.source, feed.destination])
                 .collect(),
@@ -211,12 +231,19 @@ impl UsedPorts {
                 .iter()
                 .flat_map(|line| [line.source(), line.destination()])
                 .collect(),
+            segments: gravity.segments.clone(),
         }
     }
 
-    fn record(&mut self, flow: WaterLiftFlow) {
+    fn record(&mut self, flow: WaterLiftFlow, segments: Vec<StructuralElementId>) {
         self.water.extend([flow.source, flow.destination]);
         self.energy.insert(flow.drive);
+        self.segments.extend(segments);
+    }
+
+    fn permits_route(&self, route: &ChannelRoute) -> bool {
+        !self.water.contains(&route.destination)
+            && route.segments.iter().all(|id| !self.segments.contains(id))
     }
 }
 
@@ -234,9 +261,15 @@ fn plan_pump(
             continue;
         }
         for &source in site.sources.iter().filter(|id| !used.water.contains(id)) {
-            for &destination in site.receivers.iter().filter(|id| !used.water.contains(id)) {
-                if let Some(plan) = lift_batch(registries, state, pump, source, destination, drive)
-                {
+            for route in site
+                .receivers
+                .iter()
+                .filter(|route| used.permits_route(route))
+            {
+                if source == route.destination {
+                    continue;
+                }
+                if let Some(plan) = lift_batch(registries, state, pump, source, route, drive) {
                     return Some(plan);
                 }
             }
@@ -259,7 +292,7 @@ fn status(registries: &Registries, state: &AppState, pump: EquipmentId) -> Water
     if drives.is_empty() {
         return status;
     }
-    status.readiness = "requires water source here and clear adjacent jar one voxel higher";
+    status.readiness = "requires local water and upper jar or connected gravity channel";
     let Some(site) = pump_site(registries, state, position) else {
         return status;
     };
@@ -296,7 +329,10 @@ pub fn player_water_lift_status(registries: &Registries, state: &AppState) -> Ve
         .collect()
 }
 
-fn settle(state: &mut AppState, plan: PumpPlan) -> Option<WaterLiftFlow> {
+fn settle(
+    state: &mut AppState,
+    plan: PumpPlan,
+) -> Option<(WaterLiftFlow, Vec<StructuralElementId>)> {
     if !state.can_spend_energy_revisions(1) || !state.can_spend_equipment_revisions(1) {
         return None;
     }
@@ -319,7 +355,7 @@ fn settle(state: &mut AppState, plan: PumpPlan) -> Option<WaterLiftFlow> {
         after,
         equipment_revision,
     );
-    Some(plan.flow)
+    Some((plan.flow, plan.segments))
 }
 
 /// Optional post-gravity work; all three owner changes are prechecked before
@@ -328,16 +364,16 @@ pub(crate) fn apply_water_lift_pumps(
     registries: &Registries,
     state: &mut AppState,
     drives: PumpDrives,
-    gravity: &[GravityChannelFeed],
+    gravity: &GravityChannelSettlement,
     lines: &[LineTransmissionReceipt],
 ) -> Vec<WaterLiftFlow> {
     let mut used = UsedPorts::after_flows(gravity, lines);
     let mut receipts = Vec::new();
     for (pump, drives) in drives {
         if let Some(plan) = plan_pump(registries, state, pump, &drives, &used)
-            && let Some(flow) = settle(state, plan)
+            && let Some((flow, segments)) = settle(state, plan)
         {
-            used.record(flow);
+            used.record(flow, segments);
             receipts.push(flow);
         }
     }

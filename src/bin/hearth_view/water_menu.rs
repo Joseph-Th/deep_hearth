@@ -268,9 +268,10 @@ fn lift_pump_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             || format!("Water lift #{} | {}", status.pump.value(), status.readiness),
             |flow| {
                 format!(
-                    "Water lift #{} > jar #{} | {} mL/3.6s possible",
+                    "Water lift #{} > jar #{} | {} channel cells | {} mL/3.6s possible",
                     status.pump.value(),
                     flow.destination.value(),
+                    flow.channel_segments,
                     ml(flow.volume)
                 )
             },

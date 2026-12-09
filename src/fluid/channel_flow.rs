@@ -177,6 +177,14 @@ fn plan_feeds(registries: &Registries, state: &AppState) -> Vec<PlannedFeed> {
     plans
 }
 
+/// Settled gravity transfers and the actual occupied channel cells. The pump
+/// phase shares these exclusions rather than independently reusing a trough.
+#[derive(Default)]
+pub(crate) struct GravityChannelSettlement {
+    pub(crate) feeds: Vec<GravityChannelFeed>,
+    pub(crate) segments: BTreeSet<StructuralElementId>,
+}
+
 /// Settle disjoint, pre-flow transfers after the natural water/crop phases.
 /// This optional passive phase never fails a tick on revision exhaustion.
 /// Stable source/destination IDs resolve contention; a store or channel cell
@@ -184,8 +192,8 @@ fn plan_feeds(registries: &Registries, state: &AppState) -> Vec<PlannedFeed> {
 pub(crate) fn apply_gravity_channel_flow(
     registries: &Registries,
     state: &mut AppState,
-) -> Vec<GravityChannelFeed> {
-    let mut receipts = Vec::new();
+) -> GravityChannelSettlement {
+    let mut settlement = GravityChannelSettlement::default();
     for plan in plan_feeds(registries, state) {
         let Some(next_revision) = state.fluid().revision().checked_add(1) else {
             break;
@@ -197,7 +205,8 @@ pub(crate) fn apply_gravity_channel_flow(
             plan.destination_after,
             next_revision,
         );
-        receipts.push(plan.receipt);
+        settlement.feeds.push(plan.receipt);
+        settlement.segments.extend(plan.segments);
     }
-    receipts
+    settlement
 }

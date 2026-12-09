@@ -414,12 +414,12 @@ fn advance_simulation_tick_unstaged(
     crate::world::apply_natural_woodland_hydric_cycle(registries, state, next_tick);
     crate::world::apply_natural_woodland_population_cycle(registries, state, next_tick);
     crate::world::apply_natural_woodland_light_cycle(registries, state, next_tick);
-    let gravity_channel_feeds = apply_gravity_channel_flow(registries, state);
+    let gravity_settlement = apply_gravity_channel_flow(registries, state);
     let water_lift_flows = apply_water_lift_pumps(
         registries,
         state,
         pump_drives,
-        &gravity_channel_feeds,
+        &gravity_settlement,
         &mechanical_transmissions,
     );
     let temple_drive_services = apply_temple_warden_tick(registries, state, next_tick);
@@ -452,7 +452,7 @@ fn advance_simulation_tick_unstaged(
         manual_power,
         mechanical_transmissions,
         electrical_transmissions,
-        gravity_channel_feeds,
+        gravity_channel_feeds: gravity_settlement.feeds,
         water_lift_flows,
         equipment_maintenance,
         storage_enclosure_dismantling,

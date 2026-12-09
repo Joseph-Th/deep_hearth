@@ -3,23 +3,26 @@
 use super::channel::{channel_world, stationary_reservoir};
 use super::*;
 use crate::content::{
-    BLOCK_STATE_STONE, ENERGY_MECHANICAL_SMALL_DRIVE, EQUIPMENT_COPPER_LIFT_PUMP, FORM_FIRED_CROCK,
-    MATERIAL_CLAY,
+    BLOCK_STATE_STONE, BasicStructuralMember, ENERGY_MECHANICAL_SMALL_DRIVE,
+    EQUIPMENT_COPPER_LIFT_PUMP, FORM_FIRED_CROCK, MATERIAL_CLAY,
 };
 use crate::core::quantity::{Energy, Mass};
 use crate::energy::{
-    add_energy_store_with_initial_for_fixture, calculate_explicit_energy_accounting,
+    EnergyStoreId, add_energy_store_with_initial_for_fixture, calculate_explicit_energy_accounting,
 };
-use crate::equipment::validate_assemble_equipment;
+use crate::equipment::{EquipmentId, validate_assemble_equipment};
 use crate::fluid::{
     WaterJarAction, WaterLiftFlow, player_water_lift_status, validate_water_jar_action,
 };
 use crate::inventory::deposit_lot_for_test;
-use crate::logistics::{place_energy_store_for_fixture, relocate_player_for_test};
+use crate::logistics::{
+    place_energy_store_for_fixture, project_player_inventory, relocate_player_for_test,
+};
 use crate::material::CommodityKey;
 use crate::matter::calculate_matter_accounting;
-use crate::simulation::advance_control_tick;
-use crate::world::set_generated_block_for_test;
+use crate::simulation::{advance_control_tick, validate_start_player_member_at};
+use crate::structural::{StructuralElementId, validate_channel_gate_change};
+use crate::world::{BlockStateId, set_generated_block_for_test};
 
 const LOWER: VoxelCoord = VoxelCoord::new(11, 39, 8);
 const UPPER: VoxelCoord = VoxelCoord::new(10, 40, 8);
@@ -35,11 +38,104 @@ fn next_flow(registries: &Registries, state: &mut AppState) -> Vec<WaterLiftFlow
     panic!("expected slow boundary");
 }
 
-#[test]
-fn built_mechanical_lift_moves_finite_water_and_spends_exact_work() {
+const REMOTE: VoxelCoord = VoxelCoord::new(8, 39, 8);
+const WORKSITE: VoxelCoord = VoxelCoord::new(9, 40, 9);
+const CHANNEL_CELLS: [VoxelCoord; 2] = [VoxelCoord::new(9, 40, 8), UPPER];
+
+struct LiftFixture {
+    registries: Registries,
+    state: AppState,
+    pump: EquipmentId,
+    source: FluidStoreId,
+    destination: FluidStoreId,
+    drive: EnergyStoreId,
+}
+
+fn prepare_channel_terrain(registries: &Registries, state: &mut AppState) {
+    set_generated_block_for_test(registries.world(), state, REMOTE, BlockStateId::AIR);
+    set_generated_block_for_test(
+        registries.world(),
+        state,
+        VoxelCoord::new(8, 38, 8),
+        BLOCK_STATE_STONE,
+    );
+    set_generated_block_for_test(
+        registries.world(),
+        state,
+        VoxelCoord::new(9, 39, 9),
+        BLOCK_STATE_STONE,
+    );
+    for y in 40..=42 {
+        set_generated_block_for_test(
+            registries.world(),
+            state,
+            VoxelCoord::new(9, y, 9),
+            BlockStateId::AIR,
+        );
+    }
+}
+
+fn build_channel(
+    registries: &Registries,
+    state: &mut AppState,
+    pack: crate::inventory::StockpileId,
+) {
+    relocate_player_for_test(state, WORKSITE);
+    let channel = BasicStructuralMember::Channel;
+    deposit_lot_for_test(
+        registries,
+        state,
+        pack,
+        channel.commodity(),
+        Mass::from_milligrams(896_000),
+        ROOM_TEMPERATURE,
+    )
+    .unwrap();
+    for position in CHANNEL_CELLS {
+        let inventory = project_player_inventory(registries, state).unwrap();
+        let stock = inventory
+            .carried()
+            .stacks()
+            .iter()
+            .find(|stack| stack.commodity() == channel.commodity())
+            .unwrap();
+        let _ = validate_start_player_member_at(registries, state, stock, position)
+            .unwrap()
+            .commit(state)
+            .unwrap();
+        for _ in 0..300 {
+            if state.player_work().active().is_none() {
+                break;
+            }
+            assert!(next_flow(registries, state).is_empty());
+        }
+        assert!(state.player_work().active().is_none());
+    }
+    validate_channel_gate_change(registries, state, first_gate(state), true)
+        .unwrap()
+        .commit(state)
+        .unwrap();
+}
+
+fn first_gate(state: &AppState) -> StructuralElementId {
+    state
+        .structures()
+        .elements()
+        .find(|record| record.bounds().min() == CHANNEL_CELLS[0])
+        .unwrap()
+        .id()
+}
+
+fn lift_fixture(channel: bool) -> LiftFixture {
     let (registries, mut state) = channel_world();
+    let receiver = if channel {
+        prepare_channel_terrain(&registries, &mut state);
+        REMOTE
+    } else {
+        UPPER
+    };
     let inlet = stationary_reservoir(&registries, &mut state, LOWER, 750_000);
-    let outlet = stationary_reservoir(&registries, &mut state, UPPER, 985_123);
+    let outlet = stationary_reservoir(&registries, &mut state, receiver, 985_123);
     let drive = add_energy_store_with_initial_for_fixture(
         &registries,
         &mut state,
@@ -48,7 +144,7 @@ fn built_mechanical_lift_moves_finite_water_and_spends_exact_work() {
     )
     .unwrap();
     place_energy_store_for_fixture(&mut state, drive, LOWER);
-    let pack = validate_admit_player(&registries, &state, UPPER)
+    let pack = validate_admit_player(&registries, &state, receiver)
         .unwrap()
         .commit(&mut state)
         .unwrap()
@@ -70,6 +166,9 @@ fn built_mechanical_lift_moves_finite_water_and_spends_exact_work() {
         .unwrap()
         .commit(&mut state)
         .unwrap();
+    if channel {
+        build_channel(&registries, &mut state, pack);
+    }
     relocate_player_for_test(&mut state, LOWER);
     let source = validate_water_jar_action(&registries, &state, WaterJarAction::Create)
         .unwrap()
@@ -105,6 +204,27 @@ fn built_mechanical_lift_moves_finite_water_and_spends_exact_work() {
     );
     assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
 
+    LiftFixture {
+        registries,
+        state,
+        pump,
+        source,
+        destination,
+        drive,
+    }
+}
+
+#[test]
+fn built_mechanical_lift_moves_finite_water_and_spends_exact_work() {
+    let LiftFixture {
+        registries,
+        mut state,
+        pump,
+        source,
+        destination,
+        drive,
+    } = lift_fixture(false);
+    let matter = calculate_matter_accounting(&state).unwrap().total();
     let water = calculate_fluid_volume_accounting(&state).unwrap();
     let thermal = calculate_explicit_energy_accounting(&registries, &state)
         .unwrap()
@@ -122,6 +242,7 @@ fn built_mechanical_lift_moves_finite_water_and_spends_exact_work() {
             drive,
             volume: Volume::from_microliters(10_000),
             spent: Energy::from_nanojoules(1_000_000_000),
+            channel_segments: 0,
         }
     );
     assert_eq!(state, preview);
@@ -187,5 +308,111 @@ fn built_mechanical_lift_moves_finite_water_and_spends_exact_work() {
         thermal
     );
     assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
+fn lift_pump_feeds_built_channel_only_when_gate_is_open() {
+    let LiftFixture {
+        registries,
+        mut state,
+        pump,
+        source,
+        destination,
+        drive,
+    } = lift_fixture(true);
+    let water = calculate_fluid_volume_accounting(&state).unwrap();
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let thermal = calculate_explicit_energy_accounting(&registries, &state)
+        .unwrap()
+        .fluid_material_thermal();
+    assert!(
+        player_water_lift_status(&registries, &state)[0]
+            .flow
+            .is_none()
+    );
+    assert!(next_flow(&registries, &mut state).is_empty());
+    assert_eq!(
+        state.energy().get_store(drive).unwrap().stored(),
+        Energy::from_nanojoules(2_000_000_000)
+    );
+
+    relocate_player_for_test(&mut state, WORKSITE);
+    let gate = first_gate(&state);
+    validate_channel_gate_change(&registries, &state, gate, false)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    relocate_player_for_test(&mut state, LOWER);
+    let expected = WaterLiftFlow {
+        pump,
+        source,
+        destination,
+        drive,
+        volume: Volume::from_microliters(10_000),
+        spent: Energy::from_nanojoules(1_000_000_000),
+        channel_segments: 2,
+    };
+    assert_eq!(
+        player_water_lift_status(&registries, &state)[0].flow,
+        Some(expected)
+    );
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(next_flow(&registries, &mut state), vec![expected]);
+    assert_eq!(next_flow(&registries, &mut replay), vec![expected]);
+    assert_eq!(state, replay);
+    relocate_player_for_test(&mut state, WORKSITE);
+    validate_channel_gate_change(&registries, &state, gate, true)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert!(next_flow(&registries, &mut state).is_empty());
+    assert_eq!(
+        state
+            .fluid()
+            .get_store(destination)
+            .unwrap()
+            .stored_volume(),
+        Volume::from_microliters(995_123)
+    );
+    validate_channel_gate_change(&registries, &state, gate, false)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let last = WaterLiftFlow {
+        volume: Volume::from_microliters(4_877),
+        spent: Energy::from_nanojoules(487_700_000),
+        ..expected
+    };
+    assert_eq!(next_flow(&registries, &mut state), vec![last]);
+    assert!(next_flow(&registries, &mut state).is_empty());
+    assert_eq!(
+        state.energy().get_store(drive).unwrap().stored(),
+        Energy::from_nanojoules(512_300_000)
+    );
+    assert_eq!(
+        state.fluid().get_store(source).unwrap().stored_volume(),
+        Volume::from_microliters(735_123)
+    );
+    assert_eq!(
+        state
+            .fluid()
+            .get_store(destination)
+            .unwrap()
+            .stored_volume(),
+        Volume::from_microliters(1_000_000)
+    );
+    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), water);
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(
+        calculate_explicit_energy_accounting(&registries, &state)
+            .unwrap()
+            .fluid_material_thermal(),
+        thermal
+    );
     assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
 }

@@ -222,15 +222,19 @@ fn append_lift_pumps(registries: &Registries, state: &AppState, output: &mut Str
         if let Some(flow) = status.flow {
             let _ = write!(
                 output,
-                " | #{} -> upper jar #{} | {} mL/3.6 s | {} J from drive #{}",
+                " | #{} -> jar #{} via {} channel cells | {} mL/3.6 s | {} J from drive #{}",
                 flow.source.value(),
                 flow.destination.value(),
+                flow.channel_segments,
                 view::milliliters(flow.volume),
                 flow.spent.nanojoules() as f64 / 1e9,
                 flow.drive.value()
             );
         }
-        let _ = writeln!(output, " | move receiving jar or pump to stop");
+        let _ = writeln!(
+            output,
+            " | close downstream gate or move receiving jar or pump to stop"
+        );
     }
 }
 
