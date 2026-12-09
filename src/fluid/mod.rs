@@ -11,6 +11,7 @@ mod generation;
 mod physics;
 mod pump;
 mod rain_collection;
+mod receiving;
 mod soil_pores;
 mod spring_cycle;
 mod state;
@@ -24,6 +25,7 @@ pub use channel_flow::{
 };
 pub use pump::{WaterLiftFlow, WaterLiftStatus, player_water_lift_status};
 pub(crate) use pump::{apply_water_lift_pumps, idle_pump_drives};
+pub use receiving::{IncomingWaterFeed, player_incoming_water_feeds};
 
 pub use accounting::{
     FluidVolumeAccounting, FluidVolumeAccountingError, calculate_fluid_volume_accounting,

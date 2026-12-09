@@ -5,9 +5,9 @@ use crate::scene::Scene;
 use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
 use deep_hearth::core::quantity::Volume;
 use deep_hearth::fluid::{
-    FluidContents, FluidStoreId, FluidStoreRecord, PlayerFluidRoute, PlayerFluidTransferRoute,
-    WATER_JAR_BODY_MASS, WaterJarAction, player_fluid_transfer_routes,
-    player_gravity_channel_feeds, validate_water_jar_action,
+    FluidContents, FluidStoreId, FluidStoreRecord, IncomingWaterFeed, PlayerFluidRoute,
+    PlayerFluidTransferRoute, WATER_JAR_BODY_MASS, WaterJarAction, player_fluid_transfer_routes,
+    player_gravity_channel_feeds, player_incoming_water_feeds, validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -209,6 +209,7 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             continue;
         }
         let id = store.id();
+        incoming_feed_rows(scene, rows, id);
         if state.logistics().carried_water_jar() == Some(id) {
             rows.push(handling_row(
                 scene,
@@ -260,6 +261,30 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         }
     }
     pour_rows(scene, rows);
+}
+
+fn incoming_feed_rows(scene: &Scene, rows: &mut Vec<CraftRow>, jar: FluidStoreId) {
+    for feed in player_incoming_water_feeds(&scene.registries, &scene.state, jar) {
+        let label = match feed {
+            IncomingWaterFeed::Gravity(flow) => format!(
+                "Jar #{} <- channel #{} | {} mL/3.6s possible",
+                jar.value(),
+                flow.source.value(),
+                ml(flow.volume)
+            ),
+            IncomingWaterFeed::Pump(flow) => format!(
+                "Jar #{} <- pump #{} | {} mL/3.6s possible",
+                jar.value(),
+                flow.pump.value(),
+                ml(flow.volume)
+            ),
+        };
+        rows.push(CraftRow {
+            label,
+            icon: icon(),
+            action: None,
+        });
+    }
 }
 
 fn lift_pump_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {

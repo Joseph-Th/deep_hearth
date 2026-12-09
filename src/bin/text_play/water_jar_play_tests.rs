@@ -133,10 +133,17 @@ fn natural_camp_collects_and_drinks_rain_from_a_crafted_jar() {
         "heat 104 auto 1 2",
         "wait finish",
         "jar create",
-        "jar collect 1",
     ] {
         primitive_command(&mut session, command);
     }
+    let unsupplied = snapshot(&session);
+    assert!(session.command("wait collect 1 10").is_err());
+    assert_eq!(snapshot(&session), unsupplied);
+    let catalog = primitive_command(&mut session, "jar collect 1");
+    assert!(
+        catalog.contains("wait collect 1 ML|fill | watch for a target volume"),
+        "{catalog}"
+    );
     let jar = session
         .state
         .available_local_fluid_stores()
@@ -190,7 +197,15 @@ fn natural_camp_collects_and_drinks_rain_from_a_crafted_jar() {
         before.total().microliters() + session.state.fluid().rainwater_received_ul()
             - before.rainwater_ingress().microliters()
     );
+    let reached = snapshot(&session);
+    assert!(
+        primitive_command(&mut session, "wait collect 1 10").contains("already meets the target")
+    );
+    assert_eq!(snapshot(&session), reached);
     assert!(primitive_command(&mut session, "jar take 1").contains("paused while carried"));
+    let carried = snapshot(&session);
+    assert!(session.command("wait collect 1 20").is_err());
+    assert_eq!(snapshot(&session), carried);
     assert!(primitive_command(&mut session, "drink 1 10").contains("Drinking 10 mL"));
     finish_primitive_work(&mut session);
     assert_eq!(

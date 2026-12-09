@@ -21,7 +21,9 @@ use crate::{AppState, Registries};
 
 use super::catchment::exchange;
 use super::channel_flow::{GravityChannelSettlement, grounded_port};
-use super::transfer::channel::{ChannelRoute, channel_routes, clear, step};
+use super::transfer::channel::{
+    ChannelRoute, channel_inlet_positions, channel_routes, clear, step,
+};
 use super::{FluidContents, FluidStoreId};
 
 const MAX_LIFT_UL: u64 = 10_000;
@@ -327,6 +329,48 @@ pub fn player_water_lift_status(registries: &Registries, state: &AppState) -> Ve
         })
         .map(|id| status(registries, state, id))
         .collect()
+}
+
+/// Bounded reverse discovery of installed pumps physically connected to this
+/// receiver. All candidates are checked by the normal forward batch planner.
+pub(super) fn incoming_pump_flows(
+    registries: &Registries,
+    state: &AppState,
+    receiver: FluidStoreId,
+    position: VoxelCoord,
+) -> Vec<WaterLiftFlow> {
+    let mut sites = BTreeSet::new();
+    if let Some(y) = position.y().checked_sub(1) {
+        let lower = VoxelCoord::new(position.x(), y, position.z());
+        sites.extend(
+            [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .into_iter()
+                .filter_map(|(dx, dz)| step(lower, dx, dz)),
+        );
+    }
+    sites.extend(
+        channel_inlet_positions(registries, state, position)
+            .into_iter()
+            .filter_map(|inlet| {
+                Some(VoxelCoord::new(
+                    inlet.x(),
+                    inlet.y().checked_sub(1)?,
+                    inlet.z(),
+                ))
+            }),
+    );
+    let mut flows = Vec::new();
+    for site in sites {
+        for pump in state.logistics().equipment_at(site) {
+            if let Some(flow) = status(registries, state, pump).flow
+                && flow.destination == receiver
+            {
+                flows.push(flow);
+            }
+        }
+    }
+    flows.sort_by_key(|flow| flow.pump);
+    flows
 }
 
 fn settle(

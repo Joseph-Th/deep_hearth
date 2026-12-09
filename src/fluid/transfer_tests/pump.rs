@@ -12,7 +12,8 @@ use crate::energy::{
 };
 use crate::equipment::{EquipmentId, validate_assemble_equipment};
 use crate::fluid::{
-    WaterJarAction, WaterLiftFlow, player_water_lift_status, validate_water_jar_action,
+    IncomingWaterFeed, WaterJarAction, WaterLiftFlow, player_incoming_water_feeds,
+    player_water_lift_status, validate_water_jar_action,
 };
 use crate::inventory::deposit_lot_for_test;
 use crate::logistics::{
@@ -246,6 +247,15 @@ fn built_mechanical_lift_moves_finite_water_and_spends_exact_work() {
         }
     );
     assert_eq!(state, preview);
+    assert!(player_incoming_water_feeds(&registries, &state, destination).is_empty());
+    let mut at_receiver = state.clone();
+    relocate_player_for_test(&mut at_receiver, UPPER);
+    let observed = at_receiver.clone();
+    assert_eq!(
+        player_incoming_water_feeds(&registries, &at_receiver, destination),
+        vec![IncomingWaterFeed::Pump(expected)]
+    );
+    assert_eq!(observed, at_receiver);
     let mut obstructed = state.clone();
     relocate_player_for_test(&mut obstructed, UPPER);
     set_generated_block_for_test(
@@ -357,6 +367,14 @@ fn lift_pump_feeds_built_channel_only_when_gate_is_open() {
         player_water_lift_status(&registries, &state)[0].flow,
         Some(expected)
     );
+    assert!(player_incoming_water_feeds(&registries, &state, destination).is_empty());
+    relocate_player_for_test(&mut state, REMOTE);
+    let observed = state.clone();
+    assert_eq!(
+        player_incoming_water_feeds(&registries, &state, destination),
+        vec![IncomingWaterFeed::Pump(expected)]
+    );
+    assert_eq!(observed, state);
     let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
     let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
         .unwrap()
@@ -379,6 +397,9 @@ fn lift_pump_feeds_built_channel_only_when_gate_is_open() {
             .stored_volume(),
         Volume::from_microliters(995_123)
     );
+    relocate_player_for_test(&mut state, REMOTE);
+    assert!(player_incoming_water_feeds(&registries, &state, destination).is_empty());
+    relocate_player_for_test(&mut state, WORKSITE);
     validate_channel_gate_change(&registries, &state, gate, false)
         .unwrap()
         .commit(&mut state)

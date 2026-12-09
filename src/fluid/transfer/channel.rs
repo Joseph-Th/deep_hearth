@@ -107,6 +107,44 @@ pub(in crate::fluid) fn channel_routes(
     destinations
 }
 
+/// Reverse the same bounded cardinal topology from a known receiving voxel.
+/// This discovers candidate inlet cells only; forward route validation still
+/// owns authorization and endpoint eligibility.
+pub(in crate::fluid) fn channel_inlet_positions(
+    registries: &Registries,
+    state: &AppState,
+    receiver: VoxelCoord,
+) -> BTreeSet<VoxelCoord> {
+    let mut inlets = BTreeSet::new();
+    let Some(y) = receiver.y().checked_add(1) else {
+        return inlets;
+    };
+    let lip = VoxelCoord::new(receiver.x(), y, receiver.z());
+    if !clear(registries, state, lip) || state.structures().has_materialized_member_at(lip) {
+        return inlets;
+    }
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let mut cursor = lip;
+        for count in 0..=MAX_CHANNEL_CELLS {
+            let Some(next) = step(cursor, dx, dz) else {
+                break;
+            };
+            if sound_channel(registries, state, next).is_some() {
+                cursor = next;
+                continue;
+            }
+            if count > 0
+                && clear(registries, state, next)
+                && !state.structures().has_materialized_member_at(next)
+            {
+                inlets.insert(next);
+            }
+            break;
+        }
+    }
+    inlets
+}
+
 pub(super) fn channel_destinations(
     registries: &Registries,
     state: &AppState,

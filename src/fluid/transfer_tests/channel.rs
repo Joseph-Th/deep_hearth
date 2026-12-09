@@ -270,7 +270,10 @@ fn next_channel_tick(
 
 #[test]
 fn stationary_jars_feed_automatically_until_full_and_disconnect_when_lifted() {
-    use crate::fluid::{GravityChannelFeed, player_gravity_channel_feeds};
+    use crate::fluid::{
+        GravityChannelFeed, IncomingWaterFeed, player_gravity_channel_feeds,
+        player_incoming_water_feeds,
+    };
     use crate::logistics::relocate_player_for_test;
 
     let (registries, mut state) = channel_world();
@@ -348,6 +351,15 @@ fn stationary_jars_feed_automatically_until_full_and_disconnect_when_lifted() {
         vec![expected]
     );
     assert_eq!(initial, state);
+    assert!(player_incoming_water_feeds(&registries, &state, dest).is_empty());
+    let mut at_receiver = state.clone();
+    relocate_player_for_test(&mut at_receiver, LOWER);
+    let before = at_receiver.clone();
+    assert_eq!(
+        player_incoming_water_feeds(&registries, &at_receiver, dest),
+        vec![IncomingWaterFeed::Gravity(expected)]
+    );
+    assert_eq!(before, at_receiver);
     let water = calculate_fluid_volume_accounting(&state).unwrap();
     let energy = calculate_explicit_energy_accounting(&registries, &state)
         .unwrap()

@@ -4,11 +4,11 @@ use std::fmt::Write as _;
 
 use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
 use deep_hearth::fluid::{
-    FluidStoreRecord, PlayerFluidRoute, PlayerFluidTransferRoute, WATER_JAR_BODY_MASS,
-    WATER_JAR_CAPACITY, WATER_JAR_RESERVED_MASS, WaterJarAction, WaterJarError,
-    player_fluid_transfer_routes, player_gravity_channel_feeds,
-    validate_fill_fluid_between_local_stores, validate_transfer_fluid_between_local_stores,
-    validate_water_jar_action,
+    FluidStoreRecord, IncomingWaterFeed, PlayerFluidRoute, PlayerFluidTransferRoute,
+    WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY, WATER_JAR_RESERVED_MASS, WaterJarAction,
+    WaterJarError, player_fluid_transfer_routes, player_gravity_channel_feeds,
+    player_incoming_water_feeds, validate_fill_fluid_between_local_stores,
+    validate_transfer_fluid_between_local_stores, validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -59,7 +59,7 @@ fn jar_blocker(registries: &Registries, error: WaterJarError) -> String {
 
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
     let mut output = String::from(
-        "Water logistics (jar create [from CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
+        "Water logistics (jar create [from CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; wait collect N ML|fill; water gate ID open|close; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
     );
     let readiness = validate_water_jar_action(registries, state, WaterJarAction::Create);
     let _ = writeln!(
@@ -125,6 +125,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
         );
         if record.is_water_jar() {
             append_rain_status(registries, state, &mut output, index + 1, record);
+            append_incoming_feeds(registries, state, &mut output, index + 1, record);
         }
         if record.is_water_jar() && carried != Some(record.id()) {
             for (verb, request) in [
@@ -150,6 +151,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
             }
         }
     }
+    output.push_str("Build channels: 'recipes find gravity water channel'; assemble pumps: 'gear find water lift pump'.\n");
     append_channel_gates(registries, state, &mut output);
     append_channel_feeds(registries, state, &mut output);
     append_lift_pumps(registries, state, &mut output);
@@ -280,6 +282,12 @@ fn append_rain_status(
         "paused under cover"
     };
     let _ = writeln!(output, "     rain collection: {status}");
+    if status == "enabled under open sky" && record.stored_volume() < record.capacity() {
+        let _ = writeln!(
+            output,
+            "     wait collect {index} ML|fill | watch for a target volume"
+        );
+    }
     if !carried {
         let (verb, request) = if enabled {
             ("stop-rain", WaterJarAction::StopRain(id))
@@ -291,6 +299,43 @@ fn append_rain_status(
             |_| "ready".to_owned(),
         );
         let _ = writeln!(output, "     jar {verb} {index} | {readiness}");
+    }
+}
+
+fn append_incoming_feeds(
+    registries: &Registries,
+    state: &AppState,
+    output: &mut String,
+    index: usize,
+    record: &FluidStoreRecord,
+) {
+    let feeds = player_incoming_water_feeds(registries, state, record.id());
+    for feed in &feeds {
+        match feed {
+            IncomingWaterFeed::Gravity(flow) => {
+                let _ = writeln!(
+                    output,
+                    "     incoming channel from #{} | {} mL/3.6 s possible",
+                    flow.source.value(),
+                    view::milliliters(flow.volume)
+                );
+            }
+            IncomingWaterFeed::Pump(flow) => {
+                let _ = writeln!(
+                    output,
+                    "     incoming pump #{} from #{} | {} mL/3.6 s possible",
+                    flow.pump.value(),
+                    flow.source.value(),
+                    view::milliliters(flow.volume)
+                );
+            }
+        }
+    }
+    if !feeds.is_empty() {
+        let _ = writeln!(
+            output,
+            "     wait collect {index} ML|fill | watch connected delivery"
+        );
     }
 }
 
@@ -315,40 +360,55 @@ pub(super) fn wait_collect(
         parse_decimal_ml(target, "collection target")?
     };
     if !record.is_water_jar()
-        || !session.state.fluid().collects_rain(id)
+        || session.state.logistics().carried_water_jar() == Some(id)
         || session.state.logistics().fluid_store_position(id) != Some(session.player_position()?)
     {
-        return Err("select an enabled ground rain collector from 'water'".to_owned());
+        return Err("select a ground water jar from 'water'".to_owned());
     }
+    let rain = session.state.fluid().collects_rain(id)
+        && deep_hearth::world::has_open_sky(
+            &session.registries,
+            &session.state,
+            session.player_position()?,
+        );
+    let label = if rain {
+        "Rain collector"
+    } else {
+        "Receiving jar"
+    };
     if target.is_zero() || target > record.capacity() {
         return Err("collection target must be positive and within jar capacity".to_owned());
     }
     if record.stored_volume() >= target {
-        return Ok("Rain collector already meets the target.\n".to_owned());
+        return Ok(format!("{label} already meets the target.\n"));
     }
-    if !deep_hearth::world::has_open_sky(
-        &session.registries,
-        &session.state,
-        session.player_position()?,
-    ) {
-        return Err("rain collector needs open sky; move it out from under cover".to_owned());
+    if !rain && player_incoming_water_feeds(&session.registries, &session.state, id).is_empty() {
+        return Err(
+            "jar needs enabled rain collection under open sky or a feasible connected water supply"
+                .to_owned(),
+        );
     }
+    let mode = if rain {
+        TimedWaitMode::RainCollection(id, target)
+    } else {
+        TimedWaitMode::WaterDelivery(id, target)
+    };
     if session.state.player_work().active().is_some()
         || session.state.logistics().has_pending_direct_action()
     {
-        return Err("finish active or queued work before a rain collection watch".to_owned());
+        return Err("finish active or queued work before a water collection watch".to_owned());
     }
     if view::urgency(&session.registries, &session.state)
         .is_none_or(view::Urgency::requires_provisions_or_warmth)
     {
-        return Err("resolve current survival warnings before a rain collection watch".to_owned());
+        return Err("resolve current survival warnings before a water collection watch".to_owned());
     }
     let mut output = session
         .advance_many_with_report(
             PlayerDirectControlInput::NEUTRAL,
             super::activity::COMPLETION_WAIT_LIMIT,
             false,
-            TimedWaitMode::RainCollection(id, target),
+            mode,
         )?
         .output;
     if let Some(record) = session.state.fluid().get_store(id) {
@@ -359,7 +419,7 @@ pub(super) fn wait_collect(
         };
         let _ = writeln!(
             output,
-            "Rain collector: {} / {} mL ({status}).",
+            "{label}: {} / {} mL ({status}).",
             view::milliliters(record.stored_volume()),
             view::milliliters(target)
         );

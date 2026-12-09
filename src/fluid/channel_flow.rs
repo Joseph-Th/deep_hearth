@@ -15,7 +15,9 @@ use crate::spatial::VoxelCoord;
 use crate::structural::StructuralElementId;
 
 use super::catchment::exchange;
-use super::transfer::channel::{ChannelRoute, channel_routes, clear, step};
+use super::transfer::channel::{
+    ChannelRoute, channel_inlet_positions, channel_routes, clear, step,
+};
 use super::{FluidContents, FluidStoreId, FluidStoreRecord};
 
 /// Authored open-channel flow limit: 10 mL per 3.6-second simulation tick.
@@ -133,6 +135,29 @@ pub fn player_gravity_channel_feeds(
                 })
         })
         .collect()
+}
+
+pub(super) fn incoming_gravity_feeds(
+    registries: &Registries,
+    state: &AppState,
+    receiver: FluidStoreId,
+    position: VoxelCoord,
+) -> Vec<GravityChannelFeed> {
+    let mut feeds = Vec::new();
+    for inlet in channel_inlet_positions(registries, state, position) {
+        for source in state.logistics().fluid_stores_at(inlet) {
+            // Same selected feasible route as the forward planner before contention.
+            if let Some(plan) = eligible_routes(registries, state, source)
+                .into_iter()
+                .find_map(|route| plan_feed(state, source, route))
+                && plan.receipt.destination == receiver
+            {
+                feeds.push(plan.receipt);
+            }
+        }
+    }
+    feeds.sort_by_key(|feed| feed.source);
+    feeds
 }
 
 fn inlet_candidates(state: &AppState) -> BTreeSet<FluidStoreId> {
