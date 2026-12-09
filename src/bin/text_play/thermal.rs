@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use deep_hearth::capability::{CapabilityId, CapabilityValue};
 use deep_hearth::core::quantity::{Energy, Mass};
 use deep_hearth::energy::{
     EnergyCarrier, EnergySinkError, EnergyStoreDefinition, EnergyStoreDefinitionId, EnergyStoreId,
@@ -150,6 +151,89 @@ fn describe_liquid_destination(
     }
 }
 
+fn nominal_batch_limit(
+    definition: &deep_hearth::equipment::EquipmentDefinition,
+    capability: CapabilityId,
+) -> Option<Mass> {
+    match definition.capabilities().get_capability(capability) {
+        Some(CapabilityValue::Mass(mass)) => Some(mass),
+        _ => None,
+    }
+}
+
+/// Nominal capacity improvements of existing local stations. The gear catalog
+/// remains responsible for actual upgrade admission.
+fn describe_capacity_upgrades(
+    registries: &Registries,
+    state: &AppState,
+    process: ProcessId,
+    out: &mut String,
+) {
+    let Some(topology) = registries.process_topology(process) else {
+        return;
+    };
+    let thermal = registries.thermal();
+    let Some(capability) = thermal
+        .get_sensible_heating(process)
+        .map(|d| d.max_batch_mass_capability())
+        .or_else(|| {
+            thermal
+                .get_sensible_cooling(process)
+                .map(|d| d.max_batch_mass_capability())
+        })
+        .or_else(|| {
+            thermal
+                .get_melting(process)
+                .map(|d| d.max_batch_mass_capability())
+        })
+        .or_else(|| {
+            thermal
+                .get_casting(process)
+                .map(|d| d.max_batch_mass_capability())
+        })
+    else {
+        return;
+    };
+    let providers = topology.nominal_providers();
+    for (index, id) in equipment::local_stationary(state).iter().enumerate() {
+        let station = state.equipment().get_equipment(*id).expect("local station");
+        if !providers.contains(&station.definition()) {
+            continue;
+        }
+        let Some(current) = registries
+            .equipment()
+            .get_equipment(station.definition())
+            .and_then(|definition| nominal_batch_limit(definition, capability))
+        else {
+            continue;
+        };
+        for target in providers
+            .iter()
+            .filter_map(|id| registries.equipment().get_equipment(*id))
+        {
+            if !target
+                .upgrade_profile()
+                .is_some_and(|profile| profile.from() == station.definition())
+            {
+                continue;
+            }
+            if let Some(larger) =
+                nominal_batch_limit(target, capability).filter(|limit| *limit > current)
+            {
+                let _ = writeln!(
+                    out,
+                    "     Nominal batch upgrade: {} g -> {} g with {} (upgrade {} {}); inspect 'gear' for requirements and readiness.",
+                    view::grams(current),
+                    view::grams(larger),
+                    target.name(),
+                    index + 1,
+                    target.id().value()
+                );
+            }
+        }
+    }
+}
+
 pub(super) fn catalog(
     registries: &Registries,
     state: &AppState,
@@ -267,6 +351,7 @@ pub(super) fn catalog(
         }
         if has_feed || query.is_some() {
             super::infrastructure::describe_missing(registries, state, process, &mut out);
+            describe_capacity_upgrades(registries, state, process, &mut out);
             describe_liquid_destination(registries, state, &recipe, &destinations, &mut out);
         }
         for (index, stack) in stacks {
@@ -461,7 +546,7 @@ fn batch_blocker(
         | PlayerThermalBatchError::Casting(
             CastingResolutionError::BatchMassExceedsEquipmentCapacity { selected, maximum },
         ) => format!(
-            "selected batch {} g exceeds equipment capacity {} g; specify a smaller mass",
+            "selected batch {} g exceeds equipment capacity {} g; specify a smaller mass or inspect 'thermal' and 'gear' for compatible station upgrades",
             view::grams(selected),
             view::grams(maximum)
         ),

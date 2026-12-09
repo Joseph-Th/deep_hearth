@@ -34,22 +34,11 @@ fn sleep_surface(state: &deep_hearth::AppState) -> String {
 }
 
 fn sleep_fire_warning(session: &Session, duration: deep_hearth::core::time::TickSpan) -> String {
-    use deep_hearth::energy::{
-        passive_dissipation_ticks_until_empty, project_player_nearby_warmth_sources,
-    };
-    let first_loss = project_player_nearby_warmth_sources(&session.registries, &session.state)
-        .into_iter()
-        .filter_map(|source| {
-            passive_dissipation_ticks_until_empty(
-                &session.registries,
-                source.definition(),
-                source.stored(),
-            )
-            .ok()
-            .flatten()
-        })
-        .map(|ticks| ticks.value())
-        .min();
+    let first_loss = deep_hearth::energy::project_player_nearby_warmth_loss_horizon(
+        &session.registries,
+        &session.state,
+    )
+    .map(|ticks| ticks.value());
     match first_loss {
         Some(ticks) if ticks < duration.value() => format!(
             "\nWarning: at current charge, a nearby fire may stop providing warmth in about {}, before this sleep ends. Reassess when the wait stops; use 'wake' before tending fuel.",

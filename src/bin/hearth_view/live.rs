@@ -3,6 +3,9 @@
 use crate::camera::Camera;
 use crate::crafting::{self, Menu};
 use crate::scene::{Scene, SceneChanges};
+use deep_hearth::energy::{
+    NearbyWarmthSource, player_nearby_warmth_source_lost, project_player_nearby_warmth_sources,
+};
 use deep_hearth::kobolds::available_nearby_kobold_scouts;
 use deep_hearth::labor::PlayerWork;
 use deep_hearth::logistics::{
@@ -817,6 +820,7 @@ impl Live {
         initial_vitality: Option<Vitality>,
         outcome: &deep_hearth::simulation::ControlTickOutcome,
         completed: bool,
+        sleep_fires: &[NearbyWarmthSource],
     ) -> Option<&'static str> {
         let vitality = scene.state.survival().player().map(|p| p.vitality());
         if vitality < initial_vitality {
@@ -826,6 +830,9 @@ impl Live {
             return Some("Work finished or changed");
         }
         if outcome.simulation().is_some() {
+            if player_nearby_warmth_source_lost(&scene.registries, &scene.state, sleep_fires) {
+                return Some("Nearby fire stopped providing warmth; open L to wake");
+            }
             if !has_scheduled_work(scene) {
                 return Some("No running work remains");
             }
@@ -845,6 +852,12 @@ impl Live {
         self.update_timing(scene, keys, elapsed, captured);
         let initial_work = scene.state.player_work().active();
         let initial_vitality = scene.state.survival().player().map(|p| p.vitality());
+        let sleep_fires =
+            if self.accelerated_work && matches!(initial_work, Some(PlayerWork::Sleeping { .. })) {
+                project_player_nearby_warmth_sources(&scene.registries, &scene.state)
+            } else {
+                Vec::new()
+            };
         let mut changed = std::mem::take(&mut self.refresh);
         let mut surface_changed = false;
         while self.accumulator >= CONTROL_SECONDS {
@@ -878,6 +891,7 @@ impl Live {
                     initial_vitality,
                     &outcome,
                     completed,
+                    &sleep_fires,
                 )
             {
                 self.stop_work_speed(reason);

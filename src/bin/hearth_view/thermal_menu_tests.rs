@@ -46,6 +46,121 @@ fn finish_thermal(scene: &mut Scene) {
 }
 
 #[test]
+fn graphical_sleep_warns_and_acceleration_stops_at_actual_fire_loss() {
+    use deep_hearth::core::quantity::Energy;
+    use deep_hearth::energy::{
+        passive_dissipation_ticks_until_empty, project_player_nearby_warmth_sources,
+    };
+    use deep_hearth::labor::PlayerWork;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+
+    let mut scene = opening_scene("sleep-finite-fire");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    gather(&mut live, &mut scene, "stone | 1000 g", 1);
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    gather(&mut live, &mut scene, "timber log | 1000 g", 1);
+    // Camp away from the den, on the same traversable opening terrain.
+    walk_cell(&mut scene, 0, -1_000_000);
+    for _ in 0..4 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+        row.starts_with("Build stone-ring campfire") && row.ends_with("ready")
+    });
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyK);
+    let labels = menu_labels(&live, &scene);
+    let index = labels
+        .iter()
+        .position(|row| row.starts_with("Fuel H") && row.contains("timber log"))
+        .expect("carried fuel row");
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    enter_exact_grams(&mut live, &mut scene, "10");
+    assert!(live.notice.contains("10g"), "{}", live.notice);
+    live.close_menu();
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyL,
+        "Sleep 1h | ready | fire may go out",
+    );
+    assert!(live.notice.contains("fire may go out"), "{}", live.notice);
+    let source = project_player_nearby_warmth_sources(&scene.registries, &scene.state)[0];
+    let horizon = passive_dissipation_ticks_until_empty(
+        &scene.registries,
+        source.definition(),
+        source.stored(),
+    )
+    .unwrap()
+    .unwrap();
+    let deadline = scene.state.tick().value() + horizon.value();
+    let snapshot = |state: &deep_hearth::AppState| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, state)).unwrap()
+    };
+    let checkpoint = snapshot(&scene.state);
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let keys = HashSet::from([KeyCode::KeyV]);
+    assert!(work_speed_blocker(&scene).is_none());
+    live.advance(&mut scene, &mut camera, &keys, 0.051, true)
+        .unwrap();
+    assert!(live.accelerated_work(), "{}", live.notice);
+    for _ in 0..100 {
+        if !live.accelerated_work() {
+            break;
+        }
+        live.advance(&mut scene, &mut camera, &keys, 0.25, true)
+            .unwrap();
+    }
+    assert!(!live.accelerated_work());
+    assert!(
+        live.notice.contains("Nearby fire stopped providing warmth"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(scene.state.tick().value(), deadline);
+    assert_eq!(
+        scene
+            .state
+            .energy()
+            .get_store(source.store())
+            .unwrap()
+            .stored(),
+        Energy::ZERO
+    );
+    assert!(matches!(
+        scene.state.player_work().active(),
+        Some(PlayerWork::Sleeping { .. })
+    ));
+    while replay.control_tick() < scene.state.control_tick() {
+        let _ = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut replay,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+    }
+    let actual = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    let expected = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap();
+    assert_eq!(actual, expected);
+    choose(&mut live, &mut scene, KeyCode::KeyL, "Wake from sleep");
+    assert!(scene.state.player_work().active().is_none());
+}
+
+#[test]
 fn graphical_thermal_sink_exposes_the_existing_upgrade_route() {
     use deep_hearth::persistence::SaveEnvelope;
 

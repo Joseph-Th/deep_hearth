@@ -12,7 +12,9 @@ mod settlement;
 #[path = "stepping/travel.rs"]
 mod travel;
 use deep_hearth::core::time::DayPhase;
-use deep_hearth::energy::project_player_nearby_warmth_sources;
+use deep_hearth::energy::{
+    NearbyWarmthSource, player_nearby_warmth_source_lost, project_player_nearby_warmth_sources,
+};
 use deep_hearth::labor::PlayerWork;
 use deep_hearth::mining::MiningJobId;
 use deep_hearth::production::ProductionJobId;
@@ -193,7 +195,7 @@ impl Session {
             .ok_or("daylight wait exceeds the control-clock range")?;
         let mut residents =
             view::ResidentWatch::capture(&self.registries, &self.state, self.player_position()?);
-        let initial_lit_fires = lit_nearby_fires(&self.registries, &self.state);
+        let initial_lit_fires = project_player_nearby_warmth_sources(&self.registries, &self.state);
         let mut output = String::new();
         let mut actual = 0_u64;
         while actual < maximum {
@@ -220,7 +222,11 @@ impl Session {
                 break;
             }
             if self.state.tick() != previous_tick {
-                if self.nearby_fire_lost(&initial_lit_fires) {
+                if player_nearby_warmth_source_lost(
+                    &self.registries,
+                    &self.state,
+                    &initial_lit_fires,
+                ) {
                     output.push_str(
                         "Daylight watch interrupted: a nearby fire stopped providing warmth.\n",
                     );
@@ -473,23 +479,15 @@ impl Session {
         Ok(None)
     }
 
-    fn sleep_fires(&self) -> Vec<deep_hearth::energy::EnergyStoreId> {
+    fn sleep_fires(&self) -> Vec<NearbyWarmthSource> {
         if matches!(
             self.state.player_work().active(),
             Some(PlayerWork::Sleeping { .. })
         ) {
-            lit_nearby_fires(&self.registries, &self.state)
+            project_player_nearby_warmth_sources(&self.registries, &self.state)
         } else {
             Vec::new()
         }
-    }
-
-    fn nearby_fire_lost(&self, initial: &[deep_hearth::energy::EnergyStoreId]) -> bool {
-        if initial.is_empty() {
-            return false;
-        }
-        let still_lit = lit_nearby_fires(&self.registries, &self.state);
-        initial.iter().any(|fire| !still_lit.contains(fire))
     }
 
     fn wait_attention(
@@ -497,12 +495,12 @@ impl Session {
         previous: &mut view::LocalCues,
         mode: TimedWaitMode,
         completed_surface: Option<SurfaceResourceId>,
-        sleep_fires: &[deep_hearth::energy::EnergyStoreId],
+        sleep_fires: &[NearbyWarmthSource],
     ) -> Result<Option<&'static str>, String> {
         if matches!(
             self.state.player_work().active(),
             Some(PlayerWork::Sleeping { .. })
-        ) && self.nearby_fire_lost(sleep_fires)
+        ) && player_nearby_warmth_source_lost(&self.registries, &self.state, sleep_fires)
         {
             return Ok(Some(
                 "Sleep watch interrupted: a nearby fire stopped providing warmth. Use 'wake' to end sleep before tending fuel, or reassess before continuing.",
@@ -738,16 +736,6 @@ fn note_secondary(
         Some(other) => note_text(output, "Use", Some(feedback::secondary(registries, other))),
         None => false,
     }
-}
-
-fn lit_nearby_fires(
-    registries: &deep_hearth::Registries,
-    state: &deep_hearth::AppState,
-) -> Vec<deep_hearth::energy::EnergyStoreId> {
-    project_player_nearby_warmth_sources(registries, state)
-        .into_iter()
-        .map(|source| source.store())
-        .collect()
 }
 
 fn note_text(output: &mut String, label: &str, event: Option<String>) -> bool {

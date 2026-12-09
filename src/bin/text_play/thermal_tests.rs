@@ -723,6 +723,12 @@ fn primitive_foundry_from_gathered_clay_wood_stone_and_mined_copper() {
     let melting = format!("heat 111 {index} 2 1 20 to 1");
     let catalog = primitive_command(&mut session, "thermal");
     assert!(catalog.contains(&format!("{melting} | ready")), "{catalog}");
+    assert!(
+        catalog.contains("Nominal batch upgrade: 20 g -> 80 g"),
+        "{catalog}"
+    );
+    assert!(catalog.contains("(upgrade 2 64)"), "{catalog}");
+    assert_eq!(snapshot(&session), before);
     primitive_command(&mut session, &melting);
     let inv = project_player_inventory(&session.registries, &session.state).unwrap();
     let vessel = inv.local_containers()[0].stockpile();

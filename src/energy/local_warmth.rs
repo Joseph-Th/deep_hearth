@@ -2,11 +2,13 @@
 
 use crate::core::quantity::Energy;
 use crate::core::state::AppState;
+use crate::core::time::TickSpan;
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
 
 use super::definitions::EnergyStoreDefinitionId;
 use super::passive_dissipation::PassiveEnergyDissipationPlan;
+use super::passive_dissipation::passive_dissipation_ticks_until_empty;
 use super::{EnergyStoreId, EnergyStoreRecord};
 
 /// A currently radiating fire within the admitted player's physical heat radius.
@@ -101,6 +103,40 @@ pub fn project_player_nearby_warmth_sources(
             stored: store.stored(),
         })
         .collect()
+}
+
+/// Earliest representable passive emptying horizon of any currently effective
+/// nearby warmth source, assuming no other energy transfers or relocation.
+/// This is not a guarantee of comfort or the end of all nearby warmth.
+#[must_use]
+pub fn project_player_nearby_warmth_loss_horizon(
+    registries: &Registries,
+    state: &AppState,
+) -> Option<TickSpan> {
+    radiating_sources(registries, state)
+        .filter_map(|(_, store, _)| {
+            passive_dissipation_ticks_until_empty(registries, store.definition(), store.stored())
+                .ok()
+                .flatten()
+        })
+        .min_by_key(|ticks| ticks.value())
+}
+
+/// Compare previously observed emitters with current exposure by physical
+/// identity, not charge. A still-lit fire losing some charge is not a loss.
+#[must_use]
+pub fn player_nearby_warmth_source_lost(
+    registries: &Registries,
+    state: &AppState,
+    previous: &[NearbyWarmthSource],
+) -> bool {
+    if previous.is_empty() {
+        return false;
+    }
+    let current = project_player_nearby_warmth_sources(registries, state);
+    previous
+        .iter()
+        .any(|source| !current.iter().any(|now| now.store() == source.store()))
 }
 
 /// A fire heats its own cell and the directly adjoining air, not a remotely

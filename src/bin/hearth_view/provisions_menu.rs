@@ -5,6 +5,7 @@ use crate::{icons::Icon, scene::Scene};
 use deep_hearth::content::{FORM_FIRED_CROCK, FORM_FOOD, MATERIAL_BERRIES, MATERIAL_CLAY};
 use deep_hearth::core::quantity::{Mass, Temperature, Volume};
 use deep_hearth::core::time::TickSpan;
+use deep_hearth::energy::project_player_nearby_warmth_loss_horizon;
 use deep_hearth::fluid::{FluidContents, FluidStoreId};
 use deep_hearth::inventory::MaterialStackProjection;
 use deep_hearth::labor::{PlayerWork, validate_start_player_sleep, wake_player};
@@ -100,7 +101,11 @@ impl ProvisionAction {
                     .map_err(|e| e.to_string())?
                     .commit(state)
                     .map_err(|e| e.to_string())?;
-                Ok("Sleeping; open L to wake".to_owned())
+                let warning = sleep_heat_warning(
+                    project_player_nearby_warmth_loss_horizon(reg, state),
+                    *duration,
+                );
+                Ok(format!("Sleeping{warning}; open L to wake"))
             }
             Self::Wake => {
                 wake_player(state).map_err(|e| e.to_string())?;
@@ -315,6 +320,18 @@ fn water_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     }
 }
 
+fn sleep_heat_warning(horizon: Option<TickSpan>, duration: TickSpan) -> String {
+    match horizon {
+        Some(ticks) if ticks.value() < duration.value() => {
+            format!(
+                " | fire may go out in ~{}",
+                super::duration_label(Some(ticks))
+            )
+        }
+        _ => String::new(),
+    }
+}
+
 fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     let state = &scene.state;
     let Some(player) = state.survival().player() else {
@@ -369,6 +386,7 @@ fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             action: None,
         });
     }
+    let fire_horizon = project_player_nearby_warmth_loss_horizon(&scene.registries, state);
     for hours in [1, 4, 8] {
         let duration = TickSpan::new(hours * 1000);
         let status = validate_start_player_sleep(&scene.registries, state, duration);
@@ -380,7 +398,10 @@ fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             Err(error) => error.to_string(),
         };
         rows.push(CraftRow {
-            label: format!("Sleep {hours}h | {hint}"),
+            label: format!(
+                "Sleep {hours}h | {hint}{}",
+                sleep_heat_warning(fire_horizon, duration)
+            ),
             icon,
             action: status
                 .ok()
