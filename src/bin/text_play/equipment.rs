@@ -192,7 +192,11 @@ fn assembly_catalog(
         match option.availability() {
             PlayerEquipmentAssemblyAvailability::Ready => output.push_str("ready"),
             PlayerEquipmentAssemblyAvailability::Blocked(error) => {
-                let _ = write!(output, "blocked: {error}");
+                let _ = write!(
+                    output,
+                    "blocked: {}",
+                    assembly_blocker(registries, error.clone())
+                );
             }
             PlayerEquipmentAssemblyAvailability::MissingMaterial {
                 commodity,
@@ -345,6 +349,14 @@ pub fn catalog(
 
 fn assembly_blocker(registries: &Registries, error: EquipmentAssemblyError) -> String {
     match error {
+        EquipmentAssemblyError::PlayerBusy => super::errors::BUSY_WORK_GUIDANCE.to_owned(),
+        EquipmentAssemblyError::PreparedStrikeActive => {
+            "Cancel the prepared strike with 'cancel' before assembling equipment.".to_owned()
+        }
+        EquipmentAssemblyError::PlayerAirborne => {
+            "Stand on fixed footing before assembling equipment; use 'wait 10' to settle if moving."
+                .to_owned()
+        }
         EquipmentAssemblyError::InsufficientMaterial {
             commodity,
             available,

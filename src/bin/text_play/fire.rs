@@ -58,6 +58,13 @@ fn campfires(state: &AppState, registries: &Registries) -> Vec<EnergyStoreId> {
 
 pub(super) fn assembly_blocker(registries: &Registries, error: EnergyStoreAssemblyError) -> String {
     match error {
+        EnergyStoreAssemblyError::PlayerBusy => super::errors::BUSY_WORK_GUIDANCE.to_owned(),
+        EnergyStoreAssemblyError::PreparedStrikeActive => {
+            "Cancel the prepared strike with 'cancel' before assembling energy storage.".to_owned()
+        }
+        EnergyStoreAssemblyError::PlayerAirborne => {
+            "Stand on fixed footing before assembling energy storage; use 'wait 10' to settle if moving.".to_owned()
+        }
         EnergyStoreAssemblyError::InsufficientMaterial {
             commodity,
             available,

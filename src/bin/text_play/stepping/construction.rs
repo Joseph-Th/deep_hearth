@@ -203,7 +203,7 @@ impl Session {
         let roller = mass(BasicTimberMember::Roller)?;
         let mut report = format!(
             "Construction planning (plan-at STACK X Y Z; build-at STACK X Y Z):\n\
-             Shelter: use timber logs directly for a grounded post, then extend the post upward with logs. Each post or framing piece requires {} g of timber log.\n\
+             Shelter: on level ground beside you, build three stacked post pieces (at foot level and one and two metres above), then attach a panel beside the top, over your head. Each post or framing piece requires {} g of timber log. On uneven ground, adjust the post height to your standing footprint.\n\
              Shape timber boards ('recipes find timber board') for grounded panels or supported roof panels over clear standing space beside a raised post. Each panel requires {} g of timber board.\n\
              Wood handles can form grounded mechanical rollers, requiring {} g per roller.\n\
              Carried and exact-local construction materials (container:stack for local supplies):\n",
@@ -258,6 +258,13 @@ impl Session {
             return;
         }
         let mut listed = false;
+        let footprint = if BasicTimberMember::from_commodity(stack.commodity())
+            == Some(BasicTimberMember::Panel)
+        {
+            project_player_overhead_cover_footprint(&self.registries, &self.state)
+        } else {
+            None
+        };
         for &position in candidates {
             let status = match validate_start_player_timber_at(
                 &self.registries,
@@ -265,7 +272,20 @@ impl Session {
                 stack,
                 position,
             ) {
-                Ok(_) => "ready".to_owned(),
+                Ok(_) => if let Some(footprint) = footprint {
+                    if !footprint.intersects_column(position) {
+                        "ready | panel away from current standing position"
+                    } else if position.y() < footprint.minimum_y() {
+                        "ready | panel below head clearance"
+                    } else if !footprint.fits_single_column() {
+                        "ready | partial overhead cover (center or cover other cells)"
+                    } else {
+                        "ready | overhead cover at current standing position when completed"
+                    }
+                } else {
+                    "ready"
+                }
+                .to_owned(),
                 Err(
                     outcome @ SecondaryActionOutcome::StructuralPlacementRejected(
                         PlayerGroundedStructuralConstructionError::Construction(

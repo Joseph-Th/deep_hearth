@@ -1977,6 +1977,7 @@ fn natural_woodland_camp_builds_shelter_from_felled_and_hauled_timber() {
     let before = snapshot(&session);
     let catalog = run(&mut session, "plan-at");
     assert!(catalog.contains("20000 g | enough mass for 6 whole pieces"));
+    assert!(catalog.contains("three stacked post pieces"), "{catalog}");
     assert!(
         catalog.contains("build-at 4 -101 -1 -356 | ready"),
         "{catalog}"
@@ -2004,7 +2005,7 @@ fn natural_woodland_camp_builds_shelter_from_felled_and_hauled_timber() {
         "{catalog}"
     );
     assert!(
-        catalog.contains("build-at 5 -102 1 -356 | ready"),
+        catalog.contains("build-at 5 -102 1 -356 | ready | overhead cover at current standing position when completed"),
         "{catalog}"
     );
     let before = snapshot(&session);
@@ -4146,8 +4147,16 @@ fn equipment_catalog_reports_live_action_blockers_without_mutating_state() {
     session.command("gather 1 100").unwrap();
     let before = snapshot(&session);
     let (gear, _) = session.command("gear").unwrap();
-    assert!(gear.contains("58. hafted flint woodworking knife | 420 g | blocked: player cannot assemble equipment while work is active"));
-    assert!(session.command("assemble 58").is_err());
+    assert!(gear.contains("58. hafted flint woodworking knife | 420 g | blocked: Finish the current task with 'wait finish'"));
+    for command in ["assemble 58", "build-fire"] {
+        let error = session.command(command).unwrap_err();
+        assert!(error.contains("wait finish"), "{command}: {error}");
+    }
+    let fire = session.command("fire").unwrap().0;
+    assert!(
+        fire.contains("Campfire construction (build-fire): blocked: Finish the current task with 'wait finish'"),
+        "{fire}"
+    );
     assert_eq!(snapshot(&session), before);
 
     session.command("wait work").unwrap();

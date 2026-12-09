@@ -13,15 +13,15 @@ use deep_hearth::world::{TreeFellingError, TreeFellingStartError};
 
 use super::{activity, fire, view};
 
-const BUSY_WORK_GUIDANCE: &str =
+pub(super) const BUSY_WORK_GUIDANCE: &str =
     "Finish the current task with 'wait finish' before starting another.";
+
+const BOUNDARY_GUIDANCE: &str = "This task must start on a simulation boundary. Run 'wait boundary', then retry. For supported work commands, prefix the command with 'begin' to align and attempt it in one step (see 'help').";
 
 pub(super) fn work_blocker(error: &PlayerWorkStartError) -> String {
     use PlayerWorkStartError as Work;
     match error {
-        Work::SimulationBoundary(_) => {
-            "This task must start on a simulation boundary. Run 'wait boundary', then retry."
-        }
+        Work::SimulationBoundary(_) => BOUNDARY_GUIDANCE,
         Work::SurvivalNotInitialized => "The player has no initialized survival state.",
         Work::PlayerDead => "Cannot start work while dead.",
         Work::PlayerAirborne => "Stand on fixed ground before starting work.",
@@ -194,8 +194,7 @@ pub(super) fn work_start_error(error: impl Error + 'static) -> String {
             );
         }
         if current.is::<SimulationBoundaryError>() {
-            return "This task must start on a simulation boundary. Run 'wait boundary', then retry."
-                .to_owned();
+            return BOUNDARY_GUIDANCE.to_owned();
         }
         cause = current.source();
     }

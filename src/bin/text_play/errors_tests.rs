@@ -89,7 +89,7 @@ fn nested_hot_output_rejection_uses_destination_temperature_in_celsius() {
 #[test]
 fn nested_typed_boundaries_receive_boundary_instruction_without_false_positives() {
     let boundary = require_simulation_boundary(ControlTick::new(1)).unwrap_err();
-    let desired = "This task must start on a simulation boundary. Run 'wait boundary', then retry.";
+    let desired = "This task must start on a simulation boundary. Run 'wait boundary', then retry. For supported work commands, prefix the command with 'begin' to align and attempt it in one step (see 'help').";
     for error in [
         work_start_error(FieldProspectingStartError::Work(
             PlayerWorkStartError::SimulationBoundary(boundary),
