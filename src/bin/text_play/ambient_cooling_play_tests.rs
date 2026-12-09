@@ -7,6 +7,179 @@ use deep_hearth::matter::calculate_matter_accounting;
 use deep_hearth::thermal::calculate_material_thermal_energy;
 
 #[test]
+fn natural_cooling_and_energy_watches_stop_at_real_boundaries() {
+    use deep_hearth::energy::{
+        passive_dissipation_ticks_until_empty, project_player_nearby_warmth_sources,
+    };
+    use deep_hearth::world::HabitatKind;
+
+    // Replayed from actual unprovisioned damp-grove play. No cooling bed.
+    let mut session = Session::new_natural_in_habitat(24318, Some(HabitatKind::DampGrove)).unwrap();
+    for command in [
+        "trek s 6 rugged steady",
+        "trek e 2 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "trek s 1 rugged steady",
+        "trek w 1 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "build-fire",
+        "feed-fire 1 2",
+        "trek w 12 rugged steady",
+        "trek s 2 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "begin craft 61 3",
+        "wait finish",
+        "begin craft 101",
+        "wait finish",
+        "trek e 12 rugged steady",
+        "trek n 2 rugged steady",
+        "trek e 2 rugged steady",
+        "trek n 1 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "trek n 8 rugged steady",
+        "trek e 2 rugged steady",
+        "trek n 2 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "begin craft 14",
+        "wait finish",
+        "assemble 61",
+        "build-heat 16",
+        "ground",
+        "feed-heat 1 2",
+        "begin heat 102 auto 1 1 to 1",
+        "wait finish",
+        "build-fire",
+        "feed-fire 1 2 50",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let ground = project_player_inventory(&session.registries, &session.state)
+        .unwrap()
+        .local_containers()[0]
+        .stockpile();
+    let fire = project_player_nearby_warmth_sources(&session.registries, &session.state)[0];
+    let expires = session.state.tick().value()
+        + passive_dissipation_ticks_until_empty(
+            &session.registries,
+            fire.definition(),
+            fire.stored(),
+        )
+        .unwrap()
+        .unwrap()
+        .value();
+    let kiln = session
+        .state
+        .available_local_energy_stores()
+        .find(|record| record.id() != fire.store())
+        .unwrap()
+        .id();
+    let checkpoint = snapshot(&session);
+    let restore = |bytes: &[u8]| {
+        let registries = build_registries();
+        let state = serde_json::from_slice::<LoadedSaveEnvelope>(bytes)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap();
+        Session {
+            registries,
+            state,
+            seed: None,
+        }
+    };
+    let cooling = "wait cool 1";
+    let empty_kiln = format!("wait empty {}", kiln.value());
+    let empty_fire = format!("wait empty {}", fire.store().value());
+    for (command, expected) in [
+        (
+            cooling,
+            "Cooling watch interrupted before the handling limit.",
+        ),
+        (
+            empty_kiln.as_str(),
+            "Energy watch interrupted before emptying.",
+        ),
+        (empty_fire.as_str(), "Selected energy store is now empty"),
+    ] {
+        let mut branch = restore(&checkpoint);
+        let mut replay = restore(&checkpoint);
+        let receipt = primitive_command(&mut branch, command);
+        assert!(receipt.contains(expected), "{receipt}");
+        assert!(
+            receipt.contains("a nearby fire stopped providing warmth"),
+            "{receipt}"
+        );
+        assert!(!receipt.contains("Warnings: cold exposure"), "{receipt}");
+        assert_eq!(branch.state.tick().value(), expires);
+        assert!(
+            branch
+                .state
+                .energy()
+                .get_store(fire.store())
+                .unwrap()
+                .stored()
+                .is_zero()
+        );
+        assert!(
+            !branch
+                .state
+                .energy()
+                .get_store(kiln)
+                .unwrap()
+                .stored()
+                .is_zero()
+        );
+        assert_eq!(receipt, primitive_command(&mut replay, command));
+        assert_eq!(snapshot(&branch), snapshot(&replay));
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+    // With sufficient real fuel, one hour is the limit even though the
+    // hottest solid still needs more cooling. Re-arm until the real threshold.
+    primitive_command(&mut session, cooling);
+    primitive_command(&mut session, "feed-fire 1 2");
+    primitive_command(&mut session, "feed-fire 1 2");
+    let before = session.state.control_tick().value();
+    let receipt = primitive_command(&mut session, cooling);
+    assert!(
+        receipt.contains("Cooling watch reached its one-hour limit."),
+        "{receipt}"
+    );
+    assert_eq!(
+        session.state.control_tick().value() - before,
+        crate::text_play::activity::COMPLETION_WAIT_LIMIT
+    );
+    let before = snapshot(&session);
+    let mut replay = restore(&before);
+    let receipt = primitive_command(&mut session, cooling);
+    assert!(
+        receipt.contains("within hand-handling temperature limit"),
+        "{receipt}"
+    );
+    assert_eq!(receipt, primitive_command(&mut replay, cooling));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert!(
+        project_player_ambient_solid_cooling(&session.registries, &session.state, ground)
+            .unwrap()
+            .handling_horizon()
+            .unwrap()
+            .is_zero()
+    );
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    primitive_command(&mut session, "jar create from 1");
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn exposed_fired_crock_cools_on_real_ground_and_becomes_provisions_storage() {
     let mut session = Session::new(24318).unwrap();
     for command in [

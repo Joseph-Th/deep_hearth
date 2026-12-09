@@ -2,13 +2,17 @@
 
 use std::fmt::Write as _;
 
-use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
 use deep_hearth::inventory::{AmbientSolidCoolingProjection, project_player_ambient_solid_cooling};
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::simulation::PlayerDirectControlInput;
 use deep_hearth::{AppState, Registries};
 
-use super::{Session, activity, command::parse_index, stepping::TimedWaitMode, view};
+use super::{
+    Session, activity,
+    command::parse_index,
+    stepping::{TimedStop, TimedWaitMode},
+    view,
+};
 
 fn report(projection: AmbientSolidCoolingProjection) -> String {
     let readiness = match projection.handling_horizon() {
@@ -63,33 +67,40 @@ pub(super) fn wait(session: &mut Session, index: &str) -> Result<String, String>
     if horizon.is_zero() {
         return Ok(format!("{}\n", report(projection)));
     }
-    if session.state.player_work().active().is_some() {
-        return Err("finish active work before a cooling watch".to_owned());
+    if session.state.player_work().active().is_some()
+        || session.state.logistics().has_pending_direct_action()
+    {
+        return Err("finish active or queued work before a cooling watch".to_owned());
     }
     if view::urgency(&session.registries, &session.state)
         .is_none_or(view::Urgency::requires_provisions_or_warmth)
     {
         return Err("resolve current survival warnings before a cooling watch".to_owned());
     }
-    let scale = CONTROL_TICKS_PER_SIMULATION_TICK;
-    let limit = horizon
-        .value()
-        .checked_mul(scale)
-        .and_then(|ticks| ticks.checked_sub(session.state.control_tick().value() % scale))
-        .ok_or("cooling watch exceeds control-clock range")?
-        .min(activity::COMPLETION_WAIT_LIMIT);
-    let mut out = session
-        .advance_many_with_report(
-            PlayerDirectControlInput::NEUTRAL,
-            limit,
-            false,
-            TimedWaitMode::Ordinary,
-        )?
-        .output;
+    let report = session.advance_many_with_report(
+        PlayerDirectControlInput::NEUTRAL,
+        activity::COMPLETION_WAIT_LIMIT,
+        false,
+        TimedWaitMode::AmbientCooling(stockpile),
+    )?;
+    let mut out = report.output;
     if let Some(updated) =
         project_player_ambient_solid_cooling(&session.registries, &session.state, stockpile)
     {
-        let _ = writeln!(out, "Cooling: {}", report(updated));
+        let _ = writeln!(out, "Cooling: {}", self::report(updated));
+        if !updated
+            .handling_horizon()
+            .is_some_and(|span| span.is_zero())
+        {
+            let reason = if updated.handling_horizon().is_none() {
+                "Current ambient air cannot reach the handling limit."
+            } else if report.stop == TimedStop::Interrupted {
+                "Cooling watch interrupted before the handling limit."
+            } else {
+                "Cooling watch reached its one-hour limit."
+            };
+            let _ = writeln!(out, "{reason} Reassess fuel and survival before repeating.");
+        }
     } else {
         out.push_str("Cooling watch ended: selected material is no longer locally observable.\n");
     }

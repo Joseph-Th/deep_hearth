@@ -125,10 +125,20 @@ pub(super) enum TimedWaitMode {
     Work,
     QueuedAdmission,
     EnergyEmpty(deep_hearth::energy::EnergyStoreId),
+    AmbientCooling(deep_hearth::inventory::StockpileId),
     WaterCollection(
         deep_hearth::fluid::FluidStoreId,
         deep_hearth::core::quantity::Volume,
     ),
+}
+
+impl TimedWaitMode {
+    fn is_local_watch(self) -> bool {
+        matches!(
+            self,
+            Self::EnergyEmpty(_) | Self::AmbientCooling(_) | Self::WaterCollection(..)
+        )
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -447,21 +457,37 @@ impl Session {
         if admitted {
             return Ok(Some(TimedStop::WorkAdmitted));
         }
+        if mode.is_local_watch() && self.player_position()? != starting_position {
+            return Ok(Some(TimedStop::Interrupted));
+        }
         if let TimedWaitMode::EnergyEmpty(store) = mode {
-            if self.player_position()? != starting_position {
-                return Ok(Some(TimedStop::Interrupted));
-            }
-            if self
+            let Some(record) = self
                 .state
-                .energy()
-                .get_store(store)
-                .is_none_or(|record| record.stored().is_zero())
-            {
+                .available_local_energy_stores()
+                .find(|record| record.id() == store)
+            else {
+                return Ok(Some(TimedStop::Interrupted));
+            };
+            if record.stored().is_zero() {
                 return Ok(Some(TimedStop::HorizonReached));
             }
         }
+        if let TimedWaitMode::AmbientCooling(pile) = mode {
+            let Some(projection) = deep_hearth::inventory::project_player_ambient_solid_cooling(
+                &self.registries,
+                &self.state,
+                pile,
+            ) else {
+                return Ok(Some(TimedStop::Interrupted));
+            };
+            match projection.handling_horizon() {
+                Some(ticks) if ticks.is_zero() => return Ok(Some(TimedStop::HorizonReached)),
+                None => return Ok(Some(TimedStop::Interrupted)),
+                Some(_) => {}
+            }
+        }
         if let TimedWaitMode::WaterCollection(store, target) = mode {
-            return self.water_watch_stop(store, target, starting_position);
+            return Ok(self.water_watch_stop(store, target));
         }
         Ok(None)
     }
@@ -470,29 +496,25 @@ impl Session {
         &self,
         store: deep_hearth::fluid::FluidStoreId,
         target: deep_hearth::core::quantity::Volume,
-        starting_position: VoxelCoord,
-    ) -> Result<Option<TimedStop>, String> {
-        if self.player_position()? != starting_position {
-            return Ok(Some(TimedStop::Interrupted));
-        }
+    ) -> Option<TimedStop> {
         let Some(status) = deep_hearth::fluid::player_water_collection_status(
             &self.registries,
             &self.state,
             store,
         ) else {
-            return Ok(Some(TimedStop::Interrupted));
+            return Some(TimedStop::Interrupted);
         };
         if status.stored >= target {
-            return Ok(Some(TimedStop::HorizonReached));
+            return Some(TimedStop::HorizonReached);
         }
-        Ok((!status.has_supply()).then_some(TimedStop::Interrupted))
+        (!status.has_supply()).then_some(TimedStop::Interrupted)
     }
 
     fn watched_fires(&self, mode: TimedWaitMode) -> Vec<NearbyWarmthSource> {
         if matches!(
             self.state.player_work().active(),
             Some(PlayerWork::Sleeping { .. })
-        ) || matches!(mode, TimedWaitMode::WaterCollection(..))
+        ) || mode.is_local_watch()
         {
             project_player_nearby_warmth_sources(&self.registries, &self.state)
         } else {
@@ -516,16 +538,27 @@ impl Session {
                     "Sleep watch interrupted: a nearby fire stopped providing warmth. Use 'wake' to end sleep before tending fuel, or reassess before continuing.",
                 ));
             }
-            if matches!(mode, TimedWaitMode::WaterCollection(..)) {
-                return Ok(Some(
-                    "Water collection watch interrupted: a nearby fire stopped providing warmth. Reassess or tend fuel before continuing.",
-                ));
+            if mode.is_local_watch() {
+                let message = match mode {
+                    TimedWaitMode::WaterCollection(..) => {
+                        "Water collection watch interrupted: a nearby fire stopped providing warmth. Reassess or tend fuel before continuing."
+                    }
+                    TimedWaitMode::AmbientCooling(_) => {
+                        "Cooling watch interrupted: a nearby fire stopped providing warmth. Reassess or tend fuel before continuing."
+                    }
+                    _ => {
+                        "Energy watch interrupted: a nearby fire stopped providing warmth. Reassess or tend fuel before continuing."
+                    }
+                };
+                return Ok(Some(message));
             }
         }
         let current = view::local_cues(&self.registries, &self.state);
         let attention = match mode {
-            TimedWaitMode::Ordinary | TimedWaitMode::EnergyEmpty(_) => previous.changed(&current),
-            TimedWaitMode::WaterCollection(..) => {
+            TimedWaitMode::Ordinary => previous.changed(&current),
+            TimedWaitMode::WaterCollection(..)
+            | TimedWaitMode::AmbientCooling(_)
+            | TimedWaitMode::EnergyEmpty(_) => {
                 previous.watch_attention(&current, self.player_position()?)
             }
             TimedWaitMode::Work | TimedWaitMode::QueuedAdmission => {

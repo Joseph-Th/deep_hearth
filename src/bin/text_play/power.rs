@@ -209,7 +209,7 @@ pub(super) fn joule_label(energy: Energy) -> String {
 /// Watch an existing finite store through the ordinary control clock.
 /// No discharge sink, artificial loss or assumption that ingress stops.
 pub(super) fn wait_empty(session: &mut super::Session, id: &str) -> Result<String, String> {
-    use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    use super::stepping::{TimedStop, TimedWaitMode};
     use deep_hearth::simulation::PlayerDirectControlInput;
     let value = id
         .parse::<u64>()
@@ -226,12 +226,9 @@ pub(super) fn wait_empty(session: &mut super::Session, id: &str) -> Result<Strin
     if stored.is_zero() {
         return Ok("Selected energy store is already empty.\n".to_owned());
     }
-    let horizon =
-        passive_dissipation_ticks_until_empty(&session.registries, record.definition(), stored)
-            .map_err(|error| error.to_string())?
-            .ok_or(
-                "Selected store has no passive discharge; use an authored consuming operation.",
-            )?;
+    passive_dissipation_ticks_until_empty(&session.registries, record.definition(), stored)
+        .map_err(|error| error.to_string())?
+        .ok_or("Selected store has no passive discharge; use an authored consuming operation.")?;
     if session.state.player_work().active().is_some()
         || session.state.logistics().has_pending_direct_action()
     {
@@ -242,20 +239,13 @@ pub(super) fn wait_empty(session: &mut super::Session, id: &str) -> Result<Strin
     {
         return Err("resolve current survival warnings before an energy emptying watch".to_owned());
     }
-    let scale = CONTROL_TICKS_PER_SIMULATION_TICK;
-    let limit = horizon
-        .value()
-        .saturating_mul(scale)
-        .saturating_sub(session.state.control_tick().value() % scale)
-        .min(activity::COMPLETION_WAIT_LIMIT);
-    let mut output = session
-        .advance_many_with_report(
-            PlayerDirectControlInput::NEUTRAL,
-            limit,
-            false,
-            super::stepping::TimedWaitMode::EnergyEmpty(store),
-        )?
-        .output;
+    let report = session.advance_many_with_report(
+        PlayerDirectControlInput::NEUTRAL,
+        activity::COMPLETION_WAIT_LIMIT,
+        false,
+        TimedWaitMode::EnergyEmpty(store),
+    )?;
+    let mut output = report.output;
     if let Some(record) = session
         .state
         .available_local_energy_stores()
@@ -270,9 +260,18 @@ pub(super) fn wait_empty(session: &mut super::Session, id: &str) -> Result<Strin
                 joule_label(record.stored()),
                 empty_store_guidance(&session.registries, &session.state, store, record.stored())
             );
+            let reason = if report.stop == TimedStop::Interrupted {
+                "Energy watch interrupted before emptying."
+            } else {
+                "Energy watch reached its one-hour limit."
+            };
+            let _ = writeln!(
+                output,
+                "{reason} Reassess fuel and survival before repeating."
+            );
         }
     } else {
-        output.push_str("Energy watch ended: selected store is no longer local.\n");
+        output.push_str("Energy watch interrupted: selected store is no longer local.\n");
     }
     Ok(output)
 }
