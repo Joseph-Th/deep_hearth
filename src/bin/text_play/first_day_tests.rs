@@ -200,6 +200,35 @@ fn natural_first_session_builds_provisioned_camp_and_restores_wake_debt() {
             .stored(),
         Mass::from_milligrams(500_000)
     );
+    // Complete a full eight-hour rest without relying on a permanently lit fire.
+    // Each bounded finish wait can stop on genuine events or warnings.
+    run(&mut session, "sleep 420");
+    for _ in 0..20 {
+        if session.state.player_work().active().is_none() {
+            break;
+        }
+        run(&mut session, "wait finish");
+    }
+    assert!(session.state.player_work().active().is_none());
+    let rested = session.state.survival().player().unwrap();
+    assert_eq!(rested.vitality(), Vitality::MAXIMUM);
+    assert_eq!(rested.wetness_ppm(), 0);
+    assert_eq!(rested.wake_debt_ticks(), 0);
+    assert!(!rested.hydration().is_zero());
+    assert!(!rested.metabolic_energy().is_zero());
+    assert_eq!(
+        session
+            .state
+            .available_local_energy_stores()
+            .next()
+            .unwrap()
+            .stored(),
+        Energy::ZERO
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
     deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
         .unwrap();
 }

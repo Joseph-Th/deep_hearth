@@ -357,6 +357,53 @@ pub struct Urgency {
 }
 
 impl Urgency {
+    /// Describe threshold changes without inferring their physical cause.
+    pub fn change_description(before: Option<Self>, after: Option<Self>) -> Option<String> {
+        if before == after {
+            return None;
+        }
+        let (Some(before), Some(after)) = (before, after) else {
+            return Some("player survival assessment availability changed".to_owned());
+        };
+        let mut changes = Vec::new();
+        if before.hunger != after.hunger {
+            changes.push(format!("food: {:?} -> {:?}", before.hunger, after.hunger));
+        }
+        if before.hydration != after.hydration {
+            changes.push(format!(
+                "hydration: {:?} -> {:?}",
+                before.hydration, after.hydration
+            ));
+        }
+        if before.thermal != after.thermal {
+            changes.push(format!(
+                "warmth: {:?} -> {:?}",
+                before.thermal, after.thermal
+            ));
+        }
+        if before.injured != after.injured {
+            changes.push(
+                if after.injured {
+                    "injury appeared"
+                } else {
+                    "injury recovered"
+                }
+                .to_owned(),
+            );
+        }
+        if before.dead != after.dead {
+            changes.push(
+                if after.dead {
+                    "vitality exhausted"
+                } else {
+                    "vitality restored"
+                }
+                .to_owned(),
+            );
+        }
+        Some(changes.join("; "))
+    }
+
     pub fn requires_provisions_or_warmth(self) -> bool {
         self.hunger != HungerState::Fed
             || self.hydration != HydrationState::Hydrated

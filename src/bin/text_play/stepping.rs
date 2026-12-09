@@ -94,7 +94,7 @@ impl AdmissionWatch {
         expected_pickup: Option<SurfaceResourceId>,
         output: &mut String,
     ) -> Result<bool, String> {
-        if view::urgency(&session.registries, &session.state) != self.urgency {
+        if session.report_urgency_change(self.urgency, output) {
             return Ok(true);
         }
         let current = view::local_cues(&session.registries, &session.state);
@@ -143,6 +143,16 @@ pub(super) struct TimedAdvanceReport {
 }
 
 impl Session {
+    fn report_urgency_change(&self, before: Option<view::Urgency>, output: &mut String) -> bool {
+        let Some(description) =
+            view::Urgency::change_description(before, view::urgency(&self.registries, &self.state))
+        else {
+            return false;
+        };
+        let _ = writeln!(output, "Survival condition changed: {description}.");
+        true
+    }
+
     /// Wait awake for the next requested daylight phase, eliding only neutral
     /// control intervals proven inert by simulation. Events, changing local threats, expired heat and new
     /// survival warnings end the watch before its requested horizon.
@@ -198,8 +208,14 @@ impl Session {
                 output.push_str("Daylight watch interrupted by an event.\n");
                 break;
             }
-            if view::urgency(&self.registries, &self.state) != urgency {
-                output.push_str("Daylight watch interrupted by a changed survival condition.\n");
+            if let Some(description) = view::Urgency::change_description(
+                urgency,
+                view::urgency(&self.registries, &self.state),
+            ) {
+                let _ = writeln!(
+                    output,
+                    "Daylight watch interrupted by a changed survival condition: {description}."
+                );
                 break;
             }
             if self.state.tick() != previous_tick {
@@ -279,9 +295,9 @@ impl Session {
             actual += elapsed;
             let matching = report.batch.filter(|batch| batch.receipt == expected);
             completed = matching.is_some();
-            interrupted = report.other_event()
-                || report.direct_event != DirectEvent::None
-                || view::urgency(&self.registries, &self.state) != initial;
+            let changed = self.report_urgency_change(initial, output);
+            interrupted =
+                report.other_event() || report.direct_event != DirectEvent::None || changed;
             // Ignore only the expected receipt's own resource change. A
             // simultaneous new threat or other supply change still stops the
             // repeat, even on an off-boundary excavation completion frame.
@@ -348,9 +364,8 @@ impl Session {
             actual += elapsed;
             let admitted = mode == TimedWaitMode::QueuedAdmission
                 && report.direct_event == DirectEvent::WorkAdmitted;
-            if report.interrupts_wait(admitted)
-                || view::urgency(&self.registries, &self.state) != before
-            {
+            let changed = self.report_urgency_change(before, &mut output);
+            if report.interrupts_wait(admitted) || changed {
                 stop = TimedStop::Interrupted;
                 break;
             }

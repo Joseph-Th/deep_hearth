@@ -2,6 +2,45 @@
 
 use super::*;
 
+#[test]
+fn survival_threshold_receipt_reports_all_changes_and_recoveries() {
+    let healthy = Urgency {
+        hunger: HungerState::Fed,
+        hydration: HydrationState::Hydrated,
+        thermal: ThermalComfortState::Comfortable,
+        injured: false,
+        dead: false,
+    };
+    let exposed = Urgency {
+        hunger: HungerState::Hungry,
+        hydration: HydrationState::Thirsty,
+        thermal: ThermalComfortState::Chilly,
+        injured: true,
+        dead: false,
+    };
+    assert_eq!(
+        Urgency::change_description(Some(healthy), Some(healthy)),
+        None
+    );
+    assert_eq!(Urgency::change_description(None, None), None);
+    assert_eq!(
+        Urgency::change_description(Some(healthy), Some(exposed)).as_deref(),
+        Some(
+            "food: Fed -> Hungry; hydration: Hydrated -> Thirsty; warmth: Comfortable -> Chilly; injury appeared"
+        )
+    );
+    assert_eq!(
+        Urgency::change_description(Some(exposed), Some(healthy)).as_deref(),
+        Some(
+            "food: Hungry -> Fed; hydration: Thirsty -> Hydrated; warmth: Chilly -> Comfortable; injury recovered"
+        )
+    );
+    assert_eq!(
+        Urgency::change_description(Some(exposed), None).as_deref(),
+        Some("player survival assessment availability changed")
+    );
+}
+
 fn resident(x: i64, defending: bool) -> ResidentAttentionRecord {
     ResidentAttentionRecord {
         role: KoboldRole::TempleWarden,

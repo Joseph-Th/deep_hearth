@@ -2,6 +2,8 @@
 
 **Role:** Headless player interface and agent-operated gameplay review.
 
+When a timed wait, daylight watch or repeated work stops at a changed survival threshold, the receipt identifies the affected food, hydration, warmth, injury or vitality condition, including recovery transitions. It reports the observed threshold change rather than inferring its cause. The existing interruption boundaries and bounded wait durations are unchanged.
+
 Equipment assembly leaves the finished equipment at the player's current location rather than in the pack. Its receipt identifies the current local `gear` number and the validated `take` command or pickup blocker. Successful pickup identifies the current carried `equip` number; refresh the corresponding catalog if custody changes.
 
 A focused `trek` search (`water`, `forage`, `prospect`, or `find NAME`) that completes its requested route without a new observation reports that bounded negative result explicitly. If a matching water, food, or loose material landmark is at the destination, the receipt also identifies the corresponding local action catalog, without implying admission. An interruption or a discovery at the final cell retains its existing receipt instead. Known sights do not trigger a new discovery; a negative search does not establish absence outside the sampled observations.
