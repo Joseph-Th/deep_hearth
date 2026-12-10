@@ -914,6 +914,19 @@ fn empty_acquisition_catalogs_reuse_visible_landmarks_without_remote_access() {
     let (gather, _) = session.command("gather").unwrap();
     let (drink, _) = session.command("drink").unwrap();
     let (eat, _) = session.command("eat").unwrap();
+    let (water, _) = session.command("water").unwrap();
+    let (jar, _) = session.command("jar").unwrap();
+    let (recipes, _) = session.command("recipes find jar").unwrap();
+    let (storage, _) = session.command("storage").unwrap();
+
+    assert_eq!(water, jar);
+    assert!(jar.contains("jar create: 1600 g"));
+    assert!(jar.contains("recipes find clay crock"));
+    assert!(recipes.contains("ceramic water jar (jar create)"));
+    assert!(recipes.contains("Requires 1600 g fired ceramic provisions crock body"));
+    assert!(storage.contains("ground: designate 10000 g open solid storage"));
+    assert!(storage.contains("no enclosure or preservation bonus) | ready"));
+    assert!(drink.contains("rain collection under open sky"));
 
     assert!(gather.contains("No gatherable source at your current location."));
     assert!(gather.contains("berries 1 east at (9,2,8)"), "{gather}");

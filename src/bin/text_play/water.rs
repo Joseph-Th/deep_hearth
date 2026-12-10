@@ -35,6 +35,21 @@ fn name(state: &AppState, record: &FluidStoreRecord, natural_basin: bool) -> &'s
     }
 }
 
+pub(super) fn append_jar_search_match(registries: &Registries, query: &str, out: &mut String) {
+    if "ceramic water jar".contains(query) {
+        let _ = writeln!(
+            out,
+            "Matching water vessel construction: ceramic water jar (jar create). Inspect 'water' for current readiness and rain collection."
+        );
+        super::infrastructure::append_requirement(
+            registries,
+            CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+            WATER_JAR_BODY_MASS,
+            out,
+        );
+    }
+}
+
 fn jar_body_name(registries: &Registries) -> &str {
     registries
         .materials()

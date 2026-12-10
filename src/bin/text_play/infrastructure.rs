@@ -85,6 +85,7 @@ pub(super) fn append_requirement(
 /// Discover construction routes by object name without implying local readiness.
 pub(super) fn append_build_search_matches(registries: &Registries, query: &str, out: &mut String) {
     append_timber_search_matches(registries, query, out);
+    super::water::append_jar_search_match(registries, query, out);
     for definition in registries.storage().definitions() {
         if !definition.name().to_ascii_lowercase().contains(query) {
             continue;

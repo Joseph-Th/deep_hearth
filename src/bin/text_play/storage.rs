@@ -355,6 +355,22 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
     if ready_count == 0 && !all {
         output.push_str("  None currently placeable. Use 'storage all' to inspect blockers.\n");
     }
+    if deep_hearth::logistics::player_open_ground_stockpile(state).is_none() {
+        let ground = deep_hearth::logistics::validate_allocate_player_ground_stockpile(
+            registries,
+            state,
+            deep_hearth::logistics::PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY,
+        );
+        let readiness = match ground {
+            Ok(_) => "ready".to_owned(),
+            Err(error) => format!("blocked: {error}"),
+        };
+        let _ = writeln!(
+            output,
+            "  ground: designate {} g open solid storage (no enclosure or preservation bonus) | {readiness}",
+            view::grams(deep_hearth::logistics::PLAYER_OPEN_GROUND_STOCKPILE_CAPACITY),
+        );
+    }
     output.push_str(
         "Local containers (stash CONTAINER STACK|NAME [grams] / withdraw CONTAINER STACK|NAME [grams] / transfer FROM TO STACK|NAME [grams]):\nUse 'all NAME' instead of a single stack selection to move matching cohorts in display order, up to 32 moves; stops at a blocker or partial move. No quantity follows the name.\nEnclose an existing open pile with 'enclose TARGET DEFINITION_ID [from SOURCE]'; its current capacity is retained. Use 'storage all' for body requirements.\n",
     );
