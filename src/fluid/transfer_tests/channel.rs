@@ -21,6 +21,65 @@ const LOWER: VoxelCoord = VoxelCoord::new(11, 39, 8);
 const LIP: VoxelCoord = VoxelCoord::new(11, 40, 8);
 const MEMBERS: [VoxelCoord; 2] = [VoxelCoord::new(9, 40, 8), VoxelCoord::new(10, 40, 8)];
 
+fn check_pointed_gate_control(
+    registries: &Registries,
+    initial: &AppState,
+    gate: crate::structural::StructuralElementId,
+    destination: FluidStoreId,
+) {
+    use crate::simulation::{
+        PlayerDirectControlInput, SecondaryActionOutcome, SecondaryControlIntent,
+        advance_control_tick_with_direct_input,
+    };
+    let mut state = initial.clone();
+    let aim = crate::spatial::ViewDirection::new(600_000, -800_000, 0).unwrap();
+    let press =
+        PlayerDirectControlInput::NEUTRAL.with_secondary(SecondaryControlIntent::use_active(aim));
+    let hold = PlayerDirectControlInput::NEUTRAL
+        .with_secondary(SecondaryControlIntent::RepeatActive { direction: aim });
+    let volume = state
+        .fluid()
+        .get_store(destination)
+        .unwrap()
+        .stored_volume();
+    let outcome = advance_control_tick_with_direct_input(registries, &mut state, press).unwrap();
+    assert_eq!(
+        outcome.secondary_action(),
+        Some(&SecondaryActionOutcome::ChannelGateChanged {
+            element: gate,
+            closed: true
+        })
+    );
+    for _ in 1..crate::core::time::CONTROL_TICKS_PER_SIMULATION_TICK {
+        let outcome = advance_control_tick_with_direct_input(registries, &mut state, hold).unwrap();
+        assert_eq!(outcome.secondary_action(), None);
+    }
+    assert!(
+        state
+            .structures()
+            .get_element(gate)
+            .unwrap()
+            .channel_gate_closed()
+    );
+    assert_eq!(
+        state
+            .fluid()
+            .get_store(destination)
+            .unwrap()
+            .stored_volume(),
+        volume
+    );
+    let outcome = advance_control_tick_with_direct_input(registries, &mut state, press).unwrap();
+    assert_eq!(
+        outcome.secondary_action(),
+        Some(&SecondaryActionOutcome::ChannelGateChanged {
+            element: gate,
+            closed: false
+        })
+    );
+    assert!(!crate::fluid::player_gravity_channel_feeds(registries, &state).is_empty());
+}
+
 pub(super) fn channel_world() -> (Registries, AppState) {
     let registries = build_registries();
     let mut state = AppState::new();
@@ -386,6 +445,7 @@ fn stationary_jars_feed_automatically_until_full_and_disconnect_when_lifted() {
         .find(|member| member.bounds().min() == MEMBERS[0])
         .unwrap()
         .id();
+    check_pointed_gate_control(&registries, &state, gate, dest);
     let matter = calculate_matter_accounting(&state).unwrap().total();
     let revision = state.structures().revision();
     let stale_close = validate_channel_gate_change(&registries, &state, gate, true).unwrap();

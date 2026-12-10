@@ -244,6 +244,60 @@ fn test_worksite_with_stores(
     )
 }
 
+fn check_pointed_conductor_control(
+    registries: &Registries,
+    initial: &AppState,
+    id: crate::structural::StructuralElementId,
+    direction: ViewDirection,
+) {
+    let mut state = initial.clone();
+    validate_set_active_selection(registries, &state, None)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let press = PlayerDirectControlInput::NEUTRAL
+        .with_secondary(SecondaryControlIntent::use_active(direction));
+    let hold = PlayerDirectControlInput::NEUTRAL
+        .with_secondary(SecondaryControlIntent::RepeatActive { direction });
+    let energy = state.energy().clone();
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let outcome = advance_control_tick_with_direct_input(registries, &mut state, press).unwrap();
+    assert_eq!(
+        outcome.secondary_action(),
+        Some(&SecondaryActionOutcome::ConductorSwitchChanged {
+            element: id,
+            open: true
+        })
+    );
+    let revision = state.structures().revision();
+    for _ in 1..CONTROL_TICKS_PER_SIMULATION_TICK {
+        let outcome = advance_control_tick_with_direct_input(registries, &mut state, hold).unwrap();
+        assert_eq!(outcome.secondary_action(), None);
+        if let Some(slow) = outcome.simulation() {
+            assert!(slow.electrical_transmissions().is_empty());
+        }
+    }
+    assert_eq!(state.structures().revision(), revision);
+    assert_eq!(state.energy(), &energy);
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    let saved = serde_json::to_vec(&SaveEnvelope::new(registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(registries)
+        .unwrap();
+    for branch in [&mut state, &mut replay] {
+        let outcome = advance_control_tick_with_direct_input(registries, branch, press).unwrap();
+        assert_eq!(
+            outcome.secondary_action(),
+            Some(&SecondaryActionOutcome::ConductorSwitchChanged {
+                element: id,
+                open: false
+            })
+        );
+    }
+    assert_eq!(state, replay);
+}
+
 #[test]
 fn ordinary_copper_conductor_transfers_electrical_charge_and_disconnects() {
     use crate::content::{
@@ -331,6 +385,7 @@ fn ordinary_copper_conductor_transfers_electrical_charge_and_disconnects() {
     };
     assert!(conductor.has_conductor_switch());
     assert!(!conductor.conductor_switch_open());
+    check_pointed_conductor_control(&registries, &state, id, direction);
     assert_eq!(
         validate_channel_gate_change(&registries, &state, id, true).err(),
         Some(MemberControlError::NotUsableChannel)

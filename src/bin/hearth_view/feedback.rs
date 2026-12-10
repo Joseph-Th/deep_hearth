@@ -50,9 +50,10 @@ pub fn target(scene: &Scene, camera: &Camera) -> Option<Target> {
         });
     }
     match project_pointed_structural_break_target(reg, state, aim) {
-        Ok(Some(_)) => {
+        Ok(Some(element)) => {
+            let member = state.structures().get_element(element)?;
             return Some(Target {
-                label: "Structural member".to_owned(),
+                label: structural_target_label(member),
                 ambiguous: false,
                 block: None,
             });
@@ -73,6 +74,30 @@ pub fn target(scene: &Scene, camera: &Camera) -> Option<Target> {
         ambiguous: false,
         block: Some(hit),
     })
+}
+
+fn structural_target_label(member: &deep_hearth::structural::StructuralElementRecord) -> String {
+    if member.has_conductor_switch() {
+        format!(
+            "Switch {} | empty hand RMB",
+            if member.conductor_switch_open() {
+                "OPEN"
+            } else {
+                "CLOSED"
+            }
+        )
+    } else if member.has_channel_gate() {
+        format!(
+            "Gate {} | empty hand RMB",
+            if member.channel_gate_closed() {
+                "CLOSED"
+            } else {
+                "OPEN"
+            }
+        )
+    } else {
+        "Structural member".to_owned()
+    }
 }
 
 pub fn highlight(scene: &Scene, target: &Target) -> Option<deep_hearth::meshing::SurfaceMesh> {

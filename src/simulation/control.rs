@@ -36,9 +36,10 @@ pub enum PrimaryControlIntent {
 /// Held contextual-use intent sampled alongside one 20 Hz locomotion input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SecondaryControlIntent {
-    UseActive {
-        direction: ViewDirection,
-    },
+    /// A new use press. Discrete utility controls may toggle on this frame.
+    UseActive { direction: ViewDirection },
+    /// A continued hold repeats ordinary use but never toggles a utility.
+    RepeatActive { direction: ViewDirection },
     /// Choose an observed local source and amount when empty-hand use is ambiguous.
     /// Without a chosen method, multiple feasible techniques remain ambiguous.
     GatherSurface {
@@ -53,13 +54,9 @@ pub enum SecondaryControlIntent {
     },
     /// Use one exact observed material cohort, even when several carried
     /// cohorts share a commodity but differ in age or temperature.
-    EatStack {
-        choice: MaterialStackChoice,
-    },
+    EatStack { choice: MaterialStackChoice },
     /// Choose an exact-local drinking store when contextual use is ambiguous.
-    DrinkSource {
-        store: FluidStoreId,
-    },
+    DrinkSource { store: FluidStoreId },
     /// Explicitly selected multi-material storage plan; material-stack selection alone cannot
     /// distinguish enclosures sharing the same timber or clay input.
     PlaceStorage {

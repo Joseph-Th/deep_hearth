@@ -111,9 +111,10 @@ impl BufferedActionKind {
                 let replaced = input.drop_active_selection()
                     || input.primary().is_some()
                     || match input.secondary() {
-                        Some(SecondaryControlIntent::UseActive { direction }) => {
-                            !continues_secondary(state, direction)
-                        }
+                        Some(
+                            SecondaryControlIntent::UseActive { direction }
+                            | SecondaryControlIntent::RepeatActive { direction },
+                        ) => !continues_secondary(state, direction),
                         Some(_) => true,
                         None => false,
                     };

@@ -228,6 +228,14 @@ pub(super) fn secondary(registries: &Registries, outcome: &SecondaryActionOutcom
             view::grams(*available)
         ),
         Action::StructuralPlacementRejected(error) => work_start_error(error.clone()),
+        Action::ChannelGateChanged { element, closed } => format!(
+            "Channel #{} gate {}.", element.value(), if *closed { "closed" } else { "opened" }
+        ),
+        Action::ConductorSwitchChanged { element, open } => format!(
+            "Conductor #{} switch {}.", element.value(), if *open { "opened (isolated)" } else { "closed (connected)" }
+        ),
+        Action::UtilityControlRejected { error, .. } => error.to_string(),
+        Action::AmbiguousUtilityTarget { count } => format!("{count} overlapping members. Aim more precisely or inspect 'structures'."),
         Action::AlreadySatisfied => "The food or hydration target is already satisfied; no intake was needed.".to_owned(),
         Action::QueuedUntilSimulationBoundary => {
             "Action queued for the next simulation boundary.".to_owned()

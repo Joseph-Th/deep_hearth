@@ -185,6 +185,24 @@ pub(crate) fn secondary(reg: &Registries, outcome: &SecondaryActionOutcome) -> S
             grams(*available)
         ),
         StructuralPlacementRejected(error) => error.to_string(),
+        ChannelGateChanged { element, closed } => format!(
+            "Channel #{} gate {}",
+            element.value(),
+            if *closed { "closed" } else { "opened" }
+        ),
+        ConductorSwitchChanged { element, open } => format!(
+            "Conductor #{} switch {}",
+            element.value(),
+            if *open {
+                "opened (isolated)"
+            } else {
+                "closed (connected)"
+            }
+        ),
+        UtilityControlRejected { error, .. } => error.to_string(),
+        AmbiguousUtilityTarget { count } => {
+            format!("{count} overlapping members | aim more precisely or use N")
+        }
         AlreadySatisfied => "Food or hydration target already satisfied".to_owned(),
         QueuedUntilSimulationBoundary => "Action queued for next work boundary".to_owned(),
         BufferedContextChanged => "Target or held item changed; try again".to_owned(),

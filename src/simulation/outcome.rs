@@ -102,6 +102,21 @@ pub enum SecondaryActionOutcome {
     },
     SurfaceGatheringStarted(SurfaceGatheringWork),
     StructuralConstructionStarted(StructuralConstructionWork),
+    ChannelGateChanged {
+        element: StructuralElementId,
+        closed: bool,
+    },
+    ConductorSwitchChanged {
+        element: StructuralElementId,
+        open: bool,
+    },
+    UtilityControlRejected {
+        element: StructuralElementId,
+        error: crate::structural::MemberControlError,
+    },
+    AmbiguousUtilityTarget {
+        count: usize,
+    },
     StoragePlaced {
         definition: StorageDefinitionId,
         stockpile: StockpileId,

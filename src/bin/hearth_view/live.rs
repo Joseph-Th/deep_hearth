@@ -1273,10 +1273,13 @@ impl Live {
             self.primary_pressed = false;
             input = input.with_primary(PrimaryControlIntent::break_target(direction(camera)?));
         }
-        if self.secondary_held || std::mem::take(&mut self.secondary_pressed) {
-            self.secondary_pressed = false;
-            input = input.with_secondary(SecondaryControlIntent::UseActive {
-                direction: direction(camera)?,
+        let pressed = std::mem::take(&mut self.secondary_pressed);
+        if pressed || self.secondary_held {
+            let direction = direction(camera)?;
+            input = input.with_secondary(if pressed {
+                SecondaryControlIntent::UseActive { direction }
+            } else {
+                SecondaryControlIntent::RepeatActive { direction }
             });
         }
         if std::mem::take(&mut self.drop) {

@@ -166,7 +166,11 @@ pub(super) fn attempt_direct_actions_after_quick_access(
                 })
             }
             // A held contextual use is one-shot and stays quiet while work is active.
-            Some(SecondaryControlIntent::UseActive { .. }) | None => None,
+            Some(
+                SecondaryControlIntent::UseActive { .. }
+                | SecondaryControlIntent::RepeatActive { .. },
+            )
+            | None => None,
             // Explicit choices retain the ordinary owner admission result.
             Some(intent) => attempt_secondary_action(registries, state, Some(intent)),
         })

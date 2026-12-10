@@ -145,15 +145,51 @@ fn structural_break_preview(
                 } else {
                     "framing"
                 };
-                format!(
+                let mut report = format!(
                     "Break target: {label} at {} | {} g. 'break' selects this structure before terrain.\n",
                     pos(member.bounds().min()),
                     grams(member.embodied_mass()),
-                )
+                );
+                report.push_str(&utility_control_preview(registries, state, member));
+                report
             }),
         Err(count) => format!("Break target: {count} overlapping structures; aim more precisely.\n"),
         Ok(None) => String::new(),
     }
+}
+
+fn utility_control_preview(
+    registries: &Registries,
+    state: &AppState,
+    member: &deep_hearth::structural::StructuralElementRecord,
+) -> String {
+    use deep_hearth::structural::{validate_channel_gate_change, validate_conductor_switch_change};
+    let (label, status, plan) = if member.has_conductor_switch() {
+        let open = member.conductor_switch_open();
+        (
+            "Conductor switch",
+            if open {
+                "open (isolated)"
+            } else {
+                "closed (connected)"
+            },
+            validate_conductor_switch_change(registries, state, member.id(), !open),
+        )
+    } else if member.has_channel_gate() {
+        let closed = member.channel_gate_closed();
+        (
+            "Channel gate",
+            if closed { "closed" } else { "open" },
+            validate_channel_gate_change(registries, state, member.id(), !closed),
+        )
+    } else {
+        return String::new();
+    };
+    let readiness = plan.map_or_else(|error| error.to_string(), |_| "ready".to_owned());
+    format!(
+        "{label} #{} | {status} | {readiness}. Select an empty slot and 'use' with this aim.\n",
+        member.id().value()
+    )
 }
 
 /// Show the production target before the player spends timber boards. A

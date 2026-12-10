@@ -19,6 +19,8 @@ use super::secondary::{
     attempt_selected_secondary_action, attempt_selected_surface_gathering,
 };
 
+mod utility;
+
 pub(super) fn attempt_secondary_action(
     registries: &Registries,
     state: &mut AppState,
@@ -28,7 +30,8 @@ pub(super) fn attempt_secondary_action(
     if state.logistics().pending_secondary_use().is_some() {
         if matches!(
             intent,
-            SecondaryControlIntent::UseActive { direction } if continues_secondary(state, direction)
+            SecondaryControlIntent::UseActive { direction } | SecondaryControlIntent::RepeatActive { direction }
+                if continues_secondary(state, direction)
         ) {
             return Some(SecondaryActionOutcome::QueuedUntilSimulationBoundary);
         }
@@ -36,8 +39,9 @@ pub(super) fn attempt_secondary_action(
         // queued use; otherwise the old gesture fires or fails on the slow boundary.
         let _ = take_player_pending_secondary_use(state);
     }
-    let direction = match intent {
-        SecondaryControlIntent::UseActive { direction } => direction,
+    let (direction, pressed) = match intent {
+        SecondaryControlIntent::UseActive { direction } => (direction, true),
+        SecondaryControlIntent::RepeatActive { direction } => (direction, false),
         SecondaryControlIntent::GatherSurface { resource, mass } => {
             return Some(attempt_explicit_surface_gathering(
                 registries, state, resource, mass,
@@ -67,7 +71,7 @@ pub(super) fn attempt_secondary_action(
             });
         }
     };
-    Some(attempt_secondary_action_now(registries, state, direction))
+    attempt_secondary_action_now(registries, state, direction, pressed)
 }
 
 /// Reserve one resolved physical action, not a new contextual search at the due tick.
@@ -93,21 +97,27 @@ fn attempt_secondary_action_now(
     registries: &Registries,
     state: &mut AppState,
     direction: ViewDirection,
-) -> SecondaryActionOutcome {
+    pressed: bool,
+) -> Option<SecondaryActionOutcome> {
     match validate_player_action(state) {
         Ok(_) => {}
         Err(PlayerActionValidationError::PlayerNotAdmitted) => {
-            return SecondaryActionOutcome::PlayerNotAdmitted;
+            return Some(SecondaryActionOutcome::PlayerNotAdmitted);
         }
         Err(PlayerActionValidationError::PlayerDead) => {
-            return SecondaryActionOutcome::PlayerDead;
+            return Some(SecondaryActionOutcome::PlayerDead);
         }
     }
     match state.logistics().active_selection() {
-        None => attempt_empty_hand_secondary_action(registries, state),
-        Some(selection) => {
-            attempt_selected_secondary_action(registries, state, selection, direction)
+        None => {
+            if let Some(target) = utility::pointed_control(registries, state, direction) {
+                return pressed.then(|| target.execute(registries, state));
+            }
+            Some(attempt_empty_hand_secondary_action(registries, state))
         }
+        Some(selection) => Some(attempt_selected_secondary_action(
+            registries, state, selection, direction,
+        )),
     }
 }
 
