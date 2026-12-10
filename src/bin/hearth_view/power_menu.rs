@@ -24,6 +24,7 @@ pub(super) enum PowerAction {
     Upgrade(EnergyStoreId, EnergyStoreDefinitionId, StockpileId),
     Recover(EnergyStoreId, StockpileId),
     WatchEmpty(EnergyStoreId),
+    Clutch(EquipmentId, bool),
     Generate {
         method: ManualPowerMethodId,
         gear: EquipmentId,
@@ -333,6 +334,22 @@ impl PowerAction {
                 ))
             }
             Self::WatchEmpty(_) => Err("Arm an energy watch through live controls".to_owned()),
+            Self::Clutch(machine, disengaged) => {
+                deep_hearth::equipment::validate_converter_clutch(
+                    reg,
+                    &scene.state,
+                    machine,
+                    disengaged,
+                )
+                .map_err(|error| error.to_string())?
+                .commit(&mut scene.state)
+                .map_err(|error| error.to_string())?;
+                Ok(format!(
+                    "Converter #{} clutch {}",
+                    machine.value(),
+                    if disengaged { "disengaged" } else { "engaged" }
+                ))
+            }
             Self::Generate { .. } => unreachable!("generation handled above"),
         }
     }
@@ -530,6 +547,33 @@ fn conversion_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
                 deep_hearth::content::FORM_ELECTRICAL_WINDING,
             )),
             action: None,
+        });
+        let record = scene
+            .state
+            .equipment()
+            .get_equipment(status.machine)
+            .expect("local converter");
+        let disengage = !record.converter_disengaged();
+        let plan = deep_hearth::equipment::validate_converter_clutch(
+            &scene.registries,
+            &scene.state,
+            status.machine,
+            disengage,
+        );
+        let readiness = plan
+            .as_ref()
+            .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
+        rows.push(CraftRow {
+            label: format!(
+                "{} {} #{} clutch | {readiness}",
+                if disengage { "Disengage" } else { "Engage" },
+                status.kind.label(),
+                status.machine.value()
+            ),
+            icon: Icon::Equipment(record.definition()),
+            action: plan
+                .ok()
+                .map(|_| Action::Power(PowerAction::Clutch(status.machine, disengage))),
         });
     }
 }

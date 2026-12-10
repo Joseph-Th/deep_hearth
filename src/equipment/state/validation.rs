@@ -76,6 +76,13 @@ fn validate_equipment_record(
             definition: record.definition,
         });
     };
+    if record.converter_disengaged
+        && !super::super::converter_clutch::is_shaft_converter(record.definition)
+    {
+        return Err(EquipmentValidationError::UnexpectedConverterClutch {
+            equipment: record.id,
+        });
+    }
     validate_maintenance_admission(state, record, definition, current_tick)?;
     validate_equipment_material(definitions, materials, record, definition, current_tick)?;
     if record.created_at > current_tick {

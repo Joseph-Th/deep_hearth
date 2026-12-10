@@ -305,10 +305,61 @@ fn motor_respects_receiver_input_limit_and_opposed_converter_interlock() {
         state.energy().get_store(destination).unwrap().stored(),
         Energy::ZERO
     );
-    validate_pickup_equipment(&registries, &state, dynamo)
+    use crate::equipment::{ConverterClutchError, validate_converter_clutch};
+    let before = state.clone();
+    let mut remote = state.clone();
+    relocate_player_for_test(&mut remote, NEAR);
+    assert!(matches!(
+        validate_converter_clutch(&registries, &remote, dynamo, true),
+        Err(ConverterClutchError::NotLocalConverter)
+    ));
+    let stale = validate_converter_clutch(&registries, &state, dynamo, true).unwrap();
+    validate_converter_clutch(&registries, &state, dynamo, true)
         .unwrap()
         .commit(&mut state)
         .unwrap();
+    assert_eq!(stale.commit(&mut state), Err(ConverterClutchError::Stale));
+    assert!(matches!(
+        validate_converter_clutch(&registries, &state, dynamo, true),
+        Err(ConverterClutchError::Unchanged)
+    ));
+    assert_eq!(state.energy(), before.energy());
+    assert_eq!(
+        state.equipment().get_equipment(dynamo).unwrap().condition(),
+        before
+            .equipment()
+            .get_equipment(dynamo)
+            .unwrap()
+            .condition()
+    );
+    assert_eq!(state.logistics(), before.logistics());
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        calculate_matter_accounting(&before).unwrap().total()
+    );
+    let mut interlocked = state.clone();
+    validate_converter_clutch(&registries, &interlocked, dynamo, false)
+        .unwrap()
+        .commit(&mut interlocked)
+        .unwrap();
+    assert!(next_flows(&registries, &mut interlocked).is_empty());
+    assert_eq!(
+        interlocked.energy().get_store(source).unwrap().stored(),
+        initial
+    );
+
+    let mut paused = state.clone();
+    validate_converter_clutch(&registries, &paused, motor, true)
+        .unwrap()
+        .commit(&mut paused)
+        .unwrap();
+    assert!(next_flows(&registries, &mut paused).is_empty());
+    assert_eq!(paused.energy().get_store(source).unwrap().stored(), initial);
+    assert_eq!(
+        paused.equipment().get_equipment(motor).unwrap().condition(),
+        Condition::PRISTINE
+    );
+
     let expected = ConversionFlow {
         machine: motor,
         kind: ConversionKind::Motor,
@@ -323,11 +374,25 @@ fn motor_respects_receiver_input_limit_and_opposed_converter_interlock() {
         Some(expected)
     );
     assert_eq!(before, state);
+    assert!(
+        player_conversion_status(&registries, &state)
+            .iter()
+            .any(|status| status.machine == dynamo
+                && status.flow.is_none()
+                && status.readiness == "clutch disengaged")
+    );
     let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
     let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
         .unwrap()
         .into_state(&registries)
         .unwrap();
+    assert!(
+        replay
+            .equipment()
+            .get_equipment(dynamo)
+            .unwrap()
+            .converter_disengaged()
+    );
     assert_eq!(next_flows(&registries, &mut state), vec![expected]);
     assert_eq!(next_flows(&registries, &mut replay), vec![expected]);
     assert_eq!(state, replay);

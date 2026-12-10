@@ -22,6 +22,9 @@ pub enum EquipmentValidationError {
     },
     ZeroNextEquipmentId,
     ZeroEquipmentId,
+    UnexpectedConverterClutch {
+        equipment: EquipmentId,
+    },
     KeyIdMismatch {
         key: EquipmentId,
         record: EquipmentId,

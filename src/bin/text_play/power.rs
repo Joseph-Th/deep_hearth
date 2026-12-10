@@ -723,8 +723,42 @@ pub(super) fn switch(
     ))
 }
 
+pub(super) fn clutch(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    let [id, position] = args else {
+        return Err("usage: power clutch ID engage|disengage".to_owned());
+    };
+    let id = id
+        .parse::<u32>()
+        .ok()
+        .filter(|id| *id != 0)
+        .ok_or("converter ID must be a positive integer")?;
+    let disengaged = match *position {
+        "engage" => false,
+        "disengage" => true,
+        _ => return Err("usage: power clutch ID engage|disengage".to_owned()),
+    };
+    deep_hearth::equipment::validate_converter_clutch(
+        registries,
+        state,
+        EquipmentId::new(id),
+        disengaged,
+    )
+    .map_err(|error| error.to_string())?
+    .commit(state)
+    .map_err(|error| error.to_string())?;
+    Ok(format!(
+        "Converter #{id} clutch {}.\n{}",
+        if disengaged { "disengaged" } else { "engaged" },
+        catalog(registries, state)?
+    ))
+}
+
 fn append_converters(registries: &Registries, state: &AppState, out: &mut String) {
-    out.push_str("Shaft dynamo (assemble 73): mechanical to electrical, 150 W input, 75% efficiency. Electric shaft motor (assemble 74): electrical to mechanical, 200 W input, 80% efficiency. Place one direction of converter beside both buffers in the same cell; opposed machines stop both. Take a converter to disconnect. See 'gear find shaft'.\n");
+    out.push_str("Shaft dynamo (assemble 73): mechanical to electrical, 150 W input, 75% efficiency. Electric shaft motor (assemble 74): electrical to mechanical, 200 W input, 80% efficiency. Place converters beside both buffers in the same cell; opposed engaged machines stop both. Operate the local clutch to isolate a direction without moving equipment. See 'gear find shaft'.\n");
     for status in deep_hearth::energy::player_conversion_status(registries, state) {
         let _ = write!(
             out,
@@ -744,6 +778,24 @@ fn append_converters(registries: &Registries, state: &AppState, out: &mut String
             );
         }
         let _ = writeln!(out);
+        let disengage = !state
+            .equipment()
+            .get_equipment(status.machine)
+            .expect("local converter")
+            .converter_disengaged();
+        let readiness = deep_hearth::equipment::validate_converter_clutch(
+            registries,
+            state,
+            status.machine,
+            disengage,
+        )
+        .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
+        let _ = writeln!(
+            out,
+            "     power clutch {} {} | {readiness}",
+            status.machine.value(),
+            if disengage { "disengage" } else { "engage" }
+        );
     }
 }
 

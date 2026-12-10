@@ -2,6 +2,7 @@
 
 mod availability;
 mod construction_execution;
+mod converter_clutch;
 mod definitions;
 mod disassembly_execution;
 mod equipment_integration;
@@ -21,6 +22,9 @@ mod upgrade_execution;
 pub use construction_execution::{
     EquipmentAssemblyCommitError, EquipmentAssemblyError, ValidatedEquipmentAssembly,
     validate_assemble_equipment,
+};
+pub use converter_clutch::{
+    ConverterClutchError, ValidatedConverterClutch, validate_converter_clutch,
 };
 pub use definitions::{
     CapabilityConditionCurve, CapabilityConditionPoint, EquipmentDefinition, EquipmentDefinitionId,

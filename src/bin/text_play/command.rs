@@ -559,6 +559,9 @@ impl Session {
             "power" if args.first() == Some(&"switch") => {
                 power::switch(&self.registries, &mut self.state, &args[1..])?
             }
+            "power" if args.first() == Some(&"clutch") => {
+                power::clutch(&self.registries, &mut self.state, &args[1..])?
+            }
             "build-power" if args.len() == 1 || matches!(args, [_, "from", _]) => power::build(
                 &self.registries,
                 &mut self.state,

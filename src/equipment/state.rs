@@ -41,6 +41,22 @@ impl EquipmentState {
         }
     }
 
+    pub(super) fn apply_converter_clutch(
+        &mut self,
+        equipment: EquipmentId,
+        disengaged: bool,
+        next_revision: u64,
+    ) {
+        assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        let record = self
+            .records
+            .get_mut(&equipment)
+            .expect("validated converter");
+        assert_ne!(record.converter_disengaged, disengaged);
+        record.converter_disengaged = disengaged;
+        self.revision = next_revision;
+    }
+
     #[must_use]
     pub const fn revision(&self) -> u64 {
         self.revision

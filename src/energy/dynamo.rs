@@ -109,6 +109,7 @@ fn position(registries: &Registries, state: &AppState, machine: EquipmentId) -> 
     let record = state.equipment().get_equipment(machine)?;
     let position = state.logistics().stationary_equipment_position(machine)?;
     (ConversionKind::from_definition(record.definition()).is_some()
+        && !record.converter_disengaged()
         && record.supported_by().is_none()
         && record.condition() != Condition::FAILED
         && equipment_occupancy(state, machine).is_none()
@@ -122,14 +123,16 @@ fn position(registries: &Registries, state: &AppState, machine: EquipmentId) -> 
 }
 
 /// An opposed stationary converter at the same site is an ambiguous hookup.
-/// Refuse both directions until the player physically separates the machines,
-/// including failed machines, so wear cannot silently reverse the site's role.
+/// Refuse both engaged directions, including failed machines, so wear cannot
+/// silently reverse the site's role. A deliberate clutch disconnect permits
+/// the other direction without relocating either machine.
 fn direction_conflict(state: &AppState, position: VoxelCoord, kind: ConversionKind) -> bool {
     state.logistics().equipment_at(position).any(|id| {
         state.logistics().stationary_equipment_position(id) == Some(position)
             && state
                 .equipment()
                 .get_equipment(id)
+                .filter(|record| !record.converter_disengaged())
                 .and_then(|record| ConversionKind::from_definition(record.definition()))
                 .is_some_and(|other| other != kind)
     })
@@ -269,11 +272,19 @@ fn status(
         flow: None,
         readiness: "place sound machine on clear fixed ground",
     };
+    if state
+        .equipment()
+        .get_equipment(machine)
+        .is_some_and(|record| record.converter_disengaged())
+    {
+        result.readiness = "clutch disengaged";
+        return result;
+    }
     let Some(position) = position(registries, state, machine) else {
         return result;
     };
     if direction_conflict(state, position, kind) {
-        result.readiness = "opposed motor and dynamo at this site; separate machines";
+        result.readiness = "opposed motor and dynamo at this site; disengage one clutch";
         return result;
     }
     let ports = ports(registries, state, position, kind);
