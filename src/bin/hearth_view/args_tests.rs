@@ -3,6 +3,33 @@
 use super::*;
 
 #[test]
+fn startup_filter_requires_a_reference_menu_and_printable_bounded_text() {
+    for menu in ["catalog", "handbook"] {
+        let Parsed::Run(options) = parse(
+            ["--play", "--menu", menu, "--find", "native copper"]
+                .map(str::to_owned)
+                .into_iter(),
+        )
+        .unwrap() else {
+            panic!("expected run");
+        };
+        assert_eq!(options.reference_filter.as_deref(), Some("native copper"));
+    }
+    let too_long = "x".repeat(49);
+    for args in [
+        vec!["--find", "copper"],
+        vec!["--play", "--find", "copper"],
+        vec!["--play", "--menu", "gather", "--find", "copper"],
+        vec!["--play", "--menu", "catalog", "--find", ""],
+        vec!["--play", "--menu", "catalog", "--find", "   "],
+        vec!["--play", "--menu", "catalog", "--find", "copper\n"],
+        vec!["--play", "--menu", "catalog", "--find", &too_long],
+    ] {
+        assert!(parse(args.into_iter().map(str::to_owned)).is_err());
+    }
+}
+
+#[test]
 fn habitat_selection_accepts_named_biomes_and_rejects_unknown_names() {
     for habitat in ["damp-grove", "mixed-woodland", "dry-scrub"] {
         assert!(matches!(

@@ -16,6 +16,7 @@ Usage: hearth-view [options]
   --load <file>         read a validated JSON save without modifying it
   --save-to <file>      publish a new save on normal exit in live mode (never overwrite)
   --menu <name>         open inventory | recipes | catalog | handbook | assembly | gather | storage | garden | thermal | provisions | geology | power | powered-ore | powered-craft | structures at live startup
+  --find <text>         initial catalog/handbook filter (requires --play --menu catalog or handbook)
   --seed <u64>          world seed (default 1)
   --habitat <name>      damp-grove | mixed-woodland | dry-scrub (default any)
   --radius <chunks>     generated chunk radius around the spawn, 1-16 (preview default 6, live default 1)
@@ -52,6 +53,7 @@ pub struct Options {
     pub load: Option<PathBuf>,
     pub save_to: Option<PathBuf>,
     pub menu: Option<Menu>,
+    pub reference_filter: Option<String>,
     pub habitat: Option<HabitatKind>,
     pub radius: i64,
     pub season: Option<Season>,
@@ -77,6 +79,7 @@ impl Default for Options {
             load: None,
             save_to: None,
             menu: None,
+            reference_filter: None,
             habitat: None,
             radius: 6,
             season: None,
@@ -130,6 +133,11 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Parsed, String> {
     if !options.play && (options.save_to.is_some() || options.menu.is_some()) {
         return Err("--save-to and --menu require --play".to_owned());
     }
+    if options.reference_filter.is_some()
+        && (!options.play || !options.menu.is_some_and(Menu::is_reference))
+    {
+        return Err("--find requires --play --menu catalog or handbook".to_owned());
+    }
     if options.play {
         if !radius_given {
             options.radius = 1;
@@ -154,6 +162,17 @@ fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {
         "--seed" => options.seed = number(flag, value)?,
         "--load" => options.load = Some(PathBuf::from(value)),
         "--save-to" => options.save_to = Some(PathBuf::from(value)),
+        "--find" => {
+            if value.trim().is_empty()
+                || value.len() > crate::live::REFERENCE_QUERY_MAX_LEN
+                || !value.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
+            {
+                return Err(
+                    "--find requires 1-48 printable ASCII characters (not all spaces)".to_owned(),
+                );
+            }
+            options.reference_filter = Some(value.to_owned());
+        }
         "--menu" => {
             options.menu = Some(match value {
                 "inventory" => Menu::Inventory,

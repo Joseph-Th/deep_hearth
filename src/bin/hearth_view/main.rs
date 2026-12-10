@@ -76,7 +76,9 @@ fn run() -> Result<(), String> {
     }
     let scene = Scene::generate(&options)?;
     let camera = initial_camera(&scene, &options);
-    let live = scene.live.then(|| live::Live::with_menu(options.menu));
+    let live = scene
+        .live
+        .then(|| live::Live::with_menu(options.menu, options.reference_filter.as_deref()));
     let scene = match &options.screenshot {
         Some(path) => {
             let daylight = Daylight::for_scene(&scene, scene.day_fraction());

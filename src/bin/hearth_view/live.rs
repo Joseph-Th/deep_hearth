@@ -32,6 +32,7 @@ use std::collections::HashSet;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+pub(crate) const REFERENCE_QUERY_MAX_LEN: usize = 48;
 const CONTROL_SECONDS: f64 = 0.05;
 const MAX_FRAME_SECONDS: f64 = 0.25;
 const WORK_SPEED: f64 = 20.0;
@@ -441,9 +442,10 @@ fn work_speed_blocker(scene: &Scene) -> Option<&'static str> {
 }
 
 impl Live {
-    pub fn with_menu(menu: Option<Menu>) -> Self {
+    pub fn with_menu(menu: Option<Menu>, filter: Option<&str>) -> Self {
         let mut live = Self {
             menu,
+            catalog_query: filter.unwrap_or_default().to_owned(),
             ..Self::default()
         };
         if menu.is_some_and(Menu::is_reference) {
@@ -545,7 +547,7 @@ impl Live {
             self.catalog_query.extend(
                 text.chars()
                     .filter(|c| c.is_ascii_graphic() || *c == ' ')
-                    .take(48_usize.saturating_sub(self.catalog_query.len())),
+                    .take(REFERENCE_QUERY_MAX_LEN.saturating_sub(self.catalog_query.len())),
             );
             self.cursor = 0;
             self.catalog_notice();

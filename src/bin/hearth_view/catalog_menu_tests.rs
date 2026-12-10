@@ -91,7 +91,7 @@ fn graphical_material_handbook_search_and_navigation_preserve_state() {
 }
 
 #[test]
-fn graphical_recipe_book_covers_authored_craft_powered_and_assembly_definitions() {
+fn graphical_recipe_book_covers_every_authored_process_and_assembly_definition() {
     let mut scene = opening_scene("catalog");
     let before = snapshot(&scene);
     let mut live = Live::default();
@@ -99,31 +99,41 @@ fn graphical_recipe_book_covers_authored_craft_powered_and_assembly_definitions(
     assert_eq!(live.menu(), Some(Menu::Catalog));
     let labels = menu_labels(&live, &scene);
     let reg = &scene.registries;
-    for definition in reg.crafting().definitions() {
-        let prefix = format!("MANUAL #{}:", definition.process().value());
-        assert!(
-            labels.iter().any(|label| label.starts_with(&prefix)),
+    use deep_hearth::registry::ProcessExecutionFamily::*;
+    for definition in reg.production().definitions() {
+        let process = definition.id();
+        let family = reg.process_topology(process).unwrap().execution_family();
+        let prefix = match family {
+            ManualCraft => "MANUAL",
+            PoweredCraft => "  POWERED",
+            ManualComminution
+            | ManualSeparation
+            | Comminution
+            | Screening
+            | ConstituentSeparation => "ORE",
+            ChemicalReaction => "SMELT",
+            SensibleHeating | SensibleCooling | Melting | Casting => "THERMAL",
+        };
+        let prefix = format!("{prefix} #{}:", process.value());
+        assert_eq!(
+            labels
+                .iter()
+                .filter(|label| label.starts_with(&prefix))
+                .count(),
+            1,
             "{prefix}"
         );
     }
-    for definition in reg.crafting().powered_definitions() {
-        let prefix = format!("  POWERED #{}:", definition.process().value());
+    for definition in reg
+        .thermal()
+        .sensible_heating_definitions()
+        .filter(|d| d.firing_conversion().is_none())
+    {
+        let prefix = format!("THERMAL #{}:", definition.process().value());
         assert!(
-            labels.iter().any(|label| label.starts_with(&prefix)),
-            "{prefix}"
-        );
-    }
-    for recipe in deep_hearth::thermal::player_thermal_recipes(reg) {
-        let prefix = format!("THERMAL #{}:", recipe.process.value());
-        assert!(
-            labels.iter().any(|label| label.starts_with(&prefix)),
-            "{prefix}"
-        );
-    }
-    for reaction in reg.ore_processing().chemical_reaction_definitions() {
-        let prefix = format!("SMELT #{}:", reaction.process().value());
-        assert!(
-            labels.iter().any(|label| label.starts_with(&prefix)),
+            labels
+                .iter()
+                .any(|label| label.starts_with(&prefix) && label.ends_with("capability only")),
             "{prefix}"
         );
     }
@@ -139,6 +149,44 @@ fn graphical_recipe_book_covers_authored_craft_powered_and_assembly_definitions(
         );
     }
     assert_eq!(snapshot(&scene), before);
+    for row in live.craft_rows(&scene, Menu::Catalog) {
+        assert!(row.execute(&mut scene).is_err());
+    }
+    assert_eq!(snapshot(&scene), before);
+}
+
+#[test]
+fn graphical_ore_catalog_exposes_feed_recovery_and_providers_before_mining() {
+    let mut scene = opening_scene("ore-catalog");
+    let before = snapshot(&scene);
+    let mut live = Live::with_menu(Some(Menu::Catalog), Some("hand sort native copper"));
+    let labels = menu_labels(&live, &scene);
+    assert!(!live.catalog_editing());
+    assert_eq!(live.cursor(), 0);
+    for expected in [
+        "M ore",
+        "Feed: crushed copper ore",
+        "Product: native copper",
+        "650000 ppm of target constituent",
+        "Feed grain size:",
+        "timber cobbing and picking bench",
+    ] {
+        assert!(
+            labels.iter().any(|label| label.contains(expected)),
+            "{expected}: {labels:?}"
+        );
+    }
+    live.key(&mut scene, KeyCode::Backspace);
+    live.key(&mut scene, KeyCode::Slash);
+    live.catalog_text("aperture");
+    live.key(&mut scene, KeyCode::Enter);
+    let labels = menu_labels(&live, &scene);
+    assert!(labels.iter().any(|label| label.contains("O mill")));
+    assert!(
+        labels
+            .iter()
+            .any(|label| label.contains("Separate undersize and oversize streams"))
+    );
     for row in live.craft_rows(&scene, Menu::Catalog) {
         assert!(row.execute(&mut scene).is_err());
     }

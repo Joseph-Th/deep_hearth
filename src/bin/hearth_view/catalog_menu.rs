@@ -10,6 +10,9 @@ use deep_hearth::material::{CommodityKey, MaterialAssemblyProfile, MaterialPhase
 use deep_hearth::production::ProcessId;
 use deep_hearth::registry::{ProcessEnergyRole, ProcessEquipmentRole};
 
+#[path = "ore_catalog.rs"]
+mod ore_catalog;
+
 fn info(label: String, icon: Icon) -> CraftRow {
     CraftRow {
         label,
@@ -167,7 +170,40 @@ fn named_commodity(reg: &Registries, key: CommodityKey) -> &str {
         .expect("authored commodity")
 }
 
+fn append_generic_heating(reg: &Registries, query: &str, rows: &mut Vec<CraftRow>) {
+    for definition in reg
+        .thermal()
+        .sensible_heating_definitions()
+        .filter(|d| d.firing_conversion().is_none())
+    {
+        let process = definition.process();
+        let topology = reg.process_topology(process).expect("authored topology");
+        let icon = Icon::Equipment(topology.nominal_providers()[0]);
+        let mut group = vec![
+            info(
+                format!(
+                    "THERMAL #{}: {} | capability only",
+                    process.value(),
+                    process_name(reg, process)
+                ),
+                icon,
+            ),
+            info(
+                "  Sensible heating: changes temperature, not commodity".to_owned(),
+                icon,
+            ),
+            info(
+                "  No direct player batch control for arbitrary temperatures".to_owned(),
+                icon,
+            ),
+        ];
+        append_providers(reg, process, icon, &mut group);
+        append_matching(rows, group, query);
+    }
+}
+
 fn append_thermal_rows(reg: &Registries, query: &str, rows: &mut Vec<CraftRow>) {
+    append_generic_heating(reg, query, rows);
     for recipe in deep_hearth::thermal::player_thermal_recipes(reg) {
         let icon = Icon::Material(recipe.output);
         let mut group = vec![info(
@@ -335,6 +371,7 @@ pub(super) fn rows(reg: &Registries, query: &str) -> Vec<CraftRow> {
         );
         append_matching(&mut rows, assembly_rows(reg, title, icon, assembly), &query);
     }
+    ore_catalog::append_rows(reg, &query, &mut rows);
     append_thermal_rows(reg, &query, &mut rows);
     append_reaction_rows(reg, &query, &mut rows);
     append_infrastructure_rows(reg, &query, &mut rows);
