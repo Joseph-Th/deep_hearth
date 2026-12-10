@@ -41,6 +41,9 @@ pub fn melee_status(scene: &Scene) -> Option<String> {
 pub fn target(scene: &Scene, camera: &Camera) -> Option<Target> {
     let aim = crate::live::direction(camera).ok()?;
     let (reg, state) = (&scene.registries, &scene.state);
+    if let Some(target) = pointed_pickup_target(scene, aim) {
+        return Some(target);
+    }
     if let Some(root) = project_pointed_tree_break_target(reg, state, aim) {
         let tree = state.world().tree_at(root)?;
         return Some(Target {
@@ -69,10 +72,49 @@ pub fn target(scene: &Scene, camera: &Camera) -> Option<Target> {
     }
     let hit = deep_hearth::world::raycast_player_block(reg, state, aim).ok()??;
     let block = reg.world().block_for_state(hit.state())?;
+    let label = if let Some(deep_hearth::logistics::PlayerActiveSelection::Equipment(equipment)) =
+        state.logistics().active_selection()
+    {
+        match deep_hearth::logistics::validate_place_carried_equipment(reg, state, equipment, aim) {
+            Ok(_) => format!("{} | RMB place equipment", block.name()),
+            Err(error) => format!("Placement blocked: {error}"),
+        }
+    } else {
+        block.name().to_owned()
+    };
     Some(Target {
-        label: block.name().to_owned(),
+        label,
         ambiguous: false,
         block: Some(hit),
+    })
+}
+
+fn pointed_pickup_target(
+    scene: &Scene,
+    aim: deep_hearth::spatial::ViewDirection,
+) -> Option<Target> {
+    use deep_hearth::logistics::PointedEquipmentPickupTarget;
+    let (reg, state) = (&scene.registries, &scene.state);
+    let target = deep_hearth::simulation::project_pointed_equipment_pickup_target(reg, state, aim)?;
+    let (label, ambiguous) = match target {
+        PointedEquipmentPickupTarget::Unique { equipment, .. } => {
+            let record = state.equipment().get_equipment(equipment)?;
+            let name = reg.equipment().get_equipment(record.definition())?.name();
+            let label =
+                match deep_hearth::logistics::validate_pointed_equipment_pickup(reg, state, aim) {
+                    Ok(_) => format!("{name} | empty hand RMB take"),
+                    Err(error) => format!("Pickup blocked: {error}"),
+                };
+            (label, false)
+        }
+        PointedEquipmentPickupTarget::Ambiguous { count } => {
+            (format!("{count} overlapping items | approach and E"), true)
+        }
+    };
+    Some(Target {
+        label,
+        ambiguous,
+        block: None,
     })
 }
 

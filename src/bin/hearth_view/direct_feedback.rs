@@ -218,7 +218,21 @@ pub(crate) fn secondary(reg: &Registries, outcome: &SecondaryActionOutcome) -> S
         PlayerNotAdmitted => "No active player".to_owned(),
         PlayerDead => "Cannot act while dead | R respawn".to_owned(),
         NoActiveSelection => "Nothing usable here | H gather, L drink".to_owned(),
-        ActiveEquipmentNotContextual => "Held equipment has no use at this target".to_owned(),
+        EquipmentPlaced {
+            equipment,
+            position,
+        } => format!(
+            "Placed equipment #{} at ({},{},{})",
+            equipment.value(),
+            position.x(),
+            position.y(),
+            position.z()
+        ),
+        EquipmentPlacementRejected(error) => error.to_string(),
+        EquipmentPickedUp { equipment } => {
+            format!("Picked up equipment #{} | E pack", equipment.value())
+        }
+        EquipmentPickupRejected(error) => error.to_string(),
         MaterialUnavailable => "Selected material no longer carried | E pack".to_owned(),
         AmbiguousMaterialStacks { count } => {
             format!("{count} stacks match | choose exact source in local action menu")

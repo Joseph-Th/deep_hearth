@@ -93,6 +93,21 @@ pub(super) fn queue_secondary_use(
     }
 }
 
+/// Secondary equipment pointing is available only in an empty hand and
+/// after the existing pointed utility controls have been resolved.
+pub fn project_pointed_equipment_pickup_target(
+    registries: &Registries,
+    state: &AppState,
+    direction: ViewDirection,
+) -> Option<crate::logistics::PointedEquipmentPickupTarget> {
+    if state.logistics().active_selection().is_some()
+        || utility::pointed_control(registries, state, direction).is_some()
+    {
+        return None;
+    }
+    crate::logistics::project_pointed_equipment_pickup_target(registries, state, direction)
+}
+
 fn attempt_secondary_action_now(
     registries: &Registries,
     state: &mut AppState,
@@ -113,11 +128,40 @@ fn attempt_secondary_action_now(
             if let Some(target) = utility::pointed_control(registries, state, direction) {
                 return pressed.then(|| target.execute(registries, state));
             }
+            if crate::logistics::project_pointed_equipment_pickup_target(
+                registries, state, direction,
+            )
+            .is_some()
+            {
+                return pressed.then(
+                    || match crate::logistics::validate_pointed_equipment_pickup(
+                        registries, state, direction,
+                    )
+                    .and_then(|plan| plan.commit(registries, state))
+                    {
+                        Ok(equipment) => SecondaryActionOutcome::EquipmentPickedUp { equipment },
+                        Err(error) => SecondaryActionOutcome::EquipmentPickupRejected(error),
+                    },
+                );
+            }
             Some(attempt_empty_hand_secondary_action(registries, state))
         }
-        Some(selection) => Some(attempt_selected_secondary_action(
-            registries, state, selection, direction,
-        )),
+        Some(PlayerActiveSelection::Equipment(equipment)) => pressed.then(|| {
+            match crate::logistics::validate_place_carried_equipment(
+                registries, state, equipment, direction,
+            )
+            .and_then(|plan| plan.commit(registries, state))
+            {
+                Ok(position) => SecondaryActionOutcome::EquipmentPlaced {
+                    equipment,
+                    position,
+                },
+                Err(error) => SecondaryActionOutcome::EquipmentPlacementRejected(error),
+            }
+        }),
+        Some(PlayerActiveSelection::Material(commodity)) => Some(
+            attempt_selected_secondary_action(registries, state, commodity, direction),
+        ),
     }
 }
 

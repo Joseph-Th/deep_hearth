@@ -41,6 +41,57 @@ pub(super) fn pointed_report(
     {
         output.push_str(&timber_cover_preview(registries, state, aim));
     }
+    if let Some(target) =
+        deep_hearth::simulation::project_pointed_equipment_pickup_target(registries, state, aim)
+    {
+        use deep_hearth::logistics::PointedEquipmentPickupTarget;
+        match target {
+            PointedEquipmentPickupTarget::Unique {
+                equipment,
+                position,
+            } => {
+                let name = state
+                    .equipment()
+                    .get_equipment(equipment)
+                    .and_then(|record| registries.equipment().get_equipment(record.definition()))
+                    .map_or("equipment", |definition| definition.name());
+                let _ = writeln!(
+                    output,
+                    "Pickup target: {name} #{} at {}.",
+                    equipment.value(),
+                    pos(position)
+                );
+            }
+            PointedEquipmentPickupTarget::Ambiguous { count } => {
+                let _ = writeln!(output, "Pickup target: {count} overlapping items.");
+            }
+        }
+        match deep_hearth::logistics::validate_pointed_equipment_pickup(registries, state, aim) {
+            Ok(_) => {
+                let _ = writeln!(output, "Equipment pickup: ready. Use 'use' with this aim.");
+            }
+            Err(error) => {
+                let _ = writeln!(output, "Equipment pickup unavailable: {error}.");
+            }
+        }
+    }
+    if let Some(PlayerActiveSelection::Equipment(equipment)) = state.logistics().active_selection()
+    {
+        match deep_hearth::logistics::validate_place_carried_equipment(
+            registries, state, equipment, aim,
+        ) {
+            Ok(plan) => {
+                let _ = writeln!(
+                    output,
+                    "Equipment placement: ready at {}. Use 'use' with this aim.",
+                    pos(plan.destination())
+                );
+            }
+            Err(error) => {
+                let _ = writeln!(output, "Equipment placement unavailable: {error}.");
+            }
+        }
+    }
 }
 
 fn tree_felling_preview(registries: &Registries, state: &AppState, root: VoxelCoord) -> String {

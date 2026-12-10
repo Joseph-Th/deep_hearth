@@ -151,7 +151,7 @@ pub fn unsafe_handling_material(
     )
 }
 
-fn pos(position: VoxelCoord) -> String {
+pub(super) fn pos(position: VoxelCoord) -> String {
     format!("({},{},{})", position.x(), position.y(), position.z())
 }
 

@@ -5,7 +5,7 @@ use crate::core::state::AppState;
 use crate::inventory::{
     MaterialStackChoice, MaterialStackProjection, resolve_material_stack_choice,
 };
-use crate::logistics::{BufferedSecondaryTarget, PlayerActiveSelection};
+use crate::logistics::BufferedSecondaryTarget;
 use crate::material::CommodityKey;
 use crate::player::{PlayerActionValidationError, validate_player_action};
 use crate::registry::Registries;
@@ -35,15 +35,9 @@ pub(super) use material_choice::resolve_unique_carried_stack;
 pub(super) fn attempt_selected_secondary_action(
     registries: &Registries,
     state: &mut AppState,
-    selection: PlayerActiveSelection,
+    commodity: CommodityKey,
     direction: ViewDirection,
 ) -> SecondaryActionOutcome {
-    let commodity = match selection {
-        PlayerActiveSelection::Equipment(_) => {
-            return SecondaryActionOutcome::ActiveEquipmentNotContextual;
-        }
-        PlayerActiveSelection::Material(commodity) => commodity,
-    };
     // Boards are cover material, fuel-rack material, and campfire fuel.
     // A physically pointed member selects cover construction first; a terrain face
     // instead selects storage. Without either target, try local combustion before

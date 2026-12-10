@@ -178,7 +178,15 @@ pub enum SecondaryActionOutcome {
     PlayerNotAdmitted,
     PlayerDead,
     NoActiveSelection,
-    ActiveEquipmentNotContextual,
+    EquipmentPlaced {
+        equipment: EquipmentId,
+        position: VoxelCoord,
+    },
+    EquipmentPlacementRejected(crate::logistics::PlayerEquipmentPlacementError),
+    EquipmentPickedUp {
+        equipment: EquipmentId,
+    },
+    EquipmentPickupRejected(crate::logistics::PlayerEquipmentPickupError),
     MaterialUnavailable,
     AmbiguousMaterialStacks {
         count: usize,

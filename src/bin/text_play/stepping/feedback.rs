@@ -254,9 +254,10 @@ pub(super) fn secondary(registries: &Registries, outcome: &SecondaryActionOutcom
             "Nothing usable is selected here. Inspect 'gather' or 'drink' for local options."
                 .to_owned()
         }
-        Action::ActiveEquipmentNotContextual => {
-            "The held equipment has no contextual use at this target.".to_owned()
-        }
+        Action::EquipmentPlaced { equipment, position } => format!("Placed equipment #{} at {}.", equipment.value(), view::pos(*position)),
+        Action::EquipmentPlacementRejected(error) => error.to_string(),
+        Action::EquipmentPickedUp { equipment } => format!("Picked up equipment #{}. See 'inventory'.", equipment.value()),
+        Action::EquipmentPickupRejected(error) => error.to_string(),
         Action::MaterialUnavailable => {
             "The selected material is no longer in carried inventory.".to_owned()
         }

@@ -7,6 +7,7 @@ mod primary;
 mod secondary;
 mod structural_target;
 
+pub use contextual::project_pointed_equipment_pickup_target;
 pub(super) use placement::{project_pointed_timber_cover_target, validate_member_at};
 
 /// Read-only standing-tree selection used by primary break admission.

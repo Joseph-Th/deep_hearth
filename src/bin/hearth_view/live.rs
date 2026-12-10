@@ -1504,6 +1504,15 @@ impl Live {
             }
             if let Some(action) = outcome.secondary_action() {
                 self.notice = crate::feedback::secondary(&scene.registries, action);
+                if matches!(
+                    action,
+                    deep_hearth::simulation::SecondaryActionOutcome::EquipmentPlaced { .. }
+                        | deep_hearth::simulation::SecondaryActionOutcome::EquipmentPickedUp { .. }
+                ) {
+                    // Do not turn a completed discrete equipment gesture
+                    // into an unrelated empty-hand use.
+                    self.secondary_held = false;
+                }
             }
             if let Some(action) = outcome.active_selection_drop() {
                 self.notice = crate::feedback::drop(&scene.registries, action);

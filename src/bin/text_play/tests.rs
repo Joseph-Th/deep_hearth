@@ -4387,6 +4387,166 @@ fn prepared_flint_and_handle() -> Session {
 }
 
 #[test]
+fn pointed_equipment_placement_reuses_real_custody_and_replays() {
+    use deep_hearth::logistics::{
+        PlayerActiveSelection, PlayerEquipmentPlacementError, validate_place_carried_equipment,
+    };
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::spatial::VoxelCoord;
+    use deep_hearth::world::aim_player_at_voxel;
+    let mut session = prepared_flint_and_handle();
+    for command in ["assemble 58", "take 1", "equip 1"] {
+        session.command(command).unwrap();
+    }
+    let Some(PlayerActiveSelection::Equipment(equipment)) =
+        session.state.logistics().active_selection()
+    else {
+        panic!("carried knife must be selected");
+    };
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let position = session.player_position().unwrap();
+    let (walk, destination, ground, aim) = [("w", -1, 0), ("n", 0, -1), ("s", 0, 1), ("e", 1, 0)]
+        .into_iter()
+        .find_map(|(walk, dx, dz)| {
+            let ground = VoxelCoord::new(position.x() + dx, position.y() - 1, position.z() + dz);
+            let destination = VoxelCoord::new(ground.x(), ground.y() + 1, ground.z());
+            let aim = aim_player_at_voxel(&session.registries, &session.state, ground).ok()?;
+            let plan = validate_place_carried_equipment(
+                &session.registries,
+                &session.state,
+                equipment,
+                aim,
+            )
+            .ok()?;
+            (plan.destination() == destination).then_some((walk, destination, ground, aim))
+        })
+        .expect("a reachable clear adjacent terrain top");
+    let before = snapshot(&session);
+    assert!(
+        matches!(validate_place_carried_equipment(&session.registries, &session.state, equipment, deep_hearth::spatial::ViewDirection::new(0,-1_000_000,0).unwrap()), Err(PlayerEquipmentPlacementError::DestinationBlocked { position: blocked }) if blocked == position)
+    );
+    let report = session
+        .command(&format!(
+            "look at {} {} {}",
+            ground.x(),
+            ground.y(),
+            ground.z()
+        ))
+        .unwrap()
+        .0;
+    assert!(report.contains("Equipment placement: ready"), "{report}");
+    assert_eq!(snapshot(&session), before);
+    assert!(matches!(
+        validate_place_carried_equipment(
+            &session.registries,
+            &session.state,
+            equipment,
+            deep_hearth::spatial::ViewDirection::new(0, 1_000_000, 0).unwrap()
+        ),
+        Err(PlayerEquipmentPlacementError::NoTarget | PlayerEquipmentPlacementError::Target(_))
+    ));
+    assert_eq!(snapshot(&session), before);
+    let stale =
+        validate_place_carried_equipment(&session.registries, &session.state, equipment, aim)
+            .unwrap();
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let command = format!("use at {} {} {}", ground.x(), ground.y(), ground.z());
+    let report = session.command(&command).unwrap().0;
+    assert!(report.contains("Placed equipment"), "{report}");
+    assert_eq!(report, replay.command(&command).unwrap().0);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    let placed = snapshot(&session);
+    assert!(
+        stale
+            .commit(&session.registries, &mut session.state)
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), placed);
+    assert_eq!(session.player_position().unwrap(), position);
+    assert_eq!(
+        session
+            .state
+            .logistics()
+            .stationary_equipment_position(equipment),
+        Some(destination)
+    );
+    assert_eq!(session.state.logistics().active_selection(), None);
+    assert!(session.command("take 1").is_err());
+    assert_eq!(snapshot(&session), placed);
+    let pickup_aim = aim_player_at_voxel(&session.registries, &session.state, destination).unwrap();
+    let pickup_preview = format!(
+        "look at {} {} {}",
+        destination.x(),
+        destination.y(),
+        destination.z()
+    );
+    assert!(
+        session
+            .command(&pickup_preview)
+            .unwrap()
+            .0
+            .contains("Equipment pickup: ready")
+    );
+    assert_eq!(snapshot(&session), placed);
+    let stale_pickup = deep_hearth::logistics::validate_pointed_equipment_pickup(
+        &session.registries,
+        &session.state,
+        pickup_aim,
+    )
+    .unwrap();
+    let pickup_command = format!(
+        "use at {} {} {}",
+        destination.x(),
+        destination.y(),
+        destination.z()
+    );
+    let report = session.command(&pickup_command).unwrap().0;
+    assert!(report.contains("Picked up equipment"), "{report}");
+    assert_eq!(report, replay.command(&pickup_command).unwrap().0);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(session.player_position().unwrap(), position);
+    assert!(session.state.logistics().is_equipment_carried(equipment));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    let picked = snapshot(&session);
+    assert!(
+        stale_pickup
+            .commit(&session.registries, &mut session.state)
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), picked);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&placed)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    replay.state = serde_json::from_slice::<LoadedSaveEnvelope>(&placed)
+        .unwrap()
+        .into_state(&replay.registries)
+        .unwrap();
+    for branch in [&mut session, &mut replay] {
+        branch.command(&format!("trek {walk} 1 steady")).unwrap();
+        assert_eq!(branch.player_position().unwrap(), destination);
+        branch.command("take 1").unwrap();
+        assert!(branch.state.logistics().is_equipment_carried(equipment));
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            matter
+        );
+        validate_persistable_state(&branch.registries, &branch.state).unwrap();
+    }
+    assert_eq!(snapshot(&session), snapshot(&replay));
+}
+
+#[test]
 fn equipment_catalog_reports_live_action_blockers_without_mutating_state() {
     let mut session = prepared_flint_and_handle();
     session.command("gather 1 100").unwrap();

@@ -2017,6 +2017,7 @@ fn graphical_menus_gather_craft_assemble_and_bind_real_opening_materials() {
         crate::viewmodel::active_appearance(&scene),
         HeldAppearance::Equipment(deep_hearth::content::EQUIPMENT_FLINT_WOODWORKING_KNIFE)
     );
+    verify_graphical_pointed_equipment_placement(&mut scene, &mut live, selection);
     // Material quick-access bindings deliberately survive depletion. Render an
     // empty hand when the real carried stock disappears, without clearing the binding.
     let chip = inventory_rows(&scene)
@@ -2050,6 +2051,181 @@ fn graphical_menus_gather_craft_assemble_and_bind_real_opening_materials() {
     assert_eq!(
         crate::viewmodel::active_appearance(&scene),
         HeldAppearance::Empty
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+fn verify_graphical_pointed_equipment_placement(
+    scene: &mut Scene,
+    live: &mut Live,
+    selection: PlayerActiveSelection,
+) {
+    use deep_hearth::logistics::validate_place_carried_equipment;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use deep_hearth::spatial::VoxelCoord;
+    let PlayerActiveSelection::Equipment(equipment) = selection else {
+        panic!("held knife")
+    };
+    live.close_menu();
+    let position = scene.state.logistics().player().unwrap().position();
+    let (destination, mut camera) = [(-1, 0), (0, -1), (0, 1), (1, 0)]
+        .into_iter()
+        .find_map(|(dx, dz)| {
+            let ground = VoxelCoord::new(position.x() + dx, position.y() - 1, position.z() + dz);
+            let destination = VoxelCoord::new(ground.x(), ground.y() + 1, ground.z());
+            let aim =
+                deep_hearth::world::aim_player_at_voxel(&scene.registries, &scene.state, ground)
+                    .ok()?;
+            let camera = Camera {
+                position: Vec3::from_array(scene.spawn_eye()),
+                yaw: (aim.x_parts_per_million() as f32).atan2(aim.z_parts_per_million() as f32),
+                pitch: (aim.y_parts_per_million() as f32 / 1_000_000.0).asin(),
+            };
+            let plan = validate_place_carried_equipment(
+                &scene.registries,
+                &scene.state,
+                equipment,
+                direction(&camera).ok()?,
+            )
+            .ok()?;
+            (plan.destination() == destination).then_some((destination, camera))
+        })
+        .expect("reachable clear terrain top");
+    let matter = calculate_matter_accounting(&scene.state).unwrap().total();
+    let before = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    assert!(
+        crate::feedback::target(scene, &camera)
+            .unwrap()
+            .label
+            .contains("RMB place equipment")
+    );
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        before
+    );
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    let aim = direction(&camera).unwrap();
+    live.mouse(MouseButton::Right, true);
+    live.advance(scene, &mut camera, &HashSet::new(), 0.05, true)
+        .unwrap();
+    let receipt = advance_control_tick_with_direct_input(
+        &scene.registries,
+        &mut replay,
+        PlayerDirectControlInput::NEUTRAL.with_secondary(SecondaryControlIntent::use_active(aim)),
+    )
+    .unwrap();
+    assert_eq!(
+        receipt.secondary_action(),
+        Some(
+            &deep_hearth::simulation::SecondaryActionOutcome::EquipmentPlaced {
+                equipment,
+                position: destination
+            }
+        )
+    );
+    assert!(
+        live.notice.starts_with("Placed equipment #"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(
+        scene
+            .state
+            .logistics()
+            .stationary_equipment_position(equipment),
+        Some(destination)
+    );
+    assert_eq!(scene.state.logistics().active_selection(), None);
+    assert_eq!(
+        crate::viewmodel::active_appearance(scene),
+        deep_hearth::meshing::HeldAppearance::Empty
+    );
+    // Holding the original placement gesture does not start unrelated gathering.
+    live.advance(scene, &mut camera, &HashSet::new(), 0.05, true)
+        .unwrap();
+    let _ = advance_control_tick_with_direct_input(
+        &scene.registries,
+        &mut replay,
+        PlayerDirectControlInput::NEUTRAL,
+    )
+    .unwrap();
+    live.mouse(MouseButton::Right, false);
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
+    );
+    assert!(
+        crate::feedback::target(scene, &camera)
+            .unwrap()
+            .label
+            .contains("empty hand RMB take")
+    );
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_EQUIPMENT_PLACEMENT_SCREENSHOT") {
+        let daylight = crate::daylight::Daylight::for_scene(scene, scene.day_fraction());
+        let hud = crate::hud::Hud::project(scene, &camera, live, true);
+        let input = crate::renderer::FrameInput {
+            scene,
+            camera: &camera,
+            daylight: &daylight,
+            time_seconds: 0.0,
+            frame_index: 0,
+            hud: Some(&hud),
+            viewmodel: Some(crate::viewmodel::ViewModelInput::new(scene, live, false)),
+        };
+        crate::capture::render_to_file(
+            scene,
+            &input,
+            (1600, 900),
+            std::path::Path::new(&path),
+            0,
+            true,
+        )
+        .unwrap();
+    }
+    let aim = direction(&camera).unwrap();
+    live.mouse(MouseButton::Right, true);
+    live.advance(scene, &mut camera, &HashSet::new(), 0.05, true)
+        .unwrap();
+    let receipt = advance_control_tick_with_direct_input(
+        &scene.registries,
+        &mut replay,
+        PlayerDirectControlInput::NEUTRAL.with_secondary(SecondaryControlIntent::use_active(aim)),
+    )
+    .unwrap();
+    assert_eq!(
+        receipt.secondary_action(),
+        Some(&deep_hearth::simulation::SecondaryActionOutcome::EquipmentPickedUp { equipment })
+    );
+    assert!(
+        live.notice.starts_with("Picked up equipment #"),
+        "{}",
+        live.notice
+    );
+    live.advance(scene, &mut camera, &HashSet::new(), 0.05, true)
+        .unwrap();
+    let _ = advance_control_tick_with_direct_input(
+        &scene.registries,
+        &mut replay,
+        PlayerDirectControlInput::NEUTRAL,
+    )
+    .unwrap();
+    live.mouse(MouseButton::Right, false);
+    assert_eq!(
+        scene.state.logistics().player().unwrap().position(),
+        position
+    );
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
+    );
+    assert!(scene.state.logistics().is_equipment_carried(equipment));
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
     );
     deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
 }

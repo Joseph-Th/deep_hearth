@@ -42,8 +42,11 @@ pub use control::{
     PlayerControlInput,
 };
 pub use equipment_carry::{
-    PlayerEquipmentCarryCommitError, PlayerEquipmentCarryError, ValidatedPlayerEquipmentCarry,
-    validate_drop_equipment, validate_pickup_equipment,
+    PlayerEquipmentCarryCommitError, PlayerEquipmentCarryError, PlayerEquipmentPickupError,
+    PlayerEquipmentPlacementError, PointedEquipmentPickupTarget, ValidatedPlayerEquipmentCarry,
+    ValidatedPlayerEquipmentPlacement, ValidatedPointedEquipmentPickup,
+    project_pointed_equipment_pickup_target, validate_drop_equipment, validate_pickup_equipment,
+    validate_place_carried_equipment, validate_pointed_equipment_pickup,
 };
 #[cfg(any(test, feature = "test-gameplay"))]
 pub(crate) use fixture::place_energy_store_for_fixture;

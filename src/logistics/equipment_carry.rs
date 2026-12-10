@@ -1,5 +1,19 @@
 //! Ordinary player pickup/drop of portable equipment under the body carrying envelope.
 
+#[path = "equipment_placement.rs"]
+mod placement;
+pub use placement::{
+    PlayerEquipmentPlacementError, ValidatedPlayerEquipmentPlacement,
+    validate_place_carried_equipment,
+};
+
+#[path = "equipment_pickup.rs"]
+mod pickup;
+pub use pickup::{
+    PlayerEquipmentPickupError, PointedEquipmentPickupTarget, ValidatedPointedEquipmentPickup,
+    project_pointed_equipment_pickup_target, validate_pointed_equipment_pickup,
+};
+
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
@@ -342,22 +356,25 @@ fn player_action(state: &AppState) -> Result<PlayerActionGuard, PlayerEquipmentC
     })
 }
 
-fn common_validation(
-    registries: &Registries,
+/// Only a private, ray-authorized pickup may use the visible-site access.
+#[derive(Clone, Copy)]
+enum CarryAccess {
+    Local,
+    Pointed(VoxelCoord),
+}
+
+fn validate_carry_access(
     state: &AppState,
     equipment: EquipmentId,
-) -> Result<(PlayerActionGuard, Mass), PlayerEquipmentCarryError> {
-    let action = player_action(state)?;
-    if state.player_work().active().is_some() {
-        return Err(PlayerEquipmentCarryError::PlayerBusy);
+    access: CarryAccess,
+) -> Result<(), PlayerEquipmentCarryError> {
+    if let CarryAccess::Pointed(position) = access {
+        return if state.logistics().stationary_equipment_position(equipment) == Some(position) {
+            Ok(())
+        } else {
+            Err(PlayerEquipmentCarryError::EquipmentNotLocated { equipment })
+        };
     }
-    if state.combat().has_prepared_strike() {
-        return Err(PlayerEquipmentCarryError::PreparedStrikeActive);
-    }
-    let record = state
-        .equipment()
-        .get_equipment(equipment)
-        .ok_or(PlayerEquipmentCarryError::UnknownEquipment { equipment })?;
     validate_player_equipment_access(state, equipment).map_err(|error| match error {
         PlayerEquipmentAccessError::UnlocatedEquipment { equipment } => {
             PlayerEquipmentCarryError::EquipmentNotLocated { equipment }
@@ -371,7 +388,27 @@ fn common_validation(
             equipment_position,
             player_position,
         },
-    })?;
+    })
+}
+
+fn common_validation(
+    registries: &Registries,
+    state: &AppState,
+    equipment: EquipmentId,
+    access: CarryAccess,
+) -> Result<(PlayerActionGuard, Mass), PlayerEquipmentCarryError> {
+    let action = player_action(state)?;
+    if state.player_work().active().is_some() {
+        return Err(PlayerEquipmentCarryError::PlayerBusy);
+    }
+    if state.combat().has_prepared_strike() {
+        return Err(PlayerEquipmentCarryError::PreparedStrikeActive);
+    }
+    let record = state
+        .equipment()
+        .get_equipment(equipment)
+        .ok_or(PlayerEquipmentCarryError::UnknownEquipment { equipment })?;
+    validate_carry_access(state, equipment, access)?;
     let definition = registries
         .equipment()
         .get_equipment(record.definition())
@@ -409,7 +446,16 @@ pub fn validate_pickup_equipment(
     state: &AppState,
     equipment: EquipmentId,
 ) -> Result<ValidatedPlayerEquipmentCarry, PlayerEquipmentCarryError> {
-    let (action, mass) = common_validation(registries, state, equipment)?;
+    validate_pickup_equipment_with_access(registries, state, equipment, CarryAccess::Local)
+}
+
+fn validate_pickup_equipment_with_access(
+    registries: &Registries,
+    state: &AppState,
+    equipment: EquipmentId,
+    access: CarryAccess,
+) -> Result<ValidatedPlayerEquipmentCarry, PlayerEquipmentCarryError> {
+    let (action, mass) = common_validation(registries, state, equipment, access)?;
     if state.logistics().is_equipment_carried(equipment) {
         return Err(PlayerEquipmentCarryError::AlreadyCarried { equipment });
     }
@@ -477,7 +523,7 @@ pub fn validate_drop_equipment(
     state: &AppState,
     equipment: EquipmentId,
 ) -> Result<ValidatedPlayerEquipmentCarry, PlayerEquipmentCarryError> {
-    let (action, mass) = common_validation(registries, state, equipment)?;
+    let (action, mass) = common_validation(registries, state, equipment, CarryAccess::Local)?;
     if !state.logistics().is_equipment_carried(equipment) {
         return Err(PlayerEquipmentCarryError::NotCarried { equipment });
     }
