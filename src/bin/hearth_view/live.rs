@@ -212,6 +212,8 @@ pub struct Live {
     accelerated_work: bool,
     work_speed_interrupted: bool,
     local_watch: Option<LocalWatch>,
+    last_checkpoint: Option<std::path::PathBuf>,
+    restore_pending: bool,
     pub notice: String,
     completed: Option<(u64, String)>,
 }
@@ -453,12 +455,53 @@ impl Live {
     /// The file is independent of menu state and other adapter-only attention.
     pub fn checkpoint(&mut self, scene: &Scene, directory: &std::path::Path) {
         self.close_menu();
+        self.restore_pending = false;
         self.notice = match crate::publish_checkpoint(scene, directory) {
-            Ok(path) => format!("Saved {}", path.display()),
+            Ok(path) => {
+                let message = format!("Saved {}", path.display());
+                self.last_checkpoint = Some(path);
+                message
+            }
             Err(error) => {
                 eprintln!("checkpoint failed: {error}");
                 format!("Save failed: {error}")
             }
+        };
+    }
+
+    /// Two distinct F9 presses are required. Confirming supplies only the
+    /// path; the window validates and prepares the replacement before swapping.
+    pub fn request_checkpoint_restore(&mut self) -> Option<std::path::PathBuf> {
+        self.close_menu();
+        let Some(path) = self.last_checkpoint.as_ref() else {
+            self.notice = "No checkpoint saved this session. F5 to save first.".to_owned();
+            return None;
+        };
+        if self.restore_pending {
+            self.restore_pending = false;
+            return Some(path.clone());
+        }
+        self.restore_pending = true;
+        self.notice =
+            "F9 again: restore last checkpoint; unsaved progress lost. Esc cancels.".to_owned();
+        None
+    }
+
+    pub fn cancel_checkpoint_restore(&mut self) -> bool {
+        if !self.restore_pending {
+            return false;
+        }
+        self.restore_pending = false;
+        self.notice = "Restore cancelled.".to_owned();
+        true
+    }
+
+    /// Reset ephemeral selections, queued inputs and animation on successful load.
+    pub fn checkpoint_restored(&mut self, path: std::path::PathBuf) {
+        *self = Self {
+            notice: format!("Restored {}", path.display()),
+            last_checkpoint: Some(path),
+            ..Self::default()
         };
     }
 

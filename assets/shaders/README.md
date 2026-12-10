@@ -55,11 +55,18 @@ written back. In live play, F5 pauses, discards unsampled controls and closes an
 menu, then publishes a validated checkpoint in `saves/checkpoint-<control tick>-<suffix>.sav`.
 Existing checkpoint names are skipped; the atomic publication never overwrites even
 if another process claims the chosen name. The paused HUD shows the path on success
-or the error on failure; click to resume. Load the checkpoint with `--play --load`
-and its displayed path, or use its basename without .sav as a text-play slot.
-Committed work, reservations and exact clock state continue on load. No adapter-only
-watch, menu selection or unsampled input is persisted. Choose a distinct destination
-for an optional `--save-to` exit save. Live mode uses the saved or generated world clock, a default one-chunk
+or the error on failure; click to resume. F9 pauses and requests restoration of the
+last checkpoint successfully saved in this window. Press F9 a second time to confirm
+discarding unsaved progress; Escape, another key, clicking to resume or focus loss
+cancels confirmation. A failed save does not change the last successful checkpoint.
+Restore validates the file, prepares the world meshes and replacement renderer, and
+only then swaps the scene; a failed preparation leaves the current world intact.
+The camera returns to the saved player eye with the current viewing angles.
+For earlier checkpoints or a new session, load with `--play --load` and the displayed
+path, or use its basename without .sav as a text-play slot. Committed work,
+reservations and exact clock state continue on load. No adapter-only watch, menu
+selection or unsampled input is persisted. Choose a distinct destination for an
+optional `--save-to` exit save. Live mode uses the saved or generated world clock, a default one-chunk
 render radius, and canonical 20 Hz input, body and neighborhood generation. `--hour`,
 `--season` and `--gallery` are incompatible with `--play`; free-flight offsets do not apply.
 

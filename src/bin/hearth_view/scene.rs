@@ -140,6 +140,17 @@ impl Scene {
         Ok(scene)
     }
 
+    /// Prepare a replacement through the ordinary trusted load and meshing path.
+    /// The caller retains the running scene until this and GPU preparation succeed.
+    pub fn restore_checkpoint(&self, path: &Path) -> Result<Self, String> {
+        Self::generate(&Options {
+            play: true,
+            load: Some(path.to_path_buf()),
+            radius: self.radius,
+            ..Options::default()
+        })
+    }
+
     /// Origin-relative eye position of a standing player at the spawn cell.
     pub fn spawn_eye(&self) -> [f32; 3] {
         if let Some(eye) = player_eye_position(&self.registries, &self.state) {

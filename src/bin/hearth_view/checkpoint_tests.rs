@@ -29,6 +29,9 @@ fn graphical_checkpoint_preserves_active_work_and_never_replaces_a_save() {
     let directory = CheckpointDirectory::new();
     let mut scene = opening_scene("checkpoint-work");
     let mut live = Live::default();
+    assert!(live.request_checkpoint_restore().is_none());
+    assert!(live.notice.contains("No checkpoint saved"));
+    assert!(!live.cancel_checkpoint_restore());
     walk_cell(&mut scene, 1_000_000, 0);
     choose(&mut live, &mut scene, KeyCode::KeyH, "berries | 500 g");
     step(&mut scene, 0, 0);
@@ -98,4 +101,46 @@ fn graphical_checkpoint_preserves_active_work_and_never_replaces_a_save() {
     assert_eq!(snapshot(&scene), completed);
     assert_eq!(std::fs::read(slot(1)).unwrap(), b"existing campaign");
     assert_eq!(std::fs::read_dir(&directory.0).unwrap().count(), 3);
+
+    exercise_restore(&mut live, &mut scene, slot(3), slot(1), &before, &completed);
+}
+
+fn exercise_restore(
+    live: &mut Live,
+    scene: &mut Scene,
+    checkpoint: std::path::PathBuf,
+    invalid: std::path::PathBuf,
+    before: &[u8],
+    completed: &[u8],
+) {
+    // The failed F5 must not displace the last successful checkpoint.
+    assert!(live.request_checkpoint_restore().is_none());
+    assert!(live.notice.contains("unsaved progress lost"));
+    assert_eq!(snapshot(scene), completed);
+    assert!(live.cancel_checkpoint_restore());
+    assert!(live.request_checkpoint_restore().is_none());
+    let confirmed = live.request_checkpoint_restore().unwrap();
+    assert_eq!(confirmed, checkpoint);
+    assert!(!live.cancel_checkpoint_restore());
+
+    // Preparing a replacement is read-only with respect to the running scene.
+    assert!(scene.restore_checkpoint(&invalid).is_err());
+    assert_eq!(snapshot(scene), completed);
+    let replacement = scene.restore_checkpoint(&confirmed).unwrap();
+    assert_eq!(snapshot(&replacement), before);
+    assert_eq!(snapshot(scene), completed);
+    assert_eq!(
+        replacement.origin,
+        replacement.state.logistics().player().unwrap().position()
+    );
+    assert!(replacement.state.player_work().active().is_some());
+    *scene = replacement;
+    live.checkpoint_restored(confirmed);
+    assert!(live.notice.starts_with("Restored "));
+    assert!(!live.menu_open());
+    finish_work(scene);
+    assert_eq!(snapshot(scene), completed);
+    // A successful restore keeps the same checkpoint available to repeat.
+    assert!(live.request_checkpoint_restore().is_none());
+    assert_eq!(live.request_checkpoint_restore(), Some(checkpoint));
 }

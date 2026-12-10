@@ -147,11 +147,7 @@ impl App {
         if event.repeat {
             return;
         }
-        if code == KeyCode::F5 && self.live.is_some() {
-            self.set_mouse_capture(false);
-            if let Some(live) = &mut self.live {
-                live.checkpoint(&self.scene, std::path::Path::new("saves"));
-            }
+        if self.checkpoint_key(code) {
             return;
         }
         if let Some(live) = &mut self.live {
@@ -183,6 +179,78 @@ impl App {
             KeyCode::KeyT => self.time_running = !self.time_running,
             _ => {}
         }
+    }
+
+    fn checkpoint_key(&mut self, code: KeyCode) -> bool {
+        if self.live.is_none() {
+            return false;
+        }
+        match code {
+            KeyCode::F5 => {
+                self.set_mouse_capture(false);
+                if let Some(live) = &mut self.live {
+                    live.checkpoint(&self.scene, std::path::Path::new("saves"));
+                }
+                true
+            }
+            KeyCode::F9 => {
+                self.restore_checkpoint();
+                true
+            }
+            _ => {
+                let cancelled = self
+                    .live
+                    .as_mut()
+                    .is_some_and(Live::cancel_checkpoint_restore);
+                cancelled && code == KeyCode::Escape
+            }
+        }
+    }
+
+    fn restore_checkpoint(&mut self) {
+        self.set_mouse_capture(false);
+        let Some(path) = self
+            .live
+            .as_mut()
+            .and_then(Live::request_checkpoint_restore)
+        else {
+            return;
+        };
+        match self.prepare_checkpoint(&path) {
+            Ok((scene, renderer)) => {
+                self.camera.position = Vec3::from_array(scene.spawn_eye());
+                self.clock = DisplayClock::new(scene.day_fraction());
+                self.scene = scene;
+                if let Some(gpu) = &mut self.gpu {
+                    gpu.renderer = renderer;
+                }
+                if let Some(live) = &mut self.live {
+                    live.checkpoint_restored(path);
+                }
+            }
+            Err(error) => {
+                eprintln!("checkpoint restore failed: {error}");
+                if let Some(live) = &mut self.live {
+                    live.notice = format!("Restore failed: {error}");
+                }
+            }
+        }
+        self.last_frame = Instant::now();
+    }
+
+    fn prepare_checkpoint(&self, path: &std::path::Path) -> Result<(Scene, Renderer), String> {
+        let gpu = self.gpu.as_ref().ok_or("window renderer unavailable")?;
+        let scene = self.scene.restore_checkpoint(path)?;
+        // Build the new renderer against the existing device/surface before
+        // replacing either old scene or old renderer. Load errors are recoverable.
+        let renderer = Renderer::new(
+            gpu.renderer.device.clone(),
+            gpu.renderer.queue.clone(),
+            gpu.config.format,
+            (gpu.config.width, gpu.config.height),
+            &scene,
+        )?;
+        Ok((scene, renderer))
     }
 
     fn movement(&self) -> Vec3 {
@@ -237,6 +305,9 @@ impl App {
             && button == MouseButton::Left
             && self.live.as_ref().is_none_or(|live| !live.menu_open())
         {
+            if let Some(live) = &mut self.live {
+                live.cancel_checkpoint_restore();
+            }
             self.set_mouse_capture(true);
         }
     }
@@ -332,6 +403,9 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(false) => {
                 self.keys.clear();
                 self.set_mouse_capture(false);
+                if let Some(live) = &mut self.live {
+                    live.cancel_checkpoint_restore();
+                }
             }
             WindowEvent::RedrawRequested => {
                 self.redraw();

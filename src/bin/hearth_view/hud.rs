@@ -800,7 +800,14 @@ impl Canvas {
             if hud.paused {
                 self.panel(x - 169.0, y - 59.0, 338.0, 56.0);
                 self.text(x - 153.0, y - 49.0, 2.2, "CLICK TO RESUME PLAY", INK, 23);
-                self.text(x - 153.0, y - 26.0, 1.5, "F5 SAVE CHECKPOINT", MUTED, 18);
+                self.text(
+                    x - 153.0,
+                    y - 26.0,
+                    1.5,
+                    "F5 SAVE / F9 RESTORE LAST",
+                    MUTED,
+                    25,
+                );
             }
         }
         if hud.inventory.is_none() && !hud.message.is_empty() {
