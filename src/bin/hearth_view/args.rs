@@ -15,6 +15,7 @@ Usage: hearth-view [options]
   --play                live first-person control through the simulation (default preview only)
   --load <file>         read a validated JSON save without modifying it
   --save-to <file>      publish a new save on normal exit in live mode (never overwrite)
+  --browse-saves        open saved-world browser at live startup
   --menu <name>         open inventory | recipes | catalog | handbook | assembly | gather | storage | garden | thermal | provisions | geology | power | powered-ore | powered-craft | structures at live startup
   --find <text>         initial catalog/handbook filter (requires --play --menu catalog or handbook)
   --seed <u64>          world seed (default 1)
@@ -43,7 +44,7 @@ I opens the read-only recipe book; / searches, Enter confirms, Backspace clears,
 F1 opens the material handbook; / filters names, Enter opens the selected entry, Backspace returns to the list.\n\
 Combat outside menus: Z shove (empty hand), X strike, Y prepare, B release, Backspace cancel.\n\
 F5 pauses and publishes a new checkpoint in saves/ (resume with --load); never overwrites.\n\
-F9 pauses and asks to restore the last checkpoint saved this session; F9 again confirms, Esc cancels.\n\
+F8 browses saves; Enter twice restores the selection, Esc closes. F9 restores the last saved/restored checkpoint with confirmation.\n\
 Escape releases mouse and pauses outside menus; click to resume.";
 
 #[derive(Clone, Debug)]
@@ -52,6 +53,7 @@ pub struct Options {
     pub play: bool,
     pub load: Option<PathBuf>,
     pub save_to: Option<PathBuf>,
+    pub browse_saves: bool,
     pub menu: Option<Menu>,
     pub reference_filter: Option<String>,
     pub habitat: Option<HabitatKind>,
@@ -78,6 +80,7 @@ impl Default for Options {
             play: false,
             load: None,
             save_to: None,
+            browse_saves: false,
             menu: None,
             reference_filter: None,
             habitat: None,
@@ -117,6 +120,10 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Parsed, String> {
             options.play = true;
             continue;
         }
+        if flag == "--browse-saves" {
+            options.browse_saves = true;
+            continue;
+        }
         let value = args
             .next()
             .ok_or_else(|| format!("{flag} requires a value"))?;
@@ -125,6 +132,19 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Parsed, String> {
         pitch_given |= flag == "--pitch";
         apply(&mut options, &flag, &value)?;
     }
+    validate_options(&options, seed_given)?;
+    if options.play {
+        if !radius_given {
+            options.radius = 1;
+        }
+        if !pitch_given {
+            options.pitch_degrees = 0.0;
+        }
+    }
+    Ok(Parsed::Run(options))
+}
+
+fn validate_options(options: &Options, seed_given: bool) -> Result<(), String> {
     if options.play
         && (options.gallery.is_some() || options.season.is_some() || options.hour.is_some())
     {
@@ -133,18 +153,13 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Parsed, String> {
     if !options.play && (options.save_to.is_some() || options.menu.is_some()) {
         return Err("--save-to and --menu require --play".to_owned());
     }
+    if options.browse_saves && (!options.play || options.menu.is_some()) {
+        return Err("--browse-saves requires --play without --menu".to_owned());
+    }
     if options.reference_filter.is_some()
         && (!options.play || !options.menu.is_some_and(Menu::is_reference))
     {
         return Err("--find requires --play --menu catalog or handbook".to_owned());
-    }
-    if options.play {
-        if !radius_given {
-            options.radius = 1;
-        }
-        if !pitch_given {
-            options.pitch_degrees = 0.0;
-        }
     }
     if options.benchmark_frames > 0 && options.screenshot.is_none() {
         return Err("--benchmark-frames requires --screenshot".to_owned());
@@ -154,7 +169,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Parsed, String> {
     {
         return Err("--load cannot be combined with --seed, --habitat or --gallery".to_owned());
     }
-    Ok(Parsed::Run(options))
+    Ok(())
 }
 
 fn apply(options: &mut Options, flag: &str, value: &str) -> Result<(), String> {

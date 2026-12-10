@@ -18,6 +18,7 @@ mod live;
 mod pipelines;
 mod precipitation;
 mod renderer;
+mod save_browser;
 #[path = "../save_loading.rs"]
 mod save_loading;
 #[path = "../save_publication.rs"]
@@ -76,9 +77,13 @@ fn run() -> Result<(), String> {
     }
     let scene = Scene::generate(&options)?;
     let camera = initial_camera(&scene, &options);
-    let live = scene
-        .live
-        .then(|| live::Live::with_menu(options.menu, options.reference_filter.as_deref()));
+    let live = scene.live.then(|| {
+        let mut live = live::Live::with_menu(options.menu, options.reference_filter.as_deref());
+        if options.browse_saves {
+            live.open_save_browser(std::path::Path::new("saves"));
+        }
+        live
+    });
     let scene = match &options.screenshot {
         Some(path) => {
             let daylight = Daylight::for_scene(&scene, scene.day_fraction());

@@ -215,6 +215,7 @@ pub struct Live {
     local_watch: Option<LocalWatch>,
     last_checkpoint: Option<std::path::PathBuf>,
     restore_pending: bool,
+    save_browser: Option<crate::save_browser::SaveBrowser>,
     pub notice: String,
     completed: Option<(u64, String)>,
 }
@@ -490,6 +491,14 @@ impl Live {
     }
 
     pub fn cancel_checkpoint_restore(&mut self) -> bool {
+        if self
+            .save_browser
+            .as_mut()
+            .is_some_and(|browser| browser.cancel_confirmation())
+        {
+            self.notice = "Restore cancelled.".to_owned();
+            return true;
+        }
         if !self.restore_pending {
             return false;
         }
@@ -507,7 +516,46 @@ impl Live {
         };
     }
 
+    pub fn open_save_browser(&mut self, directory: &std::path::Path) {
+        self.close_menu();
+        self.restore_pending = false;
+        match crate::save_browser::SaveBrowser::open(directory) {
+            Ok(browser) => {
+                self.save_browser = Some(browser);
+                self.notice = "Select a save; Enter twice restores it.".to_owned();
+            }
+            Err(error) => self.notice = error,
+        }
+    }
+
+    pub fn save_browser_view(&self) -> Option<crate::save_browser::BrowserView> {
+        self.save_browser.as_ref().map(|browser| browser.view())
+    }
+
+    pub fn save_browser_open(&self) -> bool {
+        self.save_browser.is_some()
+    }
+
+    pub fn save_browser_text(&mut self, text: &str) {
+        if let Some(browser) = &mut self.save_browser {
+            browser.text(text);
+        }
+    }
+
+    pub fn save_browser_key(&mut self, code: KeyCode) -> Option<std::path::PathBuf> {
+        if matches!(code, KeyCode::Escape | KeyCode::F8) {
+            self.close_menu();
+            self.notice = "Save browser closed.".to_owned();
+            return None;
+        }
+        let browser = self.save_browser.as_mut()?;
+        let path = browser.key(code);
+        self.notice = browser.notice();
+        path
+    }
+
     pub fn close_menu(&mut self) {
+        self.save_browser = None;
         if self.menu.is_some_and(Menu::is_reference) {
             self.notice.clear();
         }
@@ -520,7 +568,7 @@ impl Live {
         self.release();
     }
     pub fn menu_open(&self) -> bool {
-        self.menu.is_some()
+        self.menu.is_some() || self.save_browser.is_some()
     }
     pub fn menu(&self) -> Option<Menu> {
         self.menu

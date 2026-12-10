@@ -51,6 +51,7 @@ pub struct Hud {
     environment: Environment,
     load: String,
     inventory: Option<(Menu, usize, Vec<Entry>)>,
+    save_browser: Option<crate::save_browser::BrowserView>,
     message: String,
     paused: bool,
     target: Option<Target>,
@@ -146,6 +147,7 @@ impl Hud {
             environment: Environment::project(scene, camera),
             load,
             inventory,
+            save_browser: live.save_browser_view(),
             message: live
                 .watch_label(scene)
                 .unwrap_or_else(|| live.notice.clone()),
@@ -839,13 +841,79 @@ impl Canvas {
             );
         }
     }
+    fn save_browser(&mut self, browser: &crate::save_browser::BrowserView, message: &str) {
+        let x = (self.width - 880.0) * 0.5;
+        let y = ((self.height - 420.0) * 0.5).max(152.0);
+        self.panel(x, y, 880.0, 420.0);
+        self.text(x + 24.0, y + 20.0, 3.0, "SAVED WORLDS", GOLD, 28);
+        self.text(
+            x + 24.0,
+            y + 54.0,
+            1.6,
+            "UP/DOWN PGUP/PGDN | / FIND | BKSP CLEAR | ENTER LOAD",
+            MUTED,
+            55,
+        );
+        let count = if browser.total == 0 {
+            if browser.query.is_empty() {
+                "No .sav files found in saves".to_owned()
+            } else {
+                format!("No matches | {}", browser.query)
+            }
+        } else {
+            format!(
+                "{} / {} | {}",
+                browser.selected + 1,
+                browser.total,
+                if browser.query.is_empty() {
+                    "all saves | validated on restore"
+                } else {
+                    &browser.query
+                }
+            )
+        };
+        self.text(x + 24.0, y + 80.0, 1.6, &count, MUTED, 80);
+        for (index, row) in browser.rows.iter().enumerate() {
+            let row_y = y + 112.0 + index as f32 * 23.0;
+            let selected = browser.start + index == browser.selected;
+            if selected {
+                self.rect(x + 12.0, row_y - 5.0, 856.0, 22.0, [0.15, 0.18, 0.15, 1.0]);
+            }
+            for (line_index, line) in fitted_lines(row, 96, selected).iter().enumerate() {
+                self.text(
+                    x + 24.0,
+                    row_y - if selected { 4.0 } else { 0.0 } + line_index as f32 * 11.0,
+                    1.4,
+                    line,
+                    if selected { GOLD } else { INK },
+                    line.chars().count(),
+                );
+            }
+        }
+        self.inventory_notice(x, y, message);
+        self.text(
+            x + 24.0,
+            y + 389.0,
+            1.3,
+            if browser.confirming {
+                "ENTER AGAIN TO RESTORE | ESC CLOSES BROWSER"
+            } else {
+                "FILES ARE NEVER OVERWRITTEN | ESC CLOSES BROWSER"
+            },
+            if browser.confirming { GOLD } else { MUTED },
+            80,
+        );
+    }
+
     fn paint(mut self, hud: &Hud) -> Vec<u8> {
         self.status(hud);
         self.environment(&hud.environment);
         self.hotbar(hud);
         let x = self.width * 0.5;
         let y = self.height * 0.5;
-        if let Some((menu, selected, rows)) = &hud.inventory {
+        if let Some(browser) = &hud.save_browser {
+            self.save_browser(browser, &hud.message);
+        } else if let Some((menu, selected, rows)) = &hud.inventory {
             self.inventory(*menu, *selected, rows, hud.active, &hud.message);
         } else {
             self.combat(hud);
@@ -857,13 +925,13 @@ impl Canvas {
                     x - 153.0,
                     y - 26.0,
                     1.5,
-                    "F5 SAVE / F9 RESTORE LAST",
+                    "F5 SAVE / F8 BROWSE / F9 LAST",
                     MUTED,
-                    25,
+                    30,
                 );
             }
         }
-        if hud.inventory.is_none() && !hud.message.is_empty() {
+        if hud.inventory.is_none() && hud.save_browser.is_none() && !hud.message.is_empty() {
             let limit = (((self.width - 52.0) / 9.0).floor() as usize).clamp(3, 96);
             let lines = fitted_lines(&hud.message, limit, true);
             let width = lines

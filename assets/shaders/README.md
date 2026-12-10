@@ -56,14 +56,20 @@ menu, then publishes a validated checkpoint in `saves/checkpoint-<control tick>-
 Existing checkpoint names are skipped; the atomic publication never overwrites even
 if another process claims the chosen name. The paused HUD shows the path on success
 or the error on failure; click to resume. F9 pauses and requests restoration of the
-last checkpoint successfully saved in this window. Press F9 a second time to confirm
+last checkpoint successfully saved or restored in this window. Press F9 a second time to confirm
 discarding unsaved progress; Escape, another key, clicking to resume or focus loss
 cancels confirmation. A failed save does not change the last successful checkpoint.
 Restore validates the file, prepares the world meshes and replacement renderer, and
 only then swaps the scene; a failed preparation leaves the current world intact.
 The camera returns to the saved player eye with the current viewing angles.
-For earlier checkpoints or a new session, load with `--play --load` and the displayed
-path, or use its basename without .sav as a text-play slot. Committed work,
+F8 opens the saved-world browser, pauses play, and lists regular `.sav` files in
+`saves`, sorted by filename. Use `--play --browse-saves` to open it at startup. Use arrows, PageUp/PageDown or Home/End to
+navigate. Press / to find a filename (case-insensitive), Enter to confirm the filter,
+and Backspace to clear it. Then Enter twice restores the selected file. Escape or F8 closes the
+browser; moving the selection or losing focus cancels confirmation. Listing is
+read-only and does not imply compatibility: full trusted-load validation and renderer
+preparation happen on restore. Files outside `saves` can still be opened with
+`--play --load`; a save basename without .sav is a text-play slot. Committed work,
 reservations and exact clock state continue on load. No adapter-only watch, menu
 selection or unsampled input is persisted. Choose a distinct destination for an
 optional `--save-to` exit save. Live mode uses the saved or generated world clock, a default one-chunk

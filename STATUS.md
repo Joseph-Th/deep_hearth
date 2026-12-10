@@ -56,7 +56,7 @@ Owners may lack ordinary acquisition.
 | Storage | In-place enclosure and timed dismantling; equipment and empty energy-store recovery into local custody. |
 | Structures | Load/failure; framing/panels/rollers/conductors; mounting, safe support links, resumption and salvage in both clients. |
 | Block world | Excavatable soil and bedrock, mineral provinces, biome trees, rooted forage, springs, ruins; finite water. |
-| Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, PNG capture, first-person controls, local survival/production menus, exact transfer entry, charge targets, shared saves. |
+| Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, PNG capture, first-person controls, local survival/production menus, exact transfer entry, charge targets, shared saves, graphical save browser. |
 
 ## Capability-only evaluation
 
@@ -84,7 +84,7 @@ Canonical execution after controlled setup, not ordinary acquisition.
 | Hydrology | Automatic fluid transport, surface/ground water, pumps, irrigation, wastewater, sanitation, chemical blending/contamination, and pressure-dependent behavior. |
 | Ecology and society | Seed planting, dynamic soil nutrients and moisture, tree reproduction, agriculture, lethal combat, mobile armed pursuit, temple physiology, functional relics, surface-to-temple messengers, recruitment, settlements, trade, migration, breached enclosures and extended raids. |
 | Industrial acquisition | Ordinary acquisition for industrial machinery, industrial energy systems, and supporting infrastructure. |
-| General save storage adapters | Beyond shared JSON save/load: save browser, atomic durability, compression and cloud storage. |
+| General save storage adapters | Crash durability, compression and cloud storage. |
 
 Implemented: authoritative owner, canonical path, persistence, invariants and executable proof.
 Ordinary reachability also requires normal acquisition.

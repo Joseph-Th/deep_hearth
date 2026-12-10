@@ -147,6 +147,11 @@ impl App {
         if event.repeat {
             return;
         }
+        if let Some(live) = &mut self.live
+            && let Some(text) = &event.text
+        {
+            live.save_browser_text(text);
+        }
         if self.checkpoint_key(code) {
             return;
         }
@@ -185,7 +190,24 @@ impl App {
         if self.live.is_none() {
             return false;
         }
+        if self.live.as_ref().is_some_and(Live::save_browser_open) {
+            if let Some(path) = self
+                .live
+                .as_mut()
+                .and_then(|live| live.save_browser_key(code))
+            {
+                self.restore_path(path);
+            }
+            return true;
+        }
         match code {
+            KeyCode::F8 => {
+                self.set_mouse_capture(false);
+                if let Some(live) = &mut self.live {
+                    live.open_save_browser(std::path::Path::new("saves"));
+                }
+                true
+            }
             KeyCode::F5 => {
                 self.set_mouse_capture(false);
                 if let Some(live) = &mut self.live {
@@ -216,6 +238,11 @@ impl App {
         else {
             return;
         };
+        self.restore_path(path);
+    }
+
+    fn restore_path(&mut self, path: std::path::PathBuf) {
+        self.set_mouse_capture(false);
         match self.prepare_checkpoint(&path) {
             Ok((scene, renderer)) => {
                 self.camera.position = Vec3::from_array(scene.spawn_eye());

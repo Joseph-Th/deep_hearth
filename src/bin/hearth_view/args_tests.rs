@@ -3,6 +3,22 @@
 use super::*;
 
 #[test]
+fn startup_save_browser_requires_live_play_and_no_other_menu() {
+    let Parsed::Run(options) =
+        parse(["--play", "--browse-saves"].map(str::to_owned).into_iter()).unwrap()
+    else {
+        panic!("expected run");
+    };
+    assert!(options.browse_saves);
+    for args in [
+        vec!["--browse-saves"],
+        vec!["--play", "--browse-saves", "--menu", "inventory"],
+    ] {
+        assert!(parse(args.into_iter().map(str::to_owned)).is_err());
+    }
+}
+
+#[test]
 fn startup_filter_requires_a_reference_menu_and_printable_bounded_text() {
     for menu in ["catalog", "handbook"] {
         let Parsed::Run(options) = parse(
