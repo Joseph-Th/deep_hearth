@@ -41,6 +41,7 @@ Power/thermal: select Watch H... empty for passive discharge or Watch #... cool 
 I opens the read-only recipe book; / searches, Enter confirms, Backspace clears, PageUp/PageDown scroll.\n\
 F1 opens the material handbook; / filters names, Enter opens the selected entry, Backspace returns to the list.\n\
 Combat outside menus: Z shove (empty hand), X strike, Y prepare, B release, Backspace cancel.\n\
+F5 pauses and publishes a new checkpoint in saves/ (resume with --load); never overwrites.\n\
 Escape releases mouse and pauses outside menus; click to resume.";
 
 #[derive(Clone, Debug)]

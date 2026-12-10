@@ -5,6 +5,8 @@ use crate::args::Options;
 
 #[path = "catalog_menu_tests.rs"]
 mod catalog_menu_tests;
+#[path = "checkpoint_tests.rs"]
+mod checkpoint_tests;
 #[path = "combat_control_tests.rs"]
 mod combat_control_tests;
 #[path = "geology_menu_tests.rs"]

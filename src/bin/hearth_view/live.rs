@@ -449,6 +449,19 @@ impl Live {
         }
         live
     }
+    /// Save the current authoritative frame without sampling pending input.
+    /// The file is independent of menu state and other adapter-only attention.
+    pub fn checkpoint(&mut self, scene: &Scene, directory: &std::path::Path) {
+        self.close_menu();
+        self.notice = match crate::publish_checkpoint(scene, directory) {
+            Ok(path) => format!("Saved {}", path.display()),
+            Err(error) => {
+                eprintln!("checkpoint failed: {error}");
+                format!("Save failed: {error}")
+            }
+        };
+    }
+
     pub fn close_menu(&mut self) {
         if self.menu.is_some_and(Menu::is_reference) {
             self.notice.clear();

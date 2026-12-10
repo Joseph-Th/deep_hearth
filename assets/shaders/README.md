@@ -51,7 +51,15 @@ cargo run --locked --profile test --features graphics --bin hearth-view -- --pla
 
 Add `--load` with a current-schema save to resume that character and `--save-to` with a
 new destination to publish a validated save on normal exit. The input save is never
-written back. Live mode uses the saved or generated world clock, a default one-chunk
+written back. In live play, F5 pauses, discards unsampled controls and closes any open
+menu, then publishes a validated checkpoint in `saves/checkpoint-<control tick>-<suffix>.sav`.
+Existing checkpoint names are skipped; the atomic publication never overwrites even
+if another process claims the chosen name. The paused HUD shows the path on success
+or the error on failure; click to resume. Load the checkpoint with `--play --load`
+and its displayed path, or use its basename without .sav as a text-play slot.
+Committed work, reservations and exact clock state continue on load. No adapter-only
+watch, menu selection or unsampled input is persisted. Choose a distinct destination
+for an optional `--save-to` exit save. Live mode uses the saved or generated world clock, a default one-chunk
 render radius, and canonical 20 Hz input, body and neighborhood generation. `--hour`,
 `--season` and `--gallery` are incompatible with `--play`; free-flight offsets do not apply.
 

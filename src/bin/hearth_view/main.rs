@@ -124,6 +124,29 @@ fn publish_save(scene: &Scene, path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A checkpoint names the actual authoritative control frame. Separate
+/// sessions and repeated saves at the same frame cannot replace one another.
+fn publish_checkpoint(
+    scene: &Scene,
+    directory: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let tick = scene.state.control_tick().value();
+    for suffix in 1..=128 {
+        let destination = directory.join(format!("checkpoint-{tick}-{suffix}.sav"));
+        if destination
+            .try_exists()
+            .map_err(|e| format!("cannot inspect checkpoint path: {e}"))?
+        {
+            continue;
+        }
+        // Publication itself is atomic and refuses replacement even if a
+        // different process claims the chosen name after the existence check.
+        publish_save(scene, &destination)?;
+        return Ok(destination);
+    }
+    Err("all 128 checkpoint names at this control tick are occupied".to_owned())
+}
+
 fn initial_camera(scene: &Scene, options: &Options) -> Camera {
     if let Some(gallery) = options.gallery {
         use deep_hearth::meshing::ModelGallery;

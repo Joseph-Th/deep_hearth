@@ -147,6 +147,13 @@ impl App {
         if event.repeat {
             return;
         }
+        if code == KeyCode::F5 && self.live.is_some() {
+            self.set_mouse_capture(false);
+            if let Some(live) = &mut self.live {
+                live.checkpoint(&self.scene, std::path::Path::new("saves"));
+            }
+            return;
+        }
         if let Some(live) = &mut self.live {
             if code == KeyCode::Escape && live.menu_open() {
                 live.close_menu();
