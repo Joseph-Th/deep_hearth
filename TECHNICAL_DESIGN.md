@@ -540,7 +540,7 @@ obstructions, including harvested-but-living perennial roots, actor position, ti
 combat and owner revisions. The surface root-position index makes that check
 local even when the surface retains many depleted historical parcels.
 The surface owner also admits `validate_transplant_shrub` for stripped living berry
-and nut shrubs on the player's cell or in cardinally adjacent columns within one
+and nut shrubs and harvested living fungal colonies on the player's cell or in cardinally adjacent columns within one
 metre vertically of the player's footing, moving to another reachable adjacent column.
 Local displacement is limited to one or two horizontal cells, with vertical displacement
 no greater than the horizontal distance. Admission and commit share grounded, idle, stationary actor
@@ -550,7 +550,7 @@ The origin-chunk index is independent of the current position index, so chunk
 generation and trusted-load seed validation cannot treat relocated plants as
 new seed sites. Current saves retain ordered local relocation histories;
 validation checks continuity, time, revision uniqueness, generated endpoints,
-seed identity, current occupancy and post-move recovery. The garden projections
+seed identity, current occupancy and commodity-specific post-move recovery. Fungal decomposition receipts resolve both the substrate and the colony at the observed surface revision, preserving prior uptake evidence after relocation. The garden projections
 share the actual seasonal, thermal, light, site and recovery gates, not a
 promised yield. No manual seed planting, renewable crop biomass, distributed
 root-volume model or timed uprooting work is modeled. The canopy radius

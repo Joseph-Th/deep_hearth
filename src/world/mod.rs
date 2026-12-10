@@ -72,7 +72,7 @@ pub use footing::{StockpileLandingConflict, StockpileLandingError};
 pub use forage_cycle::ForageGrowthBlocker;
 pub(crate) use forage_cycle::{
     NaturalForageCycleError, apply_natural_forage_cycle, assess_forage_growth,
-    forage_cycle_deferred_for_surface_reservation, shrub_recovery_at,
+    forage_cycle_deferred_for_surface_reservation, rooted_crop_recovery_at,
 };
 pub use forage_scent::{
     ForageScent, ForageScentIntensity, ForageScentKind, assess_player_forage_scents,

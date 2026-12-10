@@ -165,16 +165,7 @@ fn ripening_site(
     if !state.world().has_generated_terrain_at(source.position()) {
         return Err(ForageGrowthBlocker::NoGeneratedTerrain);
     }
-    let habitat = habitat_at(seed, source.position().x(), source.position().z());
-    let recovery = if fungal {
-        match habitat {
-            HabitatKind::DampGrove => 800,
-            HabitatKind::MixedWoodland => 1_400,
-            HabitatKind::DryScrub => 2_400,
-        }
-    } else {
-        recovery_ticks(habitat)
-    };
+    let recovery = rooted_crop_recovery_at(seed, source.position(), source.commodity());
     let since = source
         .depleted_at()
         .ok_or(ForageGrowthBlocker::NotDormant)?
@@ -230,11 +221,21 @@ fn ripening_site_shade(
 }
 
 /// Current conditions only; weather, crop availability and finite uptake may change before a front.
-pub(crate) fn shrub_recovery_at(
+pub(crate) fn rooted_crop_recovery_at(
     seed: super::WorldGenerationSeed,
     position: crate::spatial::VoxelCoord,
+    commodity: crate::material::CommodityKey,
 ) -> u64 {
-    recovery_ticks(habitat_at(seed, position.x(), position.z()))
+    let habitat = habitat_at(seed, position.x(), position.z());
+    if commodity.material() == MATERIAL_EDIBLE_FUNGI {
+        match habitat {
+            HabitatKind::DampGrove => 800,
+            HabitatKind::MixedWoodland => 1_400,
+            HabitatKind::DryScrub => 2_400,
+        }
+    } else {
+        recovery_ticks(habitat)
+    }
 }
 
 pub(crate) fn assess_forage_growth(

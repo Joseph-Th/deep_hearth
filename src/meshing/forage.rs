@@ -22,7 +22,7 @@ type Point = [f32; 3];
 enum Plant {
     Shrub { fruit: Option<Point>, nut: bool },
     Tuber,
-    Fungi,
+    Fungi { ripe: bool },
     Grain,
     Legume,
 }
@@ -43,7 +43,7 @@ fn appearance(resource: &SurfaceResourceRecord) -> Option<Plant> {
             nut: true,
         }),
         MATERIAL_WILD_TUBERS if available => Some(Plant::Tuber),
-        MATERIAL_EDIBLE_FUNGI if available => Some(Plant::Fungi),
+        MATERIAL_EDIBLE_FUNGI if living || available => Some(Plant::Fungi { ripe: available }),
         MATERIAL_GRAIN if available => Some(Plant::Grain),
         MATERIAL_LEGUMES if available => Some(Plant::Legume),
         _ => None,
@@ -287,7 +287,11 @@ fn emit_plant(
         }
         Plant::Grain => staple_patch(mesh, root, light, angle, false, wind),
         Plant::Legume => staple_patch(mesh, root, light, angle, true, wind),
-        Plant::Fungi => {
+        Plant::Fungi { ripe } => {
+            if !ripe {
+                mycelium(mesh, root, light, face);
+                return;
+            }
             for (i, size) in [0.15, 0.11, 0.08].into_iter().enumerate() {
                 // Each stem stands on a triangle between the patch center and edge.
                 let edge = face[4 + i].position();
@@ -295,6 +299,28 @@ fn emit_plant(
                 mushroom(mesh, base, size, light);
             }
         }
+    }
+}
+
+/// Surface traces of the remaining live colony, distinct from edible caps.
+fn mycelium(mesh: &mut SurfaceMesh, root: Point, light: f32, face: &[SurfaceVertex]) {
+    for i in 0..8 {
+        let edge = face[i].position();
+        let dx = edge[0] - root[0];
+        let dz = edge[2] - root[2];
+        let v = |t: f32, side: f32| {
+            let mut p = std::array::from_fn(|axis| root[axis] * (1.0 - t) + edge[axis] * t);
+            p[0] -= dz * side;
+            p[1] += 0.012;
+            p[2] += dx * side;
+            SurfaceVertex::colored(p, [0.0, 1.0, 0.0], [0.70, 0.64, 0.48], light)
+        };
+        mesh.push_double_quad([
+            v(0.05, -0.035),
+            v(0.05, 0.035),
+            v(0.60, 0.012),
+            v(0.60, -0.012),
+        ]);
     }
 }
 

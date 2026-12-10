@@ -53,10 +53,10 @@ mod handbook_menu;
 mod powered_craft_menu;
 #[path = "powered_ore_menu.rs"]
 mod powered_ore_menu;
-#[path = "structure_menu.rs"]
-mod structure_menu;
 #[path = "sight_menu.rs"]
 mod sight_menu;
+#[path = "structure_menu.rs"]
+mod structure_menu;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
@@ -793,7 +793,13 @@ impl CraftRow {
                     .map_err(|e| e.to_string())?
                     .commit(reg, state)
                     .map_err(|e| e.to_string())?;
-                return Ok("Transplanted living shrub; recovery restarts".to_owned());
+                let kind =
+                    if option.commodity.material() == deep_hearth::content::MATERIAL_EDIBLE_FUNGI {
+                        "fungal colony"
+                    } else {
+                        "shrub"
+                    };
+                return Ok(format!("Transplanted living {kind}; recovery restarts"));
             }
             Action::Sapling(option) => {
                 let _ = deep_hearth::world::validate_transplant_juvenile(

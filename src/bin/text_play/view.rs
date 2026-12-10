@@ -458,8 +458,13 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
     ) {
         let _ = writeln!(
             output,
-            "Dormant {} shrub {} at {} (no harvestable crop; use garden when nearby)",
+            "Dormant {} {} {} at {} (no harvestable crop; use garden when nearby)",
             name(registries, shrub.commodity()),
+            if shrub.commodity().material() == deep_hearth::content::MATERIAL_EDIBLE_FUNGI {
+                "colony"
+            } else {
+                "shrub"
+            },
             from.map_or_else(
                 || "unlocated".to_owned(),
                 |from| bearing(from, shrub.position())

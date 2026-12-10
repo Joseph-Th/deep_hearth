@@ -53,6 +53,64 @@ fn assert_invalid_histories(session: &Session) {
 }
 
 #[test]
+fn natural_fungal_colony_harvest_relocation_and_replay() {
+    use deep_hearth::world::HabitatKind;
+    let mut session = Session::new_natural_in_habitat(24318, Some(HabitatKind::DampGrove)).unwrap();
+    for command in [
+        "trek s 6 rugged steady",
+        "trek e 2 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "trek s 1 rugged steady",
+        "trek w 1 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "trek e 3 rugged steady",
+        "trek n 10 rugged steady",
+        "trek e 1 rugged steady",
+        "trek s 1 rugged steady",
+    ] {
+        run(&mut session, command);
+    }
+    let origin = VoxelCoord::new(262, 5, -245);
+    assert_eq!(session.player_position().unwrap(), origin);
+    let before = snapshot(&session);
+    assert!(session.command("fungus here n").is_err());
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "gather 1 max");
+    assert!(run(&mut session, "wait finish").contains("134.409 g collected"));
+    let garden = run(&mut session, "garden");
+    assert!(
+        garden.contains("fungus here n | edible woodland fungi | ready"),
+        "{garden}"
+    );
+    assert!(garden.contains("84m 0s more"), "{garden}");
+    let before = snapshot(&session);
+    assert!(session.command("shrub here n").is_err());
+    assert_eq!(snapshot(&session), before);
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let mut copy = replay(&session);
+    for branch in [&mut session, &mut copy] {
+        let receipt = run(branch, "fungus here n");
+        assert!(
+            receipt.contains("Transplanted harvested fungal colony"),
+            "{receipt}"
+        );
+        assert!(receipt.contains("n: edible woodland fungi (transplanted)"));
+        assert!(receipt.contains("84m 0s more"));
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            total
+        );
+        assert!(run(branch, "look").contains("Dormant edible woodland fungi colony 1 north"));
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+    assert_eq!(snapshot(&session), snapshot(&copy));
+    assert_eq!(snapshot(&session), snapshot(&replay(&session)));
+}
+
+#[test]
 fn natural_shrub_crosses_uneven_terrain_through_local_terrace_moves() {
     let mut session = Session::new_natural(2_937_288_351_431_155_260).unwrap();
     for command in [

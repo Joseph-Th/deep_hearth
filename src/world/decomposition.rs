@@ -346,7 +346,7 @@ pub(crate) fn validate_decay_path_history(
             .surface()
             .get(receipt.fungus)
             .ok_or(receipt.fungus)?
-            .position();
+            .shrub_position_at_revision(receipt.observed_revision);
         let wood = state.surface().get(receipt.wood).ok_or(receipt.wood)?;
         let wood_floor =
             floor(wood.organic_position_at(receipt.observed_revision)).ok_or(receipt.wood)?;

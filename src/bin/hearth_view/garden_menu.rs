@@ -32,17 +32,18 @@ fn direction(player: VoxelCoord, site: VoxelCoord) -> String {
     }
 }
 
-fn growth_status(blocker: Option<ForageGrowthBlocker>) -> String {
+fn growth_status(blocker: Option<ForageGrowthBlocker>, fungal: bool) -> String {
     use ForageGrowthBlocker::*;
     match blocker {
         None => "conditions suitable".to_owned(),
         Some(Recovery { remaining_ticks }) => format!(
-            "recover ~{} min",
+            "recover at least {} min",
             remaining_ticks.saturating_mul(36).div_ceil(600)
         ),
         Some(Temperature { millikelvin }) => format!(
-            "temperature {:.1} C outside 10-30",
-            f64::from(millikelvin) / 1000.0 - 273.15
+            "temperature {:.1} C outside {}",
+            f64::from(millikelvin) / 1000.0 - 273.15,
+            if fungal { "7-26" } else { "10-30" }
         ),
         Some(Season) => "outside growing season".to_owned(),
         Some(Light) => "needs daylight".to_owned(),
@@ -116,7 +117,10 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
         let status = if plot.ripe {
             "ripe; gather".to_owned()
         } else {
-            growth_status(plot.growth)
+            growth_status(
+                plot.growth,
+                plot.commodity.material() == deep_hearth::content::MATERIAL_EDIBLE_FUNGI,
+            )
         };
         result.push(CraftRow {
             label: format!(

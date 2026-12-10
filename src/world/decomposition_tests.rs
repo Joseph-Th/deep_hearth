@@ -95,6 +95,83 @@ fn harvest(registries: &Registries, state: &mut AppState, id: SurfaceResourceId,
 }
 
 #[test]
+fn transplanted_fungal_colony_retains_decay_history_and_recovers_at_new_site() {
+    use crate::surface::{player_shrub_options, validate_transplant_shrub};
+    let reg = build_registries();
+    let at = SimulationTick::new(DECOMPOSITION_TICKS);
+    let neighbors = |root: VoxelCoord| {
+        [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .flat_map(move |(dx, dz)| {
+                [0, -1, 1]
+                    .into_iter()
+                    .map(move |dy| VoxelCoord::new(root.x() + dx, root.y() + dy, root.z() + dz))
+            })
+    };
+    let (registries, mut state, fungus, _) = seeded_colony_at(at, |state, colony| {
+        neighbors(colony.position())
+            .any(|to| super::super::rooted_transplant_destination_clear(&reg, state, to))
+    });
+    let origin = state.surface().get(fungus).unwrap().position();
+    crate::logistics::relocate_player_for_test(&mut state, origin);
+    let to = neighbors(origin)
+        .find(|to| super::super::rooted_transplant_destination_clear(&registries, &state, *to))
+        .unwrap();
+    assert!(validate_transplant_shrub(&registries, &state, origin, to).is_err());
+    let total = calculate_matter_accounting(&state).unwrap().total();
+    while state.surface().get(fungus).unwrap().remaining_mass() > Mass::ZERO {
+        let amount = state
+            .surface()
+            .get(fungus)
+            .unwrap()
+            .remaining_mass()
+            .min(Mass::from_milligrams(500_000));
+        harvest(&registries, &mut state, fungus, amount);
+    }
+    apply_clock_advance(&mut state, at);
+    apply_natural_decomposition_cycle(&registries, &mut state, at);
+    let receipt = *state
+        .surface()
+        .decomposition_receipts()
+        .iter()
+        .find(|r| r.fungus == fungus)
+        .unwrap();
+    let colony = state.surface().get(fungus).unwrap().clone();
+    assert!(receipt.assimilated() > Mass::ZERO);
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+    let ready = player_shrub_options(&registries, &state)
+        .into_iter()
+        .any(|option| option.from == origin && option.to == to && option.blocker.is_none());
+    assert!(ready);
+    let mut replay = restored(&registries, &state);
+    for branch in [&mut state, &mut replay] {
+        validate_transplant_shrub(&registries, branch, origin, to)
+            .unwrap()
+            .commit(&registries, branch)
+            .unwrap();
+        let moved = branch.surface().get(fungus).unwrap();
+        assert_eq!(moved.position(), to);
+        assert_eq!(moved.perennial_origin(), origin);
+        assert_eq!(moved.perennial, colony.perennial);
+        assert_eq!(
+            moved.shrub_position_at_revision(receipt.observed_revision),
+            origin
+        );
+        assert_eq!(moved.last_shrub_transplant_at(), Some(at));
+        assert_eq!(validate_loaded_state(&registries, branch), Ok(()));
+    }
+    assert_eq!(state, replay);
+    assert_eq!(restored(&registries, &state), state);
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+    let moved = state.surface().get(fungus).unwrap();
+    assert!(matches!(
+        super::super::assess_forage_growth(&registries, &state, moved),
+        Err(super::super::ForageGrowthBlocker::Recovery { .. })
+            | Err(super::super::ForageGrowthBlocker::Season)
+    ));
+}
+
+#[test]
 fn natural_deadwood_replenishes_harvested_mycelium_and_creates_collectable_humus() {
     let (registries, mut state, fungus, wood) = seeded_colony();
     let initial = state.surface().get(fungus).unwrap().initial_mass();

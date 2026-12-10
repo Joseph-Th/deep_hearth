@@ -160,7 +160,9 @@ fn validate_shrub_history(
     let plant = record.perennial.ok_or_else(invalid)?;
     if !matches!(
         record.commodity().material(),
-        crate::content::MATERIAL_BERRIES | crate::content::MATERIAL_WILD_NUTS
+        crate::content::MATERIAL_BERRIES
+            | crate::content::MATERIAL_WILD_NUTS
+            | crate::content::MATERIAL_EDIBLE_FUNGI
     ) {
         return Err(invalid());
     }
@@ -189,7 +191,11 @@ fn validate_shrub_history(
     }
     if plant.ripened_at > at {
         let profile = app.world().generation_profile().ok_or_else(invalid)?;
-        let recovery = crate::world::shrub_recovery_at(profile.seed(), record.position());
+        let recovery = crate::world::rooted_crop_recovery_at(
+            profile.seed(),
+            record.position(),
+            record.commodity(),
+        );
         if plant.ripened_at.value() - at.value() < recovery {
             return Err(invalid());
         }

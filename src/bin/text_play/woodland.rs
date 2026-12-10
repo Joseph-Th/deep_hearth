@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use deep_hearth::content::MATERIAL_EDIBLE_FUNGI;
 use deep_hearth::spatial::{CubeFace, VoxelCoord};
 use deep_hearth::surface::{player_shrub_options, player_shrub_plots, validate_transplant_shrub};
 use deep_hearth::survival::Vitality;
@@ -129,7 +130,7 @@ fn terrace_position(player: VoxelCoord, choice: &str) -> Result<VoxelCoord, Stri
     Ok(VoxelCoord::new(level.x(), y, level.z()))
 }
 
-fn growth_label(blocker: Option<ForageGrowthBlocker>) -> String {
+fn growth_label(blocker: Option<ForageGrowthBlocker>, fungal: bool) -> String {
     use ForageGrowthBlocker::*;
     match blocker {
         None => "current conditions allow ripening; check after the next weather front".to_owned(),
@@ -138,10 +139,11 @@ fn growth_label(blocker: Option<ForageGrowthBlocker>) -> String {
             super::activity::gathering_duration(remaining_ticks)
         ),
         Some(Temperature { millikelvin }) => format!(
-            "outside ripening temperature ({} C; needs 10-30 C)",
+            "outside ripening temperature ({} C; needs {} C)",
             view::celsius(deep_hearth::core::quantity::Temperature::from_millikelvin(
                 millikelvin
-            ))
+            )),
+            if fungal { "7-26" } else { "10-30" }
         ),
         Some(Season) => "outside the growing season".to_owned(),
         Some(SoilOrObstruction) => "needs intact rootable soil and clear ground".to_owned(),
@@ -153,11 +155,11 @@ fn growth_label(blocker: Option<ForageGrowthBlocker>) -> String {
 pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String, String> {
     let player = standing_position(state)?;
     let mut out = String::from(
-        "Local garden (shrub FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height):\n",
+        "Local garden (shrub or fungus FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height):\n",
     );
     let plots = player_shrub_plots(registries, state);
     if plots.is_empty() {
-        out.push_str("  No living berry or nut shrub here or beside you. Find visible wild shrubs, gather the ripe crop, then stand on or beside the stripped plant.\n");
+        out.push_str("  No living berry or nut shrub or fungal colony here or beside you. Find wild forage, gather the ripe crop, then stand on or beside the depleted site.\n");
     }
     for plot in plots {
         let name = registries
@@ -168,7 +170,10 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
         let status = if plot.ripe {
             "ripe crop; stand on the patch and gather".to_owned()
         } else {
-            growth_label(plot.growth)
+            growth_label(
+                plot.growth,
+                plot.commodity.material() == MATERIAL_EDIBLE_FUNGI,
+            )
         };
         let _ = writeln!(
             out,
@@ -190,12 +195,17 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
             .map_or_else(|| "ready".to_owned(), |error| error.to_string());
         let _ = writeln!(
             out,
-            "  shrub {} {} | {name} | {status}",
+            "  {} {} {} | {name} | {status}",
+            if option.commodity.material() == MATERIAL_EDIBLE_FUNGI {
+                "fungus"
+            } else {
+                "shrub"
+            },
             terrace_direction(player, option.from),
             terrace_direction(player, option.to)
         );
     }
-    out.push_str("Moving a stripped shrub retains its finite roots and restarts local recovery. No new biomass is created.\n");
+    out.push_str("Moving a stripped shrub or harvested fungal colony retains its finite living biomass and restarts recovery. Fungi can replenish from soil-connected exposed organic waste. No new biomass is created.\n");
     Ok(out)
 }
 
@@ -204,6 +214,7 @@ pub(super) fn transplant_shrub(
     state: &mut AppState,
     source: &str,
     destination: &str,
+    fungal: bool,
 ) -> Result<String, String> {
     let player = standing_position(state)?;
     let from = if source == "here" {
@@ -212,12 +223,22 @@ pub(super) fn transplant_shrub(
         terrace_position(player, source)?
     };
     let to = terrace_position(player, destination)?;
-    validate_transplant_shrub(registries, state, from, to)
-        .map_err(|error| error.to_string())?
-        .commit(registries, state)
+    let plan = validate_transplant_shrub(registries, state, from, to)
         .map_err(|error| error.to_string())?;
+    if (plan.commodity().material() == MATERIAL_EDIBLE_FUNGI) != fungal {
+        return Err(
+            "Use the shrub or fungus command matching the source shown in garden.".to_owned(),
+        );
+    }
+    plan.commit(registries, state)
+        .map_err(|error| error.to_string())?;
+    let kind = if fungal {
+        "harvested fungal colony"
+    } else {
+        "stripped shrub"
+    };
     Ok(format!(
-        "Transplanted stripped shrub from {source} to {destination}. Root biomass is retained; recovery restarts.\n{}",
+        "Transplanted {kind} from {source} to {destination}. Living biomass is retained; recovery restarts.\n{}",
         garden(registries, state)?
     ))
 }

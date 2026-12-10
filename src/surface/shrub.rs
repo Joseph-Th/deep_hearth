@@ -1,9 +1,9 @@
-//! Deliberate local movement of living harvested shrubs, preserving seeded provenance and root mass.
+//! Deliberate local movement of harvested shrubs and fungal colonies, preserving seeded provenance and live biomass.
 
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
-use crate::content::{MATERIAL_BERRIES, MATERIAL_WILD_NUTS};
+use crate::content::{MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS};
 use crate::core::state::AppState;
 use crate::core::time::{ControlTick, SimulationTick};
 use crate::material::CommodityKey;
@@ -45,7 +45,7 @@ impl Display for ShrubTransplantError {
             Self::PlayerMoving => "stop moving before transplanting",
             Self::NeedGround => "stand on fixed ground",
             Self::OutOfReach => "source must be here or beside you; destination must be beside you within one metre of your footing",
-            Self::NoLivingShrub => "no living berry or nut shrub at the local source",
+            Self::NoLivingShrub => "no living berry or nut shrub or fungal colony at the local source",
             Self::HarvestFirst => "gather the remaining ripe crop before transplanting",
             Self::DestinationBlocked => "destination needs clear, unoccupied rootable soil",
             Self::RevisionExhausted => "surface owner cannot reserve another change",
@@ -59,7 +59,7 @@ fn shrub(record: &SurfaceResourceRecord) -> bool {
     record.rooted_biomass_occupies_site()
         && matches!(
             record.commodity().material(),
-            MATERIAL_BERRIES | MATERIAL_WILD_NUTS
+            MATERIAL_BERRIES | MATERIAL_WILD_NUTS | MATERIAL_EDIBLE_FUNGI
         )
 }
 
@@ -133,6 +133,7 @@ impl Snapshot {
 #[must_use]
 pub struct ValidatedShrubTransplant {
     source: SurfaceResourceId,
+    commodity: CommodityKey,
     from: VoxelCoord,
     to: VoxelCoord,
     expected: Snapshot,
@@ -140,6 +141,11 @@ pub struct ValidatedShrubTransplant {
 }
 
 impl ValidatedShrubTransplant {
+    #[must_use]
+    pub const fn commodity(&self) -> CommodityKey {
+        self.commodity
+    }
+
     pub fn commit(
         self,
         registries: &Registries,
@@ -208,6 +214,7 @@ pub fn validate_transplant_shrub(
     }
     Ok(ValidatedShrubTransplant {
         source: plant.id(),
+        commodity: plant.commodity(),
         from,
         to,
         expected: Snapshot::capture(state),
