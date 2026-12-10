@@ -94,6 +94,7 @@ pub(super) fn timber_spring_pole_lathe() -> EquipmentDefinition {
         )],
     )
     .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_STONE, FORM_TOOL))
+    .with_maintenance_exchange_tool(super::super::EQUIPMENT_STONE_COBBING_HAMMER, 500)
 }
 
 /// Continuous-rotation timber lathe built around a stone flywheel and copper bearing strap.
@@ -149,6 +150,7 @@ pub(super) fn timber_flywheel_lathe() -> EquipmentDefinition {
         ],
     )
     .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_STONE, FORM_TOOL))
+    .with_maintenance_exchange_tool(super::super::EQUIPMENT_STONE_COBBING_HAMMER, 500)
     .with_upgrade_profile(EquipmentUpgradeProfile::new(
         EQUIPMENT_TIMBER_SPRING_POLE_LATHE,
         MaterialAssemblyProfile::new(vec![

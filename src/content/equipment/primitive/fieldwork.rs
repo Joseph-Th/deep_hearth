@@ -80,4 +80,5 @@ pub(super) fn timber_tripod_core_drill() -> EquipmentDefinition {
         thresholds(),
     )
     .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_STONE, FORM_DRILL_BIT))
+    .with_maintenance_exchange_tool(super::super::EQUIPMENT_STONE_COBBING_HAMMER, 250)
 }

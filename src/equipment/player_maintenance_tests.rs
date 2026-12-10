@@ -351,6 +351,115 @@ fn saw_blade_service_requires_carried_hammer_and_pays_atomic_wear() {
 }
 
 #[test]
+fn drill_bit_service_selects_first_usable_carried_hammer_and_preserves_other_tools() {
+    use crate::content::{
+        EQUIPMENT_STONE_COBBING_HAMMER, EQUIPMENT_STONE_FLYWHEEL_PUMP_DRILL,
+        EQUIPMENT_TIMBER_FLYWHEEL_LATHE, EQUIPMENT_TIMBER_SPINDLE_DRILL,
+        EQUIPMENT_TIMBER_SPRING_POLE_LATHE, EQUIPMENT_TIMBER_TRIPOD_CORE_DRILL,
+    };
+    use crate::logistics::validate_pickup_equipment;
+    let (registries, mut state, _) = worn_pick_with_player();
+    for (definition, wear) in [
+        (EQUIPMENT_STONE_FLYWHEEL_PUMP_DRILL, 250),
+        (EQUIPMENT_TIMBER_SPINDLE_DRILL, 250),
+        (EQUIPMENT_TIMBER_TRIPOD_CORE_DRILL, 250),
+        (EQUIPMENT_TIMBER_SPRING_POLE_LATHE, 500),
+        (EQUIPMENT_TIMBER_FLYWHEEL_LATHE, 500),
+    ] {
+        let profile = registries
+            .equipment()
+            .get_equipment(definition)
+            .unwrap()
+            .maintenance_profile()
+            .unwrap();
+        assert_eq!(
+            profile.exchange_tool(),
+            Some((EQUIPMENT_STONE_COBBING_HAMMER, wear))
+        );
+    }
+    let drill = assemble_service_test_equipment(
+        &registries,
+        &mut state,
+        EQUIPMENT_STONE_FLYWHEEL_PUMP_DRILL,
+    );
+    degrade_equipment_condition_for_test(&mut state, drill, 100_000);
+    let source = state.logistics().player().unwrap().carried_stockpile();
+    let profile = registries
+        .equipment()
+        .get_equipment(EQUIPMENT_STONE_FLYWHEEL_PUMP_DRILL)
+        .unwrap()
+        .maintenance_profile()
+        .unwrap();
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        source,
+        profile.replacement(),
+        profile.full_service_replacement_mass(),
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+
+    let broken =
+        assemble_service_test_equipment(&registries, &mut state, EQUIPMENT_STONE_COBBING_HAMMER);
+    degrade_equipment_condition_for_test(&mut state, broken, 1_000_000);
+    validate_pickup_equipment(&registries, &state, broken)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let before = state.clone();
+    assert_eq!(
+        validate_start_player_equipment_maintenance(&registries, &state, drill).err(),
+        Some(PlayerEquipmentMaintenanceStartError::Validation(
+            EquipmentMaintenanceError::ExchangeToolUnavailable {
+                definition: EQUIPMENT_STONE_COBBING_HAMMER
+            }
+        ))
+    );
+    assert_eq!(state, before);
+
+    let first =
+        assemble_service_test_equipment(&registries, &mut state, EQUIPMENT_STONE_COBBING_HAMMER);
+    let second =
+        assemble_service_test_equipment(&registries, &mut state, EQUIPMENT_STONE_COBBING_HAMMER);
+    assert!(broken < first && first < second);
+    for hammer in [second, first] {
+        validate_pickup_equipment(&registries, &state, hammer)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+    }
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let started = validate_start_player_equipment_maintenance(&registries, &state, drill)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(started.exchange_tool(), Some(first));
+    assert_eq!(
+        state.equipment().get_equipment(first).unwrap().condition(),
+        Condition::new(999_750).unwrap()
+    );
+    assert_eq!(
+        state.equipment().get_equipment(second).unwrap().condition(),
+        Condition::PRISTINE
+    );
+    assert_eq!(
+        state.equipment().get_equipment(broken).unwrap().condition(),
+        Condition::FAILED
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    while state.tick() < started.completes_at() {
+        let _ = advance_tick(&registries, &mut state).unwrap();
+    }
+    assert_eq!(
+        state.equipment().get_equipment(drill).unwrap().condition(),
+        Condition::PRISTINE
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+}
+
+#[test]
 fn hot_replacement_is_not_ready_and_maintenance_rejects_without_mutation() {
     let (registries, mut state, pick) = worn_pick_with_player();
     let carried = state.logistics().player().unwrap().carried_stockpile();

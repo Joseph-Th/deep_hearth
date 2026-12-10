@@ -55,6 +55,7 @@ pub(super) fn stone_flywheel_pump_drill() -> EquipmentDefinition {
         )],
     )
     .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_STONE, FORM_DRILL_BIT))
+    .with_maintenance_exchange_tool(super::super::EQUIPMENT_STONE_COBBING_HAMMER, 250)
 }
 
 /// Fixed timber drill frame that reuses the pump drill's rotor, spindle stock, and stone bit.
@@ -110,6 +111,7 @@ pub(super) fn timber_spindle_drill() -> EquipmentDefinition {
         ],
     )
     .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_STONE, FORM_DRILL_BIT))
+    .with_maintenance_exchange_tool(super::super::EQUIPMENT_STONE_COBBING_HAMMER, 250)
     .with_upgrade_profile(EquipmentUpgradeProfile::new(
         EQUIPMENT_STONE_FLYWHEEL_PUMP_DRILL,
         MaterialAssemblyProfile::new(vec![

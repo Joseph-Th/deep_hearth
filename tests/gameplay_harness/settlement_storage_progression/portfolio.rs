@@ -3,10 +3,10 @@
 use deep_hearth::content::gameplay_fixture::{seed_lot, seed_stockpile};
 use deep_hearth::content::{
     ENERGY_TIMBER_FRAME_FLYWHEEL_BANK, EQUIPMENT_FLYWHEEL_WIRE_DRAWBENCH,
-    EQUIPMENT_TIMBER_FLYWHEEL_GRINDING_BENCH, EQUIPMENT_TIMBER_FLYWHEEL_LATHE,
-    EQUIPMENT_TIMBER_HELVE_HAMMER, EQUIPMENT_TIMBER_SPINDLE_DRILL, EQUIPMENT_TIMBER_TREADLE_DRIVE,
-    FORM_DRAWPLATE, FORM_DRILL_BIT, MANUAL_POWER_FOOT_TREADLE, MATERIAL_STONE,
-    PROCESS_DRESS_STONE_CHIP_DRILL_BIT, PROCESS_SHAPE_STONE_DRAWPLATE,
+    EQUIPMENT_STONE_COBBING_HAMMER, EQUIPMENT_TIMBER_FLYWHEEL_GRINDING_BENCH,
+    EQUIPMENT_TIMBER_FLYWHEEL_LATHE, EQUIPMENT_TIMBER_HELVE_HAMMER, EQUIPMENT_TIMBER_SPINDLE_DRILL,
+    EQUIPMENT_TIMBER_TREADLE_DRIVE, FORM_DRAWPLATE, FORM_DRILL_BIT, MANUAL_POWER_FOOT_TREADLE,
+    MATERIAL_STONE, PROCESS_DRESS_STONE_CHIP_DRILL_BIT, PROCESS_SHAPE_STONE_DRAWPLATE,
 };
 use deep_hearth::core::quantity::{Energy, Mass};
 use deep_hearth::core::state::{AppState, validate_loaded_state};
@@ -112,6 +112,7 @@ fn seed_portfolio_world(
 ) {
     let mut state = AppState::new();
     let equipment_definitions = [
+        EQUIPMENT_STONE_COBBING_HAMMER,
         EQUIPMENT_TIMBER_TREADLE_DRIVE,
         EQUIPMENT_TIMBER_SPINDLE_DRILL,
         EQUIPMENT_TIMBER_HELVE_HAMMER,
@@ -298,6 +299,22 @@ fn assemble_portfolio_infrastructure(
     .unwrap_or_else(|error| panic!("settlement portfolio bank assembly failed: {error}"))
     .commit(state)
     .unwrap_or_else(|error| panic!("settlement portfolio bank commit failed: {error}"));
+
+    // The inherited package supplies physical service-tool parts, not a free
+    // repair authorization. Build and take the tool before running the portfolio.
+    let hammer = validate_assemble_equipment(
+        registries,
+        state,
+        EQUIPMENT_STONE_COBBING_HAMMER,
+        component_package,
+    )
+    .unwrap_or_else(|error| panic!("portfolio service hammer assembly failed: {error}"))
+    .commit(state)
+    .unwrap_or_else(|error| panic!("portfolio service hammer commit failed: {error}"));
+    deep_hearth::logistics::validate_pickup_equipment(registries, state, hammer)
+        .unwrap_or_else(|error| panic!("portfolio service hammer pickup failed: {error}"))
+        .commit(state)
+        .unwrap_or_else(|error| panic!("portfolio service hammer pickup commit failed: {error}"));
 
     let mut families = Vec::with_capacity(POWERED_FAMILIES.len());
     for pending in pending_families {
