@@ -1062,9 +1062,10 @@ fn unfueled_natural_campfire_catalog_reveals_only_visible_fuel_landmarks() {
     );
     assert!(!fire.contains("Visible campfire fuel: stone"), "{fire}");
     assert!(
-        fire.contains("trek DIRECTION CELLS [rugged] find NAME"),
+        fire.contains("trek DIRECTION CELLS [rugged] find timber log"),
         "{fire}"
     );
+    assert!(fire.contains("'gear find adze'"), "{fire}");
     assert_eq!(
         before,
         serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
@@ -1119,16 +1120,16 @@ fn cold_forecast_warns_when_weather_can_change_before_or_at_the_estimated_warnin
     let until_front = Some(TickSpan::new(20));
     assert_eq!(
         super::weather_forecast_notice(Some(TickSpan::new(21)), until_front),
-        "; weather may change in 1m 12s (reassess then)"
+        "; weather may change in 1m 12s here (reassess then or after moving)"
     );
     assert_eq!(
         super::weather_forecast_notice(Some(TickSpan::new(20)), until_front),
-        "; weather may change in 1m 12s (reassess then)",
+        "; weather may change in 1m 12s here (reassess then or after moving)",
         "a new weather front changes the cooling rate on its first tick"
     );
     assert_eq!(
         super::weather_forecast_notice(None, until_front),
-        "; weather may change in 1m 12s (reassess then)"
+        "; weather may change in 1m 12s here (reassess then or after moving)"
     );
     assert_eq!(
         super::weather_forecast_notice(Some(TickSpan::new(19)), until_front),

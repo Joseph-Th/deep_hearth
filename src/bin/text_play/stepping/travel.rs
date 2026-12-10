@@ -183,6 +183,16 @@ fn matching_resource_sites(
     sites
 }
 
+fn matching_sight_name(session: &Session, site: VoxelCoord, commodity: CommodityKey) -> &str {
+    if commodity == CommodityKey::new(MATERIAL_COPPER, FORM_ORE)
+        && visible_weathered_copper_sites(&session.registries, &session.state).contains(&site)
+    {
+        "copper-stained weathered rock"
+    } else {
+        view::name(&session.registries, commodity)
+    }
+}
+
 // Standing timber is a clue to a distinct acquisition route, not a loose
 // parcel. Juveniles are transplant opportunities, not mature timber sources.
 fn matching_tree_sites(
@@ -367,7 +377,7 @@ impl DiscoveryWatch {
         }
     }
 
-    fn observe(&mut self, session: &Session) -> Option<&'static str> {
+    fn observe(&mut self, session: &Session) -> Option<String> {
         match self {
             Self::All(history) => history.observe(TravelDiscoveries::capture(session)),
             Self::Prospecting { copper, minerals } => {
@@ -403,19 +413,29 @@ impl DiscoveryWatch {
                 trees,
             } => {
                 let visible = matching_resource_sites(session, commodities);
-                let newly_visible = !visible.is_subset(known);
+                let newly_visible = visible.difference(known).next().copied();
                 known.extend(visible);
                 let visible_trees = matching_tree_sites(session, commodities);
-                let new_tree = !visible_trees.is_subset(trees);
+                let new_tree = visible_trees.difference(trees).next().copied();
                 trees.extend(visible_trees);
-                if new_tree {
-                    Some("A new mature tree is visible (timber felling).")
+                return if let Some(site) = new_tree {
+                    Some(format!(
+                        "A new mature tree is visible (timber felling). New tree at {}; inspect 'gear find adze' for the required tool.",
+                        view::pos(site)
+                    ))
                 } else {
-                    newly_visible.then_some("A new matching resource is visible.")
-                }
+                    newly_visible.map(|(site, commodity)| {
+                        format!(
+                            "A new matching resource is visible. New matching sight: {} at {}.",
+                            matching_sight_name(session, site, commodity),
+                            view::pos(site)
+                        )
+                    })
+                };
             }
             Self::None => None,
         }
+        .map(str::to_owned)
     }
 }
 
@@ -426,7 +446,7 @@ struct TravelObservations {
 
 enum TravelAttention {
     Resident(&'static str),
-    Discovery(&'static str),
+    Discovery(String),
 }
 
 impl TravelObservations {
@@ -487,10 +507,9 @@ fn centering_input(dx: i64, dz: i64, cap: i64) -> Result<HorizontalControlInput,
 }
 
 fn report_travel_attention(output: &mut String, arrived: bool, attention: TravelAttention) {
-    let description = match attention {
-        TravelAttention::Resident(description) | TravelAttention::Discovery(description) => {
-            description
-        }
+    let description = match &attention {
+        TravelAttention::Resident(description) => *description,
+        TravelAttention::Discovery(description) => description.as_str(),
     };
     if arrived {
         let _ = writeln!(output, "Trek complete; arrival observation: {description}");

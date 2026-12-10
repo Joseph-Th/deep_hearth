@@ -514,7 +514,7 @@ pub(super) fn campfire_fuel_sight_report(
         "Visible campfire fuel",
         output,
     );
-    output.push_str("Stand at a visible fuel source and inspect 'gather', or search with 'trek DIRECTION CELLS [rugged] find NAME'. Return to the fire and refresh 'fire' before fueling.\n");
+    output.push_str("Stand at a visible fuel source and inspect 'gather', or search with 'trek DIRECTION CELLS [rugged] find timber log'. That search also recognizes mature standing trees; inspect 'gear find adze' for the felling tool and 'materials timber log' for acquisition routes. Return to the fire and refresh 'fire' before fueling.\n");
 }
 
 pub(super) fn campfire_sight_report(
@@ -826,7 +826,7 @@ fn weather_forecast_notice(cold_in: Option<TickSpan>, changes_in: Option<TickSpa
         return String::new();
     }
     format!(
-        "; weather may change in {} (reassess then)",
+        "; weather may change in {} here (reassess then or after moving)",
         runway_label(Some(change.value()))
     )
 }

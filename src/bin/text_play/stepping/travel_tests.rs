@@ -164,6 +164,10 @@ fn copper_ore_search_matches_visible_stained_rock_without_acquiring_evidence() {
     );
     assert!(report.contains("Trekked 24 of 32 cells"), "{report}");
     assert!(
+        report.contains("New matching sight: copper-stained weathered rock at (225,2,131)."),
+        "{report}"
+    );
+    assert!(
         report.contains("Copper-stained weathered rock 9 west, 5 north, 3 up at (225,2,131)"),
         "{report}"
     );
@@ -696,6 +700,8 @@ fn timber_search_discovers_mature_tree_without_treating_juveniles_as_timber() {
     );
     assert!(report.contains("Trekked 2 of 12 cells"), "{report}");
     assert!(report.contains("Visible pinyon pine"), "{report}");
+    assert!(report.contains("New tree at (51,0,-55)"), "{report}");
+    assert!(report.contains("'gear find adze'"), "{report}");
     let site = VoxelCoord::new(51, 0, -55);
     assert!(matching_tree_sites(&watched, &timber).contains(&site));
     manual.command("trek s 1 rugged steady").unwrap();
@@ -711,6 +717,22 @@ fn timber_search_discovers_mature_tree_without_treating_juveniles_as_timber() {
     assert_eq!(snapshot(&watched), snapshot(&manual));
     let mut watch = DiscoveryWatch::capture(&watched, TrekAttention::ResourceSearch(timber));
     assert_eq!(watch.observe(&watched), None);
+}
+
+#[test]
+fn focused_stone_search_names_the_new_sight_not_the_previously_visible_site() {
+    let mut session =
+        Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
+    let report = session.command("trek w 6 rugged find stone").unwrap().0;
+    assert!(report.contains("Trekked 2 of 6 cells"), "{report}");
+    assert!(
+        report.contains("New matching sight: stone at (-223,-10,-267)."),
+        "{report}"
+    );
+    assert!(
+        !report.contains("New matching sight: stone at (-223,-9,-255)."),
+        "{report}"
+    );
 }
 
 #[test]
