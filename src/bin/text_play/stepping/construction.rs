@@ -103,20 +103,36 @@ impl Session {
         }
         for (index, option) in options.iter().enumerate() {
             let _ = writeln!(out, "  support {} | {option}", index + 1);
+            if let Some(label) = option.collapse_label() {
+                let _ = writeln!(out, "  support {} collapse | {label}", index + 1);
+            }
         }
         out
     }
 
-    pub(in crate::text_play) fn support_action(&mut self, index: &str) -> Result<String, String> {
+    pub(in crate::text_play) fn support_action(&mut self, args: &[&str]) -> Result<String, String> {
+        let (index, collapse) = match args {
+            [index] => (*index, false),
+            [index, "collapse"] => (*index, true),
+            _ => return Err("usage: support N [collapse]".to_owned()),
+        };
         let options = player_structural_support_options(&self.registries, &self.state);
         let selected = &options[crate::text_play::command::parse_index(index, options.len())? - 1];
-        selected
-            .execute(&self.registries, &mut self.state)
-            .map_err(|error| error.to_string())?;
-        Ok(format!(
-            "Completed: {selected}\n{}",
-            self.structural_members()
-        ))
+        let label = if collapse {
+            let label = selected
+                .collapse_label()
+                .ok_or("This choice has no deliberate collapse warning")?;
+            selected
+                .execute_collapse(&self.registries, &mut self.state)
+                .map_err(|error| error.to_string())?;
+            label
+        } else {
+            selected
+                .execute(&self.registries, &mut self.state)
+                .map_err(|error| error.to_string())?;
+            selected.to_string()
+        };
+        Ok(format!("Completed: {label}\n{}", self.structural_members()))
     }
 
     pub(in crate::text_play) fn structural_action(

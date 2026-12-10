@@ -30,6 +30,7 @@ use deep_hearth::structural::{
 #[derive(Clone)]
 pub(super) enum MemberAction {
     Support(PlayerSupportOption),
+    CollapseSupport(PlayerSupportOption),
     Finish(StructuralElementId),
     Dismantle(StructuralElementId, Option<StockpileId>),
     Cancel(StructuralElementId),
@@ -42,7 +43,11 @@ impl MemberAction {
     pub(super) fn needs_boundary(&self) -> bool {
         !matches!(
             self,
-            Self::Cancel(_) | Self::Support(_) | Self::Gate(_, _) | Self::Switch(_, _)
+            Self::Cancel(_)
+                | Self::Support(_)
+                | Self::CollapseSupport(_)
+                | Self::Gate(_, _)
+                | Self::Switch(_, _)
         )
     }
 
@@ -53,6 +58,15 @@ impl MemberAction {
             Self::Support(option) => {
                 option.execute(reg, state).map_err(|e| e.to_string())?;
                 Ok(format!("Completed: {option}"))
+            }
+            Self::CollapseSupport(option) => {
+                let label = option
+                    .collapse_label()
+                    .ok_or("Collapse observation is no longer available")?;
+                option
+                    .execute_collapse(reg, state)
+                    .map_err(|e| e.to_string())?;
+                Ok(format!("Completed: {label}"))
             }
             Self::Gate(id, closed) => {
                 validate_channel_gate_change(reg, state, id, closed)
@@ -430,6 +444,15 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             |member| Icon::Material(CommodityKey::new(member.material(), FORM_LOG)),
         );
         let label = option.to_string();
+        if let Some(label) = option.collapse_label() {
+            rows.push(CraftRow {
+                label,
+                icon,
+                action: Some(Action::Member(MemberAction::CollapseSupport(
+                    option.clone(),
+                ))),
+            });
+        }
         let action = option
             .assessment()
             .is_ok()

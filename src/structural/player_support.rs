@@ -158,6 +158,62 @@ impl PlayerSupportOption {
         self.assessment.as_deref()
     }
 
+    /// A destructive detachment is a distinct operation from ordinary support
+    /// reconfiguration. Only a currently observed damage-producing removal
+    /// qualifies; an invalid or previously safe choice cannot authorize it.
+    pub fn collapse_label(&self) -> Option<String> {
+        let events = self.collapse_damage()?;
+        let mut label = format!(
+            "Collapse {} from member #{} | WARNING:",
+            self.target,
+            self.member.value()
+        );
+        use std::fmt::Write;
+        for event in events {
+            let (kind, id) = match event {
+                StructuralDamageEvent::Cracked { element, .. } => ("crack", element),
+                StructuralDamageEvent::Failed { element, .. } => ("fail", element),
+            };
+            let _ = write!(label, " {kind} #{}", id.value());
+        }
+        Some(label)
+    }
+
+    fn collapse_damage(&self) -> Option<&[StructuralDamageEvent]> {
+        match (&self.target, self.mounting, self.assessment()) {
+            (
+                PlayerSupportTarget::Member(_),
+                false,
+                Err(PlayerSupportBlocker::MemberChangeWouldDamage(events)),
+            ) if !events.is_empty() => Some(events),
+            _ => None,
+        }
+    }
+
+    /// Commit deliberate removal only if the live damage prediction is
+    /// identical to the explicitly selected warning. Failed members retain
+    /// their matter and remain available for separate ordinary recovery.
+    pub fn execute_collapse(
+        &self,
+        registries: &Registries,
+        state: &mut AppState,
+    ) -> Result<(), PlayerSupportExecutionError> {
+        let expected = self
+            .collapse_damage()
+            .ok_or(PlayerSupportExecutionError::ObservationChanged)?;
+        let PlayerSupportTarget::Member(element) = self.target else {
+            unreachable!("collapse choice must target a member");
+        };
+        validate_player_action(state)
+            .map_err(|_| PlayerSupportExecutionError::Blocked(PlayerSupportBlocker::Unavailable))?;
+        let plan = plan_member_support_change(registries, state, element, self.member, false)
+            .map_err(PlayerSupportExecutionError::Blocked)?;
+        if plan.analysis().damage_events() != expected {
+            return Err(PlayerSupportExecutionError::ObservationChanged);
+        }
+        SupportPlan::Member(plan).commit(state)
+    }
+
     /// A previously blocked choice or changed damage prediction is never
     /// silently authorized. All actual changes still use the owning validators.
     pub fn execute(
@@ -223,8 +279,14 @@ impl PlayerSupportOption {
                     .map_err(PlayerSupportBlocker::Stockpile)
             }
             PlayerSupportTarget::Member(id) => {
-                plan_member_support_change(registries, state, id, self.member, self.mounting)
-                    .map(SupportPlan::Member)
+                let plan =
+                    plan_member_support_change(registries, state, id, self.member, self.mounting)?;
+                if !plan.analysis().damage_events().is_empty() {
+                    return Err(PlayerSupportBlocker::MemberChangeWouldDamage(
+                        plan.analysis().damage_events().to_vec(),
+                    ));
+                }
+                Ok(SupportPlan::Member(plan))
             }
         }
     }
@@ -311,7 +373,7 @@ pub fn player_structural_support_options(
 
 /// Reconfigure only an existing, reachable face contact. Neither movement
 /// of a member nor creation of a new joint material is modeled here.
-/// Reject predicted damage rather than implicitly demolishing a load path.
+/// Return the canonical consequences for safe or explicitly destructive detachment.
 fn plan_member_support_change(
     registries: &Registries,
     state: &AppState,
@@ -345,18 +407,12 @@ fn plan_member_support_change(
             StructuralMutationError::RevisionExhausted,
         ));
     }
-    let plan = if linking {
+    if linking {
         validate_link_support(registries, state, element, support)
     } else {
         validate_remove_support(registries, state, element, support)
     }
-    .map_err(PlayerSupportBlocker::Structural)?;
-    if !plan.analysis().damage_events().is_empty() {
-        return Err(PlayerSupportBlocker::MemberChangeWouldDamage(
-            plan.analysis().damage_events().to_vec(),
-        ));
-    }
-    Ok(plan)
+    .map_err(PlayerSupportBlocker::Structural)
 }
 
 fn append_member_support_options(

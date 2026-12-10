@@ -860,6 +860,13 @@ fn natural_camp_reconfigures_supports_and_recovers_redundant_post() {
     );
     assert_eq!(snapshot(&session), before);
     let (index, stale) = option(&session, first, false);
+    assert!(stale.collapse_label().is_none());
+    assert!(
+        session
+            .command(&format!("support {} collapse", index + 1))
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), before);
     session.command(&format!("support {}", index + 1)).unwrap();
     assert_eq!(supports(&session), vec![second]);
     let detached = snapshot(&session);
@@ -877,6 +884,13 @@ fn natural_camp_reconfigures_supports_and_recovers_redundant_post() {
     assert!(relink.assessment().is_ok());
     session.command(&format!("support {}", index + 1)).unwrap();
     assert_eq!(supports(&session), vec![first, second]);
+    let restored = snapshot(&session);
+    assert!(
+        blocked
+            .execute_collapse(&session.registries, &mut session.state)
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), restored);
     let (index, _) = option(&session, first, false);
     session.command(&format!("support {}", index + 1)).unwrap();
     let saved = snapshot(&session);
@@ -905,6 +919,70 @@ fn natural_camp_reconfigures_supports_and_recovers_redundant_post() {
             .lifecycle(),
         StructuralLifecycle::Active
     );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    let (index, destructive) = option(&session, second, false);
+    assert_eq!(
+        destructive.collapse_label().as_deref(),
+        Some("Collapse member #3 from member #2 | WARNING: fail #3")
+    );
+    let before_collapse = snapshot(&session);
+    assert!(
+        session
+            .command("structures")
+            .unwrap()
+            .0
+            .contains("WARNING: fail #3")
+    );
+    assert_eq!(snapshot(&session), before_collapse);
+    let command = format!("support {} collapse", index + 1);
+    let report = session.command(&command).unwrap().0;
+    assert!(
+        report.contains("Completed: Collapse member #3 from member #2 | WARNING: fail #3"),
+        "{report}"
+    );
+    assert_eq!(report, replay.command(&command).unwrap().0);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert!(supports(&session).is_empty());
+    assert_eq!(
+        session
+            .state
+            .structures()
+            .get_element(joint)
+            .unwrap()
+            .lifecycle(),
+        StructuralLifecycle::Failed
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+    let collapsed = snapshot(&session);
+    replay.state = serde_json::from_slice::<LoadedSaveEnvelope>(&collapsed)
+        .unwrap()
+        .into_state(&replay.registries)
+        .unwrap();
+    assert!(
+        destructive
+            .execute_collapse(&session.registries, &mut session.state)
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), collapsed);
+    for id in [2, 3] {
+        let command = format!("dismantle-member {id}");
+        session.command(&command).unwrap();
+        replay.command(&command).unwrap();
+        assert_eq!(
+            session.command("wait finish").unwrap().0,
+            replay.command("wait finish").unwrap().0
+        );
+    }
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(session.state.structures().elements().count(), 0);
     assert_eq!(
         calculate_matter_accounting(&session.state).unwrap().total(),
         matter

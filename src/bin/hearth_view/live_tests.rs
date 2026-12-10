@@ -1141,6 +1141,147 @@ fn graphical_structure_menu_guides_shortfalls_and_builds_overhead_cover() {
 }
 
 #[test]
+fn graphical_structure_menu_deliberately_collapses_a_built_load_path() {
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::persistence::SaveEnvelope;
+    use deep_hearth::structural::StructuralLifecycle;
+
+    let mut scene = opening_scene("collapse-framing");
+    let mut live = Live::default();
+    for _ in 0..2 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    walk_cell(&mut scene, 0, 1_000_000);
+    for _ in 0..2 {
+        choose(&mut live, &mut scene, KeyCode::KeyH, "timber log | 5000 g");
+        finish_work(&mut scene);
+    }
+    for height in 0..3 {
+        choose(
+            &mut live,
+            &mut scene,
+            KeyCode::KeyN,
+            &format!("Build framing E+0 Y+{height} S+1"),
+        );
+        finish_work(&mut scene);
+    }
+    let ids: Vec<_> = scene
+        .state
+        .structures()
+        .elements()
+        .map(|member| member.id())
+        .collect();
+    assert_eq!(ids.len(), 3);
+    assert!(
+        scene
+            .state
+            .structures()
+            .elements()
+            .all(|member| member.lifecycle() == StructuralLifecycle::Active)
+    );
+    let matter = calculate_matter_accounting(&scene.state).unwrap().total();
+    let before = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    live.key(&mut scene, KeyCode::KeyN);
+    live.key(&mut scene, KeyCode::KeyB);
+    let labels = menu_labels(&live, &scene);
+    let expected = format!(
+        "Collapse member #{} from member #{} | WARNING:",
+        ids[1].value(),
+        ids[0].value()
+    );
+    let index = labels
+        .iter()
+        .position(|label| label.starts_with(&expected))
+        .unwrap_or_else(|| panic!("missing collapse: {labels:?}"));
+    for failed in &ids[1..] {
+        assert!(
+            labels[index].contains(&format!("fail #{}", failed.value())),
+            "{labels:?}"
+        );
+    }
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        before
+    );
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_COLLAPSE_SCREENSHOT") {
+        let camera = crate::initial_camera(
+            &scene,
+            &Options {
+                play: true,
+                pitch_degrees: 0.0,
+                ..Options::default()
+            },
+        );
+        let daylight = crate::daylight::Daylight::for_scene(&scene, scene.day_fraction());
+        let hud = crate::hud::Hud::project(&scene, &camera, &live, false);
+        let input = crate::renderer::FrameInput {
+            scene: &scene,
+            camera: &camera,
+            daylight: &daylight,
+            time_seconds: 0.0,
+            frame_index: 0,
+            hud: Some(&hud),
+            viewmodel: Some(crate::viewmodel::ViewModelInput::new(&scene, &live, false)),
+        };
+        crate::capture::render_to_file(
+            &scene,
+            &input,
+            (1600, 900),
+            std::path::Path::new(&path),
+            0,
+            true,
+        )
+        .unwrap();
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("WARNING:"), "{}", live.notice);
+    live.close_menu();
+    assert_eq!(
+        scene
+            .state
+            .structures()
+            .get_element(ids[0])
+            .unwrap()
+            .lifecycle(),
+        StructuralLifecycle::Active
+    );
+    for id in &ids[1..] {
+        assert_eq!(
+            scene
+                .state
+                .structures()
+                .get_element(*id)
+                .unwrap()
+                .lifecycle(),
+            StructuralLifecycle::Failed
+        );
+    }
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+    for id in ids.iter().rev() {
+        choose(
+            &mut live,
+            &mut scene,
+            KeyCode::KeyN,
+            &format!("Dismantle #{}", id.value()),
+        );
+        finish_work(&mut scene);
+    }
+    assert_eq!(scene.state.structures().elements().count(), 0);
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn graphical_structure_menu_mounts_and_unmounts_storage() {
     use deep_hearth::content::{FORM_LOG, MATERIAL_WOOD};
     use deep_hearth::core::quantity::{Force, Mass};

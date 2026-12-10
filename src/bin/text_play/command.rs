@@ -470,7 +470,7 @@ impl Session {
             }
             "plan-at" if args.is_empty() => self.construction_catalog()?,
             "structures" if args.is_empty() => self.structural_members(),
-            "support" if args.len() == 1 => self.support_action(args[0])?,
+            "support" => self.support_action(args)?,
             "finish-member" | "dismantle-member" | "cancel-plan"
                 if args.len() == 1
                     || (verb == "dismantle-member" && args.len() == 3 && args[1] == "to") =>
