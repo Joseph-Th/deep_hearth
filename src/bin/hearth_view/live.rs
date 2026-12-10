@@ -193,6 +193,12 @@ pub fn is_combat_key(code: KeyCode) -> bool {
     CombatKey::from_key(code).is_some()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QuantityPurpose {
+    Execute,
+    MealPortion,
+}
+
 #[derive(Default)]
 pub struct Live {
     accumulator: f64,
@@ -205,7 +211,8 @@ pub struct Live {
     combat: Option<CombatKey>,
     menu: Option<Menu>,
     cursor: usize,
-    quantity_entry: Option<(crafting::CraftRow, String)>,
+    quantity_entry: Option<(crafting::CraftRow, String, QuantityPurpose)>,
+    meal_draft: crafting::MealDraft,
     catalog_query: String,
     catalog_editing: bool,
     handbook_selection: Option<deep_hearth::material::CommodityKey>,
@@ -574,6 +581,7 @@ impl Live {
         self.menu = None;
         self.cursor = 0;
         self.quantity_entry = None;
+        self.meal_draft = crafting::MealDraft::default();
         self.catalog_query.clear();
         self.catalog_editing = false;
         self.handbook_selection = None;
@@ -638,6 +646,11 @@ impl Live {
             Menu::Catalog => crafting::catalog_rows(scene, &self.catalog_query),
             Menu::Handbook => {
                 crafting::handbook_rows(scene, &self.catalog_query, self.handbook_selection)
+            }
+            Menu::Provisions => {
+                let mut rows = self.meal_draft.rows(scene);
+                rows.extend(crafting::rows(scene, menu));
+                rows
             }
             _ => crafting::rows(scene, menu),
         }
@@ -787,6 +800,7 @@ impl Live {
             KeyCode::KeyQ if !self.menu_open() => self.drop = true,
             KeyCode::KeyB if self.menu_open() => self.align_boundary(scene),
             KeyCode::KeyR => {
+                self.meal_draft = crafting::MealDraft::default();
                 let result =
                     deep_hearth::player::validate_respawn_player(&scene.registries, &scene.state)
                         .map_err(|e| e.to_string())
@@ -815,6 +829,7 @@ impl Live {
             Some(menu)
         };
         self.cursor = 0;
+        self.meal_draft = crafting::MealDraft::default();
         self.catalog_query.clear();
         self.catalog_editing = false;
         self.handbook_selection = None;
@@ -825,6 +840,9 @@ impl Live {
     }
 
     fn align_boundary(&mut self, scene: &mut Scene) {
+        if !scene.state.control_tick().is_simulation_boundary() {
+            self.meal_draft = crafting::MealDraft::default();
+        }
         let result = (|| -> Result<(), String> {
             while !scene.state.control_tick().is_simulation_boundary() {
                 let _ = advance_control_tick_with_direct_input(
@@ -841,10 +859,43 @@ impl Live {
         self.cursor = 0;
     }
 
+    fn meal_draft_key(&mut self, scene: &Scene, code: KeyCode) -> bool {
+        if self.menu != Some(Menu::Provisions) {
+            return false;
+        }
+        match code {
+            KeyCode::Delete => {
+                self.meal_draft = crafting::MealDraft::default();
+                self.cursor = 0;
+                self.notice = "Mixed meal draft cleared".to_owned();
+            }
+            KeyCode::KeyY => {
+                if !scene.state.control_tick().is_simulation_boundary() {
+                    self.notice = "Press B to settle, then select food for the meal".to_owned();
+                } else if let Some(row) = self
+                    .craft_rows(scene, Menu::Provisions)
+                    .into_iter()
+                    .nth(self.cursor)
+                    .filter(|row| row.meal_food().is_some())
+                {
+                    self.notice = "Grams: Enter sets meal portion, X cancels".to_owned();
+                    self.quantity_entry = Some((row, String::new(), QuantityPurpose::MealPortion));
+                } else {
+                    self.notice = "Select an available food row first".to_owned();
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn craft_key(&mut self, scene: &mut Scene, code: KeyCode) {
         let Some(menu) = self.menu else {
             return;
         };
+        if self.meal_draft_key(scene, code) {
+            return;
+        }
         let rows = self.craft_rows(scene, menu);
         let temperature_entry = code == KeyCode::Enter
             && rows.get(self.cursor).is_some_and(|row| {
@@ -878,7 +929,7 @@ impl Live {
                     return;
                 }
                 self.notice = format!("{}: type amount, Enter acts, X cancels", kind.label());
-                self.quantity_entry = Some((row, String::new()));
+                self.quantity_entry = Some((row, String::new(), QuantityPurpose::Execute));
             } else {
                 self.notice = "Select a quantity-enabled action first".to_owned();
             }
@@ -905,6 +956,7 @@ impl Live {
                     Ok(message) => {
                         self.refresh = true;
                         self.notice = message;
+                        self.meal_draft = crafting::MealDraft::default();
                         if !row.keeps_menu_open() || self.local_watch.is_some() {
                             self.menu = None;
                         }
@@ -1038,7 +1090,7 @@ impl Live {
     }
 
     fn quantity_entry_key(&mut self, scene: &mut Scene, code: KeyCode) {
-        let Some((mut row, mut entry)) = self.quantity_entry.take() else {
+        let Some((mut row, mut entry, purpose)) = self.quantity_entry.take() else {
             return;
         };
         let kind = row.exact_quantity().expect("quantity entry row");
@@ -1055,22 +1107,46 @@ impl Live {
                 {
                     Ok(message) => {
                         self.notice = message;
-                        self.quantity_entry = Some((row, String::new()));
+                        self.quantity_entry = Some((row, String::new(), purpose));
                     }
                     Err(error) => {
                         self.notice = format!("{error}; Backspace edits, X cancels");
-                        self.quantity_entry = Some((row, entry));
+                        self.quantity_entry = Some((row, entry, purpose));
                     }
                 }
                 return;
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
+                if purpose == QuantityPurpose::MealPortion {
+                    let result = parse_quantity_entry(&entry, kind)
+                        .and_then(|value| {
+                            u64::try_from(value).map_err(|_| "Mass too large".to_owned())
+                        })
+                        .and_then(|value| {
+                            self.meal_draft.add(
+                                row.meal_food().expect("food row"),
+                                deep_hearth::core::quantity::Mass::from_milligrams(value),
+                            )
+                        });
+                    match result {
+                        Ok(message) => {
+                            self.notice = message;
+                            self.cursor = 0;
+                        }
+                        Err(error) => {
+                            self.notice = format!("{error}; Backspace edits, X cancels");
+                            self.quantity_entry = Some((row, entry, purpose));
+                        }
+                    }
+                    return;
+                }
                 match parse_quantity_entry(&entry, kind)
                     .and_then(|value| self.execute_menu_row(scene, &row, Some(value)))
                 {
                     Ok(message) => {
                         self.refresh = true;
                         self.notice = message;
+                        self.meal_draft = crafting::MealDraft::default();
                         if !row.keeps_menu_open() || self.local_watch.is_some() {
                             self.menu = None;
                         }
@@ -1079,7 +1155,7 @@ impl Live {
                     }
                     Err(error) => {
                         self.notice = format!("{error}; Backspace edits, X cancels");
-                        self.quantity_entry = Some((row, entry));
+                        self.quantity_entry = Some((row, entry, purpose));
                         return;
                     }
                 }
@@ -1095,11 +1171,16 @@ impl Live {
                 }
             }
         }
+        let verb = if purpose == QuantityPurpose::MealPortion {
+            "sets portion"
+        } else {
+            "acts"
+        };
         self.notice = format!(
-            "{}: {entry} | Enter acts, Backspace edits, X cancels",
+            "{}: {entry} | Enter {verb}, Backspace edits, X cancels",
             kind.label()
         );
-        self.quantity_entry = Some((row, entry));
+        self.quantity_entry = Some((row, entry, purpose));
     }
 
     fn inventory_key(&mut self, scene: &mut Scene, code: KeyCode) {

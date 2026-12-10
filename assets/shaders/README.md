@@ -95,6 +95,7 @@ resource gathering, J opens the local garden, K opens the thermal workshop, L op
 adjacent or underfoot living shrubs and their current growth blockers; select an allowed
 move after harvesting the shrub. It also lists adjacent juvenile trees and their legal
 transplant destinations, including one-metre terraces, without creating carried saplings.
+In L provisions, B settles to the work boundary. Select a food row and press Y, enter an exact gram portion (up to three decimal places), then Enter to set it in a mixed meal draft. Select further food rows from the same pack or local stockpile; Y on an existing portion replaces its quantity. Home selects the draft's serve row, which previews the complete meal through the ordinary consumption validator; Enter commits it only when ready. Delete clears all portions. Closing or switching menus discards the draft; composing and cancelling it do not consume food or advance time. X still starts exact single-food or water intake.
 N opens local structural work: select a reachable member by ID and relative location to
 finish interrupted materialized construction, recover an isolated member into the pack
 or an exact-local unmounted stockpile (the row identifies its destination), or cancel

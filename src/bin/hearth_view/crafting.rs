@@ -36,6 +36,7 @@ mod thermal_menu;
 use thermal_menu::ThermalAction;
 #[path = "provisions_menu.rs"]
 mod provisions_menu;
+pub(super) use provisions_menu::MealDraft;
 use provisions_menu::ProvisionAction;
 #[path = "geology_menu.rs"]
 mod geology_menu;
@@ -673,6 +674,13 @@ impl ExactQuantity {
 }
 
 impl CraftRow {
+    pub(super) fn meal_food(&self) -> Option<&MaterialStackProjection> {
+        match &self.action {
+            Some(Action::Provision(ProvisionAction::Eat(stack))) => Some(stack),
+            _ => None,
+        }
+    }
+
     pub fn select_temperature(&mut self, value: u128) -> Result<String, String> {
         match &mut self.action {
             Some(Action::Thermal(action)) => action.select_temperature(value),

@@ -425,6 +425,157 @@ fn exact_provision(live: &mut Live, scene: &mut Scene, name: &str, keys: &[KeyCo
     assert!(scene.state.player_work().active().is_some());
 }
 
+fn set_meal_portion(live: &mut Live, scene: &mut Scene, name: &str, keys: &[KeyCode]) {
+    live.key(scene, KeyCode::Home);
+    let labels = menu_labels(live, scene);
+    let index = labels
+        .iter()
+        .position(|row| row.starts_with('P') && row.contains(name))
+        .unwrap_or_else(|| panic!("missing food {name}: {labels:?}"));
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    live.key(scene, KeyCode::KeyY);
+    for &key in keys {
+        live.key(scene, key);
+    }
+    live.key(scene, KeyCode::Enter);
+    assert!(live.menu_open(), "{}", live.notice);
+    assert!(live.notice.starts_with("Portion set"), "{}", live.notice);
+}
+
+#[test]
+fn graphical_mixed_meal_composes_exact_portions_without_mutating_until_served() {
+    use deep_hearth::persistence::LoadedSaveEnvelope;
+    use deep_hearth::survival::{FoodStackPortion, validate_eat_stack_portions};
+
+    let mut scene = opening_scene("mixed-meal");
+    let mut live = Live::default();
+    walk_cell(&mut scene, 1_000_000, 0);
+    work(&mut live, &mut scene, KeyCode::KeyH, "berries");
+    walk_cell(&mut scene, 1_000_000, 0);
+    work(&mut live, &mut scene, KeyCode::KeyH, "wild nuts");
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyL);
+    live.key(&mut scene, KeyCode::KeyB);
+    let before = snapshot(&scene);
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    let berry = CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD);
+    let nut = CommodityKey::new(MATERIAL_WILD_NUTS, FORM_FOOD);
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let pack = inventory.carried().stockpile();
+    let stacks = inventory.carried().stacks();
+    let berries = stacks
+        .iter()
+        .find(|stack| stack.commodity() == berry)
+        .unwrap();
+    let nuts = stacks
+        .iter()
+        .find(|stack| stack.commodity() == nut)
+        .unwrap();
+    let berry_mass = Mass::from_milligrams(25_125);
+    let nut_mass = Mass::from_milligrams(15_375);
+    let mut expected = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    let _ = validate_eat_stack_portions(
+        &scene.registries,
+        &expected,
+        &[
+            FoodStackPortion::new(berries, berry_mass),
+            FoodStackPortion::new(nuts, nut_mass),
+        ],
+    )
+    .unwrap()
+    .commit(&mut expected)
+    .unwrap();
+    let berry_keys = [
+        KeyCode::Digit2,
+        KeyCode::Digit5,
+        KeyCode::Period,
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit5,
+    ];
+    let nut_keys = [
+        KeyCode::Digit1,
+        KeyCode::Digit5,
+        KeyCode::Period,
+        KeyCode::Digit3,
+        KeyCode::Digit7,
+        KeyCode::Digit5,
+    ];
+    set_meal_portion(&mut live, &mut scene, "berries", &berry_keys);
+    live.key(&mut scene, KeyCode::Delete);
+    assert!(menu_labels(&live, &scene)[0].starts_with("Mixed meal |"));
+    assert_eq!(snapshot(&scene), before);
+    set_meal_portion(
+        &mut live,
+        &mut scene,
+        "berries",
+        &[KeyCode::Digit5, KeyCode::Digit0],
+    );
+    set_meal_portion(&mut live, &mut scene, "berries", &berry_keys);
+    set_meal_portion(&mut live, &mut scene, "wild nuts", &nut_keys);
+    let labels = menu_labels(&live, &scene);
+    assert!(labels[0].starts_with("Serve mixed meal: 2 portions"));
+    assert!(labels[0].ends_with("ready"), "{labels:?}");
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_MEAL_SCREENSHOT") {
+        let camera = crate::initial_camera(
+            &scene,
+            &Options {
+                play: true,
+                pitch_degrees: 0.0,
+                ..Options::default()
+            },
+        );
+        let daylight = crate::daylight::Daylight::for_scene(&scene, scene.day_fraction());
+        let hud = crate::hud::Hud::project(&scene, &camera, &live, false);
+        let input = crate::renderer::FrameInput {
+            scene: &scene,
+            camera: &camera,
+            daylight: &daylight,
+            time_seconds: 0.0,
+            frame_index: 0,
+            hud: Some(&hud),
+            viewmodel: Some(crate::viewmodel::ViewModelInput::new(&scene, &live, false)),
+        };
+        crate::capture::render_to_file(
+            &scene,
+            &input,
+            (1600, 900),
+            std::path::Path::new(&path),
+            0,
+            true,
+        )
+        .unwrap();
+    }
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::Home);
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("mixed meal"), "{}", live.notice);
+    assert_eq!(
+        snapshot(&scene),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &expected)).unwrap()
+    );
+    assert_eq!(
+        mass_at(&scene, pack, berry),
+        berries.mass().checked_sub(berry_mass).unwrap()
+    );
+    assert_eq!(
+        mass_at(&scene, pack, nut),
+        nuts.mass().checked_sub(nut_mass).unwrap()
+    );
+    finish_work(&mut scene);
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
 #[test]
 fn graphical_provisions_gathers_preserves_stores_eats_and_drinks() {
     let mut scene = opening_scene("provisions");

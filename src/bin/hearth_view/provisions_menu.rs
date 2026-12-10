@@ -27,6 +27,7 @@ pub(super) enum ProvisionAction {
     Sleep(TickSpan),
     Wake,
     Eat(MaterialStackProjection),
+    Meal(MealDraft),
     Drink {
         store: FluidStoreId,
         contents: FluidContents,
@@ -38,7 +39,7 @@ impl ProvisionAction {
         match self {
             Self::Eat(_) => Some(super::ExactQuantity::Grams),
             Self::Drink { .. } => Some(super::ExactQuantity::Milliliters),
-            Self::Sleep(_) | Self::Wake | Self::Den(_) => None,
+            Self::Sleep(_) | Self::Wake | Self::Den(_) | Self::Meal(_) => None,
         }
     }
 
@@ -115,6 +116,7 @@ impl ProvisionAction {
                 wake_player(state).map_err(|e| e.to_string())?;
                 Ok("Woke from sleep".to_owned())
             }
+            Self::Meal(draft) => draft.execute(scene),
             Self::Eat(stack) => {
                 let plan = validate_eat_stack_to_full(reg, state, stack)
                     .map_err(|e| meal_blocker(&e))?
@@ -137,6 +139,110 @@ impl ProvisionAction {
                 Ok(format!("Drinking {} mL", ml(outcome.volume())))
             }
         }
+    }
+}
+
+/// A paused menu's explicit food choices. No reservations or time advance
+/// occur until the player serves the entire meal through survival admission.
+#[derive(Clone, Default)]
+pub(crate) struct MealDraft {
+    portions: Vec<(MaterialStackProjection, Mass)>,
+}
+
+impl MealDraft {
+    pub(crate) fn add(
+        &mut self,
+        stack: &MaterialStackProjection,
+        mass: Mass,
+    ) -> Result<String, String> {
+        if self
+            .portions
+            .first()
+            .is_some_and(|(first, _)| first.stockpile() != stack.stockpile())
+        {
+            return Err(
+                "Meal portions must share one stockpile; clear draft or transfer food first"
+                    .to_owned(),
+            );
+        }
+        if let Some((_, amount)) = self.portions.iter_mut().find(|(old, _)| old == stack) {
+            *amount = mass;
+        } else {
+            if self.portions.len() == 16 {
+                return Err("Meal draft has 16 portions; edit one or clear it".to_owned());
+            }
+            self.portions.push((stack.clone(), mass));
+        }
+        Ok("Portion set; Y adds/edits food, Home then Enter serves, Delete clears".to_owned())
+    }
+
+    fn plan(&self, scene: &Scene) -> Result<deep_hearth::survival::ValidatedEat, String> {
+        let portions: Vec<_> = self
+            .portions
+            .iter()
+            .map(|(stack, mass)| FoodStackPortion::new(stack, *mass))
+            .collect();
+        validate_eat_stack_portions(&scene.registries, &scene.state, &portions).map_err(|error| {
+            match error {
+                EatStackPortionsError::Eat(error) => exact_meal_blocker(&error),
+                other => other.to_string(),
+            }
+        })
+    }
+
+    fn execute(&self, scene: &mut Scene) -> Result<String, String> {
+        let outcome = self
+            .plan(scene)?
+            .commit(&mut scene.state)
+            .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Eating {} g mixed meal",
+            grams(outcome.total_mass())
+        ))
+    }
+
+    pub(crate) fn rows(&self, scene: &Scene) -> Vec<CraftRow> {
+        let icon = Icon::Material(CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD));
+        if self.portions.is_empty() {
+            return vec![CraftRow {
+                label: "Mixed meal | select food, Y sets portion; Home to serve".to_owned(),
+                icon,
+                action: None,
+            }];
+        }
+        let status = self.plan(scene);
+        let hint = match &status {
+            Ok(plan) => format!("{}g | ready", grams(plan.outcome().total_mass())),
+            Err(error) => format!("blocked: {error}"),
+        };
+        let mut rows = vec![CraftRow {
+            label: format!(
+                "Serve mixed meal: {} portions | {hint}",
+                self.portions.len()
+            ),
+            icon,
+            action: status
+                .ok()
+                .map(|_| Action::Provision(ProvisionAction::Meal(self.clone()))),
+        }];
+        for (stack, mass) in &self.portions {
+            let name = scene
+                .registries
+                .materials()
+                .commodity_name(stack.commodity())
+                .unwrap_or("food");
+            rows.push(CraftRow {
+                label: format!("  Draft: {}g {name}", grams(*mass)),
+                icon: Icon::Material(stack.commodity()),
+                action: None,
+            });
+        }
+        rows.push(CraftRow {
+            label: "Y on food to add/edit; Delete clears all portions".to_owned(),
+            icon,
+            action: None,
+        });
+        rows
     }
 }
 
