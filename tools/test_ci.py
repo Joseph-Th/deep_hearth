@@ -5001,6 +5001,27 @@ class ExactTestCommandTests(unittest.TestCase):
             ),
         )
 
+    def test_qualified_suite_counts_nested_matches_outside_library_owner(self) -> None:
+        selector = "structural::"
+        catalog = [
+            "structural::tests::direct",
+            "labor::validation::structural::tests::nested",
+            "inventory::tests::unrelated",
+        ]
+        args = run_test.parse_args(["--suite", selector])
+        with (
+            mock.patch.object(run_test, "library_owner_test_catalog", return_value=catalog[:1]),
+            mock.patch.object(run_test, "source_test_catalog", return_value=catalog),
+        ):
+            selected, names = run_test.resolve_automatic_selection(args)
+        self.assertEqual(args.target, "lib")
+        self.assertEqual(run_test.source_suite_matches(selected, names), catalog[:2])
+
+    def test_suite_substring_includes_exact_name_and_longer_names(self) -> None:
+        catalog = ["owner::tests::case", "owner::tests::case_replay", "owner::tests::other"]
+        self.assertEqual(run_test.source_suite_matches(catalog[0], catalog), catalog[:2])
+        self.assertEqual(run_test.source_test_matches(catalog[0], catalog), catalog[:1])
+
     def test_suite_execution_rejects_source_catalog_selection_drift(self) -> None:
         args = argparse.Namespace(
             target="lib",

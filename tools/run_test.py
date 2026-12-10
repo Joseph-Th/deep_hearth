@@ -356,20 +356,19 @@ def resolve_automatic_suite_target(selector: str, raw_features: str | None) -> s
 
     library_catalog = library_owner_test_catalog(selector, raw_features)
     if library_catalog is not None:
-        library_matches = source_test_matches(selector, library_catalog)
-        if library_matches:
+        if source_suite_matches(selector, source_test_catalog("lib", raw_features)):
             return "lib"
         raise ValueError(f"test suite selector not found: {selector}")
 
     gameplay_owner = gameplay_owner_test_catalog(selector, raw_features)
     if gameplay_owner is not None:
         target, catalog = gameplay_owner
-        if source_test_matches(selector, catalog):
+        if source_suite_matches(selector, catalog):
             return target
         raise ValueError(f"test suite selector not found: {selector}")
 
     matches_by_target = {
-        target: source_test_matches(selector, source_test_catalog(target, raw_features))
+        target: source_suite_matches(selector, source_test_catalog(target, raw_features))
         for target in test_targets()
     }
     logical_matches = {
@@ -411,6 +410,12 @@ def source_test_matches(selector: str, catalog: list[str]) -> list[str]:
 
     if selector in catalog:
         return [selector]
+    return source_suite_matches(selector, catalog)
+
+
+def source_suite_matches(selector: str, catalog: list[str]) -> list[str]:
+    """Mirror libtest's substring filtering even if an exact name also matches."""
+
     return [name for name in catalog if selector in name]
 
 
@@ -600,7 +605,7 @@ def resolve_requested_selection(args: argparse.Namespace, catalog: list[str]) ->
 
     try:
         if args.suite:
-            matches = source_test_matches(selector, catalog)
+            matches = source_suite_matches(selector, catalog)
             if not matches:
                 raise ValueError(f"test suite selector not found: {selector}")
             args.name = selector
@@ -620,12 +625,9 @@ def resolve_automatic_selection(args: argparse.Namespace) -> tuple[str, list[str
     try:
         if args.suite:
             args.target = resolve_automatic_suite_target(selector, args.features)
-            if args.target == "lib":
-                selected_catalog = library_owner_test_catalog(selector, args.features)
-                if selected_catalog is None:
-                    selected_catalog = source_test_catalog(args.target, args.features)
-            else:
-                selected_catalog = source_test_catalog(args.target, args.features)
+            # Cargo applies the suite selector as a substring across the entire
+            # selected target, including nested modules outside the named owner.
+            selected_catalog = source_test_catalog(args.target, args.features)
         else:
             args.target, args.name = resolve_automatic_exact_selection(selector, args.features)
             selected_catalog = [args.name]
@@ -839,6 +841,9 @@ def main() -> int:
                     if args.name is not None
                     else None
                 )
+                if catalog is not None:
+                    # Match the full target selected by an owner-qualified suite.
+                    catalog = source_test_catalog("lib", args.features)
                 if catalog is None and args.name is not None:
                     gameplay_owner = gameplay_owner_test_catalog(args.name, args.features)
                     if gameplay_owner is not None:
@@ -882,7 +887,7 @@ def main() -> int:
         return result.returncode
 
     expected_suite_count = (
-        len(source_test_matches(selector, selected_catalog)) if args.suite else None
+        len(source_suite_matches(selector, selected_catalog)) if args.suite else None
     )
     if mismatch := execution_error(
         args,
