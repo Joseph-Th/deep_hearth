@@ -182,7 +182,7 @@ fn append_generic_heating(reg: &Registries, query: &str, rows: &mut Vec<CraftRow
         let mut group = vec![
             info(
                 format!(
-                    "THERMAL #{}: {} | capability only",
+                    "THERMAL #{}: {} | text-play heat",
                     process.value(),
                     process_name(reg, process)
                 ),
@@ -193,7 +193,7 @@ fn append_generic_heating(reg: &Registries, query: &str, rows: &mut Vec<CraftRow
                 icon,
             ),
             info(
-                "  No direct player batch control for arbitrary temperatures".to_owned(),
+                "  Exact target K in text play; no graphical action yet".to_owned(),
                 icon,
             ),
         ];

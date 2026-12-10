@@ -197,7 +197,7 @@ pub struct PlayerThermalBatchChoice {
 
 fn batch_limit(error: &PlayerThermalBatchError) -> Option<Mass> {
     match error {
-        PlayerThermalBatchError::Firing(
+        PlayerThermalBatchError::Heating(
             SensibleHeatingResolutionError::BatchMassExceedsEquipmentCapacity { maximum, .. },
         )
         | PlayerThermalBatchError::Cooling(
@@ -222,7 +222,7 @@ fn smaller_candidate(mass: Mass, error: &PlayerThermalBatchError) -> Option<Mass
     }
     let current = mass.milligrams();
     let estimate = match error {
-        PlayerThermalBatchError::Firing(SensibleHeatingResolutionError::Energy(
+        PlayerThermalBatchError::Heating(SensibleHeatingResolutionError::Energy(
             EnergySupplyError::InsufficientEnergy {
                 available,
                 requested,

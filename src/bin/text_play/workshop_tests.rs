@@ -879,8 +879,76 @@ fn build_electrical_foundry(session: &mut Session) {
     run(session, "heat 104 10 3 3");
     finish(session);
     run(session, "place-store 13");
+    verify_sensible_heating(session);
     verify_electrical_melting(session);
     verify_electrical_casting(session);
+}
+
+fn verify_sensible_heating(session: &Session) {
+    use deep_hearth::core::quantity::Temperature;
+
+    let mut branch = replay(session);
+    let before = snapshot(&branch);
+    let catalog = run(&mut branch, "thermal find sensible heating");
+    assert!(
+        catalog.contains("heat 17 STACK|C:STACK STATION STORE at K"),
+        "{catalog}"
+    );
+    assert_eq!(snapshot(&branch), before);
+    for invalid in [
+        "heat 17 7 2 1",
+        "heat 17 auto 2 1 at 303.151 20",
+        "heat 2 7 2 1 at 303.151 20 to 2",
+        "heat 17 7 2 1 at 0 20",
+        "heat 17 7 2 1 at 303.1511 20",
+        "heat 17 7 2 1 at 293.15 20",
+        "heat 17 7 2 1 at 2000 20",
+        "heat 17 7 2 1 at 303.151 20 to 2",
+    ] {
+        assert!(branch.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&branch), before, "{invalid}");
+    }
+    let commodity = project_player_inventory(&branch.registries, &branch.state)
+        .unwrap()
+        .carried()
+        .stacks()[6]
+        .commodity();
+    let electrical = super::super::power::stores(&branch.registries, &branch.state)[0];
+    let charge = branch
+        .state
+        .energy()
+        .get_store(electrical)
+        .unwrap()
+        .stored();
+    let matter = calculate_matter_accounting(&branch.state).unwrap().total();
+    let receipt = run(&mut branch, "heat 17 7 2 1 at 303.151 20");
+    assert!(receipt.contains("Selected target:"), "{receipt}");
+    let mut restored = replay(&branch);
+    let done = finish(&mut branch);
+    assert_eq!(done, finish(&mut restored));
+    assert_eq!(snapshot(&branch), snapshot(&restored));
+    assert!(
+        branch
+            .state
+            .energy()
+            .get_store(electrical)
+            .unwrap()
+            .stored()
+            < charge
+    );
+    assert_eq!(
+        calculate_matter_accounting(&branch.state).unwrap().total(),
+        matter
+    );
+    let inventory = project_player_inventory(&branch.registries, &branch.state).unwrap();
+    assert!(
+        inventory.carried().stacks().iter().any(|stack| {
+            stack.commodity() == commodity
+                && stack.temperature() == Temperature::from_millikelvin(303_151)
+                && stack.mass() == Mass::from_milligrams(20_000)
+        }),
+        "{done}"
+    );
 }
 
 fn verify_electrical_melting(session: &mut Session) {

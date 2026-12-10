@@ -43,7 +43,7 @@ fn finite_thermal_capacity_errors_use_exact_player_facing_energy_units() {
     };
     let store = EnergyStoreId::new(1);
     assert_eq!(
-        work_start_error(PlayerThermalBatchError::Firing(
+        work_start_error(PlayerThermalBatchError::Heating(
             SensibleHeatingResolutionError::Energy(EnergySupplyError::InsufficientEnergy {
                 store,
                 available: Energy::from_nanojoules(1),

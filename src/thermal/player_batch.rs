@@ -2,7 +2,7 @@
 
 use std::fmt::{Display, Formatter};
 
-use crate::core::quantity::Mass;
+use crate::core::quantity::{Mass, Temperature};
 use crate::core::state::AppState;
 use crate::energy::EnergyStoreId;
 use crate::equipment::EquipmentId;
@@ -25,6 +25,24 @@ use super::{
     resolve_sensible_cooling_process, resolve_sensible_heating_process,
 };
 
+/// A fixed authored conversion or a player-selected sensible heating target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerThermalTarget {
+    Authored(ProcessId),
+    SensibleHeating {
+        process: ProcessId,
+        target: Temperature,
+    },
+}
+
+impl PlayerThermalTarget {
+    pub const fn process(self) -> ProcessId {
+        match self {
+            Self::Authored(process) | Self::SensibleHeating { process, .. } => process,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum PlayerThermalBatchError {
     PlayerNotAdmitted,
@@ -34,7 +52,9 @@ pub enum PlayerThermalBatchError {
     Energy(PlayerEnergyStoreAccessError),
     Stack(MaterialStackProjectionError),
     UnsupportedProcess(ProcessId),
-    Firing(SensibleHeatingResolutionError),
+    ExplicitTargetUnsupported(ProcessId),
+    ExplicitTargetRequired(ProcessId),
+    Heating(SensibleHeatingResolutionError),
     Cooling(SensibleCoolingResolutionError),
     Melting(MeltingResolutionError),
     Casting(CastingResolutionError),
@@ -55,7 +75,17 @@ impl Display for PlayerThermalBatchError {
                 "process {} is not an authored player thermal batch",
                 id.value()
             ),
-            Self::Firing(e) => write!(f, "{e}"),
+            Self::ExplicitTargetUnsupported(id) => write!(
+                f,
+                "process {} has an authored conversion target; explicit temperature is not supported",
+                id.value()
+            ),
+            Self::ExplicitTargetRequired(id) => write!(
+                f,
+                "process {} requires an explicit sensible heating temperature",
+                id.value()
+            ),
+            Self::Heating(e) => write!(f, "{e}"),
             Self::Cooling(e) => write!(f, "{e}"),
             Self::Melting(e) => write!(f, "{e}"),
             Self::Casting(e) => write!(f, "{e}"),
@@ -72,8 +102,10 @@ impl std::error::Error for PlayerThermalBatchError {
             Self::Equipment(e) => Some(e),
             Self::Energy(e) => Some(e),
             Self::Stack(e) => Some(e),
-            Self::UnsupportedProcess(_) => None,
-            Self::Firing(e) => Some(e),
+            Self::UnsupportedProcess(_)
+            | Self::ExplicitTargetUnsupported(_)
+            | Self::ExplicitTargetRequired(_) => None,
+            Self::Heating(e) => Some(e),
             Self::Cooling(e) => Some(e),
             Self::Melting(e) => Some(e),
             Self::Casting(e) => Some(e),
@@ -95,7 +127,50 @@ pub fn validate_start_player_thermal_batch_from_stack(
     energy: EnergyStoreId,
     destination: StockpileId,
 ) -> Result<ValidatedStartProcess, PlayerThermalBatchError> {
+    validate_start_player_thermal_target_from_stack(
+        registries,
+        state,
+        PlayerThermalTarget::Authored(process),
+        stack,
+        mass,
+        equipment,
+        energy,
+        destination,
+    )
+}
+
+/// The same exact-local admission path for authored and explicitly targeted batches.
+/// Explicit temperatures are restricted to generic sensible heating, not phase changes or firing.
+pub fn validate_start_player_thermal_target_from_stack(
+    registries: &Registries,
+    state: &AppState,
+    target: PlayerThermalTarget,
+    stack: &MaterialStackProjection,
+    mass: Mass,
+    equipment: EquipmentId,
+    energy: EnergyStoreId,
+    destination: StockpileId,
+) -> Result<ValidatedStartProcess, PlayerThermalBatchError> {
     use PlayerThermalBatchError as E;
+    let process = target.process();
+    let heating = registries.thermal().get_sensible_heating(process);
+    let heating_target = match target {
+        PlayerThermalTarget::Authored(_) => match heating {
+            Some(definition) => Some(
+                definition
+                    .firing_conversion()
+                    .ok_or(E::ExplicitTargetRequired(process))?
+                    .minimum_temperature(),
+            ),
+            None => None,
+        },
+        PlayerThermalTarget::SensibleHeating { target, .. } => {
+            if !heating.is_some_and(|definition| definition.firing_conversion().is_none()) {
+                return Err(E::ExplicitTargetUnsupported(process));
+            }
+            Some(target)
+        }
+    };
     validate_player_action(state).map_err(|e| match e {
         PlayerActionValidationError::PlayerNotAdmitted => E::PlayerNotAdmitted,
         PlayerActionValidationError::PlayerDead => E::PlayerDead,
@@ -108,28 +183,17 @@ pub fn validate_start_player_thermal_batch_from_stack(
     let selections = stack
         .selections_for_mass(state, source, mass)
         .map_err(E::Stack)?;
-    if let Some(conversion) = registries
-        .thermal()
-        .get_sensible_heating(process)
-        .and_then(|definition| definition.firing_conversion())
-    {
-        let firing = resolve_sensible_heating_process(
+    if let Some(target) = heating_target {
+        let heating = resolve_sensible_heating_process(
             registries,
             state,
-            SensibleHeatingRequest::new(
-                process,
-                source,
-                &selections,
-                equipment,
-                energy,
-                conversion.minimum_temperature(),
-            ),
+            SensibleHeatingRequest::new(process, source, &selections, equipment, energy, target),
         )
-        .map_err(E::Firing)?;
+        .map_err(E::Heating)?;
         validate_start_player_process(
             registries,
             state,
-            firing.process_resolution(),
+            heating.process_resolution(),
             source,
             destination,
         )

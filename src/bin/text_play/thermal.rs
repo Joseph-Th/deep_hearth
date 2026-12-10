@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use deep_hearth::capability::{CapabilityId, CapabilityValue};
-use deep_hearth::core::quantity::{Energy, Mass};
+use deep_hearth::core::quantity::{Energy, Mass, Temperature};
 use deep_hearth::energy::{
     EnergyCarrier, EnergySinkError, EnergyStoreDefinition, EnergyStoreDefinitionId, EnergyStoreId,
     EnergySupplyError, passive_dissipation_ticks_until_empty, validate_assemble_energy_store,
@@ -14,9 +14,9 @@ use deep_hearth::material::MaterialPhase;
 use deep_hearth::production::{ProcessId, StartPlayerProcessError, StartProcessError};
 use deep_hearth::thermal::{
     CastingResolutionError, MeltingResolutionError, PlayerThermalBatchError,
-    PlayerThermalBatchPreview, PlayerThermalRecipe, SensibleCoolingBatchError,
+    PlayerThermalBatchPreview, PlayerThermalRecipe, PlayerThermalTarget, SensibleCoolingBatchError,
     SensibleCoolingResolutionError, SensibleHeatingResolutionError, player_thermal_batch_choices,
-    player_thermal_recipes, validate_start_player_thermal_batch_from_stack,
+    player_thermal_recipes, validate_start_player_thermal_target_from_stack,
 };
 use deep_hearth::{AppState, Registries};
 
@@ -308,8 +308,9 @@ pub(super) fn catalog(
     if local_stores.is_empty() {
         out.push_str("  (none)\n");
     }
-    out.push_str("Firing, cooling, melting and casting (heat PROCESS STACK|C:STACK|auto STATION STORE [grams] [to CONTAINER]; stations use 'gear' indices, containers use 'storage' indices):\nUse 'auto' instead of a stack number only when exactly one local or carried stack matches the recipe. Refresh numbered choices after fueling or other inventory changes.\n");
-    let mut matching_recipes = 0;
+    out.push_str("Firing, cooling, melting and casting (heat PROCESS STACK|C:STACK|auto STATION STORE [at K] [grams] [to CONTAINER]; stations use 'gear' indices, containers use 'storage' indices):\nUse 'auto' instead of a stack number only when exactly one local or carried stack matches the recipe. Refresh numbered choices after fueling or other inventory changes.\n");
+    let mut matching_recipes =
+        append_generic_heating(registries, state, filter.as_deref(), &mut out);
     for recipe in player_thermal_recipes(registries) {
         let process = recipe.process;
         let name = registries
@@ -385,6 +386,46 @@ pub(super) fn catalog(
         let _ = writeln!(out, "  No thermal recipes match '{query}'.");
     }
     Ok(out)
+}
+
+fn append_generic_heating(
+    registries: &Registries,
+    state: &AppState,
+    filter: Option<&str>,
+    out: &mut String,
+) -> usize {
+    let mut count = 0;
+    for definition in registries
+        .thermal()
+        .sensible_heating_definitions()
+        .filter(|d| d.firing_conversion().is_none())
+    {
+        let process = definition.process();
+        let name = registries
+            .production()
+            .get_process(process)
+            .expect("authored heating")
+            .name();
+        if filter.is_some_and(|term| {
+            !name.to_ascii_lowercase().contains(term) && !"sensible heating".contains(term)
+        }) {
+            continue;
+        }
+        count += 1;
+        let _ = writeln!(
+            out,
+            "  {}. {name} | explicit target K, unchanged commodity and phase",
+            process.value()
+        );
+        let _ = writeln!(
+            out,
+            "     heat {} STACK|C:STACK STATION STORE at K [grams] [to CONTAINER]",
+            process.value()
+        );
+        out.push_str("     Select a numbered stack, a temperature above the feed temperature, and a compatible destination. Inspect 'inventory', 'storage', 'gear' and 'thermal' for current indices.\n");
+        super::infrastructure::describe_missing(registries, state, process, out);
+    }
+    count
 }
 
 fn supply_shortfall(
@@ -474,7 +515,7 @@ fn batch_blocker(
     error: PlayerThermalBatchError,
 ) -> String {
     match error {
-        PlayerThermalBatchError::Firing(SensibleHeatingResolutionError::WrongFiringInput {
+        PlayerThermalBatchError::Heating(SensibleHeatingResolutionError::WrongFiringInput {
             expected,
             actual,
         })
@@ -491,7 +532,7 @@ fn batch_blocker(
                 .commodity_name(actual)
                 .unwrap_or("unidentified material"),
         ),
-        PlayerThermalBatchError::Firing(SensibleHeatingResolutionError::Energy(
+        PlayerThermalBatchError::Heating(SensibleHeatingResolutionError::Energy(
             EnergySupplyError::InsufficientEnergy {
                 available,
                 requested,
@@ -534,7 +575,7 @@ fn batch_blocker(
             view::grams(capacity),
             view::grams(requested_inbound),
         ),
-        PlayerThermalBatchError::Firing(
+        PlayerThermalBatchError::Heating(
             SensibleHeatingResolutionError::BatchMassExceedsEquipmentCapacity { selected, maximum },
         )
         | PlayerThermalBatchError::Cooling(
@@ -753,7 +794,7 @@ pub(super) fn start(
 }
 
 pub(super) struct ThermalOrder {
-    process: ProcessId,
+    target: PlayerThermalTarget,
     stack: MaterialStackProjection,
     mass: Mass,
     station: deep_hearth::equipment::EquipmentId,
@@ -761,14 +802,49 @@ pub(super) struct ThermalOrder {
     destination: StockpileId,
 }
 
+fn thermal_target<'a>(
+    registries: &Registries,
+    process: ProcessId,
+    args: &'a [&'a str],
+) -> Result<(PlayerThermalTarget, &'a [&'a str]), String> {
+    let generic = registries
+        .thermal()
+        .get_sensible_heating(process)
+        .is_some_and(|d| d.firing_conversion().is_none());
+    if let ["at", value, rest @ ..] = args {
+        if !generic {
+            return Err("Only generic sensible heating accepts 'at K'; authored firing, cooling, melting and casting retain their defined temperatures".to_owned());
+        }
+        let millikelvin = quantity::parse_decimal_units(value, "target temperature", "kelvin", 3)?;
+        let millikelvin = u32::try_from(millikelvin)
+            .ok()
+            .filter(|value| *value != 0)
+            .ok_or("target temperature must be positive and representable")?;
+        return Ok((
+            PlayerThermalTarget::SensibleHeating {
+                process,
+                target: Temperature::from_millikelvin(millikelvin),
+            },
+            rest,
+        ));
+    }
+    if generic {
+        return Err(
+            "Sensible heating requires 'at K' after STORE, before optional grams and destination"
+                .to_owned(),
+        );
+    }
+    Ok((PlayerThermalTarget::Authored(process), args))
+}
+
 pub(super) fn resolve_thermal_order(
     registries: &Registries,
     state: &AppState,
     args: &[&str],
 ) -> Result<ThermalOrder, String> {
-    if !(4..=7).contains(&args.len()) {
+    if !(4..=9).contains(&args.len()) {
         return Err(
-            "usage: heat PROCESS STACK|C:STACK|auto STATION STORE [grams] [to CONTAINER]"
+            "usage: heat PROCESS STACK|C:STACK|auto STATION STORE [at K] [grams] [to CONTAINER]"
                 .to_owned(),
         );
     }
@@ -779,15 +855,19 @@ pub(super) fn resolve_thermal_order(
             .filter(|id| *id != 0)
             .ok_or("use a process ID from thermal")?,
     );
+    let (target, route) = thermal_target(registries, process, &args[4..])?;
+    if matches!(target, PlayerThermalTarget::SensibleHeating { .. }) && args[1] == "auto" {
+        return Err("Sensible heating requires a numbered stack, not auto".to_owned());
+    }
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let stack = thermal_stack(registries, &inventory, process, args[1])?;
     let stations = equipment::local_stationary(state);
     let station = stations[parse_index(args[2], stations.len())? - 1];
     let local = stores(registries, state);
     let store = local[parse_index(args[3], local.len())? - 1];
-    let (mass, destination) = thermal_route(&inventory, stack, &args[4..])?;
+    let (mass, destination) = thermal_route(&inventory, stack, route)?;
     Ok(ThermalOrder {
-        process,
+        target,
         stack: stack.clone(),
         mass,
         station,
@@ -813,17 +893,18 @@ impl ThermalOrder {
         state: &mut AppState,
     ) -> Result<String, String> {
         let Self {
-            process,
+            target,
             stack,
             mass,
             station,
             store,
             destination,
         } = self;
-        let job = validate_start_player_thermal_batch_from_stack(
+        let process = target.process();
+        let job = validate_start_player_thermal_target_from_stack(
             registries,
             state,
-            process,
+            target,
             &stack,
             mass,
             station,
@@ -848,6 +929,13 @@ impl ThermalOrder {
             job.value(),
             activity::gathering_duration(duration)
         );
+        if let PlayerThermalTarget::SensibleHeating { target, .. } = target {
+            let _ = writeln!(
+                report,
+                "Selected target: {} C. Output retains its commodity and phase; inspect cooling and storage before handling.",
+                view::celsius(target)
+            );
+        }
         if let Some(passive) = player_thermal_recipes(registries)
             .iter()
             .find(|recipe| recipe.process == process)
