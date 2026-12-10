@@ -49,7 +49,7 @@ fn press(
         snapshot(scene),
         serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &expected)).unwrap()
     );
-    assert_eq!(live.notice, format!("{receipt:?}"));
+    assert_eq!(live.notice, crate::feedback::primary(&receipt));
     receipt
 }
 

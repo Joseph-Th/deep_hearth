@@ -1,0 +1,184 @@
+//! Direct input feedback must describe the actual simulation receipt, not a debug record.
+
+use super::*;
+use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+use deep_hearth::simulation::{
+    ActiveSelectionDropOutcome, PrimaryActionOutcome, SecondaryActionOutcome,
+};
+
+fn snapshot(scene: &Scene) -> Vec<u8> {
+    serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+}
+
+fn compare_tick(
+    live: &mut Live,
+    scene: &mut Scene,
+    camera: &mut Camera,
+    input: PlayerDirectControlInput,
+) -> deep_hearth::simulation::ControlTickOutcome {
+    let mut expected = serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(scene))
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    let receipt =
+        advance_control_tick_with_direct_input(&scene.registries, &mut expected, input).unwrap();
+    live.advance(scene, camera, &HashSet::new(), 0.05, true)
+        .unwrap();
+    assert_eq!(
+        snapshot(scene),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &expected)).unwrap()
+    );
+    receipt
+}
+
+#[test]
+fn graphical_direct_feedback_guides_missing_tools_and_empty_drop() {
+    let mut scene = opening_scene("direct-feedback");
+    let mut live = Live::default();
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: -1.5,
+    };
+    let aim = direction(&camera).unwrap();
+    assert!(
+        deep_hearth::world::raycast_player_block(&scene.registries, &scene.state, aim)
+            .unwrap()
+            .is_some()
+    );
+    live.mouse(MouseButton::Left, true);
+    live.mouse(MouseButton::Left, false);
+    let receipt = compare_tick(
+        &mut live,
+        &mut scene,
+        &mut camera,
+        PlayerDirectControlInput::NEUTRAL.with_primary(PrimaryControlIntent::break_target(aim)),
+    );
+    assert!(
+        matches!(
+            receipt.primary_action(),
+            Some(PrimaryActionOutcome::BlockExcavationRejected(_))
+        ),
+        "{receipt:?}"
+    );
+    assert_eq!(
+        live.notice,
+        "Select a carried excavation tool | G gear, E equip"
+    );
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_DIRECT_FEEDBACK_SCREENSHOT") {
+        let daylight = crate::daylight::Daylight::for_scene(&scene, scene.day_fraction());
+        let hud = crate::hud::Hud::project(&scene, &camera, &live, true);
+        let input = crate::renderer::FrameInput {
+            scene: &scene,
+            camera: &camera,
+            daylight: &daylight,
+            time_seconds: 0.0,
+            frame_index: 0,
+            hud: Some(&hud),
+            viewmodel: Some(crate::viewmodel::ViewModelInput::new(&scene, &live, true)),
+        };
+        crate::capture::render_to_file(
+            &scene,
+            &input,
+            (1600, 900),
+            std::path::Path::new(&path),
+            0,
+            true,
+        )
+        .unwrap();
+    }
+    live.key(&mut scene, KeyCode::KeyQ);
+    let receipt = compare_tick(
+        &mut live,
+        &mut scene,
+        &mut camera,
+        PlayerDirectControlInput::NEUTRAL.with_drop_active_selection(),
+    );
+    assert!(matches!(
+        receipt.active_selection_drop(),
+        Some(ActiveSelectionDropOutcome::NoActiveSelection)
+    ));
+    assert_eq!(live.notice, "Nothing selected to drop | E pack");
+}
+
+#[test]
+fn graphical_direct_feedback_reports_actual_local_gather_and_drop() {
+    let mut scene = opening_scene("direct-gather-feedback");
+    let mut live = Live::default();
+    walk_cell(&mut scene, 1_000_000, 0);
+    // Use the same boundary as the direct contextual action owner.
+    while !scene.state.control_tick().is_simulation_boundary() {
+        step(&mut scene, 0, 0);
+    }
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let aim = direction(&camera).unwrap();
+    live.mouse(MouseButton::Right, true);
+    live.mouse(MouseButton::Right, false);
+    let receipt = compare_tick(
+        &mut live,
+        &mut scene,
+        &mut camera,
+        PlayerDirectControlInput::NEUTRAL
+            .with_secondary(SecondaryControlIntent::UseActive { direction: aim }),
+    );
+    assert!(
+        matches!(
+            receipt.secondary_action(),
+            Some(
+                SecondaryActionOutcome::SurfaceGatheringStarted(_)
+                    | SecondaryActionOutcome::QueuedUntilSimulationBoundary
+            )
+        ),
+        "{receipt:?}"
+    );
+    if matches!(
+        receipt.secondary_action(),
+        Some(SecondaryActionOutcome::QueuedUntilSimulationBoundary)
+    ) {
+        assert_eq!(live.notice, "Action queued for next work boundary");
+        for _ in 0..72 {
+            live.advance(&mut scene, &mut camera, &HashSet::new(), 0.05, true)
+                .unwrap();
+            if scene.state.player_work().active().is_some() {
+                break;
+            }
+        }
+    }
+    assert_eq!(live.notice, "Gathering started");
+    finish_work(&mut scene);
+    live.key(&mut scene, KeyCode::KeyE);
+    let labels = menu_labels(&live, &scene);
+    let index = labels
+        .iter()
+        .position(|label| label.contains("berries"))
+        .expect("real gathered berries");
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyQ);
+    let receipt = compare_tick(
+        &mut live,
+        &mut scene,
+        &mut camera,
+        PlayerDirectControlInput::NEUTRAL.with_drop_active_selection(),
+    );
+    let Some(ActiveSelectionDropOutcome::MaterialDropped(record)) = receipt.active_selection_drop()
+    else {
+        panic!("expected a real dropped stack: {receipt:?}")
+    };
+    assert!(
+        live.notice.starts_with("Dropped ") && live.notice.ends_with(" berries"),
+        "{}",
+        live.notice
+    );
+    assert!(
+        live.notice
+            .contains(&(record.dropped_mass().milligrams() / 1000).to_string())
+    );
+}

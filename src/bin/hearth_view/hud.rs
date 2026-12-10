@@ -304,23 +304,21 @@ fn menu_row_scale(count: usize) -> f32 {
     (MENU_ROW_WIDTH / (6.0 * count.max(1) as f32)).clamp(MENU_ROW_MIN_SCALE, 1.8)
 }
 
-fn abbreviated_menu_row(label: &str) -> std::borrow::Cow<'_, str> {
-    if label.chars().count() <= MENU_ROW_MAX_CHARS {
+fn abbreviated_line(label: &str, limit: usize) -> std::borrow::Cow<'_, str> {
+    if label.chars().count() <= limit {
         return std::borrow::Cow::Borrowed(label);
     }
-    std::borrow::Cow::Owned(
-        label
-            .chars()
-            .take(MENU_ROW_MAX_CHARS - 3)
-            .chain("...".chars())
-            .collect(),
-    )
+    std::borrow::Cow::Owned(label.chars().take(limit - 3).chain("...".chars()).collect())
 }
 
 /// Keep ordinary rows compact; selecting an overlong row reveals its continuation
 /// in the same row height. Split on a nearby word boundary when possible.
 fn menu_row_lines(label: &str, selected: bool) -> Vec<std::borrow::Cow<'_, str>> {
-    if selected && let Some((cut, _)) = label.char_indices().nth(MENU_ROW_MAX_CHARS) {
+    fitted_lines(label, MENU_ROW_MAX_CHARS, selected)
+}
+
+fn fitted_lines(label: &str, limit: usize, expand: bool) -> Vec<std::borrow::Cow<'_, str>> {
+    if expand && let Some((cut, _)) = label.char_indices().nth(limit) {
         let split = label[..cut]
             .rfind(' ')
             .filter(|index| *index > cut / 2)
@@ -328,10 +326,10 @@ fn menu_row_lines(label: &str, selected: bool) -> Vec<std::borrow::Cow<'_, str>>
         let (first, rest) = label.split_at(split);
         return vec![
             std::borrow::Cow::Borrowed(first.trim_end()),
-            abbreviated_menu_row(rest.trim_start()),
+            abbreviated_line(rest.trim_start(), limit),
         ];
     }
-    vec![abbreviated_menu_row(label)]
+    vec![abbreviated_line(label, limit)]
 }
 
 struct Canvas {
@@ -721,9 +719,7 @@ impl Canvas {
                 );
             }
         }
-        if !message.is_empty() {
-            self.text(x + 24.0, y + 363.0, 1.6, message, GOLD, 86);
-        }
+        self.inventory_notice(x, y, message);
         self.text(
             x + 24.0,
             y + 389.0,
@@ -733,6 +729,22 @@ impl Canvas {
             105,
         );
     }
+    fn inventory_notice(&mut self, x: f32, y: f32, message: &str) {
+        if message.is_empty() {
+            return;
+        }
+        for (line_index, line) in fitted_lines(message, 86, true).iter().enumerate() {
+            self.text(
+                x + 24.0,
+                y + 361.0 + line_index as f32 * 12.0,
+                1.5,
+                line,
+                GOLD,
+                line.chars().count(),
+            );
+        }
+    }
+
     fn interaction(&mut self, hud: &Hud) {
         let x = self.width * 0.5;
         let y = self.height * 0.5;
@@ -852,14 +864,28 @@ impl Canvas {
             }
         }
         if hud.inventory.is_none() && !hud.message.is_empty() {
-            let count = hud.message.chars().count().min(76);
-            self.panel(
-                16.0,
-                self.height - 149.0,
-                (count as f32 * 9.0 + 20.0).min(self.width - 32.0),
-                29.0,
-            );
-            self.text(26.0, self.height - 140.0, 1.5, &hud.message, INK, count);
+            let limit = (((self.width - 52.0) / 9.0).floor() as usize).clamp(3, 96);
+            let lines = fitted_lines(&hud.message, limit, true);
+            let width = lines
+                .iter()
+                .map(|line| line.chars().count())
+                .max()
+                .unwrap_or(0) as f32
+                * 9.0
+                + 20.0;
+            let height = if lines.len() > 1 { 42.0 } else { 29.0 };
+            let top = self.height - 120.0 - height;
+            self.panel(16.0, top, width, height);
+            for (index, line) in lines.iter().enumerate() {
+                self.text(
+                    26.0,
+                    top + 9.0 + index as f32 * 13.0,
+                    1.5,
+                    line,
+                    INK,
+                    line.chars().count(),
+                );
+            }
         }
         self.text(
             16.0,

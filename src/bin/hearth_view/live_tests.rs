@@ -9,6 +9,8 @@ mod catalog_menu_tests;
 mod checkpoint_tests;
 #[path = "combat_control_tests.rs"]
 mod combat_control_tests;
+#[path = "direct_feedback_tests.rs"]
+mod direct_feedback_tests;
 #[path = "geology_menu_tests.rs"]
 mod geology_menu_tests;
 #[path = "industry_menu_tests.rs"]

@@ -6,6 +6,10 @@ use deep_hearth::simulation::{
     project_pointed_structural_break_target, project_pointed_tree_break_target,
 };
 
+#[path = "direct_feedback.rs"]
+mod direct_feedback;
+pub(crate) use direct_feedback::{drop, primary, secondary};
+
 pub struct Target {
     pub label: String,
     pub ambiguous: bool,

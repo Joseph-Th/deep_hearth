@@ -54,6 +54,20 @@ fn menu_row_fitting_keeps_last_glyph_and_reveals_long_selected_labels() {
 }
 
 #[test]
+fn notices_wrap_at_the_available_width_and_keep_action_guidance() {
+    let label = "Placement intersects your body; stand outside destination and select a clear supported cell";
+    for width in [48, 76, 86, 96] {
+        let lines = fitted_lines(label, width, true);
+        assert_eq!(lines.join(" "), label);
+        assert!(lines.iter().all(|line| line.chars().count() <= width));
+    }
+    let label = "X".repeat(250);
+    let lines = fitted_lines(&label, 48, true);
+    assert_eq!(lines.len(), 2);
+    assert!(lines[1].ends_with("..."));
+}
+
+#[test]
 fn compass_matches_world_axes_and_wraps() {
     for (yaw, expected) in [
         (0.0_f32, 180),

@@ -1253,13 +1253,13 @@ impl Live {
                 self.completed = Some((outcome.control_tick().value(), label));
             }
             if let Some(action) = outcome.primary_action() {
-                self.notice = format!("{action:?}");
+                self.notice = crate::feedback::primary(action);
             }
             if let Some(action) = outcome.secondary_action() {
-                self.notice = format!("{action:?}");
+                self.notice = crate::feedback::secondary(&scene.registries, action);
             }
             if let Some(action) = outcome.active_selection_drop() {
-                self.notice = format!("{action:?}");
+                self.notice = crate::feedback::drop(&scene.registries, action);
             }
             if self.stop_timing_after_tick(
                 scene,
