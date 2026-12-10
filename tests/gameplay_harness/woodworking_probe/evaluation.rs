@@ -7,9 +7,10 @@ use super::super::focused_witnesses::{
     WOODWORKING_SHORT_QUEUE_COVERAGE_SEED, WOODWORKING_TIMBER_NEUTRAL_COVERAGE_SEED,
 };
 use super::execution::{
-    AdzePipelinePlan, SawPipelinePlan, SawSetup, WoodworkingRouteOutcome, assemble_adze,
+    AdzePipelinePlan, SawPipelinePlan, SawSetup, WoodworkingRouteOutcome, assemble_hand_tool,
     assemble_saw, authored_output_mass, checked_mass_times, execute_adze_pipeline,
-    execute_bare_pipeline, execute_saw_pipeline, project_saw_setup_budget, projected_board_mass,
+    execute_bare_pipeline, execute_saw_pipeline, project_saw_setup_budget,
+    project_woodworking_construction_budget, projected_board_mass,
 };
 use super::*;
 
@@ -295,58 +296,6 @@ fn project_adze_lifecycle_attention(
     attention
 }
 
-fn project_woodworking_construction_budget(
-    registries: &Registries,
-    state: &AppState,
-    raw: StockpileId,
-    equipment: deep_hearth::equipment::EquipmentDefinitionId,
-) -> (u64, Mass) {
-    let profile = registries
-        .equipment()
-        .get_equipment(equipment)
-        .and_then(|definition| definition.assembly_profile())
-        .unwrap_or_else(|| panic!("woodworking equipment has an assembly route"));
-    profile
-        .inputs()
-        .iter()
-        .fold((0_u64, Mass::ZERO), |(ticks, timber), input| {
-            let (craft, batches, source) = manual_craft_plan_for_available_output(
-                registries,
-                state,
-                &[raw],
-                input.commodity(),
-                input.mass(),
-                "woodworking pre-investment budget",
-            );
-            let resolution = resolve_manual_craft(
-                registries,
-                state,
-                &select_manual_craft_request(
-                    registries,
-                    state,
-                    craft.process(),
-                    source,
-                    batches,
-                    "woodworking pre-investment budget",
-                ),
-            )
-            .unwrap_or_else(|error| panic!("available construction input resolves: {error}"));
-            let input_timber = if craft.input().material() == MATERIAL_WOOD {
-                checked_mass_times(craft.input_mass(), batches, "construction budget")
-            } else {
-                Mass::ZERO
-            };
-            (
-                ticks
-                    .checked_add(resolution.duration().value())
-                    .unwrap_or_else(|| panic!("construction time fits")),
-                timber
-                    .checked_add(input_timber)
-                    .unwrap_or_else(|| panic!("construction timber fits")),
-            )
-        })
-}
-
 fn plan_woodworking_investment(
     registries: &Registries,
     demand: WoodworkingDemandPlan,
@@ -567,6 +516,7 @@ fn execute_saw_counterfactual(
                 raw: world.raw,
                 output: world.output,
                 saw: setup.equipment,
+                service_tool: setup.service_tool,
                 saw_replacement: world.saw_replacement,
                 saw_spent: world.saw_spent,
                 adze_replacement: world.adze_replacement,
@@ -606,7 +556,7 @@ fn execute_woodworking_lifecycle(
     let (bare_state, bare_route) = execute_bare_counterfactual(registries, world, demand, decision);
 
     let mut common_state = world.state.clone();
-    let (adze, adze_setup) = assemble_adze(
+    let (adze, adze_setup, _) = assemble_hand_tool(
         registries,
         &mut common_state,
         world.raw,
@@ -671,7 +621,7 @@ fn execute_woodworking_lifecycle(
 
     let reinforced_adze = (visible_native_copper(world) >= world.reinforcement_input).then(|| {
         let mut state = world.state.clone();
-        let (reinforced_adze, setup_ticks) = assemble_adze(
+        let (reinforced_adze, setup_ticks, _) = assemble_hand_tool(
             registries,
             &mut state,
             world.raw,

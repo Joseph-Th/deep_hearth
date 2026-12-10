@@ -21,19 +21,20 @@ fn rediscover_local_equipment(
     matches[0]
 }
 
-pub(super) fn assemble_adze(
+pub(super) fn assemble_hand_tool(
     registries: &Registries,
     state: &mut AppState,
     raw: StockpileId,
     parts: StockpileId,
     definition: deep_hearth::equipment::EquipmentDefinitionId,
-) -> (EquipmentId, u64) {
+) -> (EquipmentId, u64, Mass) {
     let assembly = registries
         .equipment()
         .get_equipment(definition)
         .and_then(|definition| definition.assembly_profile())
-        .unwrap_or_else(|| panic!("woodworking selected adze lost its authored assembly"));
+        .unwrap_or_else(|| panic!("woodworking hand tool lost its authored assembly"));
     let mut attention = 0_u64;
+    let mut raw_timber = Mass::ZERO;
     for input in assembly.inputs() {
         let (craft, batches, source) = manual_craft_plan_for_available_output(
             registries,
@@ -41,8 +42,17 @@ pub(super) fn assemble_adze(
             &[raw],
             input.commodity(),
             input.mass(),
-            "woodworking selected-adze component planning",
+            "woodworking hand-tool component planning",
         );
+        if craft.input().material() == MATERIAL_WOOD {
+            raw_timber = raw_timber
+                .checked_add(checked_mass_times(
+                    craft.input_mass(),
+                    batches,
+                    "hand-tool timber",
+                ))
+                .expect("hand-tool timber fits");
+        }
         let duration = execute_manual_craft_batches(
             registries,
             state,
@@ -50,25 +60,24 @@ pub(super) fn assemble_adze(
             source,
             parts,
             batches,
-            "woodworking selected-adze component",
+            "woodworking hand-tool component",
         );
         attention = attention
             .checked_add(duration.value())
-            .unwrap_or_else(|| panic!("woodworking adze setup overflowed"));
+            .unwrap_or_else(|| panic!("woodworking hand-tool setup overflowed"));
     }
     let assembled = validate_assemble_equipment(registries, state, definition, parts)
-        .unwrap_or_else(|error| panic!("woodworking selected-adze assembly failed: {error}"))
+        .unwrap_or_else(|error| panic!("woodworking hand-tool assembly failed: {error}"))
         .commit(state)
-        .unwrap_or_else(|error| {
-            panic!("woodworking selected-adze assembly commit failed: {error}")
-        });
-    let equipment = rediscover_local_equipment(state, assembled, definition, "selected adze");
-    (equipment, attention)
+        .unwrap_or_else(|error| panic!("woodworking hand-tool assembly commit failed: {error}"));
+    let equipment = rediscover_local_equipment(state, assembled, definition, "hand tool");
+    (equipment, attention, raw_timber)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SawSetup {
     pub(super) equipment: EquipmentId,
+    pub(super) service_tool: EquipmentId,
     pub(super) attention_ticks: u64,
     pub(super) raw_timber: Mass,
 }
@@ -93,6 +102,70 @@ fn saw_frame_board_batches(registries: &Registries, required_boards: Mass) -> u6
         .div_ceil(boards_per_batch.milligrams())
 }
 
+pub(super) fn project_woodworking_construction_budget(
+    registries: &Registries,
+    state: &AppState,
+    raw: StockpileId,
+    equipment: deep_hearth::equipment::EquipmentDefinitionId,
+) -> (u64, Mass) {
+    let profile = registries
+        .equipment()
+        .get_equipment(equipment)
+        .and_then(|definition| definition.assembly_profile())
+        .unwrap_or_else(|| panic!("woodworking equipment has an assembly route"));
+    profile
+        .inputs()
+        .iter()
+        .fold((0_u64, Mass::ZERO), |(ticks, timber), input| {
+            let (craft, batches, source) = manual_craft_plan_for_available_output(
+                registries,
+                state,
+                &[raw],
+                input.commodity(),
+                input.mass(),
+                "woodworking pre-investment budget",
+            );
+            let resolution = resolve_manual_craft(
+                registries,
+                state,
+                &select_manual_craft_request(
+                    registries,
+                    state,
+                    craft.process(),
+                    source,
+                    batches,
+                    "woodworking pre-investment budget",
+                ),
+            )
+            .unwrap_or_else(|error| panic!("available construction input resolves: {error}"));
+            let input_timber = if craft.input().material() == MATERIAL_WOOD {
+                checked_mass_times(craft.input_mass(), batches, "construction budget")
+            } else {
+                Mass::ZERO
+            };
+            (
+                ticks
+                    .checked_add(resolution.duration().value())
+                    .unwrap_or_else(|| panic!("construction time fits")),
+                timber
+                    .checked_add(input_timber)
+                    .unwrap_or_else(|| panic!("construction timber fits")),
+            )
+        })
+}
+
+fn saw_service_tool_definition(
+    registries: &Registries,
+) -> deep_hearth::equipment::EquipmentDefinitionId {
+    registries
+        .equipment()
+        .get_equipment(EQUIPMENT_TIMBER_FRAME_SAW_BENCH)
+        .and_then(|definition| definition.maintenance_profile())
+        .and_then(|profile| profile.exchange_tool())
+        .expect("frame saw must have an authored blade-exchange tool")
+        .0
+}
+
 pub(super) fn project_saw_setup_budget(
     registries: &Registries,
     state: &AppState,
@@ -103,10 +176,16 @@ pub(super) fn project_saw_setup_budget(
         .get_equipment(EQUIPMENT_TIMBER_FRAME_SAW_BENCH)
         .and_then(|definition| definition.assembly_profile())
         .unwrap_or_else(|| panic!("woodworking frame saw lost its authored assembly"));
+    let service_tool_budget = project_woodworking_construction_budget(
+        registries,
+        state,
+        raw,
+        saw_service_tool_definition(registries),
+    );
     assembly
         .inputs()
         .iter()
-        .fold((0_u64, Mass::ZERO), |(ticks, timber), input| {
+        .fold(service_tool_budget, |(ticks, timber), input| {
             let (duration, input_timber) =
                 if input.commodity() == CommodityKey::new(MATERIAL_WOOD, FORM_BOARD) {
                     let board_craft = registries
@@ -201,8 +280,17 @@ pub(super) fn assemble_saw(
         .get_equipment(EQUIPMENT_TIMBER_FRAME_SAW_BENCH)
         .and_then(|definition| definition.assembly_profile())
         .unwrap_or_else(|| panic!("woodworking frame saw lost its authored assembly"));
-    let mut attention = 0_u64;
-    let mut raw_timber = Mass::ZERO;
+    let (service_tool, mut attention, mut raw_timber) = assemble_hand_tool(
+        registries,
+        state,
+        raw,
+        parts,
+        saw_service_tool_definition(registries),
+    );
+    deep_hearth::logistics::validate_pickup_equipment(registries, state, service_tool)
+        .expect("saw service tool must be reachable and portable")
+        .commit(state)
+        .expect("saw service tool pickup must commit");
     for input in assembly.inputs() {
         let (duration, input_timber) =
             if input.commodity() == CommodityKey::new(MATERIAL_WOOD, FORM_BOARD) {
@@ -276,6 +364,7 @@ pub(super) fn assemble_saw(
     );
     SawSetup {
         equipment,
+        service_tool,
         attention_ticks: attention,
         raw_timber,
     }
@@ -485,6 +574,7 @@ pub(super) struct SawPipelinePlan {
     pub(super) raw: StockpileId,
     pub(super) output: StockpileId,
     pub(super) saw: EquipmentId,
+    pub(super) service_tool: EquipmentId,
     pub(super) saw_replacement: StockpileId,
     pub(super) saw_spent: StockpileId,
     pub(super) adze_replacement: StockpileId,
@@ -504,6 +594,7 @@ pub(super) fn execute_saw_pipeline(
         raw,
         output,
         saw,
+        service_tool,
         saw_replacement,
         saw_spent,
         adze_replacement,
@@ -588,6 +679,7 @@ pub(super) fn execute_saw_pipeline(
                 panic!("woodworking saw maintenance commit failed: {error}")
             });
             assert_eq!(start_outcome.equipment(), saw);
+            assert_eq!(start_outcome.exchange_tool(), Some(service_tool));
             let (service, completed) =
                 finish_active_equipment_maintenance(registries, state, "woodworking saw service");
             assert_eq!(completed.equipment(), saw);
