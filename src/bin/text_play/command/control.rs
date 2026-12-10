@@ -239,8 +239,8 @@ impl Session {
         Ok(Some(output))
     }
 
-    /// Personal work and buffered admission take priority. Otherwise use the next
-    /// observed production deadline with ordinary, rather than hands-on, wait attention.
+    /// Personal work and buffered admission take priority. Otherwise watch the
+    /// next observed production deadline, retaining weather and safety attention.
     fn wait_scheduled_work(&mut self, finish: bool) -> Result<String, String> {
         if self.state.player_work().active().is_none()
             && self.state.logistics().has_pending_direct_action()
@@ -255,7 +255,7 @@ impl Session {
         } else {
             (
                 activity::remaining_local_production_control_ticks(&self.state),
-                TimedWaitMode::Ordinary,
+                TimedWaitMode::Production,
             )
         };
         let remaining = remaining.ok_or(

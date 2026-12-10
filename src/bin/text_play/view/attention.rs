@@ -79,6 +79,14 @@ impl LocalCues {
         resident_watch_attention(&self.kobolds, &next.kobolds, player, player)
     }
 
+    /// Unattended production frees the player from monitoring harmless patrol
+    /// traces, but weather changes can alter the cooling and survival plan.
+    pub fn production_attention(&self, next: &Self, player: VoxelCoord) -> Option<&'static str> {
+        self.work_attention(next, player, None).or_else(|| {
+            (self.weather != next.weather).then_some("The wind or weather has shifted.")
+        })
+    }
+
     /// During hand work, ignore passive patrol motion, traces, and drifting
     /// scents. A new close approach, defensive resident, or changing physical
     /// supply remains actionable; canonical events and survival warnings are

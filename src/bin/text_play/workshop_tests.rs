@@ -875,7 +875,16 @@ fn build_electrical_foundry(session: &mut Session) {
     ] {
         run(session, command);
     }
-    finish(session);
+    let firing = finish(session);
+    assert!(
+        firing.contains("Received 1600 g fired ceramic provisions crock body"),
+        "{firing}"
+    );
+    assert!(
+        !firing.contains("Nearby footsteps have changed."),
+        "{firing}"
+    );
+    assert!(!firing.contains("Nearby tracks have changed."), "{firing}");
     run(session, "heat 104 10 3 3");
     finish(session);
     run(session, "place-store 13");

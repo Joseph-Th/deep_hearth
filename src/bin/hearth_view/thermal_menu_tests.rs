@@ -80,6 +80,39 @@ fn camp_with_small_fire(label: &str) -> (Scene, Live) {
 }
 
 #[test]
+fn graphical_remote_fire_sight_is_read_only_and_returns_to_local_fueling() {
+    use deep_hearth::persistence::SaveEnvelope;
+    let (mut scene, _) = camp_with_small_fire("fire-sight");
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    walk_cell(&mut scene, -1_000_000, 0);
+    let before = snapshot(&scene);
+    for menu in [Menu::Thermal, Menu::Provisions] {
+        let rows = crafting::rows(&scene, menu);
+        let row = rows
+            .iter()
+            .find(|r| {
+                r.label
+                    .starts_with("Sight: stone-ring campfire | 1 E | lit")
+            })
+            .expect("visible campfire");
+        assert!(row.execute(&mut scene).is_err());
+        assert!(row.exact_quantity().is_none());
+        assert!(!rows.iter().any(|r| r.label.starts_with("Fuel H")));
+    }
+    assert_eq!(snapshot(&scene), before);
+    walk_cell(&mut scene, 1_000_000, 0);
+    let rows = crafting::rows(&scene, Menu::Thermal);
+    assert!(rows.iter().any(|row| row.label.starts_with("Fuel H")));
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.label.starts_with("Sight: stone-ring campfire"))
+    );
+}
+
+#[test]
 fn graphical_sleep_warns_and_acceleration_stops_at_actual_fire_loss() {
     use deep_hearth::core::quantity::Energy;
     use deep_hearth::energy::{

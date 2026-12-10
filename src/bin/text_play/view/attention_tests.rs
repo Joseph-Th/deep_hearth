@@ -172,10 +172,17 @@ fn daylight_watch_tolerates_passive_footprints_but_not_a_new_close_resident() {
     passive.footfalls.clear();
     passive.tracks.clear();
     passive.scents.clear();
-    passive.weather = None;
     assert!(initial.changed(&passive).is_some());
     assert_eq!(initial.watch_attention(&passive, player), None);
     assert_eq!(initial.work_attention(&passive, player, None), None);
+    assert_eq!(initial.production_attention(&passive, player), None);
+    passive.weather = None;
+    assert_eq!(initial.watch_attention(&passive, player), None);
+    assert_eq!(initial.work_attention(&passive, player, None), None);
+    assert_eq!(
+        initial.production_attention(&passive, player),
+        Some("The wind or weather has shifted.")
+    );
 
     // A newly close resident is still a real reason to stop watching.
     let mut unseen = initial.clone();
@@ -197,6 +204,10 @@ fn daylight_watch_tolerates_passive_footprints_but_not_a_new_close_resident() {
     );
     assert_eq!(
         unseen.work_attention(&initial, resident_position, None),
+        Some("A resident is now visible near your immediate position.")
+    );
+    assert_eq!(
+        unseen.production_attention(&initial, resident_position),
         Some("A resident is now visible near your immediate position.")
     );
 }

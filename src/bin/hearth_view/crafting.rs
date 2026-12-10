@@ -593,7 +593,7 @@ fn larger_gather_mass(
 }
 
 pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
-    match menu {
+    let mut rows = match menu {
         Menu::Recipes => recipe_rows(scene),
         Menu::Catalog => catalog_rows(scene, ""),
         Menu::Handbook => handbook_rows(scene, "", None),
@@ -602,26 +602,20 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
             gear_menu::append_rows(scene, &mut rows);
             rows
         }
-        Menu::Gather => {
-            let mut rows = gathering_rows(scene);
-            sight_menu::append_rows(scene, menu, &mut rows);
-            rows
-        }
+        Menu::Gather => gathering_rows(scene),
         Menu::Storage => storage_menu::rows(scene),
         Menu::Garden => garden_menu::rows(scene),
         Menu::Thermal => thermal_menu::rows(scene),
-        Menu::Provisions => {
-            let mut rows = provisions_menu::rows(scene);
-            sight_menu::append_rows(scene, menu, &mut rows);
-            rows
-        }
+        Menu::Provisions => provisions_menu::rows(scene),
         Menu::Geology => geology_menu::rows(scene),
         Menu::Power => power_menu::rows(scene),
         Menu::PoweredOre => powered_ore_menu::rows(scene),
         Menu::PoweredCraft => powered_craft_menu::rows(scene),
         Menu::Structures => structure_menu::rows(scene),
         Menu::Inventory => Vec::new(),
-    }
+    };
+    sight_menu::append_rows(scene, menu, &mut rows);
+    rows
 }
 
 pub fn catalog_rows(scene: &Scene, query: &str) -> Vec<CraftRow> {

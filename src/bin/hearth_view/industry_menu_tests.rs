@@ -550,6 +550,26 @@ fn graphical_industry_uses_gathered_crank_flywheel_and_ore() {
     assert!(has_scheduled_work(&scene));
     walk_cell(&mut scene, 0, -1_000_000);
     assert!(deep_hearth::production::project_player_local_production_jobs(&scene.state).is_empty());
+    let remote = snapshot(&scene);
+    for (menu, prefix) in [
+        (Menu::Assembly, "Sight: stone toggle crusher | 1 S"),
+        (Menu::Power, "Sight: stone flywheel accumulator | 1 S"),
+    ] {
+        let rows = crafting::rows(&scene, menu);
+        let sight = rows
+            .iter()
+            .find(|row| row.label.starts_with(prefix))
+            .unwrap_or_else(|| panic!("Missing {prefix}"));
+        assert!(sight.exact_quantity().is_none());
+        assert!(sight.execute(&mut scene).is_err());
+    }
+    assert_eq!(snapshot(&scene), remote);
+    assert!(
+        !crafting::rows(&scene, Menu::Storage)
+            .iter()
+            .any(|row| row.label.starts_with("Sight: open ground stockpile")),
+        "empty ground is not a visible landmark"
+    );
     assert!(
         !has_scheduled_work(&scene),
         "remote work must not enable accelerated local time"
@@ -576,6 +596,15 @@ fn graphical_industry_uses_gathered_crank_flywheel_and_ore() {
         }
     }
     assert!(completed_remote);
+    let remote = snapshot(&scene);
+    let rows = crafting::rows(&scene, Menu::Storage);
+    let sight = rows
+        .iter()
+        .find(|row| row.label.starts_with("Sight: open ground stockpile | 1 S"))
+        .expect("ground stockpile with completed output is visible");
+    assert!(sight.exact_quantity().is_none());
+    assert!(sight.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), remote);
     scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&charged)
         .unwrap()
         .into_state(&scene.registries)

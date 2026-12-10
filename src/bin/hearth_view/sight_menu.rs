@@ -1,14 +1,18 @@
-//! Read-only field sightings for gathering and provision menus.
+//! Read-only field and camp sightings for local action menus.
 
 use crate::crafting::{CraftRow, Menu};
 use crate::{icons::Icon, scene::Scene};
-use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
+use deep_hearth::content::{
+    FORM_FIRED_CROCK, FORM_LOG, FORM_LUMP, MATERIAL_CLAY, MATERIAL_STONE, MATERIAL_WOOD,
+};
+use deep_hearth::energy::EnergyCarrier;
 use deep_hearth::material::CommodityKey;
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::surface::{AdjacentSurfaceResource, available_visible_surface_landmarks};
 use deep_hearth::world::{
-    available_visible_dry_spring_basins, available_visible_generated_water,
-    available_visible_water_landmarks,
+    PlacedAssetKind, available_placed_assets, available_visible_campfires,
+    available_visible_dry_spring_basins, available_visible_generated_trees,
+    available_visible_generated_water, available_visible_water_landmarks,
 };
 
 fn bearing(from: VoxelCoord, to: VoxelCoord) -> String {
@@ -118,10 +122,102 @@ fn water_rows(scene: &Scene, from: VoxelCoord, rows: &mut Vec<CraftRow>) {
     }
 }
 
-pub(super) fn append_rows(scene: &Scene, menu: Menu, rows: &mut Vec<CraftRow>) {
-    if !matches!(menu, Menu::Gather | Menu::Provisions) {
-        return;
+fn tree_rows(scene: &Scene, from: VoxelCoord, rows: &mut Vec<CraftRow>) {
+    let mut trees = available_visible_generated_trees(&scene.registries, &scene.state)
+        .filter(|tree| !tree.is_juvenile())
+        .collect::<Vec<_>>();
+    trees.sort_by_key(|tree| distance(from, tree.root()));
+    for tree in trees {
+        rows.push(CraftRow {
+            label: format!(
+                "Sight: {} tree | {} | G: adze; aim at trunk",
+                tree.species().name(),
+                bearing(from, tree.root())
+            ),
+            icon: Icon::Material(CommodityKey::new(MATERIAL_WOOD, FORM_LOG)),
+            action: None,
+        });
     }
+}
+
+fn campfire_rows(scene: &Scene, from: VoxelCoord, rows: &mut Vec<CraftRow>) {
+    let mut fires = available_visible_campfires(&scene.registries, &scene.state);
+    fires.sort_by_key(|fire| distance(from, fire.position));
+    for fire in fires {
+        let Some(definition) = scene.registries.energy().get_store(fire.definition) else {
+            continue;
+        };
+        rows.push(CraftRow {
+            label: format!(
+                "Sight: {} | {} | {}; approach, inspect K",
+                definition.name(),
+                bearing(from, fire.position),
+                if fire.burning { "lit" } else { "extinguished" }
+            ),
+            icon: Icon::Material(CommodityKey::new(MATERIAL_STONE, FORM_LUMP)),
+            action: None,
+        });
+    }
+}
+
+fn asset_rows(scene: &Scene, menu: Menu, from: VoxelCoord, rows: &mut Vec<CraftRow>) {
+    let reg = &scene.registries;
+    let mut assets = available_placed_assets(reg, &scene.state);
+    assets.sort_by_key(|asset| distance(from, asset.position));
+    for asset in assets.into_iter().filter(|asset| asset.position != from) {
+        let (name, icon) = match asset.kind {
+            PlacedAssetKind::Equipment(id) if menu == Menu::Assembly => {
+                let Some(definition) = reg.equipment().get_equipment(id) else {
+                    continue;
+                };
+                (definition.name(), Icon::Equipment(id))
+            }
+            PlacedAssetKind::Storage(id) if menu == Menu::Storage => {
+                let Some(definition) = reg.storage().get(id) else {
+                    continue;
+                };
+                (
+                    definition.name(),
+                    Icon::Material(definition.assembly_profile().inputs()[0].commodity()),
+                )
+            }
+            PlacedAssetKind::OpenGround if menu == Menu::Storage => (
+                "open ground stockpile",
+                Icon::Material(CommodityKey::new(MATERIAL_STONE, FORM_LUMP)),
+            ),
+            PlacedAssetKind::WaterJar if menu == Menu::Storage => (
+                "ceramic water jar",
+                Icon::Material(CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK)),
+            ),
+            PlacedAssetKind::EnergyStore(id) if matches!(menu, Menu::Thermal | Menu::Power) => {
+                let Some(definition) = reg.energy().get_store(id) else {
+                    continue;
+                };
+                if (definition.carrier() == EnergyCarrier::Thermal) != (menu == Menu::Thermal) {
+                    continue;
+                }
+                let Some(input) = definition
+                    .assembly_profile()
+                    .and_then(|profile| profile.inputs().first())
+                else {
+                    continue;
+                };
+                (definition.name(), Icon::Material(input.commodity()))
+            }
+            _ => continue,
+        };
+        rows.push(CraftRow {
+            label: format!(
+                "Sight: {name} | {} | approach to inspect",
+                bearing(from, asset.position)
+            ),
+            icon,
+            action: None,
+        });
+    }
+}
+
+pub(super) fn append_rows(scene: &Scene, menu: Menu, rows: &mut Vec<CraftRow>) {
     let Some(from) = scene
         .state
         .logistics()
@@ -130,9 +226,21 @@ pub(super) fn append_rows(scene: &Scene, menu: Menu, rows: &mut Vec<CraftRow>) {
     else {
         return;
     };
-    let provisions = menu == Menu::Provisions;
-    if provisions {
-        water_rows(scene, from, rows);
+    match menu {
+        Menu::Gather => {
+            resource_rows(scene, from, false, rows);
+            tree_rows(scene, from, rows);
+        }
+        Menu::Provisions => {
+            water_rows(scene, from, rows);
+            resource_rows(scene, from, true, rows);
+            campfire_rows(scene, from, rows);
+        }
+        Menu::Thermal => {
+            asset_rows(scene, menu, from, rows);
+            campfire_rows(scene, from, rows);
+        }
+        Menu::Assembly | Menu::Storage | Menu::Power => asset_rows(scene, menu, from, rows),
+        _ => {}
     }
-    resource_rows(scene, from, provisions, rows);
 }

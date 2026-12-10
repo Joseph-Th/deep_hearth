@@ -177,6 +177,12 @@ fn graphical_field_sightings_guide_local_acquisition_without_remote_access() {
             .iter()
             .any(|row| row.starts_with("Sight: timber log |"))
     );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row == "Sight: alder tree | 2 W, 3 S, 1 down | G: adze; aim at trunk"),
+        "{labels:?}"
+    );
     live.key(&mut scene, KeyCode::Enter);
     assert!(live.menu_open());
     live.key(&mut scene, KeyCode::KeyX);

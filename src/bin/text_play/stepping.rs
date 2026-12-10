@@ -123,6 +123,7 @@ enum DirectEvent {
 pub(super) enum TimedWaitMode {
     Ordinary,
     Work,
+    Production,
     QueuedAdmission,
     EnergyEmpty(deep_hearth::energy::EnergyStoreId),
     LineCharge(
@@ -549,6 +550,7 @@ impl Session {
             self.state.player_work().active(),
             Some(PlayerWork::Sleeping { .. })
         ) || mode.is_local_watch()
+            || mode == TimedWaitMode::Production
         {
             project_player_nearby_warmth_sources(&self.registries, &self.state)
         } else {
@@ -572,8 +574,11 @@ impl Session {
                     "Sleep watch interrupted: a nearby fire stopped providing warmth. Use 'wake' to end sleep before tending fuel, or reassess before continuing.",
                 ));
             }
-            if mode.is_local_watch() {
+            if mode.is_local_watch() || mode == TimedWaitMode::Production {
                 let message = match mode {
+                    TimedWaitMode::Production => {
+                        "Production wait interrupted: a nearby fire stopped providing warmth. Reassess or tend fuel before continuing."
+                    }
                     TimedWaitMode::WaterCollection(..) => {
                         "Water collection watch interrupted: a nearby fire stopped providing warmth. Reassess or tend fuel before continuing."
                     }
@@ -590,6 +595,9 @@ impl Session {
         let current = view::local_cues(&self.registries, &self.state);
         let attention = match mode {
             TimedWaitMode::Ordinary => previous.changed(&current),
+            TimedWaitMode::Production => {
+                previous.production_attention(&current, self.player_position()?)
+            }
             TimedWaitMode::WaterCollection(..)
             | TimedWaitMode::AmbientCooling(_)
             | TimedWaitMode::LineCharge(..)
