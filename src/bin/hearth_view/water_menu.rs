@@ -145,11 +145,19 @@ fn icon() -> Icon {
     Icon::Material(CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK))
 }
 
+fn is_local_basin(scene: &Scene, store: &FluidStoreRecord) -> bool {
+    !store.is_water_jar()
+        && player_water_collection_status(&scene.registries, &scene.state, store.id())
+            .is_some_and(|status| status.natural_basin)
+}
+
 fn name(scene: &Scene, store: &FluidStoreRecord) -> String {
     let kind = if scene.state.logistics().carried_water_jar() == Some(store.id()) {
         "Carried jar"
     } else if store.is_water_jar() {
         "Ground jar"
+    } else if is_local_basin(scene, store) {
+        "Spring basin"
     } else {
         "Local source"
     };
@@ -204,7 +212,10 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     }
     channel_feed_rows(scene, rows);
     lift_pump_rows(scene, rows);
-    if !local.iter().any(|s| s.is_water_jar()) {
+    if !local
+        .iter()
+        .any(|s| s.is_water_jar() || is_local_basin(scene, s))
+    {
         pour_rows(scene, rows);
         return;
     }
@@ -220,6 +231,9 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             action: None,
         });
         if !store.is_water_jar() {
+            if is_local_basin(scene, store) {
+                collection_rows(scene, rows, store.id());
+            }
             continue;
         }
         let id = store.id();
@@ -284,6 +298,29 @@ fn collection_rows(scene: &Scene, rows: &mut Vec<CraftRow>, jar: FluidStoreId) {
     let Some(status) = player_water_collection_status(&scene.registries, &scene.state, jar) else {
         return;
     };
+    if status.natural_basin {
+        rows.push(CraftRow {
+            label: "Natural recharge varies; no guaranteed inflow".to_owned(),
+            icon: icon(),
+            action: None,
+        });
+        let readiness = if status.stored >= status.capacity {
+            "already full"
+        } else {
+            "ready"
+        };
+        rows.push(CraftRow {
+            label: format!(
+                "Watch spring #{} to fill (X target) | {readiness}",
+                jar.value()
+            ),
+            icon: icon(),
+            action: (readiness == "ready").then_some(Action::Storage(StorageAction::Water(
+                WaterAction::Watch(jar),
+            ))),
+        });
+        return;
+    }
     if status.exposed_rain {
         let rain = rain_collection_aperture_per_tick(Precipitation::Rain);
         let downpour = rain_collection_aperture_per_tick(Precipitation::Downpour);
@@ -317,7 +354,7 @@ fn collection_rows(scene: &Scene, rows: &mut Vec<CraftRow>, jar: FluidStoreId) {
     }
     let readiness = if status.stored >= status.capacity {
         "already full"
-    } else if status.has_supply() {
+    } else if status.can_watch() {
         "ready"
     } else {
         "needs rain or connected supply"

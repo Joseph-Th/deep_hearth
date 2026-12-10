@@ -166,6 +166,132 @@ fn graphical_sleep_warns_and_acceleration_stops_at_actual_fire_loss() {
 }
 
 #[test]
+fn graphical_spring_watch_uses_local_finite_recharge_without_a_jar() {
+    use deep_hearth::content::BLOCK_STATE_STONE;
+    use deep_hearth::fluid::player_water_collection_status;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use deep_hearth::player::validate_admit_player;
+    use deep_hearth::spatial::VoxelCoord;
+    use deep_hearth::world::{ChunkCoord, WorldGenerationSeed, validate_generate_natural_chunk};
+    use deep_hearth::{AppState, build_registries};
+
+    // Same natural basin discovered in the dry-scrub expedition.
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let position = VoxelCoord::new(-138, -5, 170);
+    validate_generate_natural_chunk(
+        &registries,
+        &state,
+        WorldGenerationSeed::new(24318),
+        ChunkCoord::containing(position),
+        BLOCK_STATE_STONE,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    validate_admit_player(&registries, &state, position)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let basin = state
+        .available_local_fluid_stores()
+        .find(|record| {
+            player_water_collection_status(&registries, &state, record.id())
+                .is_some_and(|status| status.natural_basin)
+        })
+        .unwrap()
+        .id();
+    let _ = deep_hearth::survival::validate_drink(
+        &registries,
+        &state,
+        basin,
+        Volume::from_microliters(750_000),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    while state.player_work().active().is_some() {
+        let _ = advance_control_tick_with_direct_input(
+            &registries,
+            &mut state,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+    }
+    let path = std::env::temp_dir().join(format!(
+        "deep-hearth-spring-watch-{}.sav",
+        std::process::id()
+    ));
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap(),
+    )
+    .unwrap();
+    let loaded = Scene::generate(&Options {
+        play: true,
+        load: Some(path.clone()),
+        radius: 1,
+        ..Options::default()
+    });
+    std::fs::remove_file(&path).unwrap();
+    let mut scene = loaded.unwrap();
+    let mut live = Live::default();
+    let before = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    let status = player_water_collection_status(&scene.registries, &scene.state, basin).unwrap();
+    assert!(status.natural_basin && status.stored < status.capacity);
+    let rows = crafting::rows(&scene, Menu::Storage);
+    assert!(
+        rows.iter()
+            .any(|row| row.label.contains("no guaranteed inflow"))
+    );
+    assert!(!rows.iter().any(|row| row.label.starts_with("Watch jar #")));
+    let watch = format!("Watch spring #{}", basin.value());
+    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
+        row.starts_with(&watch) && row.ends_with("ready")
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(
+        live.watch_label(&scene)
+            .unwrap()
+            .starts_with("Hold V: Spring #")
+    );
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        before
+    );
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let keys = HashSet::from([KeyCode::KeyV]);
+    let start = scene.state.control_tick();
+    live.advance(&mut scene, &mut camera, &keys, 0.25, true)
+        .unwrap();
+    assert!(scene.state.control_tick() > start);
+    assert!(live.accelerated_work(), "{}", live.notice);
+    assert!(live.watch_label(&scene).is_some());
+    live.key(&mut scene, KeyCode::KeyT);
+    assert!(live.watch_label(&scene).is_none());
+    while replay.control_tick() < scene.state.control_tick() {
+        let _ = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut replay,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
+    );
+}
+
+#[test]
 fn graphical_energy_watch_stops_at_empty_and_enables_recovery() {
     use deep_hearth::core::quantity::Energy;
     use deep_hearth::energy::passive_dissipation_ticks_until_empty;

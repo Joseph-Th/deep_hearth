@@ -616,6 +616,18 @@ fn water_sight_report(registries: &Registries, state: &AppState, output: &mut St
     )
     .into_iter()
     .map(|water| ("Distant visible water", water));
+    for basin in nearest_first(
+        deep_hearth::world::available_visible_dry_spring_basins(registries, state),
+        from,
+        |position| *position,
+    ) {
+        let _ = writeln!(
+            output,
+            "Visible dry spring basin {} at {} (no surface water; potential recharge, not guaranteed)",
+            from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, basin)),
+            pos(basin)
+        );
+    }
     for (label, water) in local_water.chain(landmarks) {
         let _ = writeln!(
             output,

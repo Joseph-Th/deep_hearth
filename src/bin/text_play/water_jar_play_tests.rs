@@ -10,6 +10,122 @@ use deep_hearth::fluid::{
 use deep_hearth::logistics::assess_player_carrying;
 use deep_hearth::matter::calculate_matter_accounting;
 
+#[test]
+fn dry_scrub_expedition_discovers_a_finite_spring_and_watches_recharge() {
+    use deep_hearth::world::HabitatKind;
+    let mut session = Session::new_natural_in_habitat(24318, Some(HabitatKind::DryScrub)).unwrap();
+    for command in [
+        "trek n 24 rugged water",
+        "trek e 24 rugged water",
+        "trek w 6 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "trek e 9 rugged steady",
+        "trek n 2 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "trek e 32 rugged water",
+        "trek s 3 rugged steady",
+        "trek e 32 rugged water",
+        "trek e 32 rugged water",
+        "trek e 8 rugged steady",
+        "trek s 4 rugged steady",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let basin = session
+        .state
+        .available_local_fluid_stores()
+        .find(|s| {
+            deep_hearth::fluid::player_water_collection_status(
+                &session.registries,
+                &session.state,
+                s.id(),
+            )
+            .is_some_and(|status| status.natural_basin)
+        })
+        .unwrap()
+        .id();
+    let position = session.player_position().unwrap();
+    let full = snapshot(&session);
+    assert!(
+        primitive_command(&mut session, "wait collect 1 fill")
+            .contains("Natural spring basin already meets the target")
+    );
+    assert_eq!(snapshot(&session), full);
+    for command in [
+        "wait boundary",
+        "drink 1 750",
+        "wait finish",
+        "drink 1 553.159",
+        "wait finish",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    assert!(
+        session
+            .state
+            .fluid()
+            .get_store(basin)
+            .unwrap()
+            .stored_volume()
+            .is_zero()
+    );
+    assert!(primitive_command(&mut session, "drink").contains("Dry natural spring basin here"));
+    let catalog = primitive_command(&mut session, "water");
+    assert!(
+        catalog.contains("wait collect 1 ML|fill | watch natural recharge"),
+        "{catalog}"
+    );
+    let before = snapshot(&session);
+    assert!(session.command("wait collect 1 0").is_err());
+    assert!(session.command("wait collect 1 1303.160").is_err());
+    assert_eq!(snapshot(&session), before);
+    primitive_command(&mut session, "trek n 1 rugged steady");
+    let remote = primitive_command(&mut session, "look");
+    assert!(remote.contains("Visible dry spring basin"), "{remote}");
+    assert!(
+        !remote.contains("Visible water") && !remote.contains("1303.159 mL"),
+        "{remote}"
+    );
+    let remote_before = snapshot(&session);
+    assert!(session.command("wait collect 1 fill").is_err());
+    assert_eq!(snapshot(&session), remote_before);
+    primitive_command(&mut session, "trek s 1 rugged steady");
+    assert_eq!(session.player_position().unwrap(), position);
+    let before = calculate_fluid_volume_accounting(&session.state).unwrap();
+    let checkpoint = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let tick = session.state.tick();
+    let receipt = primitive_command(&mut session, "wait collect 1 0.001");
+    assert!(receipt.contains("Natural spring basin:"), "{receipt}");
+    assert_eq!(
+        receipt,
+        primitive_command(&mut replay, "wait collect 1 0.001")
+    );
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert!(session.state.tick().value() > tick.value());
+    assert!(session.state.tick().value() <= tick.value() + 1000);
+    let after = calculate_fluid_volume_accounting(&session.state).unwrap();
+    assert_eq!(
+        after.total().microliters()
+            - after.rainwater_ingress().microliters()
+            - after.snowwater_ingress().microliters(),
+        before.total().microliters()
+            - before.rainwater_ingress().microliters()
+            - before.snowwater_ingress().microliters()
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
 fn natural_ceramic_workshop() -> Session {
     let mut session = Session::new_natural_in_habitat(
         13_997_539_925_028_657_662,
@@ -410,7 +526,7 @@ fn natural_wilderness_reaches_portable_water_without_provisioned_resources() {
     }
     let water = primitive_command(&mut session, "water");
     assert!(
-        water.contains("1. local fluid source | 1763.586"),
+        water.contains("1. natural spring basin | 1763.586"),
         "{water}"
     );
     assert!(

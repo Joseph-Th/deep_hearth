@@ -507,7 +507,7 @@ impl Session {
         if status.stored >= target {
             return Some(TimedStop::HorizonReached);
         }
-        (!status.has_supply()).then_some(TimedStop::Interrupted)
+        (!status.can_watch()).then_some(TimedStop::Interrupted)
     }
 
     fn watched_fires(&self, mode: TimedWaitMode) -> Vec<NearbyWarmthSource> {

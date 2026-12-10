@@ -16,7 +16,7 @@ use crate::world::{
 };
 
 #[test]
-fn dry_natural_basin_remains_known_only_at_the_players_feet_after_water_is_spent() {
+fn dry_natural_basin_retains_local_inspection_without_implying_drinkable_water() {
     use crate::fluid::{add_fluid_store, validate_transfer_fluid_between_local_stores};
     use crate::world::WORLD_MIN_Y;
 
@@ -85,6 +85,13 @@ fn dry_natural_basin_remains_known_only_at_the_players_feet_after_water_is_spent
             .any(|source| source.store() == basin),
         "no drinkable water may be implied by the recognizable dry basin"
     );
+    let inspect =
+        |state: &AppState| crate::fluid::player_water_collection_status(&registries, state, basin);
+    let status = inspect(&state).unwrap();
+    assert!(status.natural_basin && status.can_watch());
+    assert!(!status.exposed_rain && !status.connected);
+    assert_eq!(status.stored, Volume::ZERO);
+    assert_eq!(status.capacity, initial);
     let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
     let replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
         .unwrap()
@@ -94,9 +101,11 @@ fn dry_natural_basin_remains_known_only_at_the_players_feet_after_water_is_spent
         assess_player_local_natural_spring(&replay),
         Some(Volume::ZERO)
     );
+    assert_eq!(inspect(&replay), Some(status));
     assert_eq!(validate_loaded_state(&registries, &replay), Ok(()));
     relocate_player_for_test(&mut state, spawn);
     assert_eq!(assess_player_local_natural_spring(&state), None);
+    assert_eq!(inspect(&state), None);
 }
 
 #[test]

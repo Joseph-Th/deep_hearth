@@ -29,8 +29,8 @@ impl VisibleWaterSource {
 }
 
 /// Surface water in the natural basin the living player is standing in.
-/// A spent basin remains recognizable at one's feet; no distant empty pool
-/// or hidden subsurface reserve is disclosed.
+/// A spent basin remains recognizable at one's feet. Remote visible basin
+/// geometry is reported separately, without disclosing subsurface reserves.
 #[must_use]
 pub fn assess_player_local_natural_spring(state: &AppState) -> Option<Volume> {
     let id = local_spring_id(state)?;
@@ -149,6 +149,47 @@ pub fn available_visible_water_landmarks(
         .collect::<Vec<_>>();
     visible.sort_unstable_by_key(|source| source.store);
     visible
+}
+
+/// Recognizable dry terrain basins, never a promise of water. Use the same
+/// bounded sight volume and light/occlusion rules as liquid water sightings.
+#[must_use]
+pub fn available_visible_dry_spring_basins(
+    registries: &Registries,
+    state: &AppState,
+) -> Vec<VoxelCoord> {
+    let Some(from) = state.player_observation_position() else {
+        return Vec::new();
+    };
+    if !state.world().has_generated_terrain_at(from) {
+        return Vec::new();
+    }
+    let mut basins = state
+        .logistics()
+        .fluid_store_locations_near(from, super::LANDMARK_SIGHT_HORIZONTAL_RADIUS)
+        .filter(|(id, to)| {
+            *to != from
+                && to.y().abs_diff(from.y()) <= 6
+                && state.fluid().is_natural_spring(*id)
+                && state
+                    .fluid()
+                    .get_store(*id)
+                    .is_some_and(|record| record.stored_volume().is_zero())
+        })
+        .filter(|(_, to)| {
+            let distance =
+                to.x().abs_diff(from.x()) + to.y().abs_diff(from.y()) + to.z().abs_diff(from.z());
+            if distance <= 2 {
+                super::player_can_see_from_eye(registries, state, from, *to)
+            } else {
+                super::targeting::player_can_see_distant_cell(registries, state, *to)
+            }
+        })
+        .map(|(_, position)| position)
+        .collect::<Vec<_>>();
+    basins.sort_unstable();
+    basins.dedup();
+    basins
 }
 
 #[cfg(test)]

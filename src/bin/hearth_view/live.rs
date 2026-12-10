@@ -68,12 +68,12 @@ impl WatchTarget {
                 let Some(status) =
                     player_water_collection_status(&scene.registries, &scene.state, store)
                 else {
-                    return Some("Jar no longer local");
+                    return Some("Water store no longer local");
                 };
                 if status.stored >= target {
                     return Some("Water target reached");
                 }
-                (!status.has_supply()).then_some("Water supply interrupted")
+                (!status.can_watch()).then_some("Water supply interrupted")
             }
             Self::EnergyEmpty(store) => {
                 let Some(record) = local_energy_store(scene, store) else {
@@ -107,9 +107,14 @@ impl WatchTarget {
                         format!("{}.{:03}", ul / 1000, ul % 1000)
                     }
                 };
-                let stored = player_water_collection_status(&scene.registries, &scene.state, store)
-                    .map_or_else(|| "?".to_owned(), |s| ml(s.stored));
-                format!("Jar #{} {stored}/{} mL", store.value(), ml(target))
+                let status = player_water_collection_status(&scene.registries, &scene.state, store);
+                let stored = status.map_or_else(|| "?".to_owned(), |s| ml(s.stored));
+                let name = if status.is_some_and(|s| s.natural_basin) {
+                    "Spring"
+                } else {
+                    "Jar"
+                };
+                format!("{name} #{} {stored}/{} mL", store.value(), ml(target))
             }
             Self::EnergyEmpty(store) => {
                 let remaining = local_energy_store(scene, store).map_or_else(
@@ -815,7 +820,7 @@ impl Live {
         exact: Option<u128>,
     ) -> Result<String, String> {
         let status = player_water_collection_status(&scene.registries, &scene.state, store)
-            .ok_or("Select a local ground water jar")?;
+            .ok_or("Select a local spring basin or ground water jar")?;
         let target = match exact {
             Some(value) => {
                 Volume::from_microliters(u64::try_from(value).map_err(|_| "Volume too large")?)
@@ -823,12 +828,19 @@ impl Live {
             None => status.capacity,
         };
         if target.is_zero() || target > status.capacity {
-            return Err("Target must be positive and within jar capacity".to_owned());
+            let kind = if status.natural_basin {
+                "spring"
+            } else {
+                "jar"
+            };
+            return Err(format!(
+                "Target must be positive and within {kind} capacity"
+            ));
         }
         if status.stored >= target {
-            return Err("Jar already meets target".to_owned());
+            return Err("Water store already meets target".to_owned());
         }
-        if !status.has_supply() {
+        if !status.can_watch() {
             return Err("Jar needs rain collection or connected supply".to_owned());
         }
         self.arm_local_watch(scene, WatchTarget::Water { store, target })

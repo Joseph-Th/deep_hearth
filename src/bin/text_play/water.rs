@@ -17,11 +17,19 @@ use deep_hearth::{AppState, Registries};
 
 use super::{command::parse_index, quantity::parse_decimal_ml, storage, view};
 
-fn name<'a>(state: &AppState, record: &'a FluidStoreRecord) -> &'static str {
+fn is_local_basin(registries: &Registries, state: &AppState, record: &FluidStoreRecord) -> bool {
+    !record.is_water_jar()
+        && deep_hearth::fluid::player_water_collection_status(registries, state, record.id())
+            .is_some_and(|status| status.natural_basin)
+}
+
+fn name(state: &AppState, record: &FluidStoreRecord, natural_basin: bool) -> &'static str {
     if state.logistics().carried_water_jar() == Some(record.id()) {
         "carried ceramic water jar"
     } else if record.is_water_jar() {
         "ground ceramic water jar"
+    } else if natural_basin {
+        "natural spring basin"
     } else {
         "local fluid source"
     }
@@ -103,6 +111,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
         );
     }
     for (index, record) in state.available_local_fluid_stores().enumerate() {
+        let natural_basin = is_local_basin(registries, state, record);
         let contents = record.contents().map_or_else(
             || "empty".to_owned(),
             |c| {
@@ -120,13 +129,19 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
             output,
             "  {}. {} | {} / {} mL | {contents}",
             index + 1,
-            name(state, record),
+            name(state, record, natural_basin),
             view::milliliters(record.stored_volume()),
             view::milliliters(record.capacity())
         );
         if record.is_water_jar() {
             append_rain_status(registries, state, &mut output, index + 1, record);
             append_incoming_feeds(registries, state, &mut output, index + 1, record);
+        } else if natural_basin && record.stored_volume() < record.capacity() {
+            let _ = writeln!(
+                output,
+                "     wait collect {} ML|fill | watch natural recharge for at most an hour; no guaranteed inflow.",
+                index + 1
+            );
         }
         if record.is_water_jar() && carried != Some(record.id()) {
             for (verb, request) in [
@@ -399,19 +414,24 @@ pub(super) fn wait_collect(
     };
     let status =
         deep_hearth::fluid::player_water_collection_status(&session.registries, &session.state, id)
-            .ok_or("select a ground water jar from 'water'")?;
-    let label = if status.exposed_rain {
+            .ok_or("select a local natural spring basin or ground water jar from 'water'")?;
+    let label = if status.natural_basin {
+        "Natural spring basin"
+    } else if status.exposed_rain {
         "Rain collector"
     } else {
         "Receiving jar"
     };
     if target.is_zero() || target > record.capacity() {
-        return Err("collection target must be positive and within jar capacity".to_owned());
+        return Err(
+            "collection target must be positive and within the selected store's capacity"
+                .to_owned(),
+        );
     }
     if record.stored_volume() >= target {
         return Ok(format!("{label} already meets the target.\n"));
     }
-    if !status.has_supply() {
+    if !status.can_watch() {
         return Err(
             "jar needs enabled rain collection under open sky or a feasible connected water supply"
                 .to_owned(),
@@ -462,7 +482,9 @@ pub(super) fn wait_collect(
             );
         }
     } else {
-        output.push_str("Collection watch interrupted: the selected jar is no longer available.\n");
+        output.push_str(
+            "Collection watch interrupted: the selected water store is no longer available.\n",
+        );
     }
     Ok(output)
 }
@@ -511,7 +533,7 @@ fn append_downhill_routes(registries: &Registries, state: &AppState, output: &mu
             output,
             "  Down {}. {} -> lower {} at ({},{},{}){via} | {} / {} mL | {status}",
             index + 1,
-            name(state, source),
+            name(state, source, is_local_basin(registries, state, source)),
             kind,
             pos.x(),
             pos.y(),

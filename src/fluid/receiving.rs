@@ -1,4 +1,4 @@
-//! Read-only, physically connected supply forecasts from a local receiving jar.
+//! Read-only supply and observation projections for local receiving jars and natural basins.
 //! These are independent source-side projections, not reservations or guarantees
 //! that the next slow tick's shared arbitration will select a particular feed.
 
@@ -9,7 +9,7 @@ use super::channel_flow::{grounded_port, incoming_gravity_feeds};
 use super::pump::incoming_pump_flows;
 use super::{FluidStoreId, GravityChannelFeed, WaterLiftFlow};
 
-/// Observable intake state of one exact-local, stationary water jar.
+/// Observable intake state of one exact-local, stationary water jar or natural spring.
 /// This is a current projection, not a reservation or a weather forecast.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayerWaterCollectionStatus {
@@ -17,12 +17,15 @@ pub struct PlayerWaterCollectionStatus {
     pub capacity: Volume,
     pub exposed_rain: bool,
     pub connected: bool,
+    pub natural_basin: bool,
 }
 
 impl PlayerWaterCollectionStatus {
     #[must_use]
-    pub fn has_supply(self) -> bool {
-        self.exposed_rain || self.connected
+    /// A basin can be watched for natural recharge even without a current
+    /// inflow. This does not disclose subsurface water or promise replenishment.
+    pub fn can_watch(self) -> bool {
+        self.natural_basin || self.exposed_rain || self.connected
     }
 }
 
@@ -31,22 +34,26 @@ impl PlayerWaterCollectionStatus {
 pub fn player_water_collection_status(
     registries: &Registries,
     state: &AppState,
-    jar: FluidStoreId,
+    store: FluidStoreId,
 ) -> Option<PlayerWaterCollectionStatus> {
     let position = state.player_observation_position()?;
-    let record = state.fluid().get_store(jar)?;
-    if !record.is_water_jar()
-        || state.logistics().carried_water_jar() == Some(jar)
-        || state.logistics().fluid_store_position(jar) != Some(position)
+    let record = state.fluid().get_store(store)?;
+    let natural_basin = state.fluid().is_natural_spring(store);
+    if (!record.is_water_jar() && !natural_basin)
+        || state.logistics().carried_water_jar() == Some(store)
+        || state.logistics().fluid_store_position(store) != Some(position)
     {
         return None;
     }
     Some(PlayerWaterCollectionStatus {
         stored: record.stored_volume(),
         capacity: record.capacity(),
-        exposed_rain: state.fluid().collects_rain(jar)
+        exposed_rain: record.is_water_jar()
+            && state.fluid().collects_rain(store)
             && crate::world::has_open_sky(registries, state, position),
-        connected: !player_incoming_water_feeds(registries, state, jar).is_empty(),
+        connected: record.is_water_jar()
+            && !player_incoming_water_feeds(registries, state, store).is_empty(),
+        natural_basin,
     })
 }
 
