@@ -6,9 +6,9 @@ use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
 use deep_hearth::core::quantity::Volume;
 use deep_hearth::fluid::{
     FluidContents, FluidStoreId, FluidStoreRecord, IncomingWaterFeed, PlayerFluidRoute,
-    PlayerFluidTransferRoute, WATER_JAR_BODY_MASS, WaterJarAction, player_fluid_transfer_routes,
-    player_gravity_channel_feeds, player_incoming_water_feeds, player_water_collection_status,
-    rain_collection_aperture_per_tick, validate_water_jar_action,
+    PlayerFluidTransferRoute, WATER_JAR_BODY_MASS, WaterJarAction, WaterJarError,
+    player_fluid_transfer_routes, player_gravity_channel_feeds, player_incoming_water_feeds,
+    player_water_collection_status, rain_collection_aperture_per_tick, validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -166,9 +166,15 @@ fn name(scene: &Scene, store: &FluidStoreRecord) -> String {
 
 fn handling_row(scene: &Scene, label: String, request: WaterJarAction) -> CraftRow {
     let plan = validate_water_jar_action(&scene.registries, &scene.state, request);
-    let status = plan
-        .as_ref()
-        .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
+    let status = match &plan {
+        Ok(_) => "ready".to_owned(),
+        Err(WaterJarError::MissingBody { available }) => format!(
+            "{} / {} fired crock body | I recipe book, K kiln",
+            super::grams(*available),
+            super::grams(WATER_JAR_BODY_MASS),
+        ),
+        Err(error) => error.to_string(),
+    };
     CraftRow {
         label: format!("{label} | {status}"),
         icon: icon(),
@@ -182,18 +188,11 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     let state = &scene.state;
     let local = state.available_local_fluid_stores().collect::<Vec<_>>();
     let body = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
-    if state
-        .logistics()
-        .player()
-        .and_then(|p| state.inventory().get_stockpile(p.carried_stockpile()))
-        .is_some_and(|pack| pack.get_mass(body) >= WATER_JAR_BODY_MASS)
-    {
-        rows.push(handling_row(
-            scene,
-            "Create 1 L ceramic jar".to_owned(),
-            WaterJarAction::Create,
-        ));
-    }
+    rows.push(handling_row(
+        scene,
+        "Create 1 L ceramic jar".to_owned(),
+        WaterJarAction::Create,
+    ));
     let inventory = project_player_inventory(&scene.registries, state).ok();
     let containers = inventory.as_ref().map_or(&[][..], |p| p.local_containers());
     for container in containers {

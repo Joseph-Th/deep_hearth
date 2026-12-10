@@ -3,8 +3,10 @@
 use super::{CraftRow, geology_menu::grams};
 use crate::icons::Icon;
 use deep_hearth::Registries;
+use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
 use deep_hearth::core::quantity::Mass;
-use deep_hearth::material::{CommodityKey, MaterialAssemblyProfile};
+use deep_hearth::fluid::{WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY};
+use deep_hearth::material::{CommodityKey, MaterialAssemblyProfile, MaterialPhase};
 use deep_hearth::production::ProcessId;
 use deep_hearth::registry::{ProcessEnergyRole, ProcessEquipmentRole};
 
@@ -56,15 +58,18 @@ fn append_providers(reg: &Registries, process: ProcessId, icon: Icon, rows: &mut
             Icon::Equipment(*id),
         ));
     }
-    if let ProcessEnergyRole::Supply(carrier) = topology.energy_role() {
-        rows.push(info(
-            format!("  Requires {carrier:?} power | P power"),
-            icon,
-        ));
-        for id in topology.compatible_energy_stores() {
-            let definition = reg.energy().get_store(*id).expect("authored store");
-            rows.push(info(format!("    {}", definition.name()), icon));
+    let energy = match topology.energy_role() {
+        ProcessEnergyRole::None => return,
+        ProcessEnergyRole::Supply(deep_hearth::energy::EnergyCarrier::Thermal) => {
+            "  Requires thermal supply | K heat".to_owned()
         }
+        ProcessEnergyRole::Supply(carrier) => format!("  Requires {carrier:?} power | P power"),
+        ProcessEnergyRole::Sink(carrier) => format!("  Requires {carrier:?} sink | K heat"),
+    };
+    rows.push(info(energy, icon));
+    for id in topology.compatible_energy_stores() {
+        let definition = reg.energy().get_store(*id).expect("authored store");
+        rows.push(info(format!("    {}", definition.name()), icon));
     }
 }
 
@@ -156,7 +161,123 @@ fn assembly_rows(
     group
 }
 
+fn named_commodity(reg: &Registries, key: CommodityKey) -> &str {
+    reg.materials()
+        .commodity_name(key)
+        .expect("authored commodity")
+}
+
+fn append_thermal_rows(reg: &Registries, query: &str, rows: &mut Vec<CraftRow>) {
+    for recipe in deep_hearth::thermal::player_thermal_recipes(reg) {
+        let icon = Icon::Material(recipe.output);
+        let mut group = vec![info(
+            format!(
+                "THERMAL #{}: {} | K heat",
+                recipe.process.value(),
+                process_name(reg, recipe.process)
+            ),
+            icon,
+        )];
+        for key in recipe.inputs {
+            group.push(info(
+                format!("  Input option: {}", named_commodity(reg, key)),
+                Icon::Material(key),
+            ));
+        }
+        group.push(info(
+            format!(
+                "  Output: {} at {:.3} C",
+                named_commodity(reg, recipe.output),
+                f64::from(recipe.target.millikelvin()) / 1000.0 - 273.15
+            ),
+            icon,
+        ));
+        if recipe.output_phase == MaterialPhase::Liquid {
+            group.push(info(
+                "  Requires compatible liquid vessel | T storage".to_owned(),
+                icon,
+            ));
+        }
+        append_providers(reg, recipe.process, icon, &mut group);
+        append_matching(rows, group, query);
+    }
+}
+
+fn append_reaction_rows(reg: &Registries, query: &str, rows: &mut Vec<CraftRow>) {
+    for reaction in reg.ore_processing().chemical_reaction_definitions() {
+        let charge = reaction.charge();
+        let process = reaction.process();
+        let icon = Icon::Material(charge.ore);
+        let mut group = vec![
+            info(
+                format!(
+                    "SMELT #{}: {} | K heat",
+                    process.value(),
+                    process_name(reg, process)
+                ),
+                icon,
+            ),
+            info("  Smallest exact charge:".to_owned(), icon),
+            info(
+                format!("  Ore: {}", material(reg, charge.ore, charge.ore_mass)),
+                icon,
+            ),
+            info(
+                format!(
+                    "  Reductant: {}",
+                    material(reg, charge.reductant, charge.reductant_mass)
+                ),
+                Icon::Material(charge.reductant),
+            ),
+        ];
+        for key in charge.alternative_reductants.into_iter().flatten() {
+            group.push(info(
+                format!("  Or: {}", material(reg, key, charge.reductant_mass)),
+                Icon::Material(key),
+            ));
+        }
+        for (label, key, mass) in [
+            ("Product", charge.primary, charge.primary_mass),
+            ("Residue", charge.residue, charge.residue_mass),
+        ] {
+            group.push(info(
+                format!("  {label}: {}", material(reg, key, mass)),
+                Icon::Material(key),
+            ));
+        }
+        group.push(info(
+            "  Requires separate compatible product and residue storage | T".to_owned(),
+            icon,
+        ));
+        append_providers(reg, process, icon, &mut group);
+        append_matching(rows, group, query);
+    }
+}
+
 fn append_infrastructure_rows(reg: &Registries, query: &str, rows: &mut Vec<CraftRow>) {
+    let jar_body = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
+    let icon = Icon::Material(jar_body);
+    append_matching(
+        rows,
+        vec![
+            info(
+                "BUILD WATER: ceramic water jar | T storage".to_owned(),
+                icon,
+            ),
+            info(
+                format!("  Input: {}", material(reg, jar_body, WATER_JAR_BODY_MASS)),
+                icon,
+            ),
+            info(
+                format!(
+                    "  Capacity: {}mL | carry or collect rain under open sky",
+                    WATER_JAR_CAPACITY.microliters() / 1000
+                ),
+                icon,
+            ),
+        ],
+        query,
+    );
     for definition in reg.storage().definitions() {
         let assembly = definition.assembly_profile();
         let icon = Icon::Material(assembly.inputs()[0].commodity());
@@ -214,6 +335,8 @@ pub(super) fn rows(reg: &Registries, query: &str) -> Vec<CraftRow> {
         );
         append_matching(&mut rows, assembly_rows(reg, title, icon, assembly), &query);
     }
+    append_thermal_rows(reg, &query, &mut rows);
+    append_reaction_rows(reg, &query, &mut rows);
     append_infrastructure_rows(reg, &query, &mut rows);
     rows
 }

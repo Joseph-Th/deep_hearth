@@ -295,6 +295,45 @@ fn glyph(c: char) -> [u8; 7] {
     }
 }
 
+// The row width is 810 logical pixels at six pixels per glyph cell.
+const MENU_ROW_WIDTH: f32 = 810.0;
+const MENU_ROW_MIN_SCALE: f32 = 1.4;
+const MENU_ROW_MAX_CHARS: usize = 96;
+
+fn menu_row_scale(count: usize) -> f32 {
+    (MENU_ROW_WIDTH / (6.0 * count.max(1) as f32)).clamp(MENU_ROW_MIN_SCALE, 1.8)
+}
+
+fn abbreviated_menu_row(label: &str) -> std::borrow::Cow<'_, str> {
+    if label.chars().count() <= MENU_ROW_MAX_CHARS {
+        return std::borrow::Cow::Borrowed(label);
+    }
+    std::borrow::Cow::Owned(
+        label
+            .chars()
+            .take(MENU_ROW_MAX_CHARS - 3)
+            .chain("...".chars())
+            .collect(),
+    )
+}
+
+/// Keep ordinary rows compact; selecting an overlong row reveals its continuation
+/// in the same row height. Split on a nearby word boundary when possible.
+fn menu_row_lines(label: &str, selected: bool) -> Vec<std::borrow::Cow<'_, str>> {
+    if selected && let Some((cut, _)) = label.char_indices().nth(MENU_ROW_MAX_CHARS) {
+        let split = label[..cut]
+            .rfind(' ')
+            .filter(|index| *index > cut / 2)
+            .unwrap_or(cut);
+        let (first, rest) = label.split_at(split);
+        return vec![
+            std::borrow::Cow::Borrowed(first.trim_end()),
+            abbreviated_menu_row(rest.trim_start()),
+        ];
+    }
+    vec![abbreviated_menu_row(label)]
+}
+
 struct Canvas {
     width: f32,
     height: f32,
@@ -662,37 +701,24 @@ impl Canvas {
                 );
                 self.thumbnail(x + 22.0, row_y - 5.0, 24.0, icon);
             }
-            let detailed = matches!(
-                menu,
-                Menu::Recipes
-                    | Menu::Catalog
-                    | Menu::Handbook
-                    | Menu::Assembly
-                    | Menu::Storage
-                    | Menu::Garden
-                    | Menu::Thermal
-                    | Menu::Provisions
-                    | Menu::Geology
-                    | Menu::Power
-                    | Menu::PoweredOre
-                    | Menu::PoweredCraft
-                    | Menu::Structures
-            );
-            // Batch and workshop rows include exact quantities and work costs.
-            // Fit longer rows within the panel rather than cutting off their costs.
-            let scale = if detailed {
-                (810.0 / (6.0 * entry.label.chars().count().max(1) as f32)).clamp(1.4, 1.8)
-            } else {
-                1.8
-            };
-            self.text(
-                x + 53.0,
-                row_y,
-                scale,
-                &entry.label,
-                if i == selected { GOLD } else { INK },
-                (810.0 / (6.0 * scale)).floor() as usize,
-            );
+            let lines = menu_row_lines(&entry.label, i == selected);
+            let wrapped = lines.len() > 1;
+            for (line_index, line) in lines.iter().enumerate() {
+                let count = line.chars().count();
+                let (line_y, scale) = if wrapped {
+                    (row_y - 4.0 + line_index as f32 * 11.0, MENU_ROW_MIN_SCALE)
+                } else {
+                    (row_y, menu_row_scale(count))
+                };
+                self.text(
+                    x + 53.0,
+                    line_y,
+                    scale,
+                    line,
+                    if i == selected { GOLD } else { INK },
+                    count,
+                );
+            }
         }
         if !message.is_empty() {
             self.text(x + 24.0, y + 363.0, 1.6, message, GOLD, 86);

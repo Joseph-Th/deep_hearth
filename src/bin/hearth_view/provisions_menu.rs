@@ -296,7 +296,15 @@ fn water_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             action: None,
         });
     }
-    for source in available_local_drink_sources(reg, state) {
+    let mut sources = available_local_drink_sources(reg, state).peekable();
+    if sources.peek().is_none() {
+        rows.push(CraftRow {
+            label: "No drinkable water here | T: jars, rain collection".to_owned(),
+            icon,
+            action: None,
+        });
+    }
+    for source in sources {
         let record = state
             .fluid()
             .get_store(source.store())

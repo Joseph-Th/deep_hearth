@@ -113,6 +113,20 @@ fn graphical_recipe_book_covers_authored_craft_powered_and_assembly_definitions(
             "{prefix}"
         );
     }
+    for recipe in deep_hearth::thermal::player_thermal_recipes(reg) {
+        let prefix = format!("THERMAL #{}:", recipe.process.value());
+        assert!(
+            labels.iter().any(|label| label.starts_with(&prefix)),
+            "{prefix}"
+        );
+    }
+    for reaction in reg.ore_processing().chemical_reaction_definitions() {
+        let prefix = format!("SMELT #{}:", reaction.process().value());
+        assert!(
+            labels.iter().any(|label| label.starts_with(&prefix)),
+            "{prefix}"
+        );
+    }
     for definition in reg
         .equipment()
         .definitions()
@@ -169,6 +183,57 @@ fn graphical_shelter_discovery_matches_the_material_handbook() {
 }
 
 #[test]
+fn graphical_thermal_discovery_and_empty_water_routes_are_read_only() {
+    let mut scene = opening_scene("thermal-catalog");
+    let before = snapshot(&scene);
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::KeyI);
+    live.key(&mut scene, KeyCode::Slash);
+    live.catalog_text("cast pure copper");
+    live.key(&mut scene, KeyCode::Enter);
+    let labels = menu_labels(&live, &scene);
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.contains("Input option: molten copper")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.contains("Thermal sink | K heat")),
+        "{labels:?}"
+    );
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.contains("stone foundry heat sink")),
+        "{labels:?}"
+    );
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyL);
+    assert!(
+        menu_labels(&live, &scene)
+            .iter()
+            .any(|row| row.contains("T: jars, rain collection"))
+    );
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyT);
+    let row = live
+        .craft_rows(&scene, Menu::Storage)
+        .into_iter()
+        .find(|row| row.label.starts_with("Create 1 L ceramic jar"))
+        .unwrap();
+    assert!(
+        row.label.contains("0 g / 1600 g fired crock body"),
+        "{}",
+        row.label
+    );
+    assert!(row.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), before);
+}
+
+#[test]
 fn graphical_recipe_book_exposes_buildable_storage_and_energy_before_acquisition() {
     let mut scene = opening_scene("infrastructure-catalog");
     let before = snapshot(&scene);
@@ -200,6 +265,10 @@ fn graphical_recipe_book_exposes_buildable_storage_and_energy_before_acquisition
             "1600g rough timber field box body",
         ),
         ("stone flywheel accumulator", "900g stone flywheel"),
+        (
+            "ceramic water jar",
+            "1600g fired ceramic provisions crock body",
+        ),
     ] {
         live.key(&mut scene, KeyCode::Slash);
         live.catalog_text(query);
