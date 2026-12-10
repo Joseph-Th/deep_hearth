@@ -23,8 +23,9 @@ use deep_hearth::structural::{
     PlayerSupportOption, StructuralElementId, StructuralLifecycle,
     available_player_local_structural_members, player_structural_support_options,
     validate_cancel_player_structural_plan, validate_channel_gate_change,
-    validate_conductor_switch_change, validate_start_player_structural_construction,
-    validate_start_player_structural_dismantling, validate_start_player_structural_dismantling_to,
+    validate_conductor_switch_change, validate_shaft_coupling_change,
+    validate_start_player_structural_construction, validate_start_player_structural_dismantling,
+    validate_start_player_structural_dismantling_to,
 };
 
 #[derive(Clone)]
@@ -36,6 +37,7 @@ pub(super) enum MemberAction {
     Cancel(StructuralElementId),
     Gate(StructuralElementId, bool),
     Switch(StructuralElementId, bool),
+    ShaftCoupling(StructuralElementId, bool),
     Build(MaterialStackChoice, VoxelCoord),
 }
 
@@ -48,6 +50,7 @@ impl MemberAction {
                 | Self::CollapseSupport(_)
                 | Self::Gate(_, _)
                 | Self::Switch(_, _)
+                | Self::ShaftCoupling(_, _)
         )
     }
 
@@ -92,6 +95,17 @@ impl MemberAction {
                     } else {
                         "closed (connected)"
                     }
+                ))
+            }
+            Self::ShaftCoupling(id, disengaged) => {
+                validate_shaft_coupling_change(reg, state, id, disengaged)
+                    .map_err(|e| e.to_string())?
+                    .commit(state)
+                    .map_err(|e| e.to_string())?;
+                Ok(format!(
+                    "Shaft #{} coupling {}",
+                    id.value(),
+                    if disengaged { "disengaged" } else { "engaged" }
                 ))
             }
             Self::Finish(id) => {
@@ -360,6 +374,20 @@ fn append_control_rows(
             icon,
             MemberAction::Switch(id, !open),
             validate_conductor_switch_change(reg, state, id, !open),
+        ));
+    }
+    if member.has_shaft_coupling() {
+        let disengaged = member.shaft_coupling_disengaged();
+        rows.push(row(
+            &format!(
+                "{} shaft #{} coupling ({})",
+                if disengaged { "Engage" } else { "Disengage" },
+                id.value(),
+                if disengaged { "isolated" } else { "connected" }
+            ),
+            icon,
+            MemberAction::ShaftCoupling(id, !disengaged),
+            validate_shaft_coupling_change(reg, state, id, !disengaged),
         ));
     }
 }

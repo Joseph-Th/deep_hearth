@@ -278,15 +278,25 @@ fn cover(m: &mut Model, size: P, thickness: f32, paint: Paint, cracked: bool) {
     }
 }
 
-fn roller(m: &mut Model, size: P, paint: Paint, section: f32, cracked: bool) {
+fn roller(m: &mut Model, size: P, paint: Paint, section: f32, cracked: bool, disengaged: bool) {
     // The runtime has no persisted axis. Show a single roller in a
     // neutral display orientation; do not invent a connected shaft path.
     let r = (section / std::f32::consts::PI).sqrt().max(0.005);
     let c = [size[0] * 0.5, r + 0.01, size[2] * 0.5];
     let mut a = c;
     let mut b = c;
-    a[0] = 0.0;
-    b[0] = size[0];
+    if disengaged {
+        // Rotate the same one-metre roller away from the display axis.
+        // This depicts disengagement, not a persisted world-space shaft axis.
+        let half = size[0] * std::f32::consts::FRAC_1_SQRT_2 * 0.5;
+        a[0] -= half;
+        a[2] -= half;
+        b[0] += half;
+        b[2] += half;
+    } else {
+        a[0] = 0.0;
+        b[0] = size[0];
+    }
     cylinder(m, a, b, r, if cracked { paint.tint(0.65) } else { paint });
 }
 
@@ -328,7 +338,7 @@ fn conductor(m: &mut Model, size: P, paint: Paint, cracked: bool, isolated: bool
 }
 
 /// Exposed wooden 1:1 coupling with a neutral four-port orientation.
-fn geared_junction(m: &mut Model, size: P, paint: Paint, cracked: bool) {
+fn geared_junction(m: &mut Model, size: P, paint: Paint, cracked: bool, disengaged: bool) {
     let center = [size[0] * 0.5, 0.21, size[2] * 0.5];
     let paint = if cracked { paint.tint(0.65) } else { paint };
     m.box_part(
@@ -352,7 +362,7 @@ fn geared_junction(m: &mut Model, size: P, paint: Paint, cracked: bool) {
             cylinder(m, a, b, 0.035, paint);
         }
         let mut wheel = center;
-        wheel[axis] += offset;
+        wheel[axis] += offset * if disengaged { 2.5 } else { 1.0 };
         a = wheel;
         b = wheel;
         a[axis] -= 0.04;
@@ -415,11 +425,24 @@ pub(super) fn structure(
     let area = member.cross_section().square_millimeters() as f32 / 1_000_000.0;
     let mut m = Model::new(anchor, 0.0, [1.0; 3], light);
     if member.profile() == STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING {
-        roller(&mut m, size, paint, area, cracked);
+        roller(
+            &mut m,
+            size,
+            paint,
+            area,
+            cracked,
+            member.shaft_coupling_disengaged(),
+        );
     } else if member.profile() == STRUCTURAL_PROFILE_COPPER_CONDUCTOR {
         conductor(&mut m, size, paint, cracked, member.conductor_switch_open());
     } else if member.profile() == STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION {
-        geared_junction(&mut m, size, paint, cracked);
+        geared_junction(
+            &mut m,
+            size,
+            paint,
+            cracked,
+            member.shaft_coupling_disengaged(),
+        );
     } else if member.profile() == STRUCTURAL_PROFILE_COPPER_CHANNEL {
         water_channel(&mut m, size, paint, cracked, member.channel_gate_closed());
     } else if member.geometry().covers_horizontal_footprint() {
@@ -440,7 +463,7 @@ pub(super) fn structural_sample(textures: &BakedTextureArray, anchor: P, kind: u
         0 => beam(&mut m, [1.0, 1.0, 1.0], 1.0, 0.005, wood, false),
         1 => beam(&mut m, [2.0, 1.0, 1.0], 2.0, 0.005, wood, false),
         2 => cover(&mut m, [1.0, 1.0, 1.0], 0.01, wood, false),
-        3 => roller(&mut m, [1.0; 3], wood, 0.0003, false),
+        3 => roller(&mut m, [1.0; 3], wood, 0.0003, false, false),
         4 => beam(&mut m, [1.0; 3], 1.0, 0.005, wood, true),
         5 => conductor(
             &mut m,
@@ -456,7 +479,7 @@ pub(super) fn structural_sample(textures: &BakedTextureArray, anchor: P, kind: u
             false,
             true,
         ),
-        6 => geared_junction(&mut m, [1.0; 3], wood, false),
+        6 => geared_junction(&mut m, [1.0; 3], wood, false, false),
         _ => water_channel(
             &mut m,
             [1.0; 3],

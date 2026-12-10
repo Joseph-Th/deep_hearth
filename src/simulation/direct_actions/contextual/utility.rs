@@ -6,11 +6,13 @@ use crate::simulation::SecondaryActionOutcome;
 use crate::spatial::ViewDirection;
 use crate::structural::{
     StructuralElementId, validate_channel_gate_change, validate_conductor_switch_change,
+    validate_shaft_coupling_change,
 };
 
 pub(super) enum PointedControl {
     Gate(StructuralElementId, bool),
     Switch(StructuralElementId, bool),
+    Shaft(StructuralElementId, bool),
     Ambiguous(usize),
 }
 
@@ -33,6 +35,11 @@ pub(super) fn pointed_control(
             element,
             !member.conductor_switch_open(),
         ))
+    } else if member.has_shaft_coupling() {
+        Some(PointedControl::Shaft(
+            element,
+            !member.shaft_coupling_disengaged(),
+        ))
     } else {
         None
     }
@@ -54,6 +61,14 @@ impl PointedControl {
                 element,
                 validate_conductor_switch_change(registries, state, element, open),
                 SecondaryActionOutcome::ConductorSwitchChanged { element, open },
+            ),
+            Self::Shaft(element, disengaged) => (
+                element,
+                validate_shaft_coupling_change(registries, state, element, disengaged),
+                SecondaryActionOutcome::ShaftCouplingChanged {
+                    element,
+                    disengaged,
+                },
             ),
             Self::Ambiguous(count) => {
                 return SecondaryActionOutcome::AmbiguousUtilityTarget { count };

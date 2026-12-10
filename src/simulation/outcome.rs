@@ -110,6 +110,10 @@ pub enum SecondaryActionOutcome {
         element: StructuralElementId,
         open: bool,
     },
+    ShaftCouplingChanged {
+        element: StructuralElementId,
+        disengaged: bool,
+    },
     UtilityControlRejected {
         element: StructuralElementId,
         error: crate::structural::MemberControlError,

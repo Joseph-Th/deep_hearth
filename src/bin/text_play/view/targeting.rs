@@ -163,7 +163,10 @@ fn utility_control_preview(
     state: &AppState,
     member: &deep_hearth::structural::StructuralElementRecord,
 ) -> String {
-    use deep_hearth::structural::{validate_channel_gate_change, validate_conductor_switch_change};
+    use deep_hearth::structural::{
+        validate_channel_gate_change, validate_conductor_switch_change,
+        validate_shaft_coupling_change,
+    };
     let (label, status, plan) = if member.has_conductor_switch() {
         let open = member.conductor_switch_open();
         (
@@ -181,6 +184,13 @@ fn utility_control_preview(
             "Channel gate",
             if closed { "closed" } else { "open" },
             validate_channel_gate_change(registries, state, member.id(), !closed),
+        )
+    } else if member.has_shaft_coupling() {
+        let disengaged = member.shaft_coupling_disengaged();
+        (
+            "Shaft coupling",
+            if disengaged { "disengaged" } else { "engaged" },
+            validate_shaft_coupling_change(registries, state, member.id(), !disengaged),
         )
     } else {
         return String::new();

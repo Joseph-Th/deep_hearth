@@ -44,7 +44,7 @@ fn usage() -> &'static str {
      plan-at [STACK|C:STACK X Y Z], build-at STACK|C:STACK X Y Z (grounded post/panel/roller or supported framing/panel),\n\
      structures, support N [collapse], finish-member ID, dismantle-member ID [to CONTAINER], cancel-plan ID (reachable member work),\n\
      fire, build-fire [from CONTAINER], feed-fire FIRE STACK|C:STACK [grams],\n\
-     power, power switch ID open|close, power clutch ID engage|disengage, build-power ID [from CONTAINER], upgrade-power STORE ID [from CONTAINER], generate METHOD STORE JOULES|fill|target JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]], wait empty ID, wait charge ID JOULES|fill,\n\
+     power, power switch ID open|close, power clutch ID engage|disengage, power shaft ID engage|disengage, build-power ID [from CONTAINER], upgrade-power STORE ID [from CONTAINER], generate METHOD STORE JOULES|fill|target JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]], wait empty ID, wait charge ID JOULES|fill,\n\
      crush [find NAME | OPTION [grams]], separate [find NAME | OPTION [grams] [waste DEST]], screen [find NAME | OPTION [grams] [coarse DEST]], workshop [find NAME], machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER],\n\
      smelt [lead|tin|iron] [ORE_STACK REDUCTANT_STACK STATION POWER PRODUCT RESIDUE],\n\
      thermal [find NAME], cooling, wait cool CONTAINER, build-heat ID [from CONTAINER], feed-heat STORE STACK|C:STACK [grams], heat PROCESS STACK|C:STACK|auto STATION STORE [at K] [grams] [to CONTAINER],\n\

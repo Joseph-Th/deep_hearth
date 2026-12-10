@@ -148,6 +148,7 @@ fn is_usable_segment(
         && member.lifecycle() == StructuralLifecycle::Active
         && !member.is_cracked()
         && !member.conductor_switch_open()
+        && !member.shaft_coupling_disengaged()
         && !member.embodied_material().is_empty()
         && (authored == BasicStructuralMember::Roller
             || member

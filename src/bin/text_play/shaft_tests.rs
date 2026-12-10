@@ -68,6 +68,102 @@ fn build_source(with_gear_stock: bool) -> Session {
     session
 }
 
+fn check_shaft_isolation(
+    original: &Session,
+    id: deep_hearth::structural::StructuralElementId,
+    destination: deep_hearth::energy::EnergyStoreId,
+) {
+    use deep_hearth::structural::validate_shaft_coupling_change;
+    let restore = |bytes: &[u8]| Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(bytes)
+            .unwrap()
+            .into_state(&original.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let mut session = restore(&snapshot(original));
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let energy = session.state.energy().clone();
+    let clock = session.state.control_tick();
+    let stale =
+        validate_shaft_coupling_change(&session.registries, &session.state, id, true).unwrap();
+    let command = format!("power shaft {} disengage", id.value());
+    assert!(run(&mut session, "power").contains(&command));
+    let report = run(&mut session, &command);
+    assert!(report.contains("coupling disengaged"), "{report}");
+    assert_eq!(session.state.control_tick(), clock);
+    assert_eq!(session.state.energy(), &energy);
+    assert!(
+        session
+            .state
+            .structures()
+            .get_element(id)
+            .unwrap()
+            .shaft_coupling_disengaged()
+    );
+    let isolated = snapshot(&session);
+    assert!(stale.commit(&mut session.state).is_err());
+    assert!(session.command(&command).is_err());
+    assert_eq!(snapshot(&session), isolated);
+    assert!(
+        deep_hearth::energy::player_local_line_transmissions(&session.registries, &session.state)
+            .is_empty()
+    );
+    let mut replay = restore(&isolated);
+    for branch in [&mut session, &mut replay] {
+        run(branch, "wait 72");
+        assert_eq!(
+            branch
+                .state
+                .energy()
+                .get_store(destination)
+                .unwrap()
+                .stored(),
+            Energy::ZERO
+        );
+        assert!(
+            branch
+                .state
+                .structures()
+                .get_element(id)
+                .unwrap()
+                .shaft_coupling_disengaged()
+        );
+        run(branch, "empty");
+        let target = run(branch, "look at 8 2 9");
+        assert!(
+            target.contains("Shaft coupling") && target.contains("disengaged"),
+            "{target}"
+        );
+        let report = run(branch, "use at 8 2 9");
+        assert!(report.contains("coupling engaged"), "{report}");
+        assert!(
+            !branch
+                .state
+                .structures()
+                .get_element(id)
+                .unwrap()
+                .shaft_coupling_disengaged()
+        );
+        run(branch, "wait 72");
+        assert!(
+            branch
+                .state
+                .energy()
+                .get_store(destination)
+                .unwrap()
+                .stored()
+                > Energy::ZERO
+        );
+    }
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+}
+
 #[test]
 fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work() {
     let mut session = build_source(false);
@@ -153,6 +249,7 @@ fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work
         .unwrap();
     assert_eq!(roller.lifecycle(), StructuralLifecycle::Active);
     assert_eq!(roller.embodied_mass(), Mass::from_milligrams(195_000));
+    let shaft_id = roller.id();
     assert_eq!(
         session
             .state
@@ -175,6 +272,7 @@ fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work
     );
     run(&mut session, "generate 1 1 400 at 1");
     finish(&mut session);
+    check_shaft_isolation(&session, shaft_id, destination);
     let before = snapshot(&session);
     let flows =
         deep_hearth::energy::player_local_line_transmissions(&session.registries, &session.state);
@@ -335,6 +433,7 @@ fn crafted_geared_junction_transmits_around_a_corner() {
         .unwrap();
     assert_eq!(junction.lifecycle(), StructuralLifecycle::Active);
     assert_eq!(junction.embodied_mass(), Mass::from_milligrams(1_950_000));
+    let shaft_id = junction.id();
     assert_eq!(
         session
             .state
@@ -346,6 +445,7 @@ fn crafted_geared_junction_transmits_around_a_corner() {
     );
     run(&mut session, "generate 1 1 400 at 1");
     finish(&mut session);
+    check_shaft_isolation(&session, shaft_id, destination);
     run(&mut session, "wait 72");
     assert_eq!(
         session

@@ -232,6 +232,23 @@ impl StructuralElementRecord {
         self.matches_utility_member(crate::content::BasicStructuralMember::Conductor)
     }
 
+    /// A crafted roller or geared junction can slide its existing coupling
+    /// out of engagement without changing the material custody or footing.
+    #[must_use]
+    pub fn has_shaft_coupling(&self) -> bool {
+        self.matches_utility_member(crate::content::BasicStructuralMember::Roller)
+            || self.matches_utility_member(crate::content::BasicStructuralMember::GearedJunction)
+    }
+
+    #[must_use]
+    pub fn shaft_coupling_disengaged(&self) -> bool {
+        self.has_shaft_coupling() && self.utility_blocked
+    }
+
+    pub(super) fn has_utility_control(&self) -> bool {
+        self.has_channel_gate() || self.has_conductor_switch() || self.has_shaft_coupling()
+    }
+
     fn matches_utility_member(&self, kind: crate::content::BasicStructuralMember) -> bool {
         let (length, area) = kind.dimensions();
         self.profile() == kind.profile()

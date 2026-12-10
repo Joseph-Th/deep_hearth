@@ -555,13 +555,7 @@ impl Session {
             "recover-energy" if args.len() == 1 || args.len() == 3 => {
                 power::recover(&self.registries, &mut self.state, args)?
             }
-            "power" if args.is_empty() => power::catalog(&self.registries, &self.state)?,
-            "power" if args.first() == Some(&"switch") => {
-                power::switch(&self.registries, &mut self.state, &args[1..])?
-            }
-            "power" if args.first() == Some(&"clutch") => {
-                power::clutch(&self.registries, &mut self.state, &args[1..])?
-            }
+            "power" => power::command(&self.registries, &mut self.state, args)?,
             "build-power" if args.len() == 1 || matches!(args, [_, "from", _]) => power::build(
                 &self.registries,
                 &mut self.state,

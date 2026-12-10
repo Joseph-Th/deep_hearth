@@ -49,8 +49,7 @@ pub(super) fn validate_structural_element(
     validate_element_mass_and_loads(materials, record, traced_mass, gravity)?;
     validate_element_lifecycle(record, current_tick)?;
     if record.utility_blocked
-        && (!(record.has_channel_gate() || record.has_conductor_switch())
-            || record.lifecycle() == StructuralLifecycle::Planned)
+        && (!record.has_utility_control() || record.lifecycle() == StructuralLifecycle::Planned)
     {
         return Err(StructureValidationError::InvalidUtilityControl { element: id });
     }

@@ -146,6 +146,7 @@ fn graphical_power_inspects_a_material_built_shaft() {
     enter_exact_grams(&mut live, &mut scene, "400");
     assert!(!live.menu_open(), "{}", live.notice);
     finish_work(&mut scene);
+    check_graphical_shaft_isolation(&mut live, &mut scene, destination);
 
     live.key(&mut scene, KeyCode::KeyP);
     live.key(&mut scene, KeyCode::Slash);
@@ -254,6 +255,88 @@ fn graphical_power_inspects_a_material_built_shaft() {
         snapshot(&scene),
         serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
     );
+}
+
+fn check_graphical_shaft_isolation(
+    live: &mut Live,
+    scene: &mut Scene,
+    destination: deep_hearth::energy::EnergyStoreId,
+) {
+    let shaft = scene
+        .state
+        .structures()
+        .elements()
+        .find(|member| member.has_shaft_coupling())
+        .unwrap()
+        .id();
+    let matter = calculate_matter_accounting(&scene.state).unwrap().total();
+    let energy = scene.state.energy().clone();
+    let clock = scene.state.control_tick();
+    let operate = |live: &mut Live, scene: &mut Scene, verb: &str| {
+        live.close_menu();
+        live.key(scene, KeyCode::KeyN);
+        let label = format!("{verb} shaft #{} coupling", shaft.value());
+        let rows = menu_labels(live, scene);
+        let index = rows
+            .iter()
+            .position(|row| row.starts_with(&label) && row.ends_with("ready"))
+            .unwrap_or_else(|| panic!("missing {label}: {rows:?}"));
+        for _ in 0..index {
+            live.key(scene, KeyCode::ArrowDown);
+        }
+        live.key(scene, KeyCode::Enter);
+        assert!(live.menu_open(), "{}", live.notice);
+    };
+    operate(live, scene, "Disengage");
+    assert!(
+        scene
+            .state
+            .structures()
+            .get_element(shaft)
+            .unwrap()
+            .shaft_coupling_disengaged()
+    );
+    assert_eq!(scene.state.control_tick(), clock);
+    assert_eq!(scene.state.energy(), &energy);
+    assert!(
+        deep_hearth::energy::player_local_line_transmissions(&scene.registries, &scene.state)
+            .is_empty()
+    );
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_SHAFT_ISOLATION_SCREENSHOT") {
+        let _ = scene.refresh_live(false).unwrap();
+        capture_shaft_menu(scene, live, std::path::Path::new(&path));
+    }
+    live.close_menu();
+    for _ in 0..72 {
+        step(scene, 0, 0);
+    }
+    assert_eq!(
+        scene
+            .state
+            .energy()
+            .get_store(destination)
+            .unwrap()
+            .stored(),
+        Energy::ZERO
+    );
+    operate(live, scene, "Engage");
+    assert!(
+        !scene
+            .state
+            .structures()
+            .get_element(shaft)
+            .unwrap()
+            .shaft_coupling_disengaged()
+    );
+    assert!(
+        !deep_hearth::energy::player_local_line_transmissions(&scene.registries, &scene.state)
+            .is_empty()
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+    live.close_menu();
 }
 
 fn capture_shaft_menu(scene: &Scene, live: &Live, path: &std::path::Path) {

@@ -199,6 +199,14 @@ pub(crate) fn secondary(reg: &Registries, outcome: &SecondaryActionOutcome) -> S
                 "closed (connected)"
             }
         ),
+        ShaftCouplingChanged {
+            element,
+            disengaged,
+        } => format!(
+            "Shaft #{} coupling {}",
+            element.value(),
+            if *disengaged { "disengaged" } else { "engaged" }
+        ),
         UtilityControlRejected { error, .. } => error.to_string(),
         AmbiguousUtilityTarget { count } => {
             format!("{count} overlapping members | aim more precisely or use N")

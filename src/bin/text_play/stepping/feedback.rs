@@ -234,6 +234,10 @@ pub(super) fn secondary(registries: &Registries, outcome: &SecondaryActionOutcom
         Action::ConductorSwitchChanged { element, open } => format!(
             "Conductor #{} switch {}.", element.value(), if *open { "opened (isolated)" } else { "closed (connected)" }
         ),
+        Action::ShaftCouplingChanged { element, disengaged } => format!(
+            "Shaft #{} coupling {}.", element.value(),
+            if *disengaged { "disengaged" } else { "engaged" }
+        ),
         Action::UtilityControlRejected { error, .. } => error.to_string(),
         Action::AmbiguousUtilityTarget { count } => format!("{count} overlapping members. Aim more precisely or inspect 'structures'."),
         Action::AlreadySatisfied => "The food or hydration target is already satisfied; no intake was needed.".to_owned(),

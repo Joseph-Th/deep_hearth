@@ -95,6 +95,15 @@ fn structural_target_label(member: &deep_hearth::structural::StructuralElementRe
                 "OPEN"
             }
         )
+    } else if member.has_shaft_coupling() {
+        format!(
+            "Shaft {} | empty hand RMB",
+            if member.shaft_coupling_disengaged() {
+                "DISENGAGED"
+            } else {
+                "ENGAGED"
+            }
+        )
     } else {
         "Structural member".to_owned()
     }

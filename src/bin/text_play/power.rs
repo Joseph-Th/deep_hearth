@@ -743,6 +743,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     out.push_str("Line shafts: build mechanical buffers at opposite ends of a level straight run. Use plan-at STACK X Y Z and build-at STACK X Y Z with a wood handle for each grounded roller cell. Use timber flywheel stock to build 1:1 geared junctions where shafts turn or branch; plain rollers never turn. Connected idle buffers equalize at up to 50 W with 20% loss per segment. See recipes find geared shaft junction. Inspect each endpoint with power.\n");
     out.push_str("Copper networks: build grounded copper conductors from winding stock with build-at. Same-height face contacts form bends and branches; place electrical buffers beside the conductors. Idle buffers exchange energy through shortest routes (600 W draw cap, 5% loss per cell). Shared cells cannot carry competing transfers on the same tick. Approach a conductor and use power switch ID open|close; opening isolates all four faces, and intact detours can still conduct. See recipes find conductor.\n");
     append_switches(registries, state, &mut out);
+    append_shaft_controls(registries, state, &mut out);
     Ok(out)
 }
 
@@ -772,11 +773,69 @@ fn append_switches(registries: &Registries, state: &AppState, out: &mut String) 
     }
 }
 
-pub(super) fn switch(
+pub(super) fn command(
     registries: &Registries,
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
+    match args {
+        [] => catalog(registries, state),
+        ["switch", tail @ ..] => switch(registries, state, tail),
+        ["clutch", tail @ ..] => clutch(registries, state, tail),
+        ["shaft", tail @ ..] => shaft(registries, state, tail),
+        _ => Err("usage: power [switch ID open|close | clutch ID engage|disengage | shaft ID engage|disengage]".to_owned()),
+    }
+}
+
+fn append_shaft_controls(registries: &Registries, state: &AppState, out: &mut String) {
+    use deep_hearth::structural::{
+        available_player_local_structural_members, validate_shaft_coupling_change,
+    };
+    for member in available_player_local_structural_members(registries, state) {
+        if !member.has_shaft_coupling() {
+            continue;
+        }
+        let disengaged = member.shaft_coupling_disengaged();
+        let status = validate_shaft_coupling_change(registries, state, member.id(), !disengaged)
+            .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
+        let _ = writeln!(
+            out,
+            "  Shaft #{} coupling {} | power shaft {} {} | {status}",
+            member.id().value(),
+            if disengaged { "disengaged" } else { "engaged" },
+            member.id().value(),
+            if disengaged { "engage" } else { "disengage" }
+        );
+    }
+}
+
+fn shaft(registries: &Registries, state: &mut AppState, args: &[&str]) -> Result<String, String> {
+    use deep_hearth::structural::{StructuralElementId, validate_shaft_coupling_change};
+    let [id, position] = args else {
+        return Err("usage: power shaft ID engage|disengage".to_owned());
+    };
+    let id = id
+        .parse::<u32>()
+        .ok()
+        .filter(|id| *id != 0)
+        .ok_or("shaft member ID must be a positive integer")?;
+    let disengaged = match *position {
+        "engage" => false,
+        "disengage" => true,
+        _ => return Err("usage: power shaft ID engage|disengage".to_owned()),
+    };
+    validate_shaft_coupling_change(registries, state, StructuralElementId::new(id), disengaged)
+        .map_err(|error| error.to_string())?
+        .commit(state)
+        .map_err(|error| error.to_string())?;
+    Ok(format!(
+        "Shaft #{id} coupling {}.\n{}",
+        if disengaged { "disengaged" } else { "engaged" },
+        catalog(registries, state)?
+    ))
+}
+
+fn switch(registries: &Registries, state: &mut AppState, args: &[&str]) -> Result<String, String> {
     use deep_hearth::structural::{StructuralElementId, validate_conductor_switch_change};
     let [id, position] = args else {
         return Err("usage: power switch ID open|close".to_owned());
@@ -806,11 +865,7 @@ pub(super) fn switch(
     ))
 }
 
-pub(super) fn clutch(
-    registries: &Registries,
-    state: &mut AppState,
-    args: &[&str],
-) -> Result<String, String> {
+fn clutch(registries: &Registries, state: &mut AppState, args: &[&str]) -> Result<String, String> {
     let [id, position] = args else {
         return Err("usage: power clutch ID engage|disengage".to_owned());
     };

@@ -20,6 +20,7 @@ pub enum MemberControlError {
     NotReachable,
     NotUsableChannel,
     NotUsableConductor,
+    NotUsableShaft,
     Unchanged,
     RevisionExhausted,
     Stale,
@@ -30,12 +31,15 @@ impl Display for MemberControlError {
         f.write_str(match self {
             Self::PlayerNotAdmitted => "utility control requires an admitted player",
             Self::PlayerDead => "dead player cannot operate a utility control",
-            Self::PlayerBusy => "finish active work before operating a channel gate",
-            Self::PreparedStrike => "lower the prepared weapon before operating a channel gate",
+            Self::PlayerBusy => "finish active or queued work before operating a utility control",
+            Self::PreparedStrike => "lower the prepared weapon before operating a utility control",
             Self::NeedFixedFooting => "stand on fixed ground to operate a utility control",
             Self::NotReachable => "approach a visible reachable utility member",
             Self::NotUsableConductor => {
                 "switch requires a completed sound grounded copper conductor"
+            }
+            Self::NotUsableShaft => {
+                "coupling requires a completed sound grounded crafted timber shaft member"
             }
             Self::NotUsableChannel => "gate requires a completed sound grounded copper channel",
             Self::Unchanged => "utility control is already in the requested position",
@@ -102,7 +106,7 @@ pub fn validate_channel_gate_change(
     element: StructuralElementId,
     closed: bool,
 ) -> Result<ValidatedMemberControlChange, MemberControlError> {
-    validate_control(registries, state, element, closed, false)
+    validate_control(registries, state, element, closed, ControlKind::Channel)
 }
 
 /// Open or close the integral four-face conductor isolation contact.
@@ -112,7 +116,24 @@ pub fn validate_conductor_switch_change(
     element: StructuralElementId,
     open: bool,
 ) -> Result<ValidatedMemberControlChange, MemberControlError> {
-    validate_control(registries, state, element, open, true)
+    validate_control(registries, state, element, open, ControlKind::Conductor)
+}
+
+/// Slide an integral timber coupling out of or back into engagement.
+pub fn validate_shaft_coupling_change(
+    registries: &Registries,
+    state: &AppState,
+    element: StructuralElementId,
+    disengaged: bool,
+) -> Result<ValidatedMemberControlChange, MemberControlError> {
+    validate_control(registries, state, element, disengaged, ControlKind::Shaft)
+}
+
+#[derive(Clone, Copy)]
+enum ControlKind {
+    Channel,
+    Conductor,
+    Shaft,
 }
 
 fn validate_control(
@@ -120,7 +141,7 @@ fn validate_control(
     state: &AppState,
     element: StructuralElementId,
     blocked: bool,
-    electrical: bool,
+    kind: ControlKind,
 ) -> Result<ValidatedMemberControlChange, MemberControlError> {
     let action = validate_player_action(state).map_err(|error| match error {
         PlayerActionValidationError::PlayerNotAdmitted => MemberControlError::PlayerNotAdmitted,
@@ -140,18 +161,22 @@ fn validate_control(
         .get_element(element)
         .filter(|member| bounds_are_within_player_reach(registries, state, member.bounds()))
         .ok_or(MemberControlError::NotReachable)?;
-    let (supported, already_blocked, invalid) = if electrical {
-        (
+    let (supported, already_blocked, invalid) = match kind {
+        ControlKind::Conductor => (
             member.has_conductor_switch(),
             member.conductor_switch_open(),
             MemberControlError::NotUsableConductor,
-        )
-    } else {
-        (
+        ),
+        ControlKind::Channel => (
             member.has_channel_gate(),
             member.channel_gate_closed(),
             MemberControlError::NotUsableChannel,
-        )
+        ),
+        ControlKind::Shaft => (
+            member.has_shaft_coupling(),
+            member.shaft_coupling_disengaged(),
+            MemberControlError::NotUsableShaft,
+        ),
     };
     if !supported
         || member.lifecycle() != StructuralLifecycle::Active

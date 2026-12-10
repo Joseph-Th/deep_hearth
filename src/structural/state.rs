@@ -471,10 +471,7 @@ impl StructureState {
             .elements
             .get_mut(&element)
             .expect("prevalidated utility control");
-        assert!(
-            (record.has_channel_gate() || record.has_conductor_switch())
-                && record.lifecycle == StructuralLifecycle::Active
-        );
+        assert!(record.has_utility_control() && record.lifecycle == StructuralLifecycle::Active);
         assert_ne!(record.utility_blocked, blocked);
         record.utility_blocked = blocked;
     }
