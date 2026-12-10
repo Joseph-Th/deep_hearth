@@ -72,6 +72,42 @@ fn every_builtin_material_backed_component_service_executes_from_its_real_assemb
         .unwrap_or_else(|error| panic!("component service replacement input failed: {error}"));
         let spent = add_solid_stockpile_for_test(&mut state, replacement_mass)
             .unwrap_or_else(|error| panic!("component service spent stockpile failed: {error}"));
+        let exchange_tool = maintenance.exchange_tool().map(|(tool, wear)| {
+            complete_service_player_logistics(
+                &registries,
+                &mut state,
+                VoxelCoord::new(0, 0, 0),
+                &[equipment],
+                &[assembly, replacement, spent],
+            );
+            let carried = state.logistics().player().unwrap().carried_stockpile();
+            let parts = registries
+                .equipment()
+                .get_equipment(tool)
+                .unwrap()
+                .assembly_profile()
+                .unwrap();
+            for input in parts.inputs() {
+                deposit_lot_for_test(
+                    &registries,
+                    &mut state,
+                    carried,
+                    input.commodity(),
+                    input.mass(),
+                    Temperature::from_millikelvin(293_150),
+                )
+                .unwrap();
+            }
+            let tool = validate_assemble_equipment(&registries, &state, tool, carried)
+                .unwrap()
+                .commit(&mut state)
+                .unwrap();
+            crate::logistics::validate_pickup_equipment(&registries, &state, tool)
+                .unwrap()
+                .commit(&mut state)
+                .unwrap();
+            (tool, wear)
+        });
         let matter_before = calculate_matter_accounting(&state)
             .unwrap_or_else(|error| panic!("component service matter audit failed: {error}"))
             .total();
@@ -91,6 +127,18 @@ fn every_builtin_material_backed_component_service_executes_from_its_real_assemb
             .unwrap_or_else(|error| panic!("component service commit failed: {error}"));
         assert_eq!(outcome.equipment(), equipment);
         assert_eq!(outcome.target_condition(), maintenance.restored_condition());
+        assert_eq!(outcome.exchange_tool(), exchange_tool.map(|(tool, _)| tool));
+        if let Some((tool, wear)) = exchange_tool {
+            assert_eq!(
+                state
+                    .equipment()
+                    .get_equipment(tool)
+                    .unwrap()
+                    .condition()
+                    .parts_per_million(),
+                1_000_000 - wear
+            );
+        }
 
         let record = state
             .equipment()

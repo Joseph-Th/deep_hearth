@@ -217,6 +217,7 @@ pub(super) fn timber_sash_sawmill() -> EquipmentDefinition {
         ],
     )
     .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_COPPER, FORM_SAW_BLADE))
+    .with_maintenance_exchange_tool(super::super::EQUIPMENT_STONE_COBBING_HAMMER, 500)
     .with_upgrade_profile(EquipmentUpgradeProfile::new(
         EQUIPMENT_TIMBER_FRAME_SAW_BENCH,
         MaterialAssemblyProfile::new(vec![
@@ -301,4 +302,5 @@ pub(super) fn timber_frame_saw_bench() -> EquipmentDefinition {
         )],
     )
     .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_COPPER, FORM_SAW_BLADE))
+    .with_maintenance_exchange_tool(super::super::EQUIPMENT_STONE_COBBING_HAMMER, 500)
 }

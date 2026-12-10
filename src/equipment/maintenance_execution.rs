@@ -46,6 +46,7 @@ pub struct EquipmentMaintenanceStartOutcome {
     condition_before: Condition,
     target_condition: Condition,
     material_mass: Mass,
+    exchange_tool: Option<EquipmentId>,
     completes_at: SimulationTick,
 }
 
@@ -68,6 +69,11 @@ impl EquipmentMaintenanceStartOutcome {
     #[must_use]
     pub const fn material_mass(self) -> Mass {
         self.material_mass
+    }
+
+    /// Physical tool used and worn at material-exchange admission, if required.
+    pub const fn exchange_tool(self) -> Option<EquipmentId> {
+        self.exchange_tool
     }
 
     #[must_use]
@@ -100,6 +106,13 @@ impl EquipmentMaintenanceOutcome {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ExchangeToolUse {
+    equipment: EquipmentId,
+    before: Condition,
+    after: Condition,
+}
+
 /// Consumed proof that equipment and exact maintenance material can change atomically.
 #[must_use]
 #[derive(Debug, PartialEq, Eq)]
@@ -113,6 +126,7 @@ pub struct ValidatedEquipmentMaintenance {
     expected_logistics_revision: u64,
     admission: EquipmentMaintenanceAdmission,
     material: ValidatedMaintenanceMaterial,
+    exchange_tool: Option<ExchangeToolUse>,
     work: EquipmentMaintenanceWork,
     player_work: ValidatedPlayerWorkStart,
 }

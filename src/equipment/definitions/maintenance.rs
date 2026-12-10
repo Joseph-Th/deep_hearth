@@ -1,5 +1,6 @@
 //! Authored material-backed equipment maintenance profiles.
 
+use super::EquipmentDefinitionId;
 use crate::core::quantity::Mass;
 use crate::core::time::TickSpan;
 use crate::maintenance::Condition;
@@ -21,6 +22,7 @@ enum EquipmentMaintenanceMaterialMode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EquipmentMaintenanceProfile {
     material_mode: EquipmentMaintenanceMaterialMode,
+    exchange_tool: Option<(EquipmentDefinitionId, u32)>,
     replacement: CommodityKey,
     full_service_replacement_mass: Mass,
     spent: CommodityKey,
@@ -63,6 +65,7 @@ impl EquipmentMaintenanceProfile {
         );
         Self {
             material_mode: EquipmentMaintenanceMaterialMode::AggregateWearStock,
+            exchange_tool: None,
             replacement,
             full_service_replacement_mass,
             spent,
@@ -100,6 +103,22 @@ impl EquipmentMaintenanceProfile {
         );
         profile.material_mode = EquipmentMaintenanceMaterialMode::EmbodiedComponentReplacement;
         profile
+    }
+
+    /// A distinct carried tool seats the replacement at the atomic material exchange.
+    /// Its fixed wear is paid immediately; subsequent service time is inspection and adjustment.
+    #[must_use]
+    pub fn with_exchange_tool(mut self, definition: EquipmentDefinitionId, wear_ppm: u32) -> Self {
+        assert!(self.is_component_replacement());
+        assert!(self.exchange_tool.is_none());
+        assert!((1..=20_000).contains(&wear_ppm));
+        self.exchange_tool = Some((definition, wear_ppm));
+        self
+    }
+
+    #[must_use]
+    pub const fn exchange_tool(self) -> Option<(EquipmentDefinitionId, u32)> {
+        self.exchange_tool
     }
 
     #[must_use]

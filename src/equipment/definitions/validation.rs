@@ -152,6 +152,18 @@ impl EquipmentRegistry {
         for definition in self.definitions.values() {
             validate_equipment_capability_references(definition, capabilities);
             validate_equipment_maintenance_references(definition, materials);
+            if let Some((tool, _)) = definition
+                .maintenance_profile()
+                .and_then(|profile| profile.exchange_tool())
+            {
+                let tool_definition = self
+                    .get_equipment(tool)
+                    .expect("maintenance exchange tool must be authored");
+                assert!(
+                    !tool_definition.requires_structural_support(),
+                    "maintenance exchange tool must be portable"
+                );
+            }
             validate_equipment_assembly_references(definition, materials);
         }
 

@@ -4,7 +4,8 @@ use std::fmt::Write as _;
 
 use crate::text_play::storage;
 use deep_hearth::equipment::{
-    EquipmentDefinitionId, EquipmentId, EquipmentMaintenanceResolutionError, EquipmentUpgradeError,
+    EquipmentDefinitionId, EquipmentId, EquipmentMaintenanceError,
+    EquipmentMaintenanceResolutionError, EquipmentUpgradeError,
     PlayerEquipmentMaintenanceStartError, player_equipment_maintenance_options_from,
     player_equipment_upgrade_options, validate_start_player_equipment_maintenance_from,
     validate_upgrade_equipment,
@@ -39,6 +40,13 @@ fn service_blocker(registries: &Registries, error: PlayerEquipmentMaintenanceSta
             temperature,
             maximum,
             "equipment maintenance",
+        ),
+        PlayerEquipmentMaintenanceStartError::Validation(
+            EquipmentMaintenanceError::ExchangeToolUnavailable { definition },
+        ) => format!(
+            "carry an idle usable {} (definition {}); see 'gear' and 'take'",
+            tool_name(registries, definition),
+            definition.value()
         ),
         other => errors::work_start_error(other),
     }
@@ -148,13 +156,25 @@ fn maintenance_catalog(
             .materials()
             .commodity_name(option.spent())
             .unwrap_or("unidentified material");
+        let tool = registries
+            .equipment()
+            .get_equipment(option.definition())
+            .and_then(|d| d.maintenance_profile())
+            .and_then(|p| p.exchange_tool())
+            .map_or_else(String::new, |(definition, wear)| {
+                format!(
+                    "; uses carried {} ({} ppm wear)",
+                    tool_name(registries, definition),
+                    wear
+                )
+            });
         let availability = match option.admission() {
             Ok(()) => "ready".to_owned(),
             Err(error) => format!("blocked: {}", service_blocker(registries, error.clone())),
         };
         let _ = writeln!(
             output,
-            "  service {selector}{suffix}: {} | condition {}% -> {}% | requires {} g {replacement}; returns {spent} | {} | {availability}",
+            "  service {selector}{suffix}: {} | condition {}% -> {}% | requires {} g {replacement}; returns {spent}{tool} | {} | {availability}",
             tool_name(registries, option.definition()),
             condition_label(option.condition_before()),
             condition_label(option.target_condition()),
@@ -283,8 +303,22 @@ pub(in crate::text_play) fn service(
             .definition(),
     );
     let outcome = validated.commit(state).map_err(|error| error.to_string())?;
+    let tool = outcome.exchange_tool().map_or_else(String::new, |id| {
+        format!(
+            " Used {} (equipment {}).",
+            tool_name(
+                registries,
+                state
+                    .equipment()
+                    .get_equipment(id)
+                    .expect("committed service tool")
+                    .definition()
+            ),
+            id.value()
+        )
+    });
     Ok(format!(
-        "Started maintenance of {name} using {} g of replacement material. Scheduled completion in {}. Use 'wait finish'.\n",
+        "Started maintenance of {name} using {} g of replacement material.{tool} Scheduled completion in {}. Use 'wait finish'.\n",
         view::grams(outcome.material_mass()),
         activity::gathering_duration(outcome.completes_at().value() - state.tick().value()),
     ))

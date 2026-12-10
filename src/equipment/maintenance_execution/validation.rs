@@ -10,7 +10,7 @@ use crate::registry::Registries;
 
 use super::super::state::EquipmentMaintenanceAdmission;
 use super::material::validate_maintenance_material;
-use super::{EquipmentMaintenanceError, ValidatedEquipmentMaintenance};
+use super::{EquipmentMaintenanceError, ExchangeToolUse, ValidatedEquipmentMaintenance};
 use crate::equipment::maintenance_resolution::{
     EquipmentMaintenanceResolution, impure_replacement_commodity,
 };
@@ -117,6 +117,50 @@ fn validate_resolved_outcome(
     Ok(())
 }
 
+/// Select the lowest-id compatible carried, idle tool. The exchange uses
+/// the tool immediately; it is not a provider held by the subsequent work.
+fn resolve_exchange_tool(
+    registries: &Registries,
+    state: &AppState,
+    record: &EquipmentRecord,
+) -> Result<Option<ExchangeToolUse>, EquipmentMaintenanceError> {
+    let Some((definition, wear)) = registries
+        .equipment()
+        .get_equipment(record.definition())
+        .and_then(|d| d.maintenance_profile())
+        .and_then(|profile| profile.exchange_tool())
+    else {
+        return Ok(None);
+    };
+    state
+        .logistics()
+        .carried_equipment()
+        .filter_map(|equipment| {
+            if equipment == record.id() || equipment_occupancy(state, equipment).is_some() {
+                return None;
+            }
+            let tool = state.equipment().get_equipment(equipment)?;
+            if tool.definition() != definition || tool.supported_by().is_some() {
+                return None;
+            }
+            let before = tool.condition();
+            let after = crate::maintenance::calculate_usable_condition_after_active_ticks(
+                wear,
+                before,
+                crate::core::time::TickSpan::new(1),
+            )
+            .ok()?;
+            Some(ExchangeToolUse {
+                equipment,
+                before,
+                after,
+            })
+        })
+        .min_by_key(|tool| tool.equipment)
+        .map(Some)
+        .ok_or(EquipmentMaintenanceError::ExchangeToolUnavailable { definition })
+}
+
 /// Validates one already-resolved, resource-backed equipment maintenance without mutating any owner.
 pub fn validate_equipment_maintenance(
     registries: &Registries,
@@ -134,12 +178,13 @@ pub fn validate_equipment_maintenance(
     validate_player_stockpile_access(state, resolution.spent_destination())
         .map_err(EquipmentMaintenanceError::SpentDestinationAccess)?;
     let record = validate_resolved_equipment(registries, state, &resolution)?;
+    let exchange_tool = resolve_exchange_tool(registries, state, record)?;
     let expected_equipment_revision = state.equipment().revision();
     // Maintenance mutates equipment twice: admission exchanges the service component and
     // completion applies the deferred condition recovery. Reserve both owner revisions before
     // consuming material or player attention so an accepted service cannot become permanently
     // stranded at its due tick solely because revision space was exhausted at admission.
-    if !state.can_spend_equipment_revisions(2) {
+    if !state.can_spend_equipment_revisions(2 + u64::from(exchange_tool.is_some())) {
         return Err(EquipmentMaintenanceError::EquipmentRevisionExhausted);
     }
     let next_equipment_revision = expected_equipment_revision
@@ -187,6 +232,7 @@ pub fn validate_equipment_maintenance(
         expected_logistics_revision: state.logistics().revision(),
         admission,
         material,
+        exchange_tool,
         work,
         player_work,
     })

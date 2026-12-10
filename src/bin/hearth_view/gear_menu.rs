@@ -32,8 +32,11 @@ impl GearAction {
                     validate_start_player_equipment_maintenance_from(reg, state, *id, *source)
                         .map_err(|error| error.to_string())?;
                 let outcome = plan.commit(state).map_err(|error| error.to_string())?;
+                let tool = outcome
+                    .exchange_tool()
+                    .map_or_else(String::new, |tool| format!(" | used E{}", tool.value()));
                 Ok(format!(
-                    "Started service E{} using {}g replacement",
+                    "Started service E{} using {}g replacement{tool}",
                     id.value(),
                     grams(outcome.material_mass())
                 ))
@@ -101,13 +104,22 @@ fn service_rows(scene: &Scene, source: StockpileId, suffix: &str, rows: &mut Vec
             .materials()
             .commodity_name(option.replacement())
             .unwrap_or("material");
+        let tool = scene
+            .registries
+            .equipment()
+            .get_equipment(option.definition())
+            .and_then(|d| d.maintenance_profile())
+            .and_then(|p| p.exchange_tool())
+            .map_or_else(String::new, |(definition, _)| {
+                format!(" + carried {}", name(scene, definition))
+            });
         let status = option
             .admission()
             .as_ref()
             .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
         rows.push(CraftRow {
             label: format!(
-                "Service E{} {}{suffix} {before:.2}>{after:.2}% | {}g {material} | {} | {status}",
+                "Service E{} {}{suffix} {before:.2}>{after:.2}% | {}g {material}{tool} | {} | {status}",
                 option.equipment().value(),
                 name(scene, option.definition()),
                 grams(option.required_replacement_mass()),

@@ -251,6 +251,25 @@ impl EquipmentDefinition {
         self
     }
 
+    /// Adds a physical tool requirement to an authored component exchange.
+    #[must_use]
+    pub fn with_maintenance_exchange_tool(
+        mut self,
+        tool: EquipmentDefinitionId,
+        wear_ppm: u32,
+    ) -> Self {
+        assert_ne!(
+            self.id, tool,
+            "service tool must be distinct from the serviced class"
+        );
+        self.maintenance_profile = Some(
+            self.maintenance_profile
+                .expect("service tool requires a maintenance profile")
+                .with_exchange_tool(tool, wear_ppm),
+        );
+        self
+    }
+
     /// Adds the exact conserved commodity from which this equipment may be assembled at runtime.
     #[must_use]
     pub fn with_assembly_profile(mut self, profile: MaterialAssemblyProfile) -> Self {

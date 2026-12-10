@@ -91,6 +91,19 @@ impl ValidatedEquipmentMaintenance {
                 actual: record.condition(),
             });
         }
+        if let Some(tool) = self.exchange_tool {
+            if !state.logistics().is_equipment_carried(tool.equipment)
+                || equipment_occupancy(state, tool.equipment).is_some()
+                || !state
+                    .equipment()
+                    .get_equipment(tool.equipment)
+                    .is_some_and(|record| record.condition() == tool.before)
+            {
+                return Err(EquipmentMaintenanceCommitError::ExchangeToolUnavailable {
+                    equipment: tool.equipment,
+                });
+            }
+        }
         self.player_work
             .precheck(state)
             .map_err(EquipmentMaintenanceCommitError::PlayerWork)?;
@@ -103,6 +116,16 @@ impl ValidatedEquipmentMaintenance {
             self.expected_equipment_revision,
             self.next_equipment_revision,
         )?;
+        if let Some(tool) = self.exchange_tool {
+            state.equipment_state_mut().apply_condition_change(
+                tool.equipment,
+                tool.before,
+                tool.after,
+                self.next_equipment_revision
+                    .checked_add(1)
+                    .expect("exchange-tool wear revision reserved"),
+            );
+        }
         self.player_work.apply(state);
 
         Ok(EquipmentMaintenanceStartOutcome {
@@ -110,6 +133,7 @@ impl ValidatedEquipmentMaintenance {
             condition_before: self.condition_before,
             target_condition: self.condition_after,
             material_mass,
+            exchange_tool: self.exchange_tool.map(|tool| tool.equipment),
             completes_at: self.work.completes_at(),
         })
     }

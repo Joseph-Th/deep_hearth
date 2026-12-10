@@ -74,6 +74,9 @@ pub enum EquipmentMaintenanceError {
     ImpureReplacementMaterial {
         commodity: CommodityKey,
     },
+    ExchangeToolUnavailable {
+        definition: EquipmentDefinitionId,
+    },
     EquipmentRevisionExhausted,
     CompletionTickOverflow {
         current: SimulationTick,
@@ -202,6 +205,11 @@ impl Display for EquipmentMaintenanceError {
                 "equipment maintenance replacement commodity {} must be pure authored material",
                 commodity.value()
             ),
+            Self::ExchangeToolUnavailable { definition } => write!(
+                formatter,
+                "requires a carried idle usable service tool (definition {})",
+                definition.value()
+            ),
             Self::EquipmentRevisionExhausted => {
                 formatter.write_str("equipment revision space is exhausted during maintenance")
             }
@@ -281,7 +289,7 @@ impl Error for EquipmentMaintenanceError {
             Self::ImpureReplacementMaterial {
                 commodity: _commodity,
             } => None,
-            Self::EquipmentRevisionExhausted => None,
+            Self::ExchangeToolUnavailable { .. } | Self::EquipmentRevisionExhausted => None,
             Self::CompletionTickOverflow { .. } => None,
         }
     }

@@ -32,7 +32,7 @@ Missing ordinary edges:
 | Settlement batch foundry | Full industrial foundry and power. |
 | First-person play + local menus | Other industrial controls, residency and remote discovery. |
 | Structural physics | Broader panels/joints, cascade demolition, and terrain support. |
-| Player equipment service/recovery | Maintenance-tool requirements and remote service transport. |
+| Player equipment service/recovery | Broader service-tool coverage and remote service transport. |
 | Finite energy stores | Variable ratios and advanced electrical controls. |
 | Finite fluid stores | Pipes, chemical mixing and pressure networks. |
 | Industrial workshop/ore/foundry execution | Raw acquisition, dedicated ore bins, workshop parts and autonomous processing. |

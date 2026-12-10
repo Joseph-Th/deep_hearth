@@ -208,6 +208,148 @@ fn player_maintenance_action_services_local_pick_and_returns_spent_material_to_c
     );
 }
 
+fn assemble_service_test_equipment(
+    registries: &Registries,
+    state: &mut AppState,
+    definition: EquipmentDefinitionId,
+) -> EquipmentId {
+    let source = state.logistics().player().unwrap().carried_stockpile();
+    let profile = registries
+        .equipment()
+        .get_equipment(definition)
+        .unwrap()
+        .assembly_profile()
+        .unwrap();
+    for input in profile.inputs() {
+        deposit_lot_for_test(
+            registries,
+            state,
+            source,
+            input.commodity(),
+            input.mass(),
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    validate_assemble_equipment(registries, state, definition, source)
+        .unwrap()
+        .commit(state)
+        .unwrap()
+}
+
+#[test]
+fn saw_blade_service_requires_carried_hammer_and_pays_atomic_wear() {
+    use crate::content::{EQUIPMENT_COPPER_HAND_SAW, EQUIPMENT_STONE_COBBING_HAMMER};
+    use crate::logistics::{validate_drop_equipment, validate_pickup_equipment};
+    let (registries, mut state, _) = worn_pick_with_player();
+    let saw = assemble_service_test_equipment(&registries, &mut state, EQUIPMENT_COPPER_HAND_SAW);
+    degrade_equipment_condition_for_test(&mut state, saw, 100_000);
+    let source = state.logistics().player().unwrap().carried_stockpile();
+    let profile = registries
+        .equipment()
+        .get_equipment(EQUIPMENT_COPPER_HAND_SAW)
+        .unwrap()
+        .maintenance_profile()
+        .unwrap();
+    assert_eq!(
+        profile.exchange_tool(),
+        Some((EQUIPMENT_STONE_COBBING_HAMMER, 500))
+    );
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        source,
+        profile.replacement(),
+        profile.full_service_replacement_mass(),
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let hammer =
+        assemble_service_test_equipment(&registries, &mut state, EQUIPMENT_STONE_COBBING_HAMMER);
+    let before = state.clone();
+    let error = PlayerEquipmentMaintenanceStartError::Validation(
+        EquipmentMaintenanceError::ExchangeToolUnavailable {
+            definition: EQUIPMENT_STONE_COBBING_HAMMER,
+        },
+    );
+    assert_eq!(
+        validate_start_player_equipment_maintenance(&registries, &state, saw).err(),
+        Some(error.clone())
+    );
+    let option = player_equipment_maintenance_options(&registries, &state)
+        .unwrap()
+        .into_iter()
+        .find(|o| o.equipment() == saw)
+        .unwrap();
+    assert!(option.replacement_ready());
+    assert_eq!(option.admission(), &Err(error));
+    assert_eq!(state, before);
+
+    validate_pickup_equipment(&registries, &state, hammer)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let stale = validate_start_player_equipment_maintenance(&registries, &state, saw).unwrap();
+    validate_drop_equipment(&registries, &state, hammer)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let before = state.clone();
+    assert!(stale.commit(&mut state).is_err());
+    assert_eq!(state, before);
+    validate_pickup_equipment(&registries, &state, hammer)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let revision = state.equipment().revision();
+    let start = validate_start_player_equipment_maintenance(&registries, &state, saw)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(start.exchange_tool(), Some(hammer));
+    assert_eq!(state.equipment().revision(), revision + 2);
+    assert_eq!(
+        state.equipment().get_equipment(hammer).unwrap().condition(),
+        Condition::new(999_500).unwrap()
+    );
+    assert_eq!(
+        state.equipment().get_equipment(saw).unwrap().condition(),
+        start.condition_before()
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(source)
+            .unwrap()
+            .get_mass(profile.spent()),
+        profile.full_service_replacement_mass()
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    let bytes =
+        serde_json::to_vec(&crate::persistence::SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<crate::persistence::LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    while state.tick() < start.completes_at() {
+        let _ = advance_tick(&registries, &mut state).unwrap();
+        let _ = advance_tick(&registries, &mut replay).unwrap();
+    }
+    assert_eq!(state, replay);
+    assert_eq!(
+        state.equipment().get_equipment(saw).unwrap().condition(),
+        Condition::PRISTINE
+    );
+    assert_eq!(
+        state.equipment().get_equipment(hammer).unwrap().condition(),
+        Condition::new(999_500).unwrap()
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+}
+
 #[test]
 fn hot_replacement_is_not_ready_and_maintenance_rejects_without_mutation() {
     let (registries, mut state, pick) = worn_pick_with_player();

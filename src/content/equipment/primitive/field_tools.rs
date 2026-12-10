@@ -81,6 +81,7 @@ pub(super) fn copper_hand_saw() -> EquipmentDefinition {
         )],
     )
     .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_COPPER, FORM_SAW_BLADE))
+    .with_maintenance_exchange_tool(super::super::EQUIPMENT_STONE_COBBING_HAMMER, 500)
 }
 
 /// A reusable hand stone chisel consumes scarce cold-worked copper reinforcement.

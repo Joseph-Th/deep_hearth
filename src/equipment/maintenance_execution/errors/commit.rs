@@ -55,6 +55,9 @@ pub enum EquipmentMaintenanceCommitError {
         equipment: EquipmentId,
         completes_at: SimulationTick,
     },
+    ExchangeToolUnavailable {
+        equipment: EquipmentId,
+    },
     StaleInventoryRevision {
         expected: u64,
         actual: u64,
@@ -142,6 +145,11 @@ impl Display for EquipmentMaintenanceCommitError {
                 equipment.value(),
                 completes_at.value()
             ),
+            Self::ExchangeToolUnavailable { equipment } => write!(
+                formatter,
+                "service tool {} became unavailable before exchange",
+                equipment.value()
+            ),
             Self::StaleInventoryRevision { expected, actual } => write!(
                 formatter,
                 "validated equipment maintenance expected inventory revision {expected} but current revision is {actual}"
@@ -169,7 +177,7 @@ impl Error for EquipmentMaintenanceCommitError {
         match self {
             Self::Structure(error) => Some(error),
             Self::PlayerWork(error) => Some(error),
-            Self::StaleLogisticsRevision { .. } => None,
+            Self::ExchangeToolUnavailable { .. } | Self::StaleLogisticsRevision { .. } => None,
             Self::StaleEquipmentRevision { .. }
             | Self::StaleInventoryRevision { .. }
             | Self::StaleSimulationTick { .. } => None,
