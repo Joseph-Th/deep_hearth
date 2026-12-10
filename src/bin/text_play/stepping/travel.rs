@@ -19,7 +19,8 @@ use deep_hearth::spatial::{HorizontalVelocity, VerticalVelocity, VoxelCoord, Wor
 use deep_hearth::surface::{AdjacentSurfaceResource, available_visible_surface_landmarks};
 use deep_hearth::survival::Vitality;
 use deep_hearth::world::{
-    ForageScentKind, assess_player_forage_scents, available_visible_generated_trees,
+    ForageScentKind, assess_player_forage_scents, assess_player_local_natural_spring,
+    available_visible_dry_spring_basins, available_visible_generated_trees,
     available_visible_generated_water, available_visible_mineral_faces,
     available_visible_water_landmarks,
 };
@@ -43,6 +44,7 @@ pub(in crate::text_play) enum TrekAttention {
     Steady,
     Prospecting,
     WaterSearch,
+    BasinSearch,
     ForageSearch,
     ResourceSearch(BTreeSet<CommodityKey>),
 }
@@ -254,6 +256,19 @@ fn visible_water_sites(session: &Session) -> BTreeSet<(VoxelCoord, FluidStoreId)
         .collect()
 }
 
+/// Dry basin geometry is a clue for potential recharge, not a water supply.
+/// Include the local basin so arriving at it cannot erase a valid observation.
+fn visible_dry_basins(session: &Session) -> BTreeSet<VoxelCoord> {
+    let (registries, state) = (&session.registries, &session.state);
+    let mut sites: BTreeSet<_> = available_visible_dry_spring_basins(registries, state)
+        .into_iter()
+        .collect();
+    if assess_player_local_natural_spring(state).is_some_and(|volume| volume.is_zero()) {
+        sites.extend(session.player_position());
+    }
+    sites
+}
+
 enum DiscoveryWatch {
     All(TravelDiscoveries),
     Prospecting {
@@ -261,6 +276,7 @@ enum DiscoveryWatch {
         minerals: BTreeSet<(VoxelCoord, CommodityKey)>,
     },
     Water(BTreeSet<(VoxelCoord, FluidStoreId)>),
+    Basin(BTreeSet<VoxelCoord>),
     Forage(ForageWatch),
     Resource {
         commodities: BTreeSet<CommodityKey>,
@@ -276,6 +292,7 @@ impl DiscoveryWatch {
             TrekAttention::Discoveries => Self::All(TravelDiscoveries::capture(session)),
             TrekAttention::Steady => Self::None,
             TrekAttention::WaterSearch => Self::Water(visible_water_sites(session)),
+            TrekAttention::BasinSearch => Self::Basin(visible_dry_basins(session)),
             TrekAttention::ForageSearch => Self::Forage(ForageWatch::capture(session)),
             TrekAttention::ResourceSearch(commodities) => {
                 let known = matching_resource_sites(session, &commodities);
@@ -303,6 +320,9 @@ impl DiscoveryWatch {
             Self::Water(_) => Some(
                 "Water search complete: no newly visible water source along the sampled route.",
             ),
+            Self::Basin(_) => Some(
+                "Dry basin search complete: no newly visible dry spring basin along the sampled route.",
+            ),
             Self::Forage(_) => Some(
                 "Forage search complete: no newly visible food source or new forage scent along the sampled route.",
             ),
@@ -324,6 +344,9 @@ impl DiscoveryWatch {
             {
                 Some("A water landmark is at your destination; inspect 'drink' for local options.")
             }
+            Self::Basin(_) if visible_dry_basins(session).contains(&target) => Some(
+                "A dry spring basin is at your destination; inspect 'water' for possible recharge. No standing water is available.",
+            ),
             Self::Forage(_)
                 if visible_food_sites(session)
                     .iter()
@@ -365,6 +388,13 @@ impl DiscoveryWatch {
                 let newly_visible = !visible.is_subset(known);
                 known.extend(visible);
                 newly_visible.then_some("A new water source is visible.")
+            }
+            Self::Basin(known) => {
+                let visible = visible_dry_basins(session);
+                let newly_visible = !visible.is_subset(known);
+                known.extend(visible);
+                newly_visible
+                    .then_some("A new dry spring basin is visible; recharge is not guaranteed.")
             }
             Self::Forage(watch) => watch.observe(ForageWatch::capture(session)),
             Self::Resource {

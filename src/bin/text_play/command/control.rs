@@ -91,6 +91,9 @@ impl Session {
                         "water" if attention == TrekAttention::Discoveries => {
                             attention = TrekAttention::WaterSearch;
                         }
+                        "basin" if attention == TrekAttention::Discoveries => {
+                            attention = TrekAttention::BasinSearch;
+                        }
                         "forage" if attention == TrekAttention::Discoveries => {
                             attention = TrekAttention::ForageSearch;
                         }
@@ -103,7 +106,7 @@ impl Session {
                 }
                 if !(1..=2).contains(&args.len()) {
                     return Err(
-                        "usage: trek DIRECTION [cells] [rugged] [steady|prospect|water|forage|find NAME]"
+                        "usage: trek DIRECTION [cells] [rugged] [steady|prospect|water|basin|forage|find NAME]"
                             .to_owned(),
                     );
                 }

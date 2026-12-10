@@ -6,7 +6,10 @@ use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
 use deep_hearth::material::CommodityKey;
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::surface::{AdjacentSurfaceResource, available_visible_surface_landmarks};
-use deep_hearth::world::{available_visible_generated_water, available_visible_water_landmarks};
+use deep_hearth::world::{
+    available_visible_dry_spring_basins, available_visible_generated_water,
+    available_visible_water_landmarks,
+};
 
 fn bearing(from: VoxelCoord, to: VoxelCoord) -> String {
     let axes = [
@@ -85,17 +88,30 @@ fn water_rows(scene: &Scene, from: VoxelCoord, rows: &mut Vec<CraftRow>) {
     let mut sightings = available_visible_generated_water(reg, state)
         .into_iter()
         .chain(available_visible_water_landmarks(reg, state))
-        .map(|source| source.position())
-        .filter(|position| *position != from)
+        .map(|source| (source.position(), false))
+        .chain(
+            available_visible_dry_spring_basins(reg, state)
+                .into_iter()
+                .map(|position| (position, true)),
+        )
+        .filter(|(position, _)| *position != from)
         .collect::<Vec<_>>();
-    sightings.sort_unstable_by_key(|position| (distance(from, *position), *position));
+    sightings.sort_unstable_by_key(|(position, dry)| (distance(from, *position), *position, *dry));
     sightings.dedup();
-    for position in sightings {
-        rows.push(CraftRow {
-            label: format!(
+    for (position, dry) in sightings {
+        let label = if dry {
+            format!(
+                "Sight: dry basin | {} | no water; approach, inspect T",
+                bearing(from, position)
+            )
+        } else {
+            format!(
                 "Sight: water | {} | approach to inspect",
                 bearing(from, position)
-            ),
+            )
+        };
+        rows.push(CraftRow {
+            label,
             icon: Icon::Material(CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK)),
             action: None,
         });

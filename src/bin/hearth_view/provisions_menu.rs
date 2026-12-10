@@ -287,6 +287,15 @@ fn water_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             action: None,
         });
     }
+    if deep_hearth::world::assess_player_local_natural_spring(state)
+        .is_some_and(|volume| volume.is_zero())
+    {
+        rows.push(CraftRow {
+            label: "Dry spring basin here | 0mL | T to watch possible recharge".to_owned(),
+            icon,
+            action: None,
+        });
+    }
     for source in available_local_drink_sources(reg, state) {
         let record = state
             .fluid()

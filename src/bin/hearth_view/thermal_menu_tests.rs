@@ -236,9 +236,10 @@ fn graphical_spring_watch_uses_local_finite_recharge_without_a_jar() {
     std::fs::remove_file(&path).unwrap();
     let mut scene = loaded.unwrap();
     let mut live = Live::default();
+    exhaust_and_inspect_basin(&mut scene, &mut live, basin, position);
     let before = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
     let status = player_water_collection_status(&scene.registries, &scene.state, basin).unwrap();
-    assert!(status.natural_basin && status.stored < status.capacity);
+    assert!(status.natural_basin && status.stored.is_zero());
     let rows = crafting::rows(&scene, Menu::Storage);
     assert!(
         rows.iter()
@@ -246,18 +247,25 @@ fn graphical_spring_watch_uses_local_finite_recharge_without_a_jar() {
     );
     assert!(!rows.iter().any(|row| row.label.starts_with("Watch jar #")));
     let watch = format!("Watch spring #{}", basin.value());
-    select(&mut live, &mut scene, KeyCode::KeyT, |row| {
-        row.starts_with(&watch) && row.ends_with("ready")
-    });
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyT);
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| row.starts_with(&watch) && row.ends_with("ready"))
+        .expect("dry basin watch is admitted without advancing to a boundary");
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
     assert!(!live.menu_open(), "{}", live.notice);
     assert!(
         live.watch_label(&scene)
             .unwrap()
             .starts_with("Hold V: Spring #")
     );
-    assert_eq!(
-        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
-        before
+    assert!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap() == before,
+        "arming a watch must not advance the world"
     );
     let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
         .unwrap()
@@ -288,6 +296,79 @@ fn graphical_spring_watch_uses_local_finite_recharge_without_a_jar() {
     assert_eq!(
         serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
         serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
+    );
+}
+
+fn exhaust_and_inspect_basin(
+    scene: &mut Scene,
+    live: &mut Live,
+    basin: deep_hearth::fluid::FluidStoreId,
+    position: deep_hearth::spatial::VoxelCoord,
+) {
+    use deep_hearth::persistence::SaveEnvelope;
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let remaining = scene
+        .state
+        .fluid()
+        .get_store(basin)
+        .unwrap()
+        .stored_volume();
+    let microliters = remaining.microliters();
+    let portion = format!("{}.{:03}", microliters / 1000, microliters % 1000);
+    live.key(scene, KeyCode::KeyL);
+    let label = format!("Local water #{}", basin.value());
+    let labels = menu_labels(live, scene);
+    let index = labels
+        .iter()
+        .position(|row| row.starts_with(&label))
+        .unwrap();
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    enter_exact_grams(live, scene, &portion);
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_work(scene);
+    let before = snapshot(scene);
+    let local = crafting::rows(scene, Menu::Provisions);
+    assert!(
+        local
+            .iter()
+            .any(|row| row.label.starts_with("Dry spring basin here | 0mL"))
+    );
+    assert!(!local.iter().any(|row| row.label.starts_with(&label)));
+    let dry = local
+        .into_iter()
+        .find(|row| row.label.starts_with("Dry spring basin here"))
+        .unwrap();
+    assert!(dry.exact_quantity().is_none());
+    assert!(dry.execute(scene).is_err());
+    assert_eq!(snapshot(scene), before);
+
+    // Level ground east of the natural basin is traversable with ordinary movement.
+    walk_cell(scene, 1_000_000, 0);
+    assert_ne!(
+        scene.state.logistics().player().unwrap().position(),
+        position
+    );
+    let remote_before = snapshot(scene);
+    let remote = crafting::rows(scene, Menu::Provisions);
+    let dry = remote
+        .into_iter()
+        .find(|row| row.label.starts_with("Sight: dry basin | 1 W"))
+        .unwrap();
+    assert!(dry.label.contains("no water; approach, inspect T"));
+    assert!(dry.exact_quantity().is_none());
+    assert!(dry.execute(scene).is_err());
+    let storage = crafting::rows(scene, Menu::Storage);
+    let watch = format!("Watch spring #{}", basin.value());
+    assert!(!storage.iter().any(|row| row.label.starts_with(&watch)));
+    assert_eq!(snapshot(scene), remote_before);
+    walk_cell(scene, -1_000_000, 0);
+    assert_eq!(
+        scene.state.logistics().player().unwrap().position(),
+        position
     );
 }
 

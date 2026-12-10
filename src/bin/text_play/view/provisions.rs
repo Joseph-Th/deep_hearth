@@ -90,7 +90,7 @@ pub fn drink_options(registries: &Registries, state: &AppState) -> String {
     let mut output = drink_sources_report(registries, state, &sources).unwrap_or_else(|| {
         let mut output = String::from("No drinkable source at your current location.\n");
         super::water_sight_report(registries, state, &mut output);
-        output.push_str("Stand at a visible source and inspect 'drink' again, or search with 'trek DIRECTION CELLS [rugged] water'.\n");
+        output.push_str("Stand at a visible source and inspect 'drink' again, or search with 'trek DIRECTION CELLS [rugged] water'.\nFor potential recharge sites rather than standing water, use 'trek DIRECTION CELLS [rugged] basin'; dry basins do not guarantee water.\n");
         output
     });
     output.push_str(&natural_spring_report(registries, state));

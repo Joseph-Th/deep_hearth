@@ -81,7 +81,11 @@ fn dry_scrub_expedition_discovers_a_finite_spring_and_watches_recharge() {
     assert!(session.command("wait collect 1 0").is_err());
     assert!(session.command("wait collect 1 1303.160").is_err());
     assert_eq!(snapshot(&session), before);
-    primitive_command(&mut session, "trek n 1 rugged steady");
+    let departure = primitive_command(&mut session, "trek n 1 rugged basin");
+    assert!(
+        departure.contains("Dry basin search complete: no newly visible"),
+        "{departure}"
+    );
     let remote = primitive_command(&mut session, "look");
     assert!(remote.contains("Visible dry spring basin"), "{remote}");
     assert!(
@@ -91,7 +95,17 @@ fn dry_scrub_expedition_discovers_a_finite_spring_and_watches_recharge() {
     let remote_before = snapshot(&session);
     assert!(session.command("wait collect 1 fill").is_err());
     assert_eq!(snapshot(&session), remote_before);
-    primitive_command(&mut session, "trek s 1 rugged steady");
+    assert!(session.command("trek s 1 rugged water basin").is_err());
+    assert_eq!(snapshot(&session), remote_before);
+    let arrival = primitive_command(&mut session, "trek s 1 rugged basin");
+    assert!(
+        arrival.contains("A dry spring basin is at your destination"),
+        "{arrival}"
+    );
+    assert!(
+        arrival.contains("No standing water is available"),
+        "{arrival}"
+    );
     assert_eq!(session.player_position().unwrap(), position);
     let before = calculate_fluid_volume_accounting(&session.state).unwrap();
     let checkpoint = snapshot(&session);
