@@ -808,6 +808,9 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
             runway.overhead_cover(),
             weather_forecast_notice(runway.current(), runway.weather_changes_in()),
         );
+        if runway.current().is_some() {
+            output.push_str("Inspect 'fire' for local campfire construction and fuel choices.\n");
+        }
     }
     output
 }

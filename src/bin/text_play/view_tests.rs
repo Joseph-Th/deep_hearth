@@ -1161,6 +1161,10 @@ fn cold_forecast_in_play_uses_the_survival_owners_weather_horizon() {
         rendered.contains(&format!("cover: {:?}{notice}", forecast.overhead_cover())),
         "the visible forecast must use the authoritative weather horizon: {rendered}"
     );
+    assert!(
+        rendered.contains("Inspect 'fire' for local campfire construction and fuel choices."),
+        "{rendered}"
+    );
 }
 
 #[test]

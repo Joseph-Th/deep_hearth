@@ -2,6 +2,8 @@
 
 **Role:** Headless player interface and agent-operated gameplay review.
 
+Exact intake commands support boundary alignment: `begin eat STACK|C:STACK|NAME GRAMS`, `begin meal STACK GRAMS [STACK GRAMS ...]` and `begin drink SOURCE ML`. These capture the selected physical food cohort(s) or water store before advancing to the next work boundary, then revalidate through ordinary consumption admission. A changed source or independent interruption stops the request without substituting another row. Automatic portions continue to use the short `eat` or `drink` commands. When a finite unheated cold-warning horizon is projected, `look` directs the player to `fire` for local heating choices.
+
 The `drink` catalog directs players without local drinkable water to the portable ceramic jar and rain collection options. Bare `jar` is a read-only alias for `water`; `recipes find jar` identifies the physical vessel construction route and material requirement. The `storage` catalog previews open ground designation and its admission blocker even before an enclosed container is affordable.
 
 When gathering has no destination capacity, the catalog and command refusal identify open ground storage and direct staging rather than directing the player to retry an impossible pack batch. `ground` designates finite local storage when admitted; refresh `gather` to see validated `gather N max to CONTAINER` routes. Exact food and drink catalogs disclose the authored ordinary serving bounds and the finite-remainder exception. Equipment searches identify the material handbook for inputs without listed recipe routes. Save-slot collisions preserve the existing save and identify the need for a new slot name.

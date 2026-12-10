@@ -17,6 +17,84 @@ fn play(session: &mut Session, command: &str) -> String {
 }
 
 #[test]
+fn aligned_exact_intake_matches_manual_boundaries() {
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "trek e 1 steady",
+        "begin gather 1 500",
+        "wait finish",
+        "trek e 1 steady",
+        "begin gather 1 500",
+        "wait finish",
+        "trek w 1 steady",
+        "trek s 1 steady",
+        "wait boundary",
+    ] {
+        play(&mut session, command);
+    }
+    assert_eq!(session.player_position().unwrap().x(), 9);
+    assert_eq!(session.player_position().unwrap().z(), 9);
+    let before = snapshot(&session);
+    for invalid in ["begin eat 1", "begin eat wild nuts", "begin drink 1"] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before, "{invalid} changed state");
+    }
+    assert!(play(&mut session, "eat").contains("prefix exact portions with 'begin'"));
+    assert!(play(&mut session, "drink").contains("begin drink N ML"));
+    for (command, receipt) in [
+        ("eat berries 25.125", "Eating 25.125 g"),
+        ("eat 2 30.375", "Eating 30.375 g"),
+        ("meal 1 10.125 2 15.375", "Eating 25.5 g"),
+        ("drink 1 250.125", "Drinking 250.125 mL"),
+    ] {
+        play(&mut session, "wait 1");
+        let before = snapshot(&session);
+        assert!(session.command(command).is_err(), "{command}");
+        assert_eq!(snapshot(&session), before);
+        let mut manual = Session {
+            registries: build_registries(),
+            state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+                .unwrap()
+                .into_state(&session.registries)
+                .unwrap(),
+            seed: None,
+        };
+        play(&mut manual, "wait boundary");
+        assert!(play(&mut manual, command).contains(receipt));
+        let output = play(&mut session, &format!("begin {command}"));
+        assert!(output.contains("Begin: advanced"), "{output}");
+        assert!(output.contains(receipt), "{output}");
+        assert_eq!(snapshot(&manual), snapshot(&session), "{command}");
+        play(&mut session, "wait finish");
+        play(&mut manual, "wait finish");
+        assert_eq!(snapshot(&manual), snapshot(&session), "{command}");
+    }
+}
+
+#[test]
+fn aligned_meal_never_substitutes_a_changed_inventory_selection() {
+    use super::super::consumption::ExactIntakeOrder;
+
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "trek e 1 steady",
+        "begin gather 1 500",
+        "wait finish",
+        "trek e 1 steady",
+        "begin gather 1 500",
+        "wait finish",
+        "ground",
+    ] {
+        play(&mut session, command);
+    }
+    let order = ExactIntakeOrder::resolve(&session, "eat", &["1", "100"]).unwrap();
+    play(&mut session, "stash 1 berries");
+    let before = snapshot(&session);
+    assert!(order.start(&mut session).unwrap().is_none());
+    assert_eq!(snapshot(&session), before);
+}
+
+#[test]
 fn exact_mixed_meal_uses_local_custody_and_replays_without_rounding() {
     let mut session = Session::new(24318).unwrap();
     for command in [

@@ -4,9 +4,15 @@ use std::fmt::Write as _;
 
 use super::quantity::{parse_decimal_grams, parse_decimal_ml};
 use super::{Session, command::parse_index, stepping::AdmissionWatch, storage, view};
-use deep_hearth::logistics::project_player_inventory;
+use deep_hearth::core::quantity::{Mass, Volume};
+use deep_hearth::inventory::MaterialStackProjection;
+use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::simulation::{PlayerDirectControlInput, SecondaryControlIntent};
-use deep_hearth::survival::{FoodStackPortion, validate_drink, validate_eat_stack_portions};
+use deep_hearth::survival::{
+    FoodStackPortion, LocalDrinkSource, available_local_drink_sources, validate_drink,
+    validate_eat_stack_portions,
+};
+use deep_hearth::{AppState, Registries};
 
 fn sleep_surface(state: &deep_hearth::AppState) -> String {
     use deep_hearth::labor::{SleepSurface, local_sleep_surface};
@@ -78,6 +84,129 @@ fn sleep_provision_warning(
     output
 }
 
+/// An exact intake request captures physical sources, never display row numbers,
+/// before boundary alignment. The ordinary intake validators still own admission.
+pub(super) enum ExactIntakeOrder {
+    Meal(Vec<(MaterialStackProjection, Mass)>),
+    Drink(LocalDrinkSource, Volume),
+}
+
+fn meal_portions<'a>(
+    inventory: &'a PlayerInventoryProjection,
+    args: &[&str],
+) -> Result<Vec<FoodStackPortion<'a>>, String> {
+    if args.is_empty() || args.len() % 2 != 0 {
+        return Err("usage: meal STACK GRAMS [STACK GRAMS ...] (one stockpile)".to_owned());
+    }
+    args.chunks_exact(2)
+        .map(|pair| {
+            Ok(FoodStackPortion::new(
+                storage::stack(inventory, pair[0])?,
+                parse_decimal_grams(pair[1], "meal portion")?,
+            ))
+        })
+        .collect()
+}
+
+fn eat_selection<'a>(
+    registries: &Registries,
+    inventory: &'a PlayerInventoryProjection,
+    args: &[&str],
+) -> Result<(&'a MaterialStackProjection, Option<Mass>), String> {
+    let selection = args.join(" ");
+    let (stack, portion) = if selection.contains(':') {
+        (storage::stack(inventory, &selection)?, None)
+    } else {
+        storage::resolve_stack_amount(
+            registries,
+            inventory.carried().stacks(),
+            args,
+            "meal portion",
+        )
+        .map_err(|error| format!("{error}; use eat to inspect food and exact row choices"))?
+    };
+    if registries.survival().get_food(stack.commodity()).is_none() {
+        let name = registries
+            .materials()
+            .commodity_name(stack.commodity())
+            .unwrap_or("unidentified material");
+        return Err(format!(
+            "stack {selection} ({name}) is not edible; use eat to inspect food stacks"
+        ));
+    }
+    Ok((stack, portion))
+}
+
+fn drink_selection(
+    registries: &Registries,
+    state: &AppState,
+    index: &str,
+) -> Result<LocalDrinkSource, String> {
+    let sources = available_local_drink_sources(registries, state).collect::<Vec<_>>();
+    let index = parse_index(index, sources.len())
+        .map_err(|error| format!("{error}; inspect 'drink' for local choices and visible water"))?;
+    Ok(sources[index - 1])
+}
+
+impl ExactIntakeOrder {
+    pub(super) fn resolve(session: &Session, verb: &str, args: &[&str]) -> Result<Self, String> {
+        if verb == "drink" {
+            let [index, amount] = args else {
+                return Err("usage: begin drink SOURCE ML".to_owned());
+            };
+            return Ok(Self::Drink(
+                drink_selection(&session.registries, &session.state, index)?,
+                parse_decimal_ml(amount, "drink portion")?,
+            ));
+        }
+        let inventory = project_player_inventory(&session.registries, &session.state)
+            .map_err(|error| error.to_string())?;
+        let portions = if verb == "meal"
+            || matches!(args, [stack, _] if stack.contains(':') || stack.bytes().all(|byte| byte.is_ascii_digit()))
+        {
+            meal_portions(&inventory, args)?
+        } else {
+            let (stack, mass) = eat_selection(&session.registries, &inventory, args)?;
+            let mass = mass.ok_or("begin eat requires an exact gram portion; use eat STACK or eat NAME for automatic intake")?;
+            vec![FoodStackPortion::new(stack, mass)]
+        };
+        Ok(Self::Meal(
+            portions
+                .into_iter()
+                .map(|p| (p.stack().clone(), p.mass()))
+                .collect(),
+        ))
+    }
+
+    pub(super) fn start(self, session: &mut Session) -> Result<Option<String>, String> {
+        match self {
+            Self::Meal(mut portions) => {
+                for (stack, _) in &mut portions {
+                    let Ok(current) = stack.refreshed(&session.registries, &session.state) else {
+                        return Ok(None);
+                    };
+                    *stack = current;
+                }
+                let portions = portions
+                    .iter()
+                    .map(|(stack, mass)| FoodStackPortion::new(stack, *mass))
+                    .collect::<Vec<_>>();
+                session.start_meal(&portions).map(Some)
+            }
+            Self::Drink(source, volume) => {
+                if !available_local_drink_sources(&session.registries, &session.state).any(
+                    |current| {
+                        current.store() == source.store() && current.fluid() == source.fluid()
+                    },
+                ) {
+                    return Ok(None);
+                }
+                session.start_drink(source, volume).map(Some)
+            }
+        }
+    }
+}
+
 impl Session {
     pub(super) fn sleep(&mut self, args: &[&str]) -> Result<String, String> {
         use deep_hearth::core::time::TickSpan;
@@ -137,20 +266,9 @@ impl Session {
     /// Exact portions use the ordinary scheduled-work boundary. Keep the
     /// automatic direct-control action unchanged for the short eat/drink verbs.
     pub(super) fn meal(&mut self, args: &[&str]) -> Result<String, String> {
-        if args.is_empty() || args.len() % 2 != 0 {
-            return Err("usage: meal STACK GRAMS [STACK GRAMS ...] (one stockpile)".to_owned());
-        }
         let inventory = project_player_inventory(&self.registries, &self.state)
             .map_err(|error| error.to_string())?;
-        let portions = args
-            .chunks_exact(2)
-            .map(|pair| {
-                Ok(FoodStackPortion::new(
-                    storage::stack(&inventory, pair[0])?,
-                    parse_decimal_grams(pair[1], "meal portion")?,
-                ))
-            })
-            .collect::<Result<Vec<_>, String>>()?;
+        let portions = meal_portions(&inventory, args)?;
         self.start_meal(&portions)
     }
 
@@ -168,11 +286,12 @@ impl Session {
 
     pub(super) fn drink_exact(&mut self, index: &str, amount: &str) -> Result<String, String> {
         let volume = parse_decimal_ml(amount, "drink portion")?;
-        let sources =
-            deep_hearth::survival::available_local_drink_sources(&self.registries, &self.state)
-                .collect::<Vec<_>>();
-        let store = sources[parse_index(index, sources.len())? - 1].store();
-        let outcome = validate_drink(&self.registries, &self.state, store, volume)
+        let source = drink_selection(&self.registries, &self.state, index)?;
+        self.start_drink(source, volume)
+    }
+
+    fn start_drink(&mut self, source: LocalDrinkSource, volume: Volume) -> Result<String, String> {
+        let outcome = validate_drink(&self.registries, &self.state, source.store(), volume)
             .map_err(super::errors::work_start_error)?
             .commit(&mut self.state)
             .map_err(|error| error.to_string())?;
@@ -184,36 +303,9 @@ impl Session {
     }
 
     fn eat(&mut self, args: &[&str]) -> Result<String, String> {
-        let selection = args.join(" ");
         let inventory = project_player_inventory(&self.registries, &self.state)
             .map_err(|error| error.to_string())?;
-        let (stack, portion) = if selection.contains(':') {
-            (storage::stack(&inventory, &selection)?, None)
-        } else {
-            // Names identify only carried food. Local containers use C:STACK.
-            storage::resolve_stack_amount(
-                &self.registries,
-                inventory.carried().stacks(),
-                args,
-                "meal portion",
-            )
-            .map_err(|error| format!("{error}; use eat to inspect food and exact row choices"))?
-        };
-        if self
-            .registries
-            .survival()
-            .get_food(stack.commodity())
-            .is_none()
-        {
-            let name = self
-                .registries
-                .materials()
-                .commodity_name(stack.commodity())
-                .unwrap_or("unidentified material");
-            return Err(format!(
-                "stack {selection} ({name}) is not edible; use eat to inspect food stacks"
-            ));
-        }
+        let (stack, portion) = eat_selection(&self.registries, &inventory, args)?;
         if let Some(mass) = portion {
             return self.start_meal(&[FoodStackPortion::new(stack, mass)]);
         }
@@ -259,14 +351,10 @@ impl Session {
     }
 
     pub(super) fn drink(&mut self, index: &str) -> Result<String, String> {
-        let sources =
-            deep_hearth::survival::available_local_drink_sources(&self.registries, &self.state)
-                .collect::<Vec<_>>();
-        let index = parse_index(index, sources.len()).map_err(|error| {
-            format!("{error}; inspect 'drink' for local choices and visible water")
-        })?;
-        self.advance_one(PlayerDirectControlInput::NEUTRAL.with_secondary(
-            SecondaryControlIntent::drink_source(sources[index - 1].store()),
-        ))
+        let source = drink_selection(&self.registries, &self.state, index)?;
+        self.advance_one(
+            PlayerDirectControlInput::NEUTRAL
+                .with_secondary(SecondaryControlIntent::drink_source(source.store())),
+        )
     }
 }

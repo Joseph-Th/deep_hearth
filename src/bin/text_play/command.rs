@@ -1,8 +1,9 @@
 //! Text-play command parsing and dispatch; session setup and stepping remain in the parent.
 
 use super::{
-    Session, cooling, crafting, equipment, fire, gathering::GatheringOrder, geology, handbook, ore,
-    power, powered_ore, smelting, storage, thermal, view, water, woodland, workshop,
+    Session, consumption::ExactIntakeOrder, cooling, crafting, equipment, fire,
+    gathering::GatheringOrder, geology, handbook, ore, power, powered_ore, smelting, storage,
+    thermal, view, water, woodland, workshop,
 };
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};
 use deep_hearth::ore_processing::PlayerPoweredOreOperation;
@@ -655,6 +656,9 @@ impl Session {
                     | "separate"
                     | "screen"
                     | "smelt"
+                    | "eat"
+                    | "meal"
+                    | "drink"
             )
             || (matches!(verb, "crush" | "separate" | "screen") && operands[0] == "find")
             || (verb == "smelt" && operands.len() == 1)
@@ -673,6 +677,10 @@ impl Session {
         let scale = deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
         let remainder = clock_before % scale;
         if remainder == 0 {
+            // Do not silently turn an aligned exact intake into automatic intake.
+            if matches!(verb, "eat" | "meal" | "drink") {
+                ExactIntakeOrder::resolve(self, verb, operands)?;
+            }
             return self.command(&args.join(" "));
         }
 
@@ -722,7 +730,7 @@ impl Session {
     }
 }
 
-const BEGIN_USAGE: &str = "usage: begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine|crush|separate|screen|smelt ...";
+const BEGIN_USAGE: &str = "usage: begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine|crush|separate|screen|smelt|eat|meal|drink ... (intake requires exact portions)";
 
 enum AlignedStart {
     Started(String),
@@ -743,6 +751,7 @@ enum AlignedOrder {
     Machine(workshop::MachineOrder<deep_hearth::inventory::MaterialStackProjection>),
     PoweredOre(powered_ore::PoweredOreOrder),
     Smelt(smelting::SmeltOrder),
+    Intake(ExactIntakeOrder),
 }
 
 impl AlignedOrder {
@@ -770,6 +779,9 @@ impl AlignedOrder {
                 powered_ore::resolve_order(registries, state, args, operation).map(Self::PoweredOre)
             }
             "smelt" => smelting::resolve_order(registries, state, args).map(Self::Smelt),
+            "eat" | "meal" | "drink" => {
+                ExactIntakeOrder::resolve(session, verb, args).map(Self::Intake)
+            }
             _ => Err(BEGIN_USAGE.to_owned()),
         }
     }
@@ -854,6 +866,14 @@ impl AlignedOrder {
                     ));
                 }
                 order.start(&session.registries, &mut session.state)?
+            }
+            Self::Intake(order) => {
+                let Some(output) = order.start(session)? else {
+                    return Ok(AlignedStart::Interrupted(
+                        "Begin interrupted: the selected food or drink source changed during boundary alignment; intake was not started. Inspect eat or drink again.\n",
+                    ));
+                };
+                output
             }
         };
         Ok(AlignedStart::Started(output))

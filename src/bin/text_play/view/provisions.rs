@@ -22,7 +22,7 @@ pub fn food_options(registries: &Registries, state: &AppState) -> Result<String,
     let inventory = deep_hearth::logistics::project_player_inventory(registries, state)
         .map_err(|e| e.to_string())?;
     let mut output = String::from(
-        "Food (eat STACK | C:STACK | exact carried NAME; eat STACK GRAMS, eat NAME GRAMS (carried), or meal STACK GRAMS [STACK GRAMS ...] at a work boundary):\n",
+        "Food (eat STACK | C:STACK | exact carried NAME; eat STACK GRAMS, eat NAME GRAMS (carried), or meal STACK GRAMS [STACK GRAMS ...] at a work boundary; prefix exact portions with 'begin' to align):\n",
     );
     let direct = registries.survival().physiology().direct_consumption();
     let _ = writeln!(
@@ -105,7 +105,9 @@ pub(super) fn drink_sources_report(
     if sources.is_empty() {
         return None;
     }
-    let mut output = String::from("Drink here (drink N; drink N ML at a work boundary):\n");
+    let mut output = String::from(
+        "Drink here (drink N; drink N ML at a work boundary, or begin drink N ML to align):\n",
+    );
     let direct = registries.survival().physiology().direct_consumption();
     let _ = writeln!(
         output,
