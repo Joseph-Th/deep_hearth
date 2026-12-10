@@ -152,14 +152,17 @@ pub(crate) fn validate_link_support(
     )
 }
 
-/// Validates removal of one load path; unsupported dependents fail in the same eventual commit.
+/// Validates removal of one load path, including obsolete links from failed debris.
+/// Unsupported active dependents fail in the same eventual commit.
 pub(crate) fn validate_remove_support(
     registries: &Registries,
     state: &AppState,
     element: StructuralElementId,
     support: StructuralElementId,
 ) -> Result<ValidatedStructuralMutation, StructuralMutationError> {
-    validate_common_element(state.structures(), element)?;
+    if state.structures().get_element(element).is_none() {
+        return Err(StructuralMutationError::UnknownElement { element });
+    }
     if state.structures().get_element(support).is_none() {
         return Err(StructuralMutationError::UnknownSupport { support });
     }

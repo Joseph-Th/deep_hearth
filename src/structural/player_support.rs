@@ -331,7 +331,8 @@ fn plan_member_support_change(
     let bearing = structures
         .get_element(support)
         .ok_or(PlayerSupportBlocker::Unavailable)?;
-    if target.lifecycle() != StructuralLifecycle::Active
+    if (target.lifecycle() != StructuralLifecycle::Active
+        && (linking || target.lifecycle() != StructuralLifecycle::Failed))
         || target.is_grounded()
         || (linking && bearing.lifecycle() != StructuralLifecycle::Active)
         || !bounds_are_within_player_reach(registries, state, target.bounds())
@@ -364,10 +365,9 @@ fn append_member_support_options(
     options: &mut Vec<PlayerSupportOption>,
 ) {
     let local = available_player_local_structural_members(registries, state);
-    for target in local
-        .iter()
-        .filter(|member| member.lifecycle() == StructuralLifecycle::Active && !member.is_grounded())
-    {
+    for target in local.iter().filter(|member| {
+        member.lifecycle() != StructuralLifecycle::Planned && !member.is_grounded()
+    }) {
         for support in &local {
             if support.id() == target.id() || !target.bounds().has_face_contact(support.bounds()) {
                 continue;
@@ -376,7 +376,10 @@ fn append_member_support_options(
                 .structures()
                 .supports(target.id())
                 .is_some_and(|mut ids| ids.any(|id| id == support.id()));
-            if linked || support.lifecycle() == StructuralLifecycle::Active {
+            if linked
+                || (target.lifecycle() == StructuralLifecycle::Active
+                    && support.lifecycle() == StructuralLifecycle::Active)
+            {
                 options.push(observe(
                     registries,
                     state,

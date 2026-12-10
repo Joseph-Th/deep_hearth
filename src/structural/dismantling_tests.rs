@@ -406,6 +406,110 @@ fn remote_target_dismantling_rejects_before_inspecting_support_dependencies() {
 }
 
 #[test]
+fn detached_failed_joint_allows_recovery_of_bearing_without_destroying_debris() {
+    use crate::core::quantity::Force;
+    use crate::structural::{
+        PlayerSupportTarget, player_structural_support_options, validate_set_structural_load,
+    };
+    let (registries, mut state, support, leaf, carried) = active_supported_leaf();
+    let detach = |state: &AppState| {
+        player_structural_support_options(&registries, state)
+            .into_iter()
+            .find(|option| {
+                option.target() == PlayerSupportTarget::Member(leaf)
+                    && option.member() == support
+                    && !option.mounting()
+            })
+            .expect("local joint must be discoverable")
+    };
+    let live = detach(&state);
+    assert!(
+        live.assessment().is_err(),
+        "sole live support must not be detached"
+    );
+    let before = state.clone();
+    assert!(live.execute(&registries, &mut state).is_err());
+    assert_eq!(state, before);
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let _ = validate_set_structural_load(
+        &registries,
+        &state,
+        leaf,
+        StructuralLoadKind::Permanent,
+        Force::from_millinewtons(1_000_000_000),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    assert_eq!(
+        state.structures().get_element(leaf).unwrap().lifecycle(),
+        StructuralLifecycle::Failed
+    );
+    let debris = state.structures().get_element(leaf).unwrap().clone();
+    assert_eq!(
+        validate_start_player_structural_dismantling(
+            &registries,
+            &state,
+            support,
+            STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER
+        )
+        .err(),
+        Some(PlayerStructuralDismantlingError::ElementHasDependents { element: support })
+    );
+    let before = state.clone();
+    assert!(
+        live.execute(&registries, &mut state).is_err(),
+        "previously blocked observation cannot authorize a new action"
+    );
+    assert_eq!(state, before);
+    let failed = detach(&state);
+    assert_eq!(failed.assessment(), Ok([].as_slice()));
+    assert_eq!(state, before, "catalog must be read-only");
+    failed.execute(&registries, &mut state).unwrap();
+    assert_eq!(state.structures().get_element(leaf), Some(&debris));
+    assert_eq!(state.structures().supports(leaf).unwrap().count(), 0);
+    assert_eq!(state.structures().dependents(support).unwrap().count(), 0);
+    assert!(
+        player_structural_support_options(&registries, &state)
+            .iter()
+            .all(|option| option.target() != PlayerSupportTarget::Member(leaf))
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    let start = validate_start_player_structural_dismantling(
+        &registries,
+        &state,
+        support,
+        STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    while state.tick() < start.completes_at() {
+        let _ = advance_tick(&registries, &mut state).unwrap();
+        let _ = advance_tick(&registries, &mut replay).unwrap();
+    }
+    assert_eq!(state, replay);
+    assert!(state.structures().get_element(support).is_none());
+    assert_eq!(state.structures().get_element(leaf), Some(&debris));
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(carried)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_WOOD, FORM_LOG)),
+        MEMBER_MASS
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
 fn structural_dismantling_recovers_supported_leaf_and_cleans_support_edge() {
     let (registries, mut state, support, leaf, carried) = active_supported_leaf();
     let matter_before = calculate_matter_accounting(&state)
