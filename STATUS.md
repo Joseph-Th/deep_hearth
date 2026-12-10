@@ -56,7 +56,7 @@ Owners may lack ordinary acquisition.
 | Storage | In-place enclosure and timed dismantling; equipment and empty energy-store recovery into local custody. |
 | Structures | Load/failure; framing/panels/rollers/conductors; mounting, safe support links, resumption and salvage in both clients. |
 | Block world | Excavatable soil and bedrock, mineral provinces, biome trees, rooted forage, springs, ruins; finite water. |
-| Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, PNG capture, first-person controls, local survival/production menus, exact transfer entry, charge targets, shared saves, graphical save browser. |
+| Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, PNG capture, first-person controls, local survival/production menus, exact transfer entry, charge targets, shared JSON/gzip saves, graphical save browser. |
 
 ## Capability-only evaluation
 
@@ -79,12 +79,12 @@ Canonical execution after controlled setup, not ordinary acquisition.
 | Logistics | Access generation, hauling, remote acquisition, fluid transport, mounted-production geometry. |
 | Advanced geology/mining | Mixed-grade world ore, regional topology, laboratory surveys, mechanized mining, drainage, ground control and tailings transport. |
 | Thermal/chemical industry | Environmental heat, vaporization, general combustion/emissions, gas transport/venting, alloy phases, other reduction/smelting, alloying, forging, machining and recycling. Campfire is not an atmospheric model. |
-| Maintenance/structures | Maintenance tools, broader panels/shapes, cascade salvage, bending/shear/torsion/buckling, and terrain support. |
+| Maintenance/structures | Broader maintenance-tool coverage, broader panels/shapes, cascade salvage, bending/shear/torsion/buckling, and terrain support. |
 | Power networks | Belts, variable gear ratios, voltage/protection, steam, vertical lines. |
 | Hydrology | Automatic fluid transport, surface/ground water, pumps, irrigation, wastewater, sanitation, chemical blending/contamination, and pressure-dependent behavior. |
 | Ecology and society | Seed planting, dynamic soil nutrients and moisture, tree reproduction, agriculture, lethal combat, mobile armed pursuit, temple physiology, functional relics, surface-to-temple messengers, recruitment, settlements, trade, migration, breached enclosures and extended raids. |
 | Industrial acquisition | Ordinary acquisition for industrial machinery, industrial energy systems, and supporting infrastructure. |
-| General save storage adapters | Crash durability, compression and cloud storage. |
+| General save storage adapters | Crash durability and cloud storage. |
 
 Implemented: authoritative owner, canonical path, persistence, invariants and executable proof.
 Ordinary reachability also requires normal acquisition.

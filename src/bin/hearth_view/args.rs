@@ -16,6 +16,7 @@ Usage: hearth-view [options]
   --load <file>         read a validated JSON save without modifying it
   --save-to <file>      publish a new save on normal exit in live mode (never overwrite)
   --browse-saves        open saved-world browser at live startup
+  --compress-saves      gzip-compress new checkpoints and --save-to output
   --menu <name>         open inventory | recipes | catalog | handbook | assembly | gather | storage | garden | thermal | provisions | geology | power | powered-ore | powered-craft | structures at live startup
   --find <text>         initial catalog/handbook filter (requires --play --menu catalog or handbook)
   --seed <u64>          world seed (default 1)
@@ -54,6 +55,7 @@ pub struct Options {
     pub load: Option<PathBuf>,
     pub save_to: Option<PathBuf>,
     pub browse_saves: bool,
+    pub compress_saves: bool,
     pub menu: Option<Menu>,
     pub reference_filter: Option<String>,
     pub habitat: Option<HabitatKind>,
@@ -81,6 +83,7 @@ impl Default for Options {
             load: None,
             save_to: None,
             browse_saves: false,
+            compress_saves: false,
             menu: None,
             reference_filter: None,
             habitat: None,
@@ -124,6 +127,10 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Parsed, String> {
             options.browse_saves = true;
             continue;
         }
+        if flag == "--compress-saves" {
+            options.compress_saves = true;
+            continue;
+        }
         let value = args
             .next()
             .ok_or_else(|| format!("{flag} requires a value"))?;
@@ -152,6 +159,9 @@ fn validate_options(options: &Options, seed_given: bool) -> Result<(), String> {
     }
     if !options.play && (options.save_to.is_some() || options.menu.is_some()) {
         return Err("--save-to and --menu require --play".to_owned());
+    }
+    if options.compress_saves && !options.play {
+        return Err("--compress-saves requires --play".to_owned());
     }
     if options.browse_saves && (!options.play || options.menu.is_some()) {
         return Err("--browse-saves requires --play without --menu".to_owned());

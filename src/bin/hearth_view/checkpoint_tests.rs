@@ -62,7 +62,7 @@ fn graphical_checkpoint_preserves_active_work_and_never_replaces_a_save() {
     assert_eq!(std::fs::read(slot(2)).unwrap(), before);
     assert_eq!(std::fs::read_dir(&directory.0).unwrap().count(), 3);
 
-    let mut replay = crate::save_loading::load_json_save(&scene.registries, &slot(3)).unwrap();
+    let mut replay = crate::save_loading::load_save(&scene.registries, &slot(3)).unwrap();
     let mut camera = Camera {
         position: Vec3::from_array(scene.spawn_eye()),
         yaw: 0.0,
@@ -105,6 +105,45 @@ fn graphical_checkpoint_preserves_active_work_and_never_replaces_a_save() {
     assert_eq!(std::fs::read_dir(&directory.0).unwrap().count(), 3);
 
     exercise_restore(&mut live, &mut scene, slot(3), slot(1), &before, &completed);
+}
+
+#[test]
+fn compressed_graphical_checkpoint_restores_active_work_and_retains_save_mode() {
+    let directory = CheckpointDirectory::new("compressed");
+    let mut scene = opening_scene("compressed-checkpoint");
+    let mut live = Live::default();
+    live.set_save_compression(true);
+    walk_cell(&mut scene, 1_000_000, 0);
+    choose(&mut live, &mut scene, KeyCode::KeyH, "berries | 500 g");
+    step(&mut scene, 0, 0);
+    assert!(scene.state.player_work().active().is_some());
+    let before = snapshot(&scene);
+    let tick = scene.state.control_tick().value();
+    let first = directory.0.join(format!("checkpoint-{tick}-1.sav"));
+    live.checkpoint(&scene, &directory.0);
+    assert!(live.notice.contains("(compressed)"), "{}", live.notice);
+    let bytes = std::fs::read(&first).unwrap();
+    assert!(bytes.starts_with(&[0x1f, 0x8b]));
+    assert!(bytes.len() < before.len() / 2);
+    assert_eq!(snapshot(&scene), before);
+
+    finish_work(&mut scene);
+    let completed = snapshot(&scene);
+    live.open_save_browser(&directory.0);
+    assert_eq!(live.save_browser_view().unwrap().total, 1);
+    assert!(live.save_browser_key(KeyCode::Enter).is_none());
+    let selected = live.save_browser_key(KeyCode::Enter).unwrap();
+    assert_eq!(selected, first);
+    let mut replacement = scene.restore_checkpoint(&selected).unwrap();
+    assert_eq!(snapshot(&replacement), before);
+    assert_eq!(snapshot(&scene), completed);
+    live.checkpoint_restored(selected);
+    live.checkpoint(&replacement, &directory.0);
+    let second = directory.0.join(format!("checkpoint-{tick}-2.sav"));
+    assert_eq!(std::fs::read(&second).unwrap(), bytes);
+    assert_eq!(std::fs::read(&first).unwrap(), bytes);
+    finish_work(&mut replacement);
+    assert_eq!(snapshot(&replacement), completed);
 }
 
 #[test]

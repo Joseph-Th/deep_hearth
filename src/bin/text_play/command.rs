@@ -601,14 +601,24 @@ impl Session {
             "select" if args.len() == 1 => self.select(args[0])?,
             "empty" if args.is_empty() => self.set_selection(None)?,
             "respawn" if args.is_empty() => self.respawn()?,
-            "save" if args.len() == 1 => {
-                self.save(args[0])?;
-                format!("Saved current validated campaign as {}.\n", args[0])
-            }
+            "save" => self.save_command(args)?,
             "quit" if args.is_empty() => return Ok(("Session ended.\n".to_owned(), false)),
             _ => return Err(format!("unknown command or arguments: {line}; type help")),
         };
         Ok((output, true))
+    }
+
+    fn save_command(&self, args: &[&str]) -> Result<String, String> {
+        let (slot, compressed) = match args {
+            [slot] => (*slot, false),
+            [slot, "compressed"] => (*slot, true),
+            _ => return Err("usage: save SLOT [compressed]".to_owned()),
+        };
+        self.save(slot, compressed)?;
+        let format = if compressed { " (compressed)" } else { "" };
+        Ok(format!(
+            "Saved current validated campaign as {slot}{format}.\n"
+        ))
     }
 
     fn wait_local_resource(&mut self, args: &[&str]) -> Result<String, String> {

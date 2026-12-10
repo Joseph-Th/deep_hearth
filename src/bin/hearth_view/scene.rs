@@ -395,7 +395,7 @@ fn saved_world(
     path: &Path,
     radius: i64,
 ) -> Result<(AppState, VoxelCoord, Vec<ChunkCoord>), String> {
-    let state = crate::save_loading::load_json_save(registries, path)?;
+    let state = crate::save_loading::load_save(registries, path)?;
     let player = state
         .logistics()
         .player()

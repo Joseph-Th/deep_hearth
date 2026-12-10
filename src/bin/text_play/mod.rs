@@ -39,7 +39,8 @@ use deep_hearth::logistics::{
 };
 #[cfg(test)]
 use deep_hearth::persistence::LoadedSaveEnvelope;
-use deep_hearth::persistence::{SaveEnvelope, validate_persistable_state};
+#[cfg(test)]
+use deep_hearth::persistence::SaveEnvelope;
 use deep_hearth::player::{validate_admit_player, validate_respawn_player};
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::world::{
@@ -161,7 +162,7 @@ impl Session {
     pub fn load(slot: &str) -> Result<Self, String> {
         let path = slot_path(slot)?;
         let registries = build_registries();
-        let state = crate::save_loading::load_json_save(&registries, &path)?;
+        let state = crate::save_loading::load_save(&registries, &path)?;
         if state.logistics().player().is_none() {
             return Err("save has no playable character".to_owned());
         }
@@ -172,12 +173,9 @@ impl Session {
         })
     }
 
-    fn save(&self, slot: &str) -> Result<(), String> {
+    fn save(&self, slot: &str, compressed: bool) -> Result<(), String> {
         let destination = slot_path(slot)?;
-        validate_persistable_state(&self.registries, &self.state)
-            .map_err(|error| format!("cannot save invalid state: {error}"))?;
-        let bytes = serde_json::to_vec(&SaveEnvelope::new(&self.registries, &self.state))
-            .map_err(|error| format!("save encoding failed: {error}"))?;
+        let bytes = crate::save_loading::encode_save(&self.registries, &self.state, compressed)?;
         publish_new_save(&destination, &bytes)
     }
 

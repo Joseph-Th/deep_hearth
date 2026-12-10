@@ -67,6 +67,28 @@ fn abandoned_staging_files_do_not_block_a_new_save_or_get_deleted() {
 }
 
 #[test]
+fn compressed_campaign_publication_preserves_exact_state_and_original_slot() {
+    let directory = IsolatedSaveDirectory::new();
+    let session = Session::new(8).unwrap();
+    let expected = snapshot(&session);
+    let compressed =
+        crate::save_loading::encode_save(&session.registries, &session.state, true).unwrap();
+    assert!(compressed.len() < expected.len() / 2);
+    publish_new_save(&directory.slot(), &compressed).unwrap();
+    assert!(
+        publish_new_save(&directory.slot(), &expected)
+            .unwrap_err()
+            .contains("already exists")
+    );
+    assert_eq!(std::fs::read(directory.slot()).unwrap(), compressed);
+    let restored = crate::save_loading::load_save(&session.registries, &directory.slot()).unwrap();
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &restored)).unwrap(),
+        expected
+    );
+}
+
+#[test]
 fn save_publication_never_replaces_an_existing_slot() {
     let directory = IsolatedSaveDirectory::new();
     let destination = directory.slot();

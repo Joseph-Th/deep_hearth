@@ -19,6 +19,21 @@ fn startup_save_browser_requires_live_play_and_no_other_menu() {
 }
 
 #[test]
+fn compression_option_requires_live_play() {
+    let Parsed::Run(options) = parse(
+        ["--play", "--compress-saves"]
+            .map(str::to_owned)
+            .into_iter(),
+    )
+    .unwrap() else {
+        panic!("expected live options");
+    };
+    assert!(options.compress_saves);
+    assert!(!Options::default().compress_saves);
+    assert!(parse(["--compress-saves"].map(str::to_owned).into_iter()).is_err());
+}
+
+#[test]
 fn startup_filter_requires_a_reference_menu_and_printable_bounded_text() {
     for menu in ["catalog", "handbook"] {
         let Parsed::Run(options) = parse(

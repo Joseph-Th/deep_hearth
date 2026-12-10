@@ -21,6 +21,7 @@ mod worksite_tests;
 use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
 use deep_hearth::labor::PlayerWork;
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};
+use deep_hearth::persistence::validate_persistable_state;
 use deep_hearth::simulation::PlayerDirectControlInput;
 use deep_hearth::surface::player_surface_gathering_options;
 use deep_hearth::survival::{ThermalComfortState, assess_survival};

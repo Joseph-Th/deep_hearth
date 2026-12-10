@@ -50,8 +50,12 @@ cargo run --locked --profile test --features graphics --bin hearth-view -- --pla
 ```
 
 Add `--load` with a current-schema save to resume that character and `--save-to` with a
-new destination to publish a validated save on normal exit. The input save is never
-written back. In live play, F5 pauses, discards unsampled controls and closes any open
+new destination to publish a validated save on normal exit. Add `--compress-saves`
+to `--play` to gzip-compress F5 checkpoints and exit saves, keeping ordinary `.sav`
+paths. Loading and browsing accept either encoding automatically; the single gzip
+member must pass checksum, trailing-data and 512 MiB decoded-size checks before the
+usual schema and full state validation. Larger campaigns can use plain JSON.
+The input save is never written back. In live play, F5 pauses, discards unsampled controls and closes any open
 menu, then publishes a validated checkpoint in `saves/checkpoint-<control tick>-<suffix>.sav`.
 Existing checkpoint names are skipped; the atomic publication never overwrites even
 if another process claims the chosen name. The paused HUD shows the path on success

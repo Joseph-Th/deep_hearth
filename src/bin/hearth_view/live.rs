@@ -214,6 +214,7 @@ pub struct Live {
     work_speed_interrupted: bool,
     local_watch: Option<LocalWatch>,
     last_checkpoint: Option<std::path::PathBuf>,
+    compress_saves: bool,
     restore_pending: bool,
     save_browser: Option<crate::save_browser::SaveBrowser>,
     pub notice: String,
@@ -454,14 +455,24 @@ impl Live {
         }
         live
     }
+    /// Select the adapter's encoding for subsequent checkpoints.
+    pub fn set_save_compression(&mut self, compressed: bool) {
+        self.compress_saves = compressed;
+    }
+
     /// Save the current authoritative frame without sampling pending input.
     /// The file is independent of menu state and other adapter-only attention.
     pub fn checkpoint(&mut self, scene: &Scene, directory: &std::path::Path) {
         self.close_menu();
         self.restore_pending = false;
-        self.notice = match crate::publish_checkpoint(scene, directory) {
+        self.notice = match crate::publish_checkpoint(scene, directory, self.compress_saves) {
             Ok(path) => {
-                let message = format!("Saved {}", path.display());
+                let format = if self.compress_saves {
+                    " (compressed)"
+                } else {
+                    ""
+                };
+                let message = format!("Saved {}{format}", path.display());
                 self.last_checkpoint = Some(path);
                 message
             }
@@ -512,6 +523,7 @@ impl Live {
         *self = Self {
             notice: format!("Restored {}", path.display()),
             last_checkpoint: Some(path),
+            compress_saves: self.compress_saves,
             ..Self::default()
         };
     }

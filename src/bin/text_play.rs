@@ -53,7 +53,7 @@ fn usage() -> &'static str {
      break [direction|at X Y Z] repeat COUNT (terrain only, up to 32 cuts),\n\
      shove|strike|prepare|release [direction], cancel, slot N, select N,\n\
      empty, drop, parley [haul|forage|provision], offer passage|haul|forage|provision,\n\
-     parley request haul|forage, request haul|forage, parley supply, offer supply, end passage, respawn, save SLOT, quit.\n\
+     parley request haul|forage, request haul|forage, parley supply, offer supply, end passage, respawn, save SLOT [compressed], quit.\n\
      Aim directly at a voxel centre with look/use/break at X Y Z; normal ray reach applies.\n\
      Directions for pointing: n, s, e, w, up, down, n-down, s-down, e-down, w-down,\n\
      n-shallow, s-shallow, e-shallow, w-shallow (aim downward),\n\

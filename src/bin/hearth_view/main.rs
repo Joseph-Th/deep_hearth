@@ -79,6 +79,7 @@ fn run() -> Result<(), String> {
     let camera = initial_camera(&scene, &options);
     let live = scene.live.then(|| {
         let mut live = live::Live::with_menu(options.menu, options.reference_filter.as_deref());
+        live.set_save_compression(options.compress_saves);
         if options.browse_saves {
             live.open_save_browser(std::path::Path::new("saves"));
         }
@@ -115,17 +116,13 @@ fn run() -> Result<(), String> {
         None => window::run(scene, camera, live)?,
     };
     if let Some(path) = &options.save_to {
-        publish_save(&scene, path)?;
+        publish_save(&scene, path, options.compress_saves)?;
     }
     Ok(())
 }
 
-fn publish_save(scene: &Scene, path: &std::path::Path) -> Result<(), String> {
-    use deep_hearth::persistence::{SaveEnvelope, validate_persistable_state};
-    validate_persistable_state(&scene.registries, &scene.state)
-        .map_err(|e| format!("cannot save invalid state: {e}"))?;
-    let bytes = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state))
-        .map_err(|e| e.to_string())?;
+fn publish_save(scene: &Scene, path: &std::path::Path, compressed: bool) -> Result<(), String> {
+    let bytes = save_loading::encode_save(&scene.registries, &scene.state, compressed)?;
     save_publication::publish_new_save(path, &bytes)?;
     eprintln!("saved {}", path.display());
     Ok(())
@@ -136,6 +133,7 @@ fn publish_save(scene: &Scene, path: &std::path::Path) -> Result<(), String> {
 fn publish_checkpoint(
     scene: &Scene,
     directory: &std::path::Path,
+    compressed: bool,
 ) -> Result<std::path::PathBuf, String> {
     let tick = scene.state.control_tick().value();
     for suffix in 1..=128 {
@@ -148,7 +146,7 @@ fn publish_checkpoint(
         }
         // Publication itself is atomic and refuses replacement even if a
         // different process claims the chosen name after the existence check.
-        publish_save(scene, &destination)?;
+        publish_save(scene, &destination, compressed)?;
         return Ok(destination);
     }
     Err("all 128 checkpoint names at this control tick are occupied".to_owned())
