@@ -102,15 +102,17 @@ fn water_fs(input: WaterVertexOutput) -> @location(0) vec4<f32> {
     // glancing views pick up the bright horizon and overhead views the zenith.
     let reflection = reflect(-view_direction, normal);
     let sun = dh_safe_normalize(-water_frame.sun_direction_intensity.xyz);
+    let sun_light = water_frame.sun_color.rgb * water_frame.sun_direction_intensity.w;
     let sky_reflection = mix(
-        water_frame.fog_color_density.rgb,
+        dh_horizon_color(water_frame.fog_color_density.rgb, reflection, sun, sun_light,
+            water_frame.fog_height_distance.w),
         water_frame.sky_color.rgb,
-        pow(dh_saturate(reflection.y), 0.42),
+        dh_sky_gradient(reflection.y),
     );
     let reflected_sun = pow(
         dh_saturate(dot(reflection, sun)),
         mix(96.0, 12.0, water_frame.absorption_roughness.w),
-    ) * water_frame.sun_color.rgb * water_frame.sun_direction_intensity.w;
+    ) * sun_light;
     let water_tint = water_frame.scatter_refraction.rgb;
     let body = mix(refracted * transmittance + scattered, water_tint, 0.62);
     let night = 1.0 - smoothstep(-0.23, 0.12, sun.y);
@@ -130,15 +132,8 @@ fn water_fs(input: WaterVertexOutput) -> @location(0) vec4<f32> {
     color = mix(color, foam_pigment, foam * 0.65);
     color *= input.color.rgb;
 
-    let fog = dh_height_fog_amount(
-        input.world_position,
-        camera,
-        water_frame.fog_color_density.w,
-        water_frame.fog_height_distance.x,
-        water_frame.fog_height_distance.y,
-        water_frame.fog_height_distance.z,
-    );
-    color = mix(color, water_frame.fog_color_density.rgb, fog);
+    color = dh_fogged(color, input.world_position, camera, water_frame.fog_color_density,
+        water_frame.fog_height_distance, sun, sun_light);
     let alpha = clamp(0.75 + thickness * 0.16 + fresnel * 0.12, 0.75, 0.96) * input.color.a;
     return vec4<f32>(color * alpha, alpha);
 }

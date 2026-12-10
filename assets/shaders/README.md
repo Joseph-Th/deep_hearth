@@ -228,9 +228,14 @@ suppress cosmetic grass; drained sites keep the basin shape but emit no water me
 The viewer's display season affects decorative ground and crowns, not the simulation's stored
 surface-resource lifecycle. Folded leaf sprays use a thin-foliage transmission term and a subtle
 presentation-only breeze, evaluated identically in the surface and cutout shadow vertex shaders.
-The adapter uses a 4096-square shadow map, finite energy-backed warm point lighting, valley haze
-plus ridge aerial perspective, broad two-tone clouds, half-resolution HDR bloom,
-depth-based contact occlusion and a directional edge filter.
+The adapter uses two 4096-square sun shadow cascades: a fine 20 m half-width cascade leaning
+along the horizontal view direction for crisp contact shadows near the player, and a 96 m wide
+landscape cascade. Receivers hand off between them through a dithered band and are offset along
+their normal by one cascade texel, scaled up at grazing sun angles. It also uses finite
+energy-backed warm point lighting, valley haze plus ridge aerial perspective whose color takes the
+same sun-side twilight glow and haze halo as the sky horizon (so distant silhouettes dissolve into
+the sky behind them), broad two-tone clouds, half-resolution HDR bloom, depth-based contact
+occlusion and a directional edge filter.
 The free camera supports `--offset-x` and `--offset-z` in addition to rise and angles.
 `--animation-time <seconds>` sets a fixed visual animation phase for a screenshot (0–3600,
 default 0), independently of the display hour and simulation.
@@ -247,8 +252,9 @@ Keep generated screenshots under ignored `target/`; public captures belong on th
 
 ## Frame order
 
-1. Render opaque casters with `SHADER_SHADOW` and cutout casters with `SHADER_SHADOW_CUTOUT` into a
-   directional-light depth texture. Both pipelines have no color target.
+1. For each sun cascade, render opaque casters with `SHADER_SHADOW` and cutout casters with
+   `SHADER_SHADOW_CUTOUT` into that layer of a two-layer directional-light depth array, using the
+   cascade's own `CutoutShadowFrame`. Both pipelines have no color target.
 2. Render `SHADER_SKY` into the linear HDR target without depth writes.
 3. Dispatch `SHADER_LIGHT_CULL` once per 16x16 screen tile.
 4. Render opaque and cutout geometry with `SHADER_SURFACE` into linear HDR plus depth.
@@ -263,7 +269,9 @@ Keep generated screenshots under ignored `target/`; public captures belong on th
    to sRGB conversion; do not pre-encode the HDR inputs.
 
 Shadowing and bloom are optional. If their programs remain compiled while disabled, bind valid neutral
-resources: depth 1.0 for shadows and black for bloom.
+resources: depth 1.0 in both shadow layers and black for bloom. The surface program binds the
+shadow array as `texture_depth_2d_array` (layer 0 fine, layer 1 wide) and samples it with
+`textureSampleCompareLevel`, so cascade selection may vary per fragment.
 
 WGSL/WebGPU depth is 0.0 to 1.0. The supplied projection and inverse projection matrices must use
 that convention. Water and smoke output premultiplied alpha and require ONE / ONE_MINUS_SRC_ALPHA
@@ -316,8 +324,10 @@ Surface vertex locations are:
 Natural soil and stone use distinct primary/secondary keys and complementary corner blend weights.
 Their shared UV lanes carry soil fraction and moisture; the surface shader evaluates continuous
 three-dimensional pigment fields at the fragment's position using the mesh normal. Noise
-frequencies fade with the pixel footprint to limit aliasing. Append `terrain_origin: vec4<f32>` to
-`SurfaceFrame` (272 bytes total); its xyz lanes contain the integer render origin modulo 1024 metres.
+frequencies fade with the pixel footprint to limit aliasing. `SurfaceFrame.shadow_view_projection`
+is `array<mat4x4<f32>, 2>` (fine cascade first), and `fog_height_distance.w` is storm strength,
+which suppresses the sun-side fog glow. Append `terrain_origin: vec4<f32>` to
+`SurfaceFrame` (336 bytes total); its xyz lanes contain the integer render origin modulo 1024 metres.
 The w lane is turf dormancy (0 for active spring/summer, 0.65 for autumn, 1 for winter).
 The hash domain wraps at that distance to preserve phase across rebases and chunk edges. No
 small repeating terrain image is sampled. Other surfaces keep authored UV and equal keys (zero
@@ -370,8 +380,9 @@ so they can spill through walls. Simulation-side block-aware illumination remain
   depth attachment before bloom. Water reuses surface vertex locations 0 (position) and 4 (linear
   tint); `WaterFrame` is 288 bytes. `viewport_size_inverse.xy` is viewport size and `.zw` is inverse
   size. Shallow pools use narrow shore highlights, colored body scatter and small analytic ripples.
-  Reflections follow ray elevation and the same sun/opposite-sun moon directions as the sky;
-  shore pigments dim at night. The reflection is analytic, not a reflected scene render.
+  Reflections follow ray elevation and the same sun/opposite-sun moon directions as the sky,
+  including its sun-side horizon glow; `fog_height_distance.w` is storm strength as for surfaces.
+  Shore pigments dim at night. The reflection is analytic, not a reflected scene render.
 - Smoke instances use corners in location 0, center plus normalized age in location 1, size plus
   rotation/seed in location 2, and linear color in location 3. Soft particles use opaque depth.
   `near_far_viewport` contains near, far, viewport width, and viewport height.
@@ -382,7 +393,7 @@ so they can spill through walls. Simulation-side block-aware illumination remain
 - Sky uses a fullscreen triangle generated by `vertex_index` and no textures. The 192-byte
   `SkyFrame` ends with `cloud_origin_height: vec4<f32>`: xy are render-origin xz modulo
   1024 m, z is the cloud plane altitude relative to that origin (96 m in world space), w
-  is reserved. The three periodic cloud fields move at the authored horizontal drift velocity
+  is storm strength. The three periodic cloud fields move at the authored horizontal drift velocity
   in `cloud_coverage_speed.yz` (metres/second). Their world-space projection produces camera
   parallax and fades near the horizon. A directional twilight glow, fixed full moon opposite
   the sun and compact angular stars distinguish the night sky. Clouds occlude the celestial

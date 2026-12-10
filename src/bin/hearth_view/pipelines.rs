@@ -101,7 +101,7 @@ impl Layouts {
                 "surface frame",
                 &[
                     entry(0, both, uniform()),
-                    entry(1, Stage::FRAGMENT, texture(Sample::Depth, Dim::D2)),
+                    entry(1, Stage::FRAGMENT, texture(Sample::Depth, Dim::D2Array)),
                     entry(
                         2,
                         Stage::FRAGMENT,

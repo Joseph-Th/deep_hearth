@@ -114,7 +114,7 @@ pub(crate) fn build_shader_registry() -> ShaderRegistry {
         ShaderDefinition::new_render(
             SHADER_SKY,
             "procedural sky",
-            vec![SHADER_COMMON, SHADER_NOISE],
+            vec![SHADER_COMMON, SHADER_NOISE, SHADER_LIGHTING],
             SKY_SOURCE,
             RenderEntryPoints::new("sky_vs", "sky_fs"),
             RenderPipelineProfile::new(

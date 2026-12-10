@@ -22,8 +22,9 @@ use crate::smoke::{SmokePass, SmokeRenderer};
 use crate::viewmodel::{ViewModelInput, ViewModelPass, ViewModelRenderer};
 
 const SHADOW_SIZE: u32 = 4096;
-/// Half-width of the square shadow volume centered near the camera, in blocks.
-const SHADOW_RADIUS: f32 = 96.0;
+/// Half-widths of the square sun cascades, in blocks: a fine one around the
+/// player's view for crisp contact shadows, then the wide landscape cascade.
+const SHADOW_RADII: [f32; 2] = [20.0, 96.0];
 const SHADOW_DEPTH: f32 = 600.0;
 
 struct GpuMesh {
@@ -96,7 +97,7 @@ struct Targets {
 
 struct FrameBuffers {
     surface: wgpu::Buffer,
-    shadow: wgpu::Buffer,
+    shadow: [wgpu::Buffer; 2],
     sky: wgpu::Buffer,
     water: wgpu::Buffer,
     post: wgpu::Buffer,
@@ -108,7 +109,7 @@ struct Groups {
     surface_frame: wgpu::BindGroup,
     textures: wgpu::BindGroup,
     light_cull_frame: wgpu::BindGroup,
-    shadow_frame: wgpu::BindGroup,
+    shadow_frame: [wgpu::BindGroup; 2],
     sky_frame: wgpu::BindGroup,
     water_frame: wgpu::BindGroup,
     post_frame: wgpu::BindGroup,
@@ -137,7 +138,8 @@ pub struct Renderer {
     pipelines: Pipelines,
     buffers: FrameBuffers,
     groups: Groups,
-    shadow_view: wgpu::TextureView,
+    /// Per-cascade depth attachments; the surface binds the whole array.
+    shadow_layers: [wgpu::TextureView; 2],
     linear_sampler: wgpu::Sampler,
     targets: Targets,
     light_grid: LightGrid,
@@ -488,15 +490,25 @@ fn extend(vector: Vec3, w: f32) -> [f32; 4] {
     [vector.x, vector.y, vector.z, w]
 }
 
-/// Texel-snapped orthographic sun view around the camera, so shadows do not shimmer as it moves.
-fn shadow_view_projection(camera: Vec3, to_sun: Vec3) -> Mat4 {
+/// Texel-snapped orthographic sun views, so shadows do not shimmer as the camera moves. The fine
+/// cascade leans along the horizontal view direction, where nearby ground fills the screen.
+fn shadow_cascades(camera: &Camera, to_sun: Vec3) -> [Mat4; 2] {
+    let (forward, _) = camera.ground_axes();
+    let [near, far] = SHADOW_RADII;
+    [
+        shadow_view_projection(camera.position + forward * near * 0.45, to_sun, near),
+        shadow_view_projection(camera.position, to_sun, far),
+    ]
+}
+
+fn shadow_view_projection(camera: Vec3, to_sun: Vec3, radius: f32) -> Mat4 {
     let up = if to_sun.y.abs() > 0.99 {
         Vec3::Z
     } else {
         Vec3::Y
     };
     let rotation = look_to_mat4(Vec3::ZERO, -to_sun, up);
-    let texel = 2.0 * SHADOW_RADIUS / SHADOW_SIZE as f32;
+    let texel = 2.0 * radius / SHADOW_SIZE as f32;
     let center = rotation.transform_point3(camera);
     let snapped = Vec3::new(
         (center.x / texel).floor() * texel,
@@ -505,14 +517,7 @@ fn shadow_view_projection(camera: Vec3, to_sun: Vec3) -> Mat4 {
     );
     let center = rotation.inverse().transform_point3(snapped);
     let view = look_to_mat4(center + to_sun * SHADOW_DEPTH * 0.5, -to_sun, up);
-    let projection = orthographic(
-        -SHADOW_RADIUS,
-        SHADOW_RADIUS,
-        -SHADOW_RADIUS,
-        SHADOW_RADIUS,
-        0.0,
-        SHADOW_DEPTH,
-    );
+    let projection = orthographic(-radius, radius, -radius, radius, 0.0, SHADOW_DEPTH);
     projection * view
 }
 
@@ -527,22 +532,43 @@ impl Renderer {
         let layouts = Layouts::new(&device);
         let pipelines = Pipelines::new(&device, &scene.shaders, &layouts, display_format)?;
         let buffers = FrameBuffers {
-            surface: uniform_buffer(&device, "surface frame", 272),
-            shadow: uniform_buffer(&device, "shadow frame", 80),
+            surface: uniform_buffer(&device, "surface frame", 336),
+            shadow: [
+                uniform_buffer(&device, "near shadow frame", 80),
+                uniform_buffer(&device, "far shadow frame", 80),
+            ],
             sky: uniform_buffer(&device, "sky frame", 192),
             water: uniform_buffer(&device, "water frame", 288),
             post: uniform_buffer(&device, "post frame", 160),
             bloom: uniform_buffer(&device, "bloom frame", 48),
             light_cull: uniform_buffer(&device, "light cull frame", 112),
         };
-        let shadow_view = texture_2d(
-            &device,
-            "shadow map",
-            (SHADOW_SIZE, SHADOW_SIZE),
-            DEPTH_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        )
-        .create_view(&wgpu::TextureViewDescriptor::default());
+        let shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("shadow cascades"),
+            size: wgpu::Extent3d {
+                width: SHADOW_SIZE,
+                height: SHADOW_SIZE,
+                depth_or_array_layers: 2,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let shadow_view = shadow_texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..wgpu::TextureViewDescriptor::default()
+        });
+        let shadow_layers = [0, 1].map(|layer| {
+            shadow_texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: layer,
+                array_layer_count: Some(1),
+                ..wgpu::TextureViewDescriptor::default()
+            })
+        });
         let clamp = wgpu::AddressMode::ClampToEdge;
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("shadow comparison"),
@@ -582,11 +608,13 @@ impl Renderer {
                 &layouts.light_cull_frame,
                 &[buffers.light_cull.as_entire_binding()],
             ),
-            shadow_frame: group(
-                &device,
-                &layouts.shadow_frame,
-                &[buffers.shadow.as_entire_binding()],
-            ),
+            shadow_frame: buffers.shadow.each_ref().map(|buffer| {
+                group(
+                    &device,
+                    &layouts.shadow_frame,
+                    &[buffer.as_entire_binding()],
+                )
+            }),
             sky_frame: group(
                 &device,
                 &layouts.sky_frame,
@@ -626,7 +654,7 @@ impl Renderer {
             pipelines,
             buffers,
             groups,
-            shadow_view,
+            shadow_layers,
             linear_sampler,
             targets,
             light_grid,
@@ -775,7 +803,7 @@ impl Renderer {
         }
     }
 
-    fn write_uniforms(&self, input: &FrameInput<'_>, view_projection: Mat4, shadow: Mat4) {
+    fn write_uniforms(&self, input: &FrameInput<'_>, view_projection: Mat4, shadows: [Mat4; 2]) {
         let daylight = input.daylight;
         let camera = input.camera.position;
         let (width, height) = (self.targets.width as f32, self.targets.height as f32);
@@ -783,14 +811,15 @@ impl Renderer {
         let tiles_x = self.targets.width.div_ceil(16);
         let surface = Uniform::default()
             .matrix(view_projection)
-            .matrix(shadow)
+            .matrix(shadows[0])
+            .matrix(shadows[1])
             .vec4(extend(camera, input.time_seconds))
             .vec4(light_direction)
             .vec4(extend(daylight.sun_color, 1.0))
             .vec4(extend(daylight.sky_ambient, 1.0))
             // Thin haze that thickens in valleys; distance fog reaches the horizon color.
             .vec4(extend(daylight.horizon, 0.0055))
-            .vec4([-12.0, 0.035, FAR, 0.0])
+            .vec4([-12.0, 0.035, FAR, daylight.cloudiness])
             .vec4([width, height, 1.0 / width, 1.0 / height])
             .uvec4([tiles_x, self.targets.height.div_ceil(16), self.lights.len() as u32, 0])
             .vec4(self.terrain_origin);
@@ -816,19 +845,21 @@ impl Renderer {
             self.queue
                 .write_buffer(&self.buffers.light_cull, 0, &cull.0);
         }
-        self.queue.write_buffer(
-            &self.buffers.shadow,
-            0,
-            &Uniform::default()
-                .matrix(shadow)
-                .vec4([
-                    self.terrain_origin[0],
-                    self.terrain_origin[1],
-                    self.terrain_origin[2],
-                    input.time_seconds,
-                ])
-                .0,
-        );
+        for (buffer, shadow) in self.buffers.shadow.iter().zip(shadows) {
+            self.queue.write_buffer(
+                buffer,
+                0,
+                &Uniform::default()
+                    .matrix(shadow)
+                    .vec4([
+                        self.terrain_origin[0],
+                        self.terrain_origin[1],
+                        self.terrain_origin[2],
+                        input.time_seconds,
+                    ])
+                    .0,
+            );
+        }
         let sky = Uniform::default()
             .matrix(view_projection.inverse())
             .vec4(extend(camera, input.time_seconds))
@@ -853,7 +884,7 @@ impl Renderer {
             .vec4(extend(daylight.sun_color, 1.0))
             .vec4(extend(daylight.zenith, 1.0))
             .vec4(extend(daylight.horizon, 0.0055))
-            .vec4([-12.0, 0.035, FAR, 0.0])
+            .vec4([-12.0, 0.035, FAR, daylight.cloudiness])
             .vec4([width, height, 1.0 / width, 1.0 / height])
             .vec4([2.0, 0.85, 0.45, 0.45])
             .vec4(extend(
@@ -891,18 +922,20 @@ impl Renderer {
     pub fn render(&self, display: &wgpu::TextureView, input: &FrameInput<'_>) {
         let aspect = self.targets.width as f32 / self.targets.height as f32;
         let view_projection = input.camera.view_projection(aspect);
-        let shadow = shadow_view_projection(input.camera.position, input.daylight.to_sun);
-        self.write_uniforms(input, view_projection, shadow);
+        let shadows = shadow_cascades(input.camera, input.daylight.to_sun);
+        self.write_uniforms(input, view_projection, shadows);
         self.pose_models(input.time_seconds);
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
-        if input.daylight.sun_intensity > 0.001 {
-            self.shadow_pass(&mut encoder, &Frustum::new(shadow));
-        } else {
-            self.clear_shadow(&mut encoder);
+        for (cascade, shadow) in shadows.into_iter().enumerate() {
+            if input.daylight.sun_intensity > 0.001 {
+                self.shadow_pass(&mut encoder, cascade, &Frustum::new(shadow));
+            } else {
+                self.clear_shadow(&mut encoder, cascade);
+            }
         }
         self.sky_pass(&mut encoder);
         self.cull_lights(&mut encoder);
@@ -996,12 +1029,13 @@ impl Renderer {
     fn depth_only_pass<'a>(
         &'a self,
         encoder: &'a mut wgpu::CommandEncoder,
+        cascade: usize,
     ) -> wgpu::RenderPass<'a> {
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("shadow"),
             color_attachments: &[],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.shadow_view,
+                view: &self.shadow_layers[cascade],
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
                     store: wgpu::StoreOp::Store,
@@ -1015,19 +1049,19 @@ impl Renderer {
     }
 
     /// Night keeps the comparison texture valid at depth 1.0 (fully lit), as the contract requires.
-    fn clear_shadow(&self, encoder: &mut wgpu::CommandEncoder) {
-        drop(self.depth_only_pass(encoder));
+    fn clear_shadow(&self, encoder: &mut wgpu::CommandEncoder, cascade: usize) {
+        drop(self.depth_only_pass(encoder, cascade));
     }
 
-    fn shadow_pass(&self, encoder: &mut wgpu::CommandEncoder, frustum: &Frustum) {
-        let mut pass = self.depth_only_pass(encoder);
+    fn shadow_pass(&self, encoder: &mut wgpu::CommandEncoder, cascade: usize, frustum: &Frustum) {
+        let mut pass = self.depth_only_pass(encoder, cascade);
         pass.set_pipeline(&self.pipelines.shadow_opaque);
-        pass.set_bind_group(0, &self.groups.shadow_frame, &[]);
+        pass.set_bind_group(0, &self.groups.shadow_frame[cascade], &[]);
         for drawable in self.visible(frustum) {
             draw(&mut pass, drawable.opaque.as_ref());
         }
         pass.set_pipeline(&self.pipelines.shadow_cutout);
-        pass.set_bind_group(0, &self.groups.shadow_frame, &[]);
+        pass.set_bind_group(0, &self.groups.shadow_frame[cascade], &[]);
         pass.set_bind_group(1, &self.groups.textures, &[]);
         for drawable in self.visible(frustum) {
             draw(&mut pass, drawable.cutout.as_ref());

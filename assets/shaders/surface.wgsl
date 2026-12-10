@@ -3,7 +3,8 @@ const DH_SURFACE_MAX_LIGHTS_PER_TILE: u32 = 32u;
 
 struct SurfaceFrame {
     view_projection: mat4x4<f32>,
-    shadow_view_projection: mat4x4<f32>,
+    // Sun cascades: 0 is the fine cascade near the camera, 1 the wide one.
+    shadow_view_projection: array<mat4x4<f32>, 2>,
     camera_position_time: vec4<f32>,
     sun_direction_intensity: vec4<f32>,
     sun_color: vec4<f32>,
@@ -33,13 +34,12 @@ struct SurfaceVertexOutput {
     @location(3) light: vec2<f32>,
     @location(4) @interpolate(flat) texture_key: u32,
     @location(5) tint: vec4<f32>,
-    @location(6) shadow_position: vec4<f32>,
-    @location(7) @interpolate(flat) secondary_texture_key: u32,
-    @location(8) secondary_weight: f32,
+    @location(6) @interpolate(flat) secondary_texture_key: u32,
+    @location(7) secondary_weight: f32,
 }
 
 @group(0) @binding(0) var<uniform> surface_frame: SurfaceFrame;
-@group(0) @binding(1) var surface_shadow_map: texture_depth_2d;
+@group(0) @binding(1) var surface_shadow_map: texture_depth_2d_array;
 @group(0) @binding(2) var surface_shadow_sampler: sampler_comparison;
 @group(1) @binding(0) var surface_indexed_textures: texture_2d_array<u32>;
 @group(1) @binding(1) var surface_palette_rows: texture_2d<u32>;
@@ -63,7 +63,6 @@ fn surface_vs(input: SurfaceVertexInput) -> SurfaceVertexOutput {
     output.tint = input.tint;
     output.secondary_texture_key = input.secondary_texture_key;
     output.secondary_weight = input.secondary_weight;
-    output.shadow_position = surface_frame.shadow_view_projection * world_position;
     return output;
 }
 
@@ -187,42 +186,35 @@ fn terrain_pigment(p: vec3<f32>, normal: vec3<f32>, soil: f32, moisture: f32, sk
 }
 
 
-fn surface_shadow_visibility(shadow_position: vec4<f32>, normal: vec3<f32>) -> f32 {
-    let projected = shadow_position.xyz / max(abs(shadow_position.w), DH_EPSILON);
-    let uv = projected.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
-    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || projected.z >= 1.0) {
+// Receiver position pushed along the normal by a cascade-sized offset (the
+// world size of one texel, from the orthographic x scale). This removes
+// grazing-angle acne without detaching contact shadows.
+fn surface_shadow_clip(m: mat4x4<f32>, p: vec3<f32>, offset: vec3<f32>) -> vec4<f32> {
+    return m * vec4<f32>(p + offset * 2.0 / length(vec3<f32>(m[0].x, m[1].x, m[2].x)), 1.0);
+}
+
+// Orthographic cascades need no perspective divide. The fine cascade hands
+// off to the wide one through a dithered band, so no seam line is visible.
+fn surface_shadow_visibility(p: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> f32 {
+    let size = f32(textureDimensions(surface_shadow_map).x);
+    let grazing = 1.0 - dh_saturate(dot(normal, -surface_frame.sun_direction_intensity.xyz));
+    let offset = normal * (0.6 + grazing * 1.4) / size;
+    let near = surface_shadow_clip(surface_frame.shadow_view_projection[0], p, offset);
+    let edge = max(abs(near.x), abs(near.y));
+    let fine = dh_interleaved_gradient_noise(pixel, 0u) < (1.0 - smoothstep(0.78, 0.97, edge)) * step(near.z, 0.999);
+    let clip = select(surface_shadow_clip(surface_frame.shadow_view_projection[1], p, offset), near, fine);
+    if (any(abs(clip.xy) > vec2<f32>(1.0)) || clip.z >= 1.0) {
         return 1.0;
     }
-    let dimensions = vec2<f32>(textureDimensions(surface_shadow_map));
-    let texel = vec2<f32>(1.0) / dimensions;
-    let light_direction = dh_safe_normalize(-surface_frame.sun_direction_intensity.xyz);
-    let bias = mix(0.00045, 0.00008, dh_saturate(dot(normal, light_direction)));
-    let comparison_depth = projected.z - bias;
-    let first = textureSampleCompare(
-        surface_shadow_map,
-        surface_shadow_sampler,
-        uv + vec2<f32>(-0.5, -0.5) * texel,
-        comparison_depth,
-    );
-    let second = textureSampleCompare(
-        surface_shadow_map,
-        surface_shadow_sampler,
-        uv + vec2<f32>(0.5, -0.5) * texel,
-        comparison_depth,
-    );
-    let third = textureSampleCompare(
-        surface_shadow_map,
-        surface_shadow_sampler,
-        uv + vec2<f32>(-0.5, 0.5) * texel,
-        comparison_depth,
-    );
-    let fourth = textureSampleCompare(
-        surface_shadow_map,
-        surface_shadow_sampler,
-        uv + vec2<f32>(0.5, 0.5) * texel,
-        comparison_depth,
-    );
-    return (first + second + third + fourth) * 0.25;
+    let uv = clip.xy * vec2<f32>(0.5, -0.5) + 0.5;
+    // Both cascades share one depth range; the fine one has smaller texels.
+    let depth = clip.z - mix(0.00005, 0.00030, grazing) * select(1.0, 0.4, fine);
+    var lit = 0.0;
+    for (var tap = 0u; tap < 4u; tap += 1u) {
+        let tap_uv = uv + (vec2<f32>(f32(tap & 1u), f32(tap >> 1u)) - 0.5) / size;
+        lit += textureSampleCompareLevel(surface_shadow_map, surface_shadow_sampler, tap_uv, select(1, 0, fine), depth);
+    }
+    return lit * 0.25;
 }
 
 fn surface_local_radiance(
@@ -302,9 +294,11 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
     let view_direction = dh_safe_normalize(
         surface_frame.camera_position_time.xyz - input.world_position,
     );
+    let to_sun = -surface_frame.sun_direction_intensity.xyz;
+    let sun_light = surface_frame.sun_color.rgb * surface_frame.sun_direction_intensity.w;
     var shadow = 1.0;
     if (sky_light > 0.001 && surface_frame.sun_direction_intensity.w > 0.001) {
-        shadow = surface_shadow_visibility(input.shadow_position, normal);
+        shadow = surface_shadow_visibility(input.world_position, normal, input.position.xy);
     }
     let sun = DhDirectionalLight(
         surface_frame.sun_direction_intensity,
@@ -326,10 +320,9 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
     );
     // Thin living foliage transmits a little sunlight through the leaf. Only
     // the vegetation meshers mark these surfaces; other materials stay opaque.
-    let backlight = max(dot(-shading_normal, dh_safe_normalize(-surface_frame.sun_direction_intensity.xyz)), 0.0);
+    let backlight = max(dot(-shading_normal, to_sun), 0.0);
     let transmission = select(vec3<f32>(0.0),
-        surface_frame.sun_color.rgb * surface_frame.sun_direction_intensity.w *
-        (0.055 + backlight * 0.14) * mix(0.18, 1.0, shadow) * vec3<f32>(0.78, 1.0, 0.48),
+        sun_light * (0.055 + backlight * 0.14) * mix(0.18, 1.0, shadow) * vec3<f32>(0.78, 1.0, 0.48),
         leaf);
     var color = base.rgb * (sky_ambient + sun_radiance + block_radiance + local_radiance + transmission);
     // The reserved opaque emission material glows independently of daylight.
@@ -338,14 +331,7 @@ fn surface_fs(input: SurfaceVertexOutput) -> @location(0) vec4<f32> {
         let flicker = 0.92 + 0.08 * sin(surface_frame.camera_position_time.w * 11.0 + phase);
         color += base.rgb * 2.6 * flicker;
     }
-    let fog = dh_height_fog_amount(
-        input.world_position,
-        surface_frame.camera_position_time.xyz,
-        surface_frame.fog_color_density.w,
-        surface_frame.fog_height_distance.x,
-        surface_frame.fog_height_distance.y,
-        surface_frame.fog_height_distance.z,
-    );
-    color = mix(color, surface_frame.fog_color_density.rgb, fog);
+    color = dh_fogged(color, input.world_position, surface_frame.camera_position_time.xyz,
+        surface_frame.fog_color_density, surface_frame.fog_height_distance, to_sun, sun_light);
     return vec4<f32>(color, base.a);
 }

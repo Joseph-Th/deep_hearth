@@ -52,17 +52,29 @@ fn dh_sky_ambient(normal: vec3<f32>, sky_color: vec3<f32>) -> vec3<f32> {
     return mix(ground_bounce, sky_color, sky_visibility);
 }
 
-fn dh_height_fog_amount(
-    world_position: vec3<f32>,
-    camera_position: vec3<f32>,
-    density: f32,
-    base_height: f32,
-    height_falloff: f32,
-    maximum_distance: f32,
-) -> f32 {
-    let distance = min(length(world_position - camera_position), maximum_distance);
-    let sample_height = (world_position.y + camera_position.y) * 0.5;
-    // Even ridges above the valley layer retain some aerial perspective.
-    let height_density = 0.28 + 0.72 * exp(-max(sample_height - base_height, 0.0) * height_falloff);
-    return 1.0 - exp(-distance * density * height_density);
+// Sky brightness from horizon (0) to zenith (1). The offset keeps the
+// horizon slope finite, so dim night skies have no hard line at the horizon.
+fn dh_sky_gradient(elevation: f32) -> f32 {
+    return (pow(dh_saturate(elevation) + 0.03, 0.42) - 0.2293) / 0.7832;
+}
+
+// Sun-side horizon light shared by the sky and fogged distant surfaces, so
+// silhouettes dissolve into the same directional twilight glow and haze
+// halo as the sky behind them. `sun` points toward the sun; `light` is its
+// radiance times intensity.
+fn dh_horizon_color(horizon: vec3<f32>, ray: vec3<f32>, sun: vec3<f32>, light: vec3<f32>, storm: f32) -> vec3<f32> {
+    let twilight = (1.0 - smoothstep(0.02, 0.32, abs(sun.y))) * smoothstep(-0.23, 0.12, sun.y);
+    let a = dh_saturate(dot(ray, sun));
+    let glow = vec3<f32>(0.60, 0.115, 0.025) * twilight * pow(a, 6.0) + light * pow(a, 10.0) * 0.07;
+    return horizon + glow * (1.0 - smoothstep(0.04, 0.52, max(ray.y, 0.0))) * (1.0 - storm);
+}
+
+// Thin haze that thickens in valleys; even ridges above the valley layer
+// retain some aerial perspective. `fog` is color plus density; `shape` is
+// base height, height falloff, maximum distance and storm strength.
+fn dh_fogged(color: vec3<f32>, p: vec3<f32>, eye: vec3<f32>, fog: vec4<f32>, shape: vec4<f32>, sun: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
+    let distance = min(length(p - eye), shape.z);
+    let density = 0.28 + 0.72 * exp(-max((p.y + eye.y) * 0.5 - shape.x, 0.0) * shape.y);
+    let amount = 1.0 - exp(-distance * fog.w * density);
+    return mix(color, dh_horizon_color(fog.rgb, dh_safe_normalize(p - eye), sun, light, shape.w), amount);
 }

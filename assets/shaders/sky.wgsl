@@ -108,17 +108,16 @@ fn moonlight(ray: vec3<f32>, moon: vec3<f32>) -> vec3<f32> {
 fn sky_fs(input: SkyVertexOutput) -> @location(0) vec4<f32> {
     let far_world = dh_world_position_from_depth(input.uv, 1.0, sky_frame.inverse_view_projection);
     let ray = dh_safe_normalize(far_world - sky_frame.camera_position_time.xyz);
-    let elevation = dh_saturate(ray.y);
-    let gradient = pow(elevation, 0.42);
+    let gradient = dh_sky_gradient(ray.y);
     let night = dh_saturate(sky_frame.night_color_strength.w);
     let sun = dh_safe_normalize(-sky_frame.sun_direction_intensity.xyz);
     let alignment = dh_saturate(dot(ray, sun));
-    let twilight = (1.0 - smoothstep(0.02, 0.32, abs(sun.y))) * (1.0 - night);
-    var color = mix(sky_frame.horizon_color.rgb, sky_frame.zenith_color.rgb, gradient);
-    // Sunset color is directional, not a flat orange wash around the horizon.
-    let horizon_glow = pow(alignment, 6.0) * (1.0 - smoothstep(0.04, 0.52, elevation));
     let storm = sky_frame.cloud_origin_height.w;
-    color += vec3<f32>(0.60, 0.115, 0.025) * twilight * horizon_glow * (1.0 - storm);
+    // Sunset color is directional, not a flat orange wash around the horizon.
+    // Fogged surfaces use the same horizon term, so silhouettes blend into it.
+    var color = mix(sky_frame.horizon_color.rgb, sky_frame.zenith_color.rgb, gradient) +
+        dh_horizon_color(vec3<f32>(0.0), ray, sun,
+            sky_frame.sun_color.rgb * sky_frame.sun_direction_intensity.w, storm);
     color = mix(color, sky_frame.night_color_strength.rgb, night * gradient * 0.35);
     let sun_disc = smoothstep(0.99955, 0.99992, alignment);
     color += sky_frame.sun_color.rgb * sky_frame.sun_direction_intensity.w *
