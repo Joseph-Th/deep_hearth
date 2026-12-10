@@ -22,7 +22,11 @@ mod thermal_menu_tests;
 
 fn menu_labels(live: &Live, scene: &Scene) -> Vec<String> {
     match live.menu() {
-        Some(Menu::Inventory) => inventory_rows(scene).into_iter().map(|r| r.label).collect(),
+        Some(Menu::Inventory) => live
+            .visible_inventory_rows(scene)
+            .into_iter()
+            .map(|r| r.label)
+            .collect(),
         Some(menu) => live
             .craft_rows(scene, menu)
             .into_iter()

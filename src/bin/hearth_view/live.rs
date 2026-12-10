@@ -575,7 +575,10 @@ impl Live {
 
     pub fn close_menu(&mut self) {
         self.save_browser = None;
-        if self.menu.is_some_and(Menu::is_reference) {
+        if self.menu.is_some_and(Menu::is_reference)
+            || self.catalog_editing
+            || self.notice.starts_with("Filter:")
+        {
             self.notice.clear();
         }
         self.menu = None;
@@ -641,18 +644,43 @@ impl Live {
             if self.catalog_editing { "_" } else { "" }
         );
     }
+
+    pub fn local_filter(&self) -> Option<&str> {
+        self.menu
+            .filter(|menu| !menu.is_reference())
+            .and_then(|_| (!self.catalog_query.is_empty()).then_some(self.catalog_query.as_str()))
+    }
+
+    pub fn visible_inventory_rows(&self, scene: &Scene) -> Vec<InventoryRow> {
+        let mut rows = inventory_rows(scene);
+        let query = self.catalog_query.trim().to_ascii_lowercase();
+        if !query.is_empty() {
+            rows.retain(|row| row.label.to_ascii_lowercase().contains(&query));
+        }
+        rows
+    }
+
     pub fn craft_rows(&self, scene: &Scene, menu: Menu) -> Vec<crafting::CraftRow> {
         match menu {
             Menu::Catalog => crafting::catalog_rows(scene, &self.catalog_query),
             Menu::Handbook => {
                 crafting::handbook_rows(scene, &self.catalog_query, self.handbook_selection)
             }
-            Menu::Provisions => {
-                let mut rows = self.meal_draft.rows(scene);
-                rows.extend(crafting::rows(scene, menu));
+            _ => {
+                let mut rows = crafting::rows(scene, menu);
+                let query = self.catalog_query.trim().to_ascii_lowercase();
+                if !query.is_empty() {
+                    rows.retain(|row| row.label.to_ascii_lowercase().contains(&query));
+                }
+                // The draft and its explicit serve action must stay accessible
+                // even while the player searches for another food portion.
+                if menu == Menu::Provisions {
+                    let mut draft = self.meal_draft.rows(scene);
+                    draft.extend(rows);
+                    return draft;
+                }
                 rows
             }
-            _ => crafting::rows(scene, menu),
         }
     }
     fn catalog_key(&mut self, scene: &Scene, code: KeyCode) -> bool {
@@ -669,9 +697,12 @@ impl Live {
             return true;
         }
         match code {
-            KeyCode::KeyI
+            KeyCode::KeyE
+            | KeyCode::KeyI
             | KeyCode::KeyF
             | KeyCode::KeyG
+            | KeyCode::KeyJ
+            | KeyCode::KeyN
             | KeyCode::KeyU
             | KeyCode::KeyP
             | KeyCode::KeyH
@@ -722,6 +753,17 @@ impl Live {
         }
         true
     }
+
+    /// Action menus use the same paused search editor as reference menus,
+    /// but Enter outside the editor retains its ordinary action semantics.
+    fn menu_search_key(&mut self, scene: &Scene, code: KeyCode) -> bool {
+        self.menu.is_some_and(|menu| {
+            menu.is_reference()
+                || self.catalog_editing
+                || matches!(code, KeyCode::Slash | KeyCode::Backspace)
+        }) && self.catalog_key(scene, code)
+    }
+
     pub fn accelerated_work(&self) -> bool {
         self.accelerated_work
     }
@@ -754,11 +796,11 @@ impl Live {
     }
 
     pub fn key(&mut self, scene: &mut Scene, code: KeyCode) {
-        if self.menu.is_some_and(Menu::is_reference) && self.catalog_key(scene, code) {
-            return;
-        }
         if self.quantity_entry.is_some() {
             self.quantity_entry_key(scene, code);
+            return;
+        }
+        if self.menu_search_key(scene, code) {
             return;
         }
         if !self.menu_open()
@@ -820,7 +862,7 @@ impl Live {
     }
 
     fn toggle_menu(&mut self, menu: Menu) {
-        if self.menu.is_some_and(Menu::is_reference) {
+        if self.menu.is_some_and(Menu::is_reference) || self.notice.starts_with("Filter:") {
             self.notice.clear();
         }
         self.menu = if self.menu == Some(menu) {
@@ -1184,10 +1226,14 @@ impl Live {
     }
 
     fn inventory_key(&mut self, scene: &mut Scene, code: KeyCode) {
-        let rows = inventory_rows(scene);
+        let rows = self.visible_inventory_rows(scene);
         match code {
             KeyCode::ArrowUp => self.cursor = self.cursor.saturating_sub(1),
             KeyCode::ArrowDown => self.cursor = (self.cursor + 1).min(rows.len().saturating_sub(1)),
+            KeyCode::PageUp => self.cursor = self.cursor.saturating_sub(10),
+            KeyCode::PageDown => self.cursor = (self.cursor + 10).min(rows.len().saturating_sub(1)),
+            KeyCode::Home => self.cursor = 0,
+            KeyCode::End => self.cursor = rows.len().saturating_sub(1),
             KeyCode::Enter => {
                 if let Some(row) = rows.get(self.cursor) {
                     let result = bind_row(scene, row);
@@ -1202,6 +1248,9 @@ impl Live {
                             )
                         },
                     );
+                    self.cursor = self
+                        .cursor
+                        .min(self.visible_inventory_rows(scene).len().saturating_sub(1));
                 }
             }
             _ => {}

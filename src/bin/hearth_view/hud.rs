@@ -4,7 +4,7 @@ use crate::camera::Camera;
 use crate::crafting::Menu;
 use crate::feedback::{self, Target, Work};
 use crate::icons::{Icon, SIDE, Thumbnail};
-use crate::live::{Live, inventory_rows, selection_available, selection_name};
+use crate::live::{Live, selection_available, selection_name};
 use crate::scene::Scene;
 use deep_hearth::core::time::{DayPhase, Season};
 use deep_hearth::world::{Precipitation, WindCondition, WindDirection, assess_player_weather};
@@ -51,6 +51,7 @@ pub struct Hud {
     environment: Environment,
     load: String,
     inventory: Option<(Menu, usize, Vec<Entry>)>,
+    local_filter: Option<String>,
     save_browser: Option<crate::save_browser::BrowserView>,
     message: String,
     paused: bool,
@@ -90,7 +91,7 @@ impl Hud {
         );
         let inventory = live.menu().map(|menu| {
             let rows = if menu == Menu::Inventory {
-                inventory_rows(scene)
+                live.visible_inventory_rows(scene)
                     .into_iter()
                     .map(|row| Entry::new(scene, row.label, Icon::selection(scene, row.selection)))
                     .collect()
@@ -147,6 +148,7 @@ impl Hud {
             environment: Environment::project(scene, camera),
             load,
             inventory,
+            local_filter: live.local_filter().map(str::to_owned),
             save_browser: live.save_browser_view(),
             message: live
                 .watch_label(scene)
@@ -614,6 +616,31 @@ impl Canvas {
             );
         }
     }
+    fn inventory_instructions(menu: Menu, active: usize, filter: Option<&str>) -> String {
+        if let Some(filter) = filter {
+            let visible: String = filter.chars().take(28).collect();
+            let suffix = if filter.len() > 28 { "..." } else { "" };
+            format!("FIND: {visible}{suffix} | BKSP CLEAR")
+        } else {
+            match menu {
+                Menu::Inventory => format!("SLOT {}  ARROWS  ENTER BIND/TAKE  / FIND", active + 1),
+                Menu::Storage => "ARROWS  ENTER MAX  X EXACT  B SETTLE  / FIND".to_owned(),
+                Menu::Catalog => "UP/DOWN PGUP/PGDN  / FIND  BACKSPACE CLEAR".to_owned(),
+                Menu::Handbook => "UP/DOWN  ENTER DETAILS  / FIND  BKSP BACK/CLEAR".to_owned(),
+                Menu::Power => "ARROWS  ENTER ACT  X TARGET J  B SETTLE  / FIND".to_owned(),
+                Menu::Thermal => "ARROWS  ENTER ACT  X EXACT  B SETTLE  / FIND".to_owned(),
+                Menu::Gather | Menu::Geology => {
+                    "ARROWS  ENTER ACT  X GRAMS  B SETTLE  / FIND".to_owned()
+                }
+                Menu::Recipes | Menu::PoweredCraft => {
+                    "ARROWS  ENTER ACT  X BATCHES  B SETTLE  / FIND".to_owned()
+                }
+                Menu::PoweredOre => "ARROWS  ENTER MAX  X GRAMS  B SETTLE  / FIND".to_owned(),
+                Menu::Provisions => "ENTER EAT/SERVE  Y MEAL  X EXACT  B SETTLE  / FIND".to_owned(),
+                _ => "ARROWS  ENTER ACT  B SETTLE  / FIND".to_owned(),
+            }
+        }
+    }
     fn inventory(
         &mut self,
         menu: Menu,
@@ -621,32 +648,14 @@ impl Canvas {
         rows: &[Entry],
         active: usize,
         message: &str,
+        filter: Option<&str>,
     ) {
         let width = 880.0;
         let x = (self.width - width) * 0.5;
         let y = ((self.height - 420.0) * 0.5).max(152.0);
         self.panel(x, y, width, 420.0);
         self.text(x + 24.0, y + 20.0, 3.0, menu.title(), GOLD, 28);
-        let instructions = match menu {
-            Menu::Inventory => format!(
-                "ACTIVE SLOT {}  -  UP/DOWN SELECT  ENTER BIND/TAKE",
-                active + 1
-            ),
-            Menu::Storage => "UP/DOWN SELECT  ENTER MAX  X EXACT AMOUNT  B SETTLE".to_owned(),
-            Menu::Catalog => "UP/DOWN PGUP/PGDN  / FIND  BACKSPACE CLEAR".to_owned(),
-            Menu::Handbook => "UP/DOWN  ENTER DETAILS  / FIND  BKSP BACK/CLEAR".to_owned(),
-            Menu::Power => "UP/DOWN SELECT  ENTER ACT  X TARGET J  B SETTLE".to_owned(),
-            Menu::Thermal => "UP/DOWN SELECT  ENTER ACT  X EXACT INPUT  B SETTLE".to_owned(),
-            Menu::Gather | Menu::Geology => {
-                "UP/DOWN SELECT  ENTER ACT  X GRAMS  B SETTLE".to_owned()
-            }
-            Menu::Recipes | Menu::PoweredCraft => {
-                "UP/DOWN SELECT  ENTER ACT  X BATCHES  B SETTLE".to_owned()
-            }
-            Menu::PoweredOre => "UP/DOWN SELECT  ENTER MAX  X GRAMS  B SETTLE".to_owned(),
-            Menu::Garden => "UP/DOWN SELECT  ENTER ACT  B SETTLE".to_owned(),
-            _ => "UP/DOWN SELECT  ENTER START  B SETTLE WORK CLOCK".to_owned(),
-        };
+        let instructions = Self::inventory_instructions(menu, active, filter);
         self.text(x + 24.0, y + 54.0, 1.6, &instructions, MUTED, 53);
         if let Some(entry) = rows.get(selected) {
             self.preview(x + 598.0, y + 10.0, entry);
@@ -656,7 +665,9 @@ impl Canvas {
                 x + 24.0,
                 y + 95.0,
                 2.0,
-                if menu == Menu::Inventory {
+                if filter.is_some() {
+                    "NO MATCHING LOCAL ROWS; BACKSPACE CLEARS FILTER"
+                } else if menu == Menu::Inventory {
                     "NO CARRIED ITEMS OR LOCAL EQUIPMENT"
                 } else {
                     match menu {
@@ -914,7 +925,14 @@ impl Canvas {
         if let Some(browser) = &hud.save_browser {
             self.save_browser(browser, &hud.message);
         } else if let Some((menu, selected, rows)) = &hud.inventory {
-            self.inventory(*menu, *selected, rows, hud.active, &hud.message);
+            self.inventory(
+                *menu,
+                *selected,
+                rows,
+                hud.active,
+                &hud.message,
+                hud.local_filter.as_deref(),
+            );
         } else {
             self.combat(hud);
             self.interaction(hud);

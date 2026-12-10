@@ -381,3 +381,89 @@ fn graphical_recipe_book_search_keeps_full_matching_group_and_does_not_advance_t
     assert_eq!(live.menu(), Some(Menu::Recipes));
     assert_eq!(snapshot(&scene), before);
 }
+
+fn filter_local(live: &mut Live, scene: &mut Scene, query: &str) {
+    live.key(scene, KeyCode::Slash);
+    live.catalog_text(query);
+    live.key(scene, KeyCode::Enter);
+    assert!(!live.catalog_editing());
+    assert_eq!(live.local_filter(), Some(query));
+    assert_eq!(live.cursor(), 0);
+}
+
+#[test]
+fn graphical_local_search_is_read_only_and_executes_the_visible_row() {
+    let mut scene = opening_scene("local-menu-search");
+    let mut live = Live::default();
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    live.key(&mut scene, KeyCode::KeyH);
+    live.key(&mut scene, KeyCode::KeyB);
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::Slash);
+    live.catalog_text("TIMBER LOG");
+    for key in [KeyCode::KeyR, KeyCode::Digit9, KeyCode::KeyB] {
+        live.key(&mut scene, key);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert_eq!(snapshot(&scene), before);
+    assert_eq!(live.menu(), Some(Menu::Gather));
+    let labels = menu_labels(&live, &scene);
+    assert!(!labels.is_empty());
+    assert!(
+        labels
+            .iter()
+            .all(|row| row.to_ascii_lowercase().contains("timber log"))
+    );
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_work(&mut scene);
+
+    live.key(&mut scene, KeyCode::KeyG);
+    live.key(&mut scene, KeyCode::KeyB);
+    let before = snapshot(&scene);
+    filter_local(&mut live, &mut scene, "unobtainium");
+    assert!(menu_labels(&live, &scene).is_empty());
+    live.key(&mut scene, KeyCode::Enter);
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::Backspace);
+    assert_eq!(live.local_filter(), None);
+    filter_local(&mut live, &mut scene, "ROUGH WOODEN CLUB");
+    assert!(menu_labels(&live, &scene)[0].contains("rough wooden club"));
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(!live.menu_open(), "{}", live.notice);
+    live.key(&mut scene, KeyCode::KeyE);
+    filter_local(&mut live, &mut scene, "ROUGH WOODEN CLUB");
+    assert!(menu_labels(&live, &scene)[0].starts_with("Nearby:"));
+    live.key(&mut scene, KeyCode::Enter);
+    let labels = menu_labels(&live, &scene);
+    assert!(
+        labels
+            .iter()
+            .any(|label| !label.starts_with("Nearby:") && label.contains("rough wooden club"))
+    );
+    assert!(!labels.iter().any(|label| label.starts_with("Nearby:")));
+}
+
+#[test]
+fn graphical_reference_and_local_menu_switches_clear_search() {
+    let mut scene = opening_scene("menu-search-switch");
+    let before = snapshot(&scene);
+    let mut live = Live::default();
+    for (key, menu) in [
+        (KeyCode::KeyE, Menu::Inventory),
+        (KeyCode::KeyJ, Menu::Garden),
+        (KeyCode::KeyN, Menu::Structures),
+    ] {
+        live.key(&mut scene, KeyCode::KeyI);
+        live.key(&mut scene, KeyCode::Slash);
+        live.catalog_text("stone");
+        live.key(&mut scene, KeyCode::Enter);
+        live.key(&mut scene, key);
+        assert_eq!(live.menu(), Some(menu));
+        assert_eq!(live.local_filter(), None);
+    }
+    assert_eq!(snapshot(&scene), before);
+}
