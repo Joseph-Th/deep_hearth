@@ -636,7 +636,8 @@ impl Canvas {
             Menu::Catalog => "UP/DOWN PGUP/PGDN  / FIND  BACKSPACE CLEAR".to_owned(),
             Menu::Handbook => "UP/DOWN  ENTER DETAILS  / FIND  BKSP BACK/CLEAR".to_owned(),
             Menu::Power => "UP/DOWN SELECT  ENTER ACT  X TARGET J  B SETTLE".to_owned(),
-            Menu::Thermal | Menu::Gather | Menu::Geology => {
+            Menu::Thermal => "UP/DOWN SELECT  ENTER ACT  X EXACT INPUT  B SETTLE".to_owned(),
+            Menu::Gather | Menu::Geology => {
                 "UP/DOWN SELECT  ENTER ACT  X GRAMS  B SETTLE".to_owned()
             }
             Menu::Recipes | Menu::PoweredCraft => {

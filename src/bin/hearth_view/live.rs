@@ -786,7 +786,14 @@ impl Live {
             return;
         };
         let rows = self.craft_rows(scene, menu);
-        if code == KeyCode::KeyX
+        let temperature_entry = code == KeyCode::Enter
+            && rows.get(self.cursor).is_some_and(|row| {
+                matches!(
+                    row.exact_quantity(),
+                    Some(crafting::ExactQuantity::TargetKelvin)
+                )
+            });
+        if (code == KeyCode::KeyX || temperature_entry)
             && matches!(
                 menu,
                 Menu::Storage
@@ -971,13 +978,30 @@ impl Live {
     }
 
     fn quantity_entry_key(&mut self, scene: &mut Scene, code: KeyCode) {
-        let Some((row, mut entry)) = self.quantity_entry.take() else {
+        let Some((mut row, mut entry)) = self.quantity_entry.take() else {
             return;
         };
         let kind = row.exact_quantity().expect("quantity entry row");
         match code {
             KeyCode::KeyX => {
                 self.notice = "Quantity entry cancelled".to_owned();
+                return;
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter
+                if matches!(kind, crafting::ExactQuantity::TargetKelvin) =>
+            {
+                match parse_quantity_entry(&entry, kind)
+                    .and_then(|value| row.select_temperature(value))
+                {
+                    Ok(message) => {
+                        self.notice = message;
+                        self.quantity_entry = Some((row, String::new()));
+                    }
+                    Err(error) => {
+                        self.notice = format!("{error}; Backspace edits, X cancels");
+                        self.quantity_entry = Some((row, entry));
+                    }
+                }
                 return;
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {

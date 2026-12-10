@@ -18,7 +18,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Prospecting and mining | Survey, mine and dress weathered copper (10%); local storage routes. Visible mineral faces. Reserves private. |
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste); proportional 100 g batches also available. Fresh food only; routed waste, flint/copper tools, kiln, molds, maintenance. |
 | Power | Crank, treadle, flywheels, buffers (960 kJ), geared timber (50 W), switchable copper (600 W), shaft dynamos and electric motors. |
-| Processing | Ore dressing, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, PbS+Fe, sealed tin/hematite reduction, graphite casts (80/320 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW input), heat-store upgrades. |
+| Processing | Ore dressing, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, exact-target sensible heating in both clients, PbS+Fe, sealed tin/hematite reduction, graphite casts (80/320 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW input), heat-store upgrades. |
 | Opening wilderness acquisition | Forage, theft, raid escorts, alarms, armed patrols, food-backed truces, paid hauling/foraging and renewable provision agreements; light/boxes deter theft. |
 | Natural starts | Seeded hills, ores, trees, soils, six wild foods; transplants and timber/trimming decay. No starter supplies. Camp loop, 8h rest proven. |
 | Structures | Timed posts/framing, grounded 195 g rollers, 1.95 kg gears, 53.76 g conductors, 448 g water channels, 6.5 kg grounded/supported panels from pack or local unmounted storage. |

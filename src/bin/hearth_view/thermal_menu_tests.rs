@@ -636,6 +636,173 @@ fn graphical_fuel_quantity_entry_fills_only_the_selected_mass() {
 }
 
 #[test]
+fn graphical_sensible_heating_discovery_is_read_only_without_local_infrastructure() {
+    let mut scene = opening_scene("sensible-heat-discovery");
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &scene.registries,
+            &scene.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&scene);
+    let rows = crafting::rows(&scene, Menu::Thermal);
+    let guidance = rows
+        .iter()
+        .find(|row| row.label.starts_with("Sensible heating:"))
+        .expect("missing sensible heating guidance");
+    assert!(
+        guidance
+            .label
+            .contains("needs compatible local gear and energy")
+    );
+    assert!(guidance.exact_quantity().is_none());
+    assert!(guidance.execute(&mut scene).is_err());
+    assert!(!rows.iter().any(|row| row.label.starts_with("Heat P")));
+    assert_eq!(snapshot(&scene), before);
+}
+
+fn enter_heat_number(live: &mut Live, scene: &mut Scene, value: &str) {
+    for byte in value.bytes() {
+        let key = match byte {
+            b'0' => KeyCode::Digit0,
+            b'1' => KeyCode::Digit1,
+            b'2' => KeyCode::Digit2,
+            b'3' => KeyCode::Digit3,
+            b'4' => KeyCode::Digit4,
+            b'5' => KeyCode::Digit5,
+            b'6' => KeyCode::Digit6,
+            b'7' => KeyCode::Digit7,
+            b'8' => KeyCode::Digit8,
+            b'9' => KeyCode::Digit9,
+            b'.' => KeyCode::Period,
+            _ => panic!("invalid heat test input"),
+        };
+        live.key(scene, key);
+    }
+    live.key(scene, KeyCode::Enter);
+}
+
+#[test]
+#[ignore = "cross-adapter replay requires DEEP_HEARTH_HEATING_SAVE with a player-built charged electrical foundry and at least 20 g of 293.150 K native copper"]
+fn graphical_sensible_heating_replays_real_foundry_checkpoint() {
+    use deep_hearth::content::{FORM_NATIVE_METAL, MATERIAL_COPPER};
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+
+    let path =
+        std::env::var_os("DEEP_HEARTH_HEATING_SAVE").expect("provide a validated foundry save");
+    let mut scene = Scene::generate(&Options {
+        play: true,
+        load: Some(path.into()),
+        radius: 1,
+        ..Options::default()
+    })
+    .unwrap();
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::KeyK);
+    live.key(&mut scene, KeyCode::KeyB);
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let initial = snapshot(&scene);
+    let rows = live.craft_rows(&scene, Menu::Thermal);
+    let index = rows
+        .iter()
+        .position(|row| {
+            row.label.starts_with("Heat P")
+                && row.label.contains("native copper")
+                && row.label.contains("> PACK")
+        })
+        .expect("real sensible heating route");
+    assert!(matches!(
+        rows[index].exact_quantity(),
+        Some(crafting::ExactQuantity::TargetKelvin)
+    ));
+    assert!(rows[index].execute(&mut scene).is_err());
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    enter_heat_number(&mut live, &mut scene, "293.150");
+    assert!(
+        live.notice.contains("Target must exceed"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(snapshot(&scene), initial);
+    live.key(&mut scene, KeyCode::KeyX);
+    live.key(&mut scene, KeyCode::KeyX);
+    enter_heat_number(&mut live, &mut scene, "303.151");
+    assert!(live.notice.contains("303.151 K | Grams"), "{}", live.notice);
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_HEATING_SCREENSHOT") {
+        capture_heating_entry(&scene, &live, std::path::Path::new(&path));
+    }
+    assert_eq!(snapshot(&scene), initial);
+    enter_heat_number(&mut live, &mut scene, "1000");
+    assert_eq!(snapshot(&scene), initial);
+    assert!(live.menu_open());
+    for _ in 0..4 {
+        live.key(&mut scene, KeyCode::Backspace);
+    }
+    let matter = calculate_matter_accounting(&scene.state).unwrap().total();
+    enter_heat_number(&mut live, &mut scene, "20");
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("303.151 K"), "{}", live.notice);
+    let pending = snapshot(&scene);
+    assert!(
+        crafting::rows(&scene, Menu::Thermal)
+            .iter()
+            .any(|row| row.label.starts_with("Job ") && row.label.contains("Heat"))
+    );
+    finish_thermal(&mut scene);
+    let finished = snapshot(&scene);
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    finish_thermal(&mut scene);
+    assert_eq!(snapshot(&scene), finished);
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    assert!(
+        inventory
+            .carried()
+            .stacks()
+            .iter()
+            .any(|stack| stack.commodity()
+                == CommodityKey::new(MATERIAL_COPPER, FORM_NATIVE_METAL)
+                && stack.temperature() == Temperature::from_millikelvin(303_151)
+                && stack.mass() == Mass::from_milligrams(20_000))
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+}
+
+fn capture_heating_entry(scene: &Scene, live: &Live, path: &std::path::Path) {
+    let camera = crate::initial_camera(
+        scene,
+        &Options {
+            play: true,
+            pitch_degrees: 0.0,
+            ..Options::default()
+        },
+    );
+    let daylight = crate::daylight::Daylight::for_scene(scene, scene.day_fraction());
+    let hud = crate::hud::Hud::project(scene, &camera, live, false);
+    let input = crate::renderer::FrameInput {
+        scene,
+        camera: &camera,
+        daylight: &daylight,
+        time_seconds: 0.0,
+        frame_index: 0,
+        hud: Some(&hud),
+        viewmodel: Some(crate::viewmodel::ViewModelInput::new(scene, live, false)),
+    };
+    crate::capture::render_to_file(scene, &input, (1600, 900), path, 0, true).unwrap();
+}
+
+#[test]
 fn graphical_thermal_menu_exposes_blocked_chemical_charges() {
     let mut scene = opening_scene("smelting");
     let snapshot = |scene: &Scene| {

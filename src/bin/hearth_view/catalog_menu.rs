@@ -182,7 +182,7 @@ fn append_generic_heating(reg: &Registries, query: &str, rows: &mut Vec<CraftRow
         let mut group = vec![
             info(
                 format!(
-                    "THERMAL #{}: {} | text-play heat",
+                    "THERMAL #{}: {} | K heat",
                     process.value(),
                     process_name(reg, process)
                 ),
@@ -193,7 +193,7 @@ fn append_generic_heating(reg: &Registries, query: &str, rows: &mut Vec<CraftRow
                 icon,
             ),
             info(
-                "  Exact target K in text play; no graphical action yet".to_owned(),
+                "  Select local feed, station, energy, destination; enter K then grams".to_owned(),
                 icon,
             ),
         ];

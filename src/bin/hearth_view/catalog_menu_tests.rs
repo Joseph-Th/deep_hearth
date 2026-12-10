@@ -133,7 +133,7 @@ fn graphical_recipe_book_covers_every_authored_process_and_assembly_definition()
         assert!(
             labels
                 .iter()
-                .any(|label| label.starts_with(&prefix) && label.ends_with("text-play heat")),
+                .any(|label| label.starts_with(&prefix) && label.ends_with("K heat")),
             "{prefix}"
         );
     }

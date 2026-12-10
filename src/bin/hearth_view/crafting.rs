@@ -649,6 +649,7 @@ pub enum ExactQuantity {
     Grams,
     Milliliters,
     TargetJoules,
+    TargetKelvin,
     Batches,
 }
 
@@ -658,6 +659,7 @@ impl ExactQuantity {
             Self::Grams => "Grams",
             Self::Milliliters => "mL",
             Self::TargetJoules => "Target J",
+            Self::TargetKelvin => "Target K",
             Self::Batches => "Batches",
         }
     }
@@ -671,10 +673,20 @@ impl ExactQuantity {
 }
 
 impl CraftRow {
+    pub fn select_temperature(&mut self, value: u128) -> Result<String, String> {
+        match &mut self.action {
+            Some(Action::Thermal(action)) => action.select_temperature(value),
+            _ => Err("Select a sensible heating route".to_owned()),
+        }
+    }
+
     pub fn exact_quantity(&self) -> Option<ExactQuantity> {
         match &self.action {
             Some(Action::Storage(action)) if action.supports_exact_mass() => {
                 Some(ExactQuantity::Grams)
+            }
+            Some(Action::Thermal(action)) if action.needs_temperature() => {
+                Some(ExactQuantity::TargetKelvin)
             }
             Some(Action::Thermal(action)) if action.supports_exact_mass() => {
                 Some(ExactQuantity::Grams)

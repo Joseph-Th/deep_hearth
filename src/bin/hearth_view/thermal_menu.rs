@@ -27,8 +27,12 @@ use std::error::Error;
 #[path = "smelting_menu.rs"]
 mod smelting_menu;
 
+#[path = "sensible_heat_menu.rs"]
+mod sensible_heat_menu;
+
 pub(super) enum ThermalAction {
     Smelt(Box<smelting_menu::SmeltAction>),
+    SensibleHeat(Box<sensible_heat_menu::Order>),
     Build(EnergyStoreDefinitionId, StockpileId),
     WatchCooling(StockpileId),
     Fuel {
@@ -57,6 +61,18 @@ impl CraftRow {
 impl ThermalAction {
     pub(super) fn supports_exact_mass(&self) -> bool {
         matches!(self, Self::Fuel { .. } | Self::Batch { .. })
+            || matches!(self, Self::SensibleHeat(order) if !order.needs_target())
+    }
+
+    pub(super) fn needs_temperature(&self) -> bool {
+        matches!(self, Self::SensibleHeat(order) if order.needs_target())
+    }
+
+    pub(super) fn select_temperature(&mut self, value: u128) -> Result<String, String> {
+        match self {
+            Self::SensibleHeat(order) => order.select_target(value),
+            _ => Err("Select a sensible heating route".to_owned()),
+        }
     }
 
     pub(super) fn execute_exact_mass(
@@ -66,6 +82,7 @@ impl ThermalAction {
     ) -> Result<String, String> {
         match self {
             Self::Fuel { store, stack } => fuel(scene, *store, stack, Some(mass)),
+            Self::SensibleHeat(order) => order.execute(scene, mass),
             Self::Batch {
                 process,
                 stack,
@@ -87,7 +104,10 @@ impl ThermalAction {
     }
 
     pub(super) fn needs_boundary(&self) -> bool {
-        matches!(self, Self::Batch { .. } | Self::Smelt(_))
+        matches!(
+            self,
+            Self::Batch { .. } | Self::Smelt(_) | Self::SensibleHeat(_)
+        )
     }
     pub(super) fn keeps_menu_open(&self) -> bool {
         !self.needs_boundary()
@@ -98,6 +118,7 @@ impl ThermalAction {
         match self {
             Self::WatchCooling(_) => Err("Arm a cooling watch through live controls".to_owned()),
             Self::Smelt(action) => action.execute(scene),
+            Self::SensibleHeat(_) => Err("Enter temperature and mass first".to_owned()),
             Self::Build(id, source) => {
                 let store = validate_assemble_energy_store(reg, state, *id, *source)
                     .map_err(|e| e.to_string())?
@@ -351,10 +372,17 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
             .equipment()
             .get_equipment(station.definition())
             .expect("local equipment");
-        if !recipes.iter().any(|recipe| {
+        let processes = recipes.iter().map(|recipe| recipe.process).chain(
             scene
                 .registries
-                .process_topology(recipe.process)
+                .thermal()
+                .sensible_heating_definitions()
+                .map(|d| d.process()),
+        );
+        if !processes.into_iter().any(|process| {
+            scene
+                .registries
+                .process_topology(process)
                 .is_some_and(|topology| {
                     topology.nominal_providers().contains(&station.definition())
                 })
@@ -652,6 +680,17 @@ fn schedule_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         let (label, icon) = if let Some(recipe) = recipes.iter().find(|r| r.process == job.process)
         {
             (verb(scene, recipe), Icon::Material(recipe.inputs[0]))
+        } else if scene
+            .registries
+            .thermal()
+            .get_sensible_heating(job.process)
+            .is_some()
+        {
+            let topology = scene
+                .registries
+                .process_topology(job.process)
+                .expect("authored heating topology");
+            ("Heat", Icon::Equipment(topology.nominal_providers()[0]))
         } else if let Some(reaction) = scene
             .registries
             .ore_processing()
@@ -695,6 +734,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     ambient_cooling_rows(scene, &inventory, &mut rows);
     local_rows(scene, &inventory, &mut rows);
     batch_rows(scene, &inventory, &mut rows);
+    sensible_heat_menu::append_rows(scene, &inventory, &mut rows);
     smelting_menu::rows(scene, &inventory, &mut rows);
     build_rows(scene, &inventory, &mut rows);
     rows
