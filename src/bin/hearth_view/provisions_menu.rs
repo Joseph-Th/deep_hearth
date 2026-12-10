@@ -13,7 +13,8 @@ use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
 use deep_hearth::survival::{
     DrinkError, DrinkStoreToTargetError, EatError, EatStackPortionsError, EatStackToTargetError,
-    FoodCategory, FoodFreshness, FoodStackPortion, assess_food_stack_freshness, assess_survival,
+    FoodCategory, FoodFreshness, FoodStackPortion, PlayerRestingProvisionRunway,
+    assess_food_stack_freshness, assess_player_resting_provision_runway, assess_survival,
     available_local_drink_sources, validate_drink, validate_drink_store_to_full,
     validate_eat_stack_portions, validate_eat_stack_to_full,
 };
@@ -103,6 +104,9 @@ impl ProvisionAction {
                     .map_err(|e| e.to_string())?;
                 let warning = sleep_heat_warning(
                     project_player_nearby_warmth_loss_horizon(reg, state),
+                    *duration,
+                ) + &sleep_provision_warning(
+                    assess_player_resting_provision_runway(reg, state),
                     *duration,
                 );
                 Ok(format!("Sleeping{warning}; open L to wake"))
@@ -324,12 +328,38 @@ fn sleep_heat_warning(horizon: Option<TickSpan>, duration: TickSpan) -> String {
     match horizon {
         Some(ticks) if ticks.value() < duration.value() => {
             format!(
-                " | fire may go out in ~{}",
+                " | fire may go out in {}",
                 super::duration_label(Some(ticks))
             )
         }
         _ => String::new(),
     }
+}
+
+fn sleep_provision_warning(
+    runway: Option<PlayerRestingProvisionRunway>,
+    duration: TickSpan,
+) -> String {
+    let Some(runway) = runway else {
+        return String::new();
+    };
+    let mut output = String::new();
+    for (label, horizon) in [
+        ("hunger", runway.hungry_in()),
+        ("thirst", runway.thirsty_in()),
+    ] {
+        if let Some(ticks) = horizon.filter(|ticks| ticks.value() <= duration.value()) {
+            if ticks.is_zero() {
+                output.push_str(&format!(" | {label} now"));
+            } else {
+                output.push_str(&format!(
+                    " | {label} in {}",
+                    super::duration_label(Some(ticks))
+                ));
+            }
+        }
+    }
+    output
 }
 
 fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
@@ -387,6 +417,7 @@ fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         });
     }
     let fire_horizon = project_player_nearby_warmth_loss_horizon(&scene.registries, state);
+    let provisions = assess_player_resting_provision_runway(&scene.registries, state);
     for hours in [1, 4, 8] {
         let duration = TickSpan::new(hours * 1000);
         let status = validate_start_player_sleep(&scene.registries, state, duration);
@@ -399,7 +430,8 @@ fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         };
         rows.push(CraftRow {
             label: format!(
-                "Sleep {hours}h | {hint}{}",
+                "Sleep {hours}h | {hint}{}{}",
+                sleep_provision_warning(provisions, duration),
                 sleep_heat_warning(fire_horizon, duration)
             ),
             icon,

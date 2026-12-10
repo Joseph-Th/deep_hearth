@@ -231,6 +231,150 @@ fn natural_first_session_builds_provisioned_camp_and_restores_wake_debt() {
     );
     deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
         .unwrap();
+    second_day_thirst_recovery(&mut session);
+}
+
+/// Extend the gathered camp through the next morning, until original reserves
+/// actually cease to support restorative sleep. This route was played on the
+/// ordinary natural seed; no synthetic survival deficit or clock jump.
+fn second_day_thirst_recovery(session: &mut Session) {
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::survival::{
+        HydrationState, Vitality, assess_player_resting_provision_runway, assess_survival,
+    };
+
+    for command in [
+        "eat 1:1",
+        "wait finish",
+        "gather 1 5000",
+        "wait finish",
+        "feed-fire 1 1",
+        "feed-fire 1 1",
+        "wait until evening",
+        "feed-fire 1 1",
+        "feed-fire 1 1 941.3",
+        "sleep 480",
+        "wait finish",
+        "wait finish",
+        "wait finish",
+        "wait finish",
+        "wait finish",
+        "wake",
+        "feed-fire 1 1",
+        "feed-fire 1 1",
+        "wait until morning",
+        "wait until morning",
+        "gather 1 5000",
+        "wait finish",
+        "wait finish",
+        "feed-fire 1 1",
+        "feed-fire 1 1",
+        "sleep 120",
+        "wait finish",
+        "wait finish",
+        "wait finish",
+        "feed-fire 1 4",
+        "feed-fire 1 4",
+        "wait until morning",
+    ] {
+        run(session, command);
+    }
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(session);
+    let horizon = assess_player_resting_provision_runway(&session.registries, &session.state)
+        .unwrap()
+        .thirsty_in()
+        .unwrap();
+    assert!(horizon.value() > 4000 && horizon.value() < 8000);
+    let expires = session.state.tick().value() + horizon.value();
+    let restore = |bytes: &[u8]| {
+        let registries = build_registries();
+        let state = serde_json::from_slice::<LoadedSaveEnvelope>(bytes)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap();
+        Session {
+            registries,
+            state,
+            seed: None,
+        }
+    };
+    let mut short = restore(&before);
+    assert!(!run(&mut short, "sleep 240").contains("thirst warning"));
+    let receipt = run(session, "sleep 480");
+    assert!(receipt.contains("thirst warning in about"), "{receipt}");
+    assert!(receipt.contains("use 'wake' to drink"), "{receipt}");
+    assert_eq!(
+        assess_player_resting_provision_runway(&session.registries, &session.state)
+            .unwrap()
+            .thirsty_in(),
+        Some(horizon)
+    );
+    let mut replay = restore(&snapshot(session));
+    for _ in 0..5 {
+        let receipt = run(session, "wait finish");
+        assert_eq!(receipt, run(&mut replay, "wait finish"));
+        assert_eq!(snapshot(session), snapshot(&replay));
+        if receipt.contains("Hydrated -> Thirsty") {
+            assert!(
+                receipt.contains("Sleep is still scheduled. Use 'wake'"),
+                "{receipt}"
+            );
+            break;
+        }
+    }
+    assert_eq!(session.state.tick().value(), expires);
+    assert_eq!(
+        assess_survival(&session.registries, &session.state)
+            .unwrap()
+            .hydration_state(),
+        HydrationState::Thirsty
+    );
+    assert!(session.state.player_work().active().is_some());
+
+    // A real spring, reached by the same traversable route as the first
+    // day's intake. Replenishment spends the local finite source.
+    for command in ["wake", "trek s 15 rugged steady", "trek w 11 rugged steady"] {
+        run(session, command);
+    }
+    let source =
+        deep_hearth::survival::available_local_drink_sources(&session.registries, &session.state)
+            .next()
+            .unwrap();
+    let original = source.available_volume();
+    let before = session.state.survival().player().unwrap().hydration();
+    run(session, "drink 1");
+    let receipt = run(session, "wait finish");
+    assert!(receipt.contains("Thirsty -> Hydrated"), "{receipt}");
+    run(session, "wait finish");
+    let after = session.state.survival().player().unwrap();
+    assert_eq!(after.vitality(), Vitality::MAXIMUM);
+    assert!(after.hydration() > before);
+    assert_eq!(
+        assess_survival(&session.registries, &session.state)
+            .unwrap()
+            .hydration_state(),
+        HydrationState::Hydrated
+    );
+    assert_eq!(
+        session
+            .state
+            .fluid()
+            .get_store(source.store())
+            .unwrap()
+            .stored_volume(),
+        original
+            .checked_sub(deep_hearth::core::quantity::Volume::from_microliters(
+                750_000
+            ))
+            .unwrap()
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
 }
 
 #[test]

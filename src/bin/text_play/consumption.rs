@@ -48,6 +48,36 @@ fn sleep_fire_warning(session: &Session, duration: deep_hearth::core::time::Tick
     }
 }
 
+fn sleep_provision_warning(
+    session: &Session,
+    duration: deep_hearth::core::time::TickSpan,
+) -> String {
+    let Some(runway) = deep_hearth::survival::assess_player_resting_provision_runway(
+        &session.registries,
+        &session.state,
+    ) else {
+        return String::new();
+    };
+    let mut output = String::new();
+    for (label, horizon, remedy) in [
+        ("hunger", runway.hungry_in(), "eat"),
+        ("thirst", runway.thirsty_in(), "drink"),
+    ] {
+        if let Some(ticks) = horizon.filter(|ticks| ticks.value() <= duration.value()) {
+            let timing = if ticks.is_zero() {
+                "now".to_owned()
+            } else {
+                format!("in about {}", view::runway_label(Some(ticks.value())))
+            };
+            let _ = write!(
+                output,
+                "\nWarning: at resting consumption, {label} warning {timing}, by sleep end. Rest will not be restorative while this warning persists; use 'wake' to {remedy}."
+            );
+        }
+    }
+    output
+}
+
 impl Session {
     pub(super) fn sleep(&mut self, args: &[&str]) -> Result<String, String> {
         use deep_hearth::core::time::TickSpan;
@@ -76,10 +106,11 @@ impl Session {
             .commit(&mut self.state)
             .map_err(|error| error.to_string())?;
         Ok(format!(
-            "Sleeping for {}. Use 'wait finish' to advance, or 'wake' to stop. {}{}\n",
+            "Sleeping for {}. Use 'wait finish' to advance, or 'wake' to stop. {}{}{}\n",
             super::activity::gathering_duration(duration.value()),
             sleep_surface(&self.state),
-            sleep_fire_warning(self, duration)
+            sleep_fire_warning(self, duration),
+            sleep_provision_warning(self, duration)
         ))
     }
 

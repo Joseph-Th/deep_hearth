@@ -180,6 +180,55 @@ fn graphical_den_cooperation_uses_real_food_and_visible_terms() {
 }
 
 #[test]
+fn graphical_sleep_choices_and_receipt_warn_before_thirst() {
+    use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    use deep_hearth::simulation::advance_neutral_control_span;
+    use deep_hearth::survival::{Vitality, assess_player_resting_provision_runway};
+    use std::num::NonZeroU64;
+
+    let mut scene = opening_scene("sleep-provision-runway");
+    // Consume original reserves through ordinary neutral simulation, not a
+    // modified survival record. No extra labor or intake.
+    while scene.state.tick().value() < 18_000 {
+        let _ = advance_neutral_control_span(
+            &scene.registries,
+            &mut scene.state,
+            NonZeroU64::new(CONTROL_TICKS_PER_SIMULATION_TICK).unwrap(),
+        )
+        .unwrap();
+    }
+    let runway = assess_player_resting_provision_runway(&scene.registries, &scene.state).unwrap();
+    let thirst = runway.thirsty_in().unwrap().value();
+    assert!(thirst > 4_000 && thirst <= 8_000);
+    assert_eq!(
+        scene.state.survival().player().unwrap().vitality(),
+        Vitality::MAXIMUM
+    );
+    let before = snapshot(&scene);
+    let rows = crafting::rows(&scene, Menu::Provisions);
+    let long = rows
+        .iter()
+        .find(|row| row.label.starts_with("Sleep 8h | ready"))
+        .unwrap();
+    assert!(long.label.contains("thirst in "), "{}", long.label);
+    assert!(rows.iter().any(|row| row.label == "Sleep 4h | ready"));
+    assert_eq!(snapshot(&scene), before);
+    let mut live = Live::default();
+    choose(&mut live, &mut scene, KeyCode::KeyL, "Sleep 8h | ready");
+    assert!(live.notice.contains("thirst in "), "{}", live.notice);
+    assert_eq!(
+        assess_player_resting_provision_runway(&scene.registries, &scene.state).unwrap(),
+        runway
+    );
+    let physiology = *scene.state.survival().player().unwrap();
+    let clock = scene.state.control_tick();
+    choose(&mut live, &mut scene, KeyCode::KeyL, "Wake from sleep");
+    assert!(scene.state.player_work().active().is_none());
+    assert_eq!(*scene.state.survival().player().unwrap(), physiology);
+    assert_eq!(scene.state.control_tick(), clock);
+}
+
+#[test]
 fn graphical_sleep_platform_assembled_from_gathered_wood_improves_rest() {
     use deep_hearth::content::{
         EQUIPMENT_BEDDED_SLEEP_PLATFORM, FORM_BEDDING_TRAY, FORM_BOARD, FORM_LOG, MATERIAL_WOOD,

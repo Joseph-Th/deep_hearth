@@ -285,7 +285,14 @@ impl Session {
             && (activity::remaining_work_control_ticks(&self.state).is_some()
                 || activity::remaining_local_production_control_ticks(&self.state).is_some())
         {
-            report.output.push_str("Scheduled work is still running. Reassess the interruption before using 'wait finish' again.\n");
+            if matches!(
+                self.state.player_work().active(),
+                Some(deep_hearth::labor::PlayerWork::Sleeping { .. })
+            ) {
+                report.output.push_str("Sleep is still scheduled. Use 'wake' to tend fuel, eat, drink or move, or reassess before using 'wait finish' again.\n");
+            } else {
+                report.output.push_str("Scheduled work is still running. Reassess the interruption before using 'wait finish' again.\n");
+            }
         }
         Ok(report.output)
     }

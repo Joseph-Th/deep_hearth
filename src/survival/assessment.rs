@@ -43,7 +43,8 @@ pub enum PlayerWindShelter {
 /// Time until a living player's first hunger/thirst warning while resting without intake.
 /// Movement, labor, meals, illness or other future changes invalidate these conditional
 /// estimates; they are not a guarantee of uninterrupted safe travel. No forecast is
-/// offered while already-admitted intake or player work is scheduled to change the reserves.
+/// offered while already-admitted intake or non-sleep player work is scheduled to change the reserves.
+/// Sleep incurs the same basal costs as awake rest, so its remaining interval can be assessed.
 /// Exertion already incurred by control-rate movement is charged at the next slow tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayerRestingProvisionRunway {
@@ -123,7 +124,10 @@ pub fn assess_player_resting_provision_runway(
     let player = state.survival().player()?;
     if player.vitality() == Vitality::ZERO
         || state.survival().pending_direct_consumption().is_some()
-        || state.player_work().active().is_some()
+        || state
+            .player_work()
+            .active()
+            .is_some_and(|work| !matches!(work, PlayerWork::Sleeping { .. }))
     {
         return None;
     }
