@@ -157,13 +157,72 @@ fn graphical_industry_uses_gathered_crank_flywheel_and_ore() {
         .unwrap()
         .id();
     let before = snapshot(&scene);
-    assert!(crafting::rows(&scene, Menu::PoweredOre).is_empty());
+    let blocked = crafting::rows(&scene, Menu::PoweredOre);
+    assert!(
+        blocked
+            .iter()
+            .any(|row| row.label.starts_with("Charge targets:"))
+    );
+    let target = blocked
+        .iter()
+        .find(|row| {
+            row.label
+                .starts_with(&format!("Charge H{} 0J > 200J", store.value()))
+                && row.label.contains("200g | crush ore")
+        })
+        .expect("exact charge target for mined ore");
+    assert!(target.exact_quantity().is_none());
+    assert!(target.execute(&mut scene).is_err());
+    assert!(!blocked.iter().any(|row| row.label.contains(">P ")));
     assert!(
         crafting::rows(&scene, Menu::Power)
             .iter()
             .any(|row| row.label.contains("0J/500J"))
     );
     assert_eq!(snapshot(&scene), before);
+
+    // Use the displayed target via the real numeric-entry control, rather
+    // than injecting a charged store or treating the blocked row as a job.
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyP);
+    live.key(&mut scene, KeyCode::KeyB);
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| {
+            row.starts_with(&format!("Fill H{}", store.value())) && row.contains("stone hand crank")
+        })
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::KeyX);
+    for key in [
+        KeyCode::Digit2,
+        KeyCode::Digit0,
+        KeyCode::Digit0,
+        KeyCode::Enter,
+    ] {
+        live.key(&mut scene, key);
+    }
+    assert!(live.notice.contains("Generating 200J"), "{}", live.notice);
+    finish_work(&mut scene);
+    let charged_rows = crafting::rows(&scene, Menu::PoweredOre);
+    assert!(
+        charged_rows
+            .iter()
+            .any(|row| row.label.contains(">P 200g 200J") && row.label.contains("crush ore"))
+    );
+    assert!(
+        !charged_rows
+            .iter()
+            .any(|row| row.label.starts_with("Charge H"))
+    );
+    // Continue the original full-capacity and split-route coverage from the
+    // exact same uncharged worksite.
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
 
     select(&mut live, &mut scene, KeyCode::KeyP, |row| {
         row.starts_with("Fill H") && row.contains("stone hand crank")

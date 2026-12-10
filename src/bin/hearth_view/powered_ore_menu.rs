@@ -3,11 +3,12 @@
 use super::{Action, CraftRow, geology_menu::grams, power_menu::joules};
 use crate::{icons::Icon, scene::Scene};
 use deep_hearth::core::quantity::Mass;
-use deep_hearth::inventory::StockpileId;
+use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::ore_processing::{
-    PlayerPoweredOreOperation, PlayerPoweredOreOption, PlayerPoweredOreOptionError,
-    player_local_powered_ore_options, validate_start_player_powered_ore_option_routed,
+    PlayerPoweredOreChargeNeed, PlayerPoweredOreOperation, PlayerPoweredOreOption,
+    PlayerPoweredOreOptionError, player_local_powered_ore_catalog,
+    validate_start_player_powered_ore_option_routed,
 };
 use deep_hearth::production::{
     ProductionOccupancyRelease, StartPlayerProcessError, StartProcessError, ValidatedStartProcess,
@@ -89,17 +90,17 @@ fn custody(inventory: &PlayerInventoryProjection, id: StockpileId) -> String {
     }
 }
 
-fn source_label(inventory: &PlayerInventoryProjection, option: &PlayerPoweredOreOption) -> String {
+fn source_label(inventory: &PlayerInventoryProjection, stack: &MaterialStackProjection) -> String {
     let source = std::iter::once(inventory.carried())
         .chain(inventory.local_containers())
-        .find(|pile| pile.stockpile() == option.source())
+        .find(|pile| pile.stockpile() == stack.stockpile())
         .expect("visible feed source");
     let index = source
         .stacks()
         .iter()
-        .position(|stack| stack == option.feed_stack())
+        .position(|candidate| candidate == stack)
         .expect("exact visible feed stack");
-    format!("{}:{}", custody(inventory, option.source()), index + 1)
+    format!("{}:{}", custody(inventory, stack.stockpile()), index + 1)
 }
 
 fn schedule_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
@@ -142,21 +143,60 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     };
     let mut rows = Vec::new();
     schedule_rows(scene, &mut rows);
+    let mut charge_rows = Vec::new();
     for operation in [
         PlayerPoweredOreOperation::Comminution,
         PlayerPoweredOreOperation::Separation,
         PlayerPoweredOreOperation::Screening,
     ] {
-        let Ok(options) =
-            player_local_powered_ore_options(&scene.registries, &scene.state, operation)
+        let Ok(catalog) =
+            player_local_powered_ore_catalog(&scene.registries, &scene.state, operation)
         else {
             continue;
         };
-        for option in options {
+        for option in catalog.options {
             append_option_rows(scene, &inventory, operation, option, &mut rows);
         }
+        for need in catalog.charge_needs {
+            charge_rows.push(charge_row(scene, &inventory, &need));
+        }
+    }
+    if let Some(first) = charge_rows.first() {
+        rows.push(CraftRow {
+            label: "Charge targets: P select H generator, X enter target, recheck O".to_owned(),
+            icon: first.icon,
+            action: None,
+        });
+        rows.append(&mut charge_rows);
     }
     rows
+}
+
+/// An insufficient-energy candidate is guidance only, not a retained order.
+fn charge_row(
+    scene: &Scene,
+    inventory: &PlayerInventoryProjection,
+    need: &PlayerPoweredOreChargeNeed,
+) -> CraftRow {
+    let name = scene
+        .registries
+        .production()
+        .get_process(need.process)
+        .expect("authored process")
+        .name();
+    let source = source_label(inventory, &need.feed_stack);
+    CraftRow {
+        label: format!(
+            "Charge H{} {} > {} | E{} {source} {}g | {name}",
+            need.store.value(),
+            joules(need.available_energy),
+            joules(need.required_energy),
+            need.equipment.value(),
+            grams(need.mass),
+        ),
+        icon: Icon::Material(need.feed_stack.commodity()),
+        action: None,
+    }
 }
 
 fn append_option_rows(
@@ -228,7 +268,7 @@ fn batch_row(
         .materials()
         .commodity_name(option.feed())
         .unwrap_or("material");
-    let source = source_label(inventory, option);
+    let source = source_label(inventory, option.feed_stack());
     let dest = custody(inventory, option.destination());
     let mass = grams(option.maximum_mass());
     let energy = joules(option.required_energy_for_maximum());
