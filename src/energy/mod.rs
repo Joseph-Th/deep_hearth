@@ -58,7 +58,7 @@ pub use local_warmth::{
     NearbyWarmthSource, player_nearby_warmth_source_lost,
     project_player_nearby_warmth_loss_horizon, project_player_nearby_warmth_sources,
 };
-pub use mechanical_transmission::LineTransmissionReceipt;
+pub use mechanical_transmission::{LineTransmissionReceipt, player_local_line_transmissions};
 pub(crate) use mechanical_transmission::{apply_line_transmission, decide_line_transmission};
 pub use passive_dissipation::{
     PassiveDissipationHorizonError, passive_dissipation_ticks_until_empty,

@@ -534,6 +534,42 @@ fn conversion_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     }
 }
 
+fn line_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    use deep_hearth::content::BasicStructuralMember;
+    for flow in
+        deep_hearth::energy::player_local_line_transmissions(&scene.registries, &scene.state)
+    {
+        let (kind, member) = match flow.carrier() {
+            EnergyCarrier::Mechanical => ("Shaft", BasicStructuralMember::Roller),
+            EnergyCarrier::Electrical => ("Copper line", BasicStructuralMember::Conductor),
+            EnergyCarrier::Thermal => continue,
+        };
+        let icon = Icon::Material(member.commodity());
+        rows.push(CraftRow {
+            label: format!(
+                "{kind} H{} > H{} | {} cells | {} > {} / tick",
+                flow.source().value(),
+                flow.destination().value(),
+                flow.segments(),
+                joules(flow.drawn()),
+                joules(flow.delivered())
+            ),
+            icon,
+            action: None,
+        });
+        rows.push(CraftRow {
+            label: format!(
+                "{kind} H{} > H{} | {} lost / 3.6s | conditional",
+                flow.source().value(),
+                flow.destination().value(),
+                joules(flow.lost())
+            ),
+            icon,
+            action: None,
+        });
+    }
+}
+
 pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) else {
         return Vec::new();
@@ -541,6 +577,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let pack = inventory.carried().stockpile();
     let mut rows = Vec::new();
     local_rows(scene, &inventory, &mut rows);
+    line_rows(scene, &mut rows);
     conversion_rows(scene, &mut rows);
     for definition in scene
         .registries

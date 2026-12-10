@@ -14,7 +14,7 @@ fn work(live: &mut Live, scene: &mut Scene, key: KeyCode, name: &str) {
     finish_work(scene);
 }
 
-fn select(live: &mut Live, scene: &mut Scene, key: KeyCode, predicate: impl Fn(&str) -> bool) {
+fn focus(live: &mut Live, scene: &mut Scene, key: KeyCode, predicate: impl Fn(&str) -> bool) {
     live.close_menu();
     live.key(scene, key);
     live.key(scene, KeyCode::KeyB);
@@ -26,6 +26,10 @@ fn select(live: &mut Live, scene: &mut Scene, key: KeyCode, predicate: impl Fn(&
     for _ in 0..index {
         live.key(scene, KeyCode::ArrowDown);
     }
+}
+
+fn select(live: &mut Live, scene: &mut Scene, key: KeyCode, predicate: impl Fn(&str) -> bool) {
+    focus(live, scene, key, predicate);
     live.key(scene, KeyCode::Enter);
 }
 
@@ -58,6 +62,149 @@ fn take(live: &mut Live, scene: &mut Scene, name: &str) {
     });
     assert!(live.notice.starts_with("Took"), "{}", live.notice);
     live.close_menu();
+}
+
+fn exact_work(live: &mut Live, scene: &mut Scene, key: KeyCode, name: &str, amount: &str) {
+    focus(live, scene, key, |row| row.contains(name));
+    enter_exact_grams(live, scene, amount);
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_work(scene);
+}
+
+#[test]
+fn graphical_power_inspects_a_material_built_shaft() {
+    let mut scene = opening_scene("shaft-inspection");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    exact_work(&mut live, &mut scene, KeyCode::KeyH, "stone", "3000");
+    exact_work(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "shape stone flywheel",
+        "3",
+    );
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    exact_work(&mut live, &mut scene, KeyCode::KeyH, "timber log", "3000");
+    exact_work(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "shape timber boards",
+        "3",
+    );
+    exact_work(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyF,
+        "cut handles from dressed boards",
+        "3",
+    );
+    for _ in 0..2 {
+        walk_cell(&mut scene, -1_000_000, 0);
+    }
+    walk_cell(&mut scene, 0, -1_000_000);
+    choose(&mut live, &mut scene, KeyCode::KeyG, "stone hand crank");
+    select(&mut live, &mut scene, KeyCode::KeyP, |row| {
+        row == "Build stone flywheel accumulator | ready"
+    });
+    let source = scene
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap()
+        .id();
+    live.close_menu();
+    for _ in 0..2 {
+        walk_cell(&mut scene, 0, 1_000_000);
+    }
+    select(&mut live, &mut scene, KeyCode::KeyP, |row| {
+        row == "Build stone flywheel accumulator | ready"
+    });
+    let destination = scene
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap()
+        .id();
+    assert_ne!(source, destination);
+    live.close_menu();
+    for _ in 0..2 {
+        walk_cell(&mut scene, 0, -1_000_000);
+    }
+    select(&mut live, &mut scene, KeyCode::KeyN, |row| {
+        row.starts_with("Build roller E+0 Y+0 S+1") && row.contains("ready")
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_work(&mut scene);
+    focus(&mut live, &mut scene, KeyCode::KeyP, |row| {
+        row.starts_with(&format!("Fill H{} ", source.value()))
+    });
+    enter_exact_grams(&mut live, &mut scene, "400");
+    assert!(!live.menu_open(), "{}", live.notice);
+    finish_work(&mut scene);
+
+    live.key(&mut scene, KeyCode::KeyP);
+    live.key(&mut scene, KeyCode::Slash);
+    live.catalog_text("shaft");
+    live.key(&mut scene, KeyCode::Enter);
+    let before = snapshot(&scene);
+    let rows = live.craft_rows(&scene, Menu::Power);
+    let route = format!("Shaft H{} > H{}", source.value(), destination.value());
+    assert!(
+        rows.iter()
+            .any(|row| row.label == format!("{route} | 1 cells | 180J > 144J / tick"))
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.label == format!("{route} | 36J lost / 3.6s | conditional"))
+    );
+    for row in rows.iter().filter(|row| row.label.starts_with(&route)) {
+        assert!(row.execute(&mut scene).is_err());
+    }
+    assert_eq!(snapshot(&scene), before);
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_SHAFT_SCREENSHOT") {
+        capture_shaft_menu(&scene, &live, std::path::Path::new(&path));
+    }
+    live.close_menu();
+    for _ in 0..72 {
+        step(&mut scene, 0, 0);
+    }
+    assert_eq!(
+        scene
+            .state
+            .energy()
+            .get_store(destination)
+            .unwrap()
+            .stored(),
+        Energy::from_nanojoules(144_000_000_000)
+    );
+}
+
+fn capture_shaft_menu(scene: &Scene, live: &Live, path: &std::path::Path) {
+    let camera = crate::initial_camera(
+        scene,
+        &Options {
+            play: true,
+            pitch_degrees: 0.0,
+            ..Options::default()
+        },
+    );
+    let daylight = crate::daylight::Daylight::for_scene(scene, scene.day_fraction());
+    let hud = crate::hud::Hud::project(scene, &camera, live, false);
+    let input = crate::renderer::FrameInput {
+        scene,
+        camera: &camera,
+        daylight: &daylight,
+        time_seconds: 0.0,
+        frame_index: 0,
+        hud: Some(&hud),
+        viewmodel: Some(crate::viewmodel::ViewModelInput::new(scene, live, false)),
+    };
+    crate::capture::render_to_file(scene, &input, (1600, 900), path, 0, true).unwrap();
 }
 
 #[test]

@@ -546,10 +546,27 @@ fn append_local_catalog(
             joule_label(record.stored()),
             joule_label(definition.capacity())
         );
+        let _ = writeln!(out, "     stable store ID H{}", id.value());
         append_store_upgrade_catalog(registries, state, inventory, (index + 1, *id), out);
     }
     if local.is_empty() {
         out.push_str("  (none)\n");
+    }
+}
+
+fn append_line_flows(registries: &Registries, state: &AppState, out: &mut String) {
+    for flow in deep_hearth::energy::player_local_line_transmissions(registries, state) {
+        let _ = writeln!(
+            out,
+            "  {:?} line H{} -> H{} | {} cells | {} drawn, {} delivered, {} lost / 3.6 s (conditional)",
+            flow.carrier(),
+            flow.source().value(),
+            flow.destination().value(),
+            flow.segments(),
+            joule_label(flow.drawn()),
+            joule_label(flow.delivered()),
+            joule_label(flow.lost())
+        );
     }
 }
 
@@ -559,6 +576,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     append_build_catalog(registries, state, &inventory, &mut out);
     let local = stores(registries, state);
     append_local_catalog(registries, state, &inventory, &local, &mut out);
+    append_line_flows(registries, state, &mut out);
     append_converters(registries, state, &mut out);
     let tools = inventory
         .equipment()

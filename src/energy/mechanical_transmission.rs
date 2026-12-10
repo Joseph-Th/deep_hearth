@@ -222,6 +222,36 @@ fn discover_shaft_run(
 mod planner;
 pub(crate) use planner::decide_line_transmission;
 
+/// Conditional one-tick transfers touching an accessible local energy store.
+/// Uses the same passive loss and conflict arbitration as execution; assumes
+/// no intervening work completion, structural change or occupancy change.
+/// This is an observation, not a reservation or guarantee of future flow.
+#[must_use]
+pub fn player_local_line_transmissions(
+    registries: &Registries,
+    state: &AppState,
+) -> Vec<LineTransmissionReceipt> {
+    let local: BTreeSet<_> = state
+        .available_local_energy_stores()
+        .filter(|record| {
+            registries
+                .energy()
+                .get_store(record.definition())
+                .is_some_and(|definition| definition.carrier() != EnergyCarrier::Thermal)
+        })
+        .map(|record| record.id())
+        .collect();
+    if local.is_empty() {
+        return Vec::new();
+    }
+    let passive = super::decide_passive_energy_dissipation(registries, state);
+    decide_line_transmission(registries, state, state.structures(), &passive, None)
+        .transfers
+        .into_iter()
+        .filter(|flow| local.contains(&flow.source()) || local.contains(&flow.destination()))
+        .collect()
+}
+
 pub(crate) fn apply_line_transmission(
     state: &mut AppState,
     plan: LineTransmissionPlan,

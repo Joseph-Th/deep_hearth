@@ -175,6 +175,21 @@ fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work
     );
     run(&mut session, "generate 1 1 400 at 1");
     finish(&mut session);
+    let before = snapshot(&session);
+    let flows =
+        deep_hearth::energy::player_local_line_transmissions(&session.registries, &session.state);
+    assert_eq!(flows.len(), 1);
+    assert_eq!(flows[0].source(), source);
+    assert_eq!(flows[0].destination(), destination);
+    assert_eq!(flows[0].segments(), 1);
+    assert_eq!(
+        flows[0].delivered(),
+        Energy::from_nanojoules(144_000_000_000)
+    );
+    assert_eq!(flows[0].lost(), Energy::from_nanojoules(36_000_000_000));
+    let report = run(&mut session, "power");
+    assert!(report.contains(&format!("Mechanical line H{} -> H{} | 1 cells | 180 J drawn, 144 J delivered, 36 J lost / 3.6 s (conditional)", source.value(), destination.value())), "{report}");
+    assert_eq!(snapshot(&session), before);
     run(&mut session, "wait 72");
     let remote_charge = session
         .state
@@ -185,7 +200,18 @@ fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work
     assert_eq!(remote_charge, Energy::from_nanojoules(144_000_000_000));
     assert!(session.state.energy().get_store(source).unwrap().stored() > Energy::ZERO);
     run(&mut session, "trek s 2 steady");
-    assert!(run(&mut session, "power").contains("144 J / 500 J"));
+    let before = snapshot(&session);
+    let report = run(&mut session, "power");
+    assert!(report.contains("144 J / 500 J"));
+    let flows =
+        deep_hearth::energy::player_local_line_transmissions(&session.registries, &session.state);
+    assert!(flows.iter().any(|flow| flow.destination() == destination));
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "trek s 1 steady");
+    assert!(
+        deep_hearth::energy::player_local_line_transmissions(&session.registries, &session.state)
+            .is_empty()
+    );
     assert_eq!(
         calculate_matter_accounting(&session.state).unwrap().total(),
         conserved
