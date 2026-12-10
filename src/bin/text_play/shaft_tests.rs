@@ -190,6 +190,12 @@ fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work
     let report = run(&mut session, "power");
     assert!(report.contains(&format!("Mechanical line H{} -> H{} | 1 cells | 180 J drawn, 144 J delivered, 36 J lost / 3.6 s (conditional)", source.value(), destination.value())), "{report}");
     assert_eq!(snapshot(&session), before);
+    assert!(
+        session
+            .command(&format!("wait charge {} 100", destination.value()))
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), before);
     run(&mut session, "wait 72");
     let remote_charge = session
         .state
@@ -206,7 +212,55 @@ fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work
     let flows =
         deep_hearth::energy::player_local_line_transmissions(&session.registries, &session.state);
     assert!(flows.iter().any(|flow| flow.destination() == destination));
+    let status = deep_hearth::energy::player_line_charge_status(
+        &session.registries,
+        &session.state,
+        destination,
+    )
+    .unwrap();
+    assert!(status.can_watch());
+    assert!(
+        report.contains(&format!("wait charge {} JOULES|fill", destination.value())),
+        "{report}"
+    );
     assert_eq!(snapshot(&session), before);
+    for target in ["0", "501"] {
+        assert!(
+            session
+                .command(&format!("wait charge {} {target}", destination.value()))
+                .is_err()
+        );
+        assert_eq!(snapshot(&session), before);
+    }
+    let target = status.stored.checked_add(status.net_gain).unwrap();
+    let target_text = super::super::power::joule_label(target);
+    let target_text = target_text.strip_suffix(" J").unwrap();
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let scale = deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    let frames = scale - session.state.control_tick().value() % scale;
+    run(&mut replay, &format!("wait {frames}"));
+    let report = run(
+        &mut session,
+        &format!("wait charge {} {target_text}", destination.value()),
+    );
+    assert!(report.contains("Line charge target reached."), "{report}");
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    let stopped = snapshot(&session);
+    assert!(
+        run(
+            &mut session,
+            &format!("wait charge {} {target_text}", destination.value())
+        )
+        .contains("already meets target")
+    );
+    assert_eq!(snapshot(&session), stopped);
     run(&mut session, "trek s 1 steady");
     assert!(
         deep_hearth::energy::player_local_line_transmissions(&session.registries, &session.state)

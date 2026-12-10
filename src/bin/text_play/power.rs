@@ -276,6 +276,78 @@ pub(super) fn wait_empty(session: &mut super::Session, id: &str) -> Result<Strin
     Ok(output)
 }
 
+/// Observe a receiving endpoint through the real clock. The target is a
+/// minimum, not a reservation or a command to consume only that much energy.
+pub(super) fn wait_charge(
+    session: &mut super::Session,
+    id: &str,
+    target: &str,
+) -> Result<String, String> {
+    use super::stepping::{TimedStop, TimedWaitMode};
+    use deep_hearth::energy::player_line_charge_status;
+    use deep_hearth::simulation::PlayerDirectControlInput;
+    let store = EnergyStoreId::new(
+        id.parse::<u64>()
+            .ok()
+            .filter(|id| *id != 0)
+            .ok_or("store IDs must be positive integers (H IDs from 'power')")?,
+    );
+    let status = player_line_charge_status(&session.registries, &session.state, store)
+        .ok_or("select a local nonthermal energy store ID from 'power'")?;
+    let target = if target == "fill" {
+        status.capacity
+    } else {
+        joules(target)?
+    };
+    if target > status.capacity {
+        return Err("charge target exceeds store capacity".to_owned());
+    }
+    if status.stored >= target {
+        return Ok("Selected energy store already meets target.\n".to_owned());
+    }
+    if !status.can_watch() {
+        return Err("Selected store has no projected positive net line charge.".to_owned());
+    }
+    if session.state.player_work().active().is_some()
+        || session.state.logistics().has_pending_direct_action()
+    {
+        return Err("finish active or queued work before a line charge watch".to_owned());
+    }
+    if view::urgency(&session.registries, &session.state)
+        .is_none_or(view::Urgency::requires_provisions_or_warmth)
+    {
+        return Err("resolve current survival warnings before a line charge watch".to_owned());
+    }
+    let report = session.advance_many_with_report(
+        PlayerDirectControlInput::NEUTRAL,
+        activity::COMPLETION_WAIT_LIMIT,
+        false,
+        TimedWaitMode::LineCharge(store, target),
+    )?;
+    let mut output = report.output;
+    let Some(status) = player_line_charge_status(&session.registries, &session.state, store) else {
+        output.push_str("Line charge watch interrupted: store no longer local.\n");
+        return Ok(output);
+    };
+    let reason = if status.stored >= target {
+        "Line charge target reached."
+    } else if !status.can_watch() {
+        "Line charge watch stopped: no projected positive net line charge."
+    } else if report.stop == TimedStop::Interrupted {
+        "Line charge watch interrupted."
+    } else {
+        "Line charge watch reached its one-hour limit."
+    };
+    let _ = writeln!(
+        output,
+        "{reason} H{} holds {} / target {}.",
+        store.value(),
+        joule_label(status.stored),
+        joule_label(target)
+    );
+    Ok(output)
+}
+
 struct FillPlan {
     energy: Energy,
     projected: Energy,
@@ -567,6 +639,17 @@ fn append_line_flows(registries: &Registries, state: &AppState, out: &mut String
             joule_label(flow.delivered()),
             joule_label(flow.lost())
         );
+        if let Some(status) =
+            deep_hearth::energy::player_line_charge_status(registries, state, flow.destination())
+            && status.can_watch()
+        {
+            let _ = writeln!(
+                out,
+                "    wait charge {} JOULES|fill | {} net gain / 3.6 s (conditional)",
+                flow.destination().value(),
+                joule_label(status.net_gain)
+            );
+        }
     }
 }
 

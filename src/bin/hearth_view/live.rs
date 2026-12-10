@@ -3,7 +3,7 @@
 use crate::camera::Camera;
 use crate::crafting::{self, Menu};
 use crate::scene::{Scene, SceneChanges};
-use deep_hearth::core::quantity::Volume;
+use deep_hearth::core::quantity::{Energy, Volume};
 use deep_hearth::core::time::{CONTROL_TICK_DURATION, ControlTick};
 use deep_hearth::energy::{
     EnergyStoreId, NearbyWarmthSource, passive_dissipation_ticks_until_empty,
@@ -41,8 +41,15 @@ const LOCAL_WATCH_TICKS: u64 = 3_600_000_000 / CONTROL_TICK_DURATION.microsecond
 /// Ephemeral adapter attention. Custody and the clock remain entirely
 /// production-owned; arming a watch does not modify or persist them.
 enum WatchTarget {
-    Water { store: FluidStoreId, target: Volume },
+    Water {
+        store: FluidStoreId,
+        target: Volume,
+    },
     EnergyEmpty(EnergyStoreId),
+    LineCharge {
+        store: EnergyStoreId,
+        target: Energy,
+    },
     Cooling(StockpileId),
 }
 
@@ -81,6 +88,19 @@ impl WatchTarget {
                     return Some("Energy store no longer local");
                 };
                 record.stored().is_zero().then_some("Energy store empty")
+            }
+            Self::LineCharge { store, target } => {
+                let Some(status) = deep_hearth::energy::player_line_charge_status(
+                    &scene.registries,
+                    &scene.state,
+                    store,
+                ) else {
+                    return Some("Energy store no longer local");
+                };
+                if status.stored >= target {
+                    return Some("Line charge target reached");
+                }
+                (!status.can_watch()).then_some("Line charge supply stopped")
             }
             Self::Cooling(pile) => {
                 let Some(projection) =
@@ -123,6 +143,15 @@ impl WatchTarget {
                     |r| r.stored().nanojoules().div_ceil(1_000_000_000).to_string(),
                 );
                 format!("H{} est. {remaining} J remaining", store.value())
+            }
+            Self::LineCharge { store, target } => {
+                let stored = local_energy_store(scene, store)
+                    .map_or_else(|| "?".to_owned(), |r| crafting::power_joules(r.stored()));
+                format!(
+                    "H{} {stored}/{} line charge",
+                    store.value(),
+                    crafting::power_joules(target)
+                )
             }
             Self::Cooling(pile) => {
                 let hottest =
@@ -1020,6 +1049,9 @@ impl Live {
         if let Some(store) = row.water_watch_store() {
             return self.arm_water_watch(scene, store, exact);
         }
+        if let Some(store) = row.charge_watch_store() {
+            return self.arm_line_charge_watch(scene, store, exact);
+        }
         if let Some(store) = row.energy_watch_store() {
             return self.arm_energy_watch(scene, store);
         }
@@ -1063,6 +1095,28 @@ impl Live {
             return Err("Jar needs rain collection or connected supply".to_owned());
         }
         self.arm_local_watch(scene, WatchTarget::Water { store, target })
+    }
+
+    fn arm_line_charge_watch(
+        &mut self,
+        scene: &Scene,
+        store: EnergyStoreId,
+        exact: Option<u128>,
+    ) -> Result<String, String> {
+        let status =
+            deep_hearth::energy::player_line_charge_status(&scene.registries, &scene.state, store)
+                .ok_or("Select a local nonthermal energy store")?;
+        let target = exact.map_or(status.capacity, Energy::from_nanojoules);
+        if target.is_zero() || target > status.capacity {
+            return Err("Target must be positive and within energy store capacity".to_owned());
+        }
+        if status.stored >= target {
+            return Err("Energy store already meets target".to_owned());
+        }
+        if !status.can_watch() {
+            return Err("Store has no projected positive net line charge".to_owned());
+        }
+        self.arm_local_watch(scene, WatchTarget::LineCharge { store, target })
     }
 
     fn arm_energy_watch(&mut self, scene: &Scene, store: EnergyStoreId) -> Result<String, String> {

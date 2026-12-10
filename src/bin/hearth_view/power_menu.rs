@@ -24,6 +24,7 @@ pub(super) enum PowerAction {
     Upgrade(EnergyStoreId, EnergyStoreDefinitionId, StockpileId),
     Recover(EnergyStoreId, StockpileId),
     WatchEmpty(EnergyStoreId),
+    WatchCharge(EnergyStoreId),
     Clutch(EquipmentId, bool),
     Generate {
         method: ManualPowerMethodId,
@@ -34,6 +35,13 @@ pub(super) enum PowerAction {
 }
 
 impl CraftRow {
+    pub(crate) fn charge_watch_store(&self) -> Option<EnergyStoreId> {
+        match &self.action {
+            Some(Action::Power(PowerAction::WatchCharge(store))) => Some(*store),
+            _ => None,
+        }
+    }
+
     pub(crate) fn energy_watch_store(&self) -> Option<EnergyStoreId> {
         match &self.action {
             Some(Action::Power(PowerAction::WatchEmpty(store))) => Some(*store),
@@ -42,7 +50,7 @@ impl CraftRow {
     }
 }
 
-pub(super) fn joules(energy: Energy) -> String {
+pub(crate) fn joules(energy: Energy) -> String {
     let n = energy.nanojoules();
     let fraction = format!("{:09}", n % 1_000_000_000);
     let fraction = fraction.trim_end_matches('0');
@@ -254,7 +262,7 @@ fn generate(
 
 impl PowerAction {
     pub(super) fn supports_target_charge(&self) -> bool {
-        matches!(self, Self::Generate { .. })
+        matches!(self, Self::Generate { .. } | Self::WatchCharge(_))
     }
 
     pub(super) fn execute_target_charge(
@@ -333,7 +341,9 @@ impl PowerAction {
                     outcome.recovered_lots().len()
                 ))
             }
-            Self::WatchEmpty(_) => Err("Arm an energy watch through live controls".to_owned()),
+            Self::WatchEmpty(_) | Self::WatchCharge(_) => {
+                Err("Arm an energy watch through live controls".to_owned())
+            }
             Self::Clutch(machine, disengaged) => {
                 deep_hearth::equipment::validate_converter_clutch(
                     reg,
@@ -611,6 +621,22 @@ fn line_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             icon,
             action: None,
         });
+        if let Some(status) = deep_hearth::energy::player_line_charge_status(
+            &scene.registries,
+            &scene.state,
+            flow.destination(),
+        ) && status.can_watch()
+        {
+            rows.push(CraftRow {
+                label: format!(
+                    "Watch H{} line charge | +{} / tick | X target",
+                    flow.destination().value(),
+                    joules(status.net_gain)
+                ),
+                icon,
+                action: Some(Action::Power(PowerAction::WatchCharge(flow.destination()))),
+            });
+        }
     }
 }
 

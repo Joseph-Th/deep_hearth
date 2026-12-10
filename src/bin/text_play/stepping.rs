@@ -125,6 +125,10 @@ pub(super) enum TimedWaitMode {
     Work,
     QueuedAdmission,
     EnergyEmpty(deep_hearth::energy::EnergyStoreId),
+    LineCharge(
+        deep_hearth::energy::EnergyStoreId,
+        deep_hearth::core::quantity::Energy,
+    ),
     AmbientCooling(deep_hearth::inventory::StockpileId),
     WaterCollection(
         deep_hearth::fluid::FluidStoreId,
@@ -136,7 +140,10 @@ impl TimedWaitMode {
     fn is_local_watch(self) -> bool {
         matches!(
             self,
-            Self::EnergyEmpty(_) | Self::AmbientCooling(_) | Self::WaterCollection(..)
+            Self::EnergyEmpty(_)
+                | Self::LineCharge(..)
+                | Self::AmbientCooling(_)
+                | Self::WaterCollection(..)
         )
     }
 }
@@ -392,7 +399,12 @@ impl Session {
                 stop = TimedStop::Interrupted;
                 break;
             }
-            if let Some(reason) = self.wait_mode_stop(mode, admitted, starting_position)? {
+            if let Some(reason) = self.wait_mode_stop(
+                mode,
+                admitted,
+                starting_position,
+                self.state.tick() != slow_tick_before,
+            )? {
                 stop = reason;
                 break;
             }
@@ -453,12 +465,18 @@ impl Session {
         mode: TimedWaitMode,
         admitted: bool,
         starting_position: VoxelCoord,
+        slow_advanced: bool,
     ) -> Result<Option<TimedStop>, String> {
         if admitted {
             return Ok(Some(TimedStop::WorkAdmitted));
         }
         if mode.is_local_watch() && self.player_position()? != starting_position {
             return Ok(Some(TimedStop::Interrupted));
+        }
+        if let TimedWaitMode::LineCharge(store, target) = mode {
+            return Ok(slow_advanced
+                .then(|| self.line_charge_watch_stop(store, target))
+                .flatten());
         }
         if let TimedWaitMode::EnergyEmpty(store) = mode {
             let Some(record) = self
@@ -490,6 +508,22 @@ impl Session {
             return Ok(self.water_watch_stop(store, target));
         }
         Ok(None)
+    }
+
+    fn line_charge_watch_stop(
+        &self,
+        store: deep_hearth::energy::EnergyStoreId,
+        target: deep_hearth::core::quantity::Energy,
+    ) -> Option<TimedStop> {
+        let Some(status) =
+            deep_hearth::energy::player_line_charge_status(&self.registries, &self.state, store)
+        else {
+            return Some(TimedStop::Interrupted);
+        };
+        if status.stored >= target {
+            return Some(TimedStop::HorizonReached);
+        }
+        (!status.can_watch()).then_some(TimedStop::Interrupted)
     }
 
     fn water_watch_stop(
@@ -558,6 +592,7 @@ impl Session {
             TimedWaitMode::Ordinary => previous.changed(&current),
             TimedWaitMode::WaterCollection(..)
             | TimedWaitMode::AmbientCooling(_)
+            | TimedWaitMode::LineCharge(..)
             | TimedWaitMode::EnergyEmpty(_) => {
                 previous.watch_attention(&current, self.player_position()?)
             }

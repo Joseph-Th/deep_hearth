@@ -182,6 +182,78 @@ fn graphical_power_inspects_a_material_built_shaft() {
             .stored(),
         Energy::from_nanojoules(144_000_000_000)
     );
+    for _ in 0..2 {
+        walk_cell(&mut scene, 0, 1_000_000);
+    }
+    let status = deep_hearth::energy::player_line_charge_status(
+        &scene.registries,
+        &scene.state,
+        destination,
+    )
+    .unwrap();
+    assert!(status.can_watch());
+    let target = status.stored.checked_add(status.net_gain).unwrap();
+    let label = format!("Watch H{} line charge", destination.value());
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyP);
+    let rows = menu_labels(&live, &scene);
+    let index = rows
+        .iter()
+        .position(|row| row.starts_with(&label))
+        .expect("local receiving watch");
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    let before = snapshot(&scene);
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    let amount = crate::crafting::power_joules(target);
+    enter_exact_grams(&mut live, &mut scene, amount.strip_suffix("J").unwrap());
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.watch_label(&scene).unwrap().contains(&amount));
+    assert_eq!(snapshot(&scene), before);
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let keys = HashSet::from([KeyCode::KeyV]);
+    for _ in 0..100 {
+        live.advance(&mut scene, &mut camera, &keys, 0.25, true)
+            .unwrap();
+        if live.watch_label(&scene).is_none() {
+            break;
+        }
+    }
+    assert!(live.watch_label(&scene).is_none());
+    assert!(
+        live.notice.contains("Line charge target reached"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(
+        scene
+            .state
+            .energy()
+            .get_store(destination)
+            .unwrap()
+            .stored(),
+        target
+    );
+    while replay.control_tick() < scene.state.control_tick() {
+        let _ = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut replay,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        snapshot(&scene),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
+    );
 }
 
 fn capture_shaft_menu(scene: &Scene, live: &Live, path: &std::path::Path) {

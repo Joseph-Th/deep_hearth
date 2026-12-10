@@ -222,6 +222,53 @@ fn discover_shaft_run(
 mod planner;
 pub(crate) use planner::decide_line_transmission;
 
+/// Current local receiver charge and conditional net gain from a line.
+/// Carrier conversion, manual generation and production are not line supply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineChargeStatus {
+    pub stored: Energy,
+    pub capacity: Energy,
+    pub net_gain: Energy,
+}
+
+impl LineChargeStatus {
+    pub fn can_watch(self) -> bool {
+        self.stored < self.capacity && !self.net_gain.is_zero()
+    }
+}
+
+/// Reuse the real pre-tick loss and line arbitration planner. Unknown,
+/// remote and thermal stores are not observable through this watch.
+pub fn player_line_charge_status(
+    registries: &Registries,
+    state: &AppState,
+    store: EnergyStoreId,
+) -> Option<LineChargeStatus> {
+    let record = state
+        .available_local_energy_stores()
+        .find(|r| r.id() == store)?;
+    let definition = registries.energy().get_store(record.definition())?;
+    if definition.carrier() == EnergyCarrier::Thermal {
+        return None;
+    }
+    let passive = super::decide_passive_energy_dissipation(registries, state);
+    let plan = decide_line_transmission(registries, state, state.structures(), &passive, None);
+    let delivered = plan
+        .transfers
+        .iter()
+        .find(|flow| flow.destination() == store)
+        .map_or(Energy::ZERO, |flow| flow.delivered());
+    // Arbitration allows at most one transfer involving this endpoint.
+    let net_gain = delivered
+        .checked_sub(passive.dissipated_for_store(store))
+        .unwrap_or(Energy::ZERO);
+    Some(LineChargeStatus {
+        stored: record.stored(),
+        capacity: definition.capacity(),
+        net_gain,
+    })
+}
+
 /// Conditional one-tick transfers touching an accessible local energy store.
 /// Uses the same passive loss and conflict arbitration as execution; assumes
 /// no intervening work completion, structural change or occupancy change.

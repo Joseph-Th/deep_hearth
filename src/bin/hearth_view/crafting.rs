@@ -44,6 +44,7 @@ use geology_menu::{GeologyAction, OreAction};
 #[path = "power_menu.rs"]
 mod power_menu;
 use power_menu::PowerAction;
+pub(crate) use power_menu::joules as power_joules;
 #[path = "catalog_menu.rs"]
 mod catalog_menu;
 #[path = "gear_menu.rs"]
