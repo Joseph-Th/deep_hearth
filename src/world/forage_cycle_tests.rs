@@ -971,6 +971,10 @@ fn repeated_harvests_exhaust_the_same_finite_root_without_infinite_refill() {
     );
     assert!(!initial.is_zero());
     assert_eq!(
+        assess_forage_growth(&registries, &state, state.surface().get(id).unwrap()),
+        Err(ForageGrowthBlocker::NoRootReserve)
+    );
+    assert_eq!(
         state.surface().get(id).unwrap().lifecycle(),
         SurfaceResourceLifecycle::Depleted
     );

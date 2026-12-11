@@ -211,6 +211,16 @@ fn depleted_physical_soil_limits_crop_and_leaves_unspent_root_biomass() {
     let half_crop = ready_crop(&registries, &mut half, source);
     assert!(half_crop > Mass::ZERO && half_crop.milligrams() <= intact_crop.milligrams() / 2);
     apply_clock_advance(&mut remnant, intact.tick());
+    let before = remnant.clone();
+    assert_eq!(
+        assess_forage_growth(
+            &registries,
+            &remnant,
+            remnant.surface().get(source).unwrap()
+        ),
+        Err(ForageGrowthBlocker::InsufficientYield)
+    );
+    assert_eq!(remnant, before, "garden inspection must not draw water");
     apply_natural_forage_cycle(&registries, &mut remnant, intact.tick()).unwrap();
     let plant = remnant.surface().get(source).unwrap();
     assert_eq!(plant.lifecycle(), SurfaceResourceLifecycle::Depleted);

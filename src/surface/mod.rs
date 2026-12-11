@@ -53,7 +53,7 @@ pub(crate) use pickup::{
 };
 pub use shrub::{
     PlayerShrubOption, PlayerShrubPlot, ShrubTransplantError, ValidatedShrubTransplant,
-    player_shrub_options, player_shrub_plots, validate_player_shrub_option,
+    player_shrub_options, player_shrub_plot, player_shrub_plots, validate_player_shrub_option,
     validate_transplant_shrub,
 };
 

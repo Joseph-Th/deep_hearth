@@ -112,6 +112,10 @@ enum Action {
     Gather(PlayerSurfaceGatheringOption, Mass),
     Storage(StorageAction),
     Shrub(PlayerShrubOption),
+    WatchCrop(
+        deep_hearth::surface::SurfaceResourceId,
+        deep_hearth::spatial::VoxelCoord,
+    ),
     Sapling(deep_hearth::world::PlayerSaplingTransplantOption),
     Thermal(ThermalAction),
     Provision(ProvisionAction),
@@ -813,6 +817,9 @@ impl CraftRow {
             Action::PoweredOre(order) => return order.execute(scene, None),
             Action::PoweredCraft(order) => return order.execute(scene),
             Action::Member(action) => return action.clone().execute(scene),
+            Action::WatchCrop(..) => {
+                return Err("Arm a crop watch through live controls".to_owned());
+            }
             Action::Shrub(option) => {
                 validate_player_shrub_option(reg, state, *option)
                     .map_err(|e| e.to_string())?

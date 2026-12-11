@@ -23,7 +23,8 @@ use deep_hearth::simulation::{
     PlayerDirectControlInput, PrimaryControlIntent, SecondaryControlIntent,
     advance_control_tick_with_direct_input,
 };
-use deep_hearth::spatial::{HorizontalVelocity, ViewDirection};
+use deep_hearth::spatial::{HorizontalVelocity, ViewDirection, VoxelCoord};
+use deep_hearth::surface::{SurfaceResourceId, player_shrub_plot};
 use deep_hearth::survival::{
     HungerState, HydrationState, ThermalComfortState, Vitality, assess_survival,
 };
@@ -52,6 +53,7 @@ enum WatchTarget {
     },
     Cooling(StockpileId),
     Daylight(DayPhase),
+    Crop(SurfaceResourceId, VoxelCoord),
 }
 
 struct LocalWatch {
@@ -73,6 +75,17 @@ fn local_energy_store(
 impl WatchTarget {
     fn stop_reason(&self, scene: &Scene) -> Option<&'static str> {
         match *self {
+            Self::Crop(resource, position) => {
+                let Some(plot) =
+                    player_shrub_plot(&scene.registries, &scene.state, resource, position)
+                else {
+                    return Some("Crop no longer locally observable");
+                };
+                if plot.ripe {
+                    return Some("Crop ripe; stand on the patch and gather");
+                }
+                (!plot.can_watch()).then_some("Crop growth blocked; inspect J")
+            }
             Self::Daylight(phase) => (scene
                 .registries
                 .core()
@@ -127,6 +140,33 @@ impl WatchTarget {
 
     fn label(&self, scene: &Scene) -> String {
         match *self {
+            Self::Crop(resource, position) => {
+                player_shrub_plot(&scene.registries, &scene.state, resource, position).map_or_else(
+                    || "Selected crop unavailable".to_owned(),
+                    |plot| {
+                        let name = scene
+                            .registries
+                            .materials()
+                            .commodity_name(plot.commodity)
+                            .unwrap_or("crop");
+                        let status = if plot.ripe {
+                            "ripe".to_owned()
+                        } else {
+                            match plot.growth {
+                                Some(deep_hearth::world::ForageGrowthBlocker::Recovery {
+                                    remaining_ticks,
+                                }) => format!(
+                                    "recover at least {} min",
+                                    remaining_ticks.saturating_mul(36).div_ceil(600)
+                                ),
+                                None => "await ripening".to_owned(),
+                                _ => "growth blocked; inspect J".to_owned(),
+                            }
+                        };
+                        format!("{name} | {status}")
+                    },
+                )
+            }
             Self::Daylight(phase) => {
                 let current = scene
                     .registries
@@ -1090,6 +1130,14 @@ impl Live {
         row: &crafting::CraftRow,
         exact: Option<u128>,
     ) -> Result<String, String> {
+        if let Some((resource, position)) = row.crop_watch_target() {
+            let plot = player_shrub_plot(&scene.registries, &scene.state, resource, position)
+                .ok_or("Selected crop no longer locally observable")?;
+            if !plot.can_watch() {
+                return Err("Select a recovering or viable dormant crop; inspect J".to_owned());
+            }
+            return self.arm_local_watch(scene, WatchTarget::Crop(resource, position));
+        }
         if let Some(phase) = row.daylight_watch_phase() {
             return self.arm_local_watch(scene, WatchTarget::Daylight(phase));
         }

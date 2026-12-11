@@ -20,7 +20,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Power | Crank, treadle, flywheels, buffers (960 kJ), isolatable shafts (50 W), switched copper (600 W), clutched converters, charge watches. |
 | Processing | Ore dressing, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, exact-target sensible heating in both clients, PbS+Fe, sealed tin/hematite reduction, graphite casts (80/320 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW input), heat-store upgrades. |
 | Opening wilderness acquisition | Forage, theft, raid escorts, alarms, armed patrols, food-backed truces, paid hauling/foraging and renewable provision agreements; light/boxes deter theft. |
-| Natural starts | Seeded hills, ores, trees, soils, six wild foods; transplants and timber/trimming decay. No starter supplies. Camp, 8h rest, second-day thirst recovery (one seed). |
+| Natural starts | Seeded terrain/soil, ores, trees, six wild foods; transplants, crop watches, wood decay. No starter supplies. One-seed camp/rest/thirst recovery. |
 | Structures | Timber posts/roofs/walls/spans/gates, 7.95 kg columns, 195 g rollers, 1.95 kg gears, 53.76 g conductors, 448 g channels; pack or local unmounted supplies. |
 
 ## Current integration frontier

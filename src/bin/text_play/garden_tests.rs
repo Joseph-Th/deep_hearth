@@ -111,6 +111,49 @@ fn natural_fungal_colony_harvest_relocation_and_replay() {
 }
 
 #[test]
+fn natural_crop_watch_interrupts_for_cold_and_preserves_selected_plot() {
+    use deep_hearth::surface::player_shrub_plots;
+    use deep_hearth::world::HabitatKind;
+    let mut session =
+        Session::new_natural_in_habitat(1837596006, Some(HabitatKind::DryScrub)).unwrap();
+    for command in [
+        "trek e 6 rugged steady",
+        "trek s 1 rugged steady",
+        "begin gather 1 max",
+        "wait finish",
+        "fungus here e",
+    ] {
+        run(&mut session, command);
+    }
+    let selected = player_shrub_plots(&session.registries, &session.state)
+        .into_iter()
+        .find(|plot| plot.position == VoxelCoord::new(168, 6, 147))
+        .unwrap();
+    assert!(selected.can_watch());
+    let before = snapshot(&session);
+    assert!(session.command("wait crop here").is_err());
+    assert_eq!(snapshot(&session), before);
+    let mut copy = replay(&session);
+    let watch = run(&mut session, "wait crop e");
+    assert_eq!(watch, run(&mut copy, "wait crop e"));
+    assert!(watch.contains("Crop watch interrupted"), "{watch}");
+    assert!(watch.contains("warmth:"), "{watch}");
+    assert_eq!(snapshot(&session), snapshot(&copy));
+    let observed = deep_hearth::surface::player_shrub_plot(
+        &session.registries,
+        &session.state,
+        selected.resource,
+        selected.position,
+    )
+    .unwrap();
+    assert!(!observed.ripe);
+    assert!(session.state.player_work().active().is_none());
+    let before = snapshot(&session);
+    assert!(session.command("wait crop e").is_err());
+    assert_eq!(snapshot(&session), before);
+}
+
+#[test]
 fn natural_shrub_crosses_uneven_terrain_through_local_terrace_moves() {
     let mut session = Session::new_natural(2_937_288_351_431_155_260).unwrap();
     for command in [
@@ -266,16 +309,26 @@ fn gathered_shrub_moves_across_chunks_regrows_and_provides_winter_food() {
     let mut copy = replay(&session);
     let mut ripe = false;
     for _ in 0..24 {
-        assert_eq!(run(&mut session, "wait 7200"), run(&mut copy, "wait 7200"));
+        let watch = run(&mut session, "wait crop here");
+        assert_eq!(watch, run(&mut copy, "wait crop here"));
         let report = run(&mut session, "garden");
         assert_eq!(report, run(&mut copy, "garden"));
         if report.contains("here: wild nuts (transplanted) | ripe crop") {
+            assert!(watch.contains("Selected crop is now ripe"), "{watch}");
             ripe = true;
             break;
         }
+        assert!(
+            watch.contains("Crop watch reached its one-hour limit"),
+            "{watch}"
+        );
     }
     assert!(ripe);
     assert_eq!(snapshot(&session), snapshot(&copy));
+    let before = snapshot(&session);
+    assert!(run(&mut session, "wait crop here").contains("already ripe"));
+    assert!(session.command("wait crop far").is_err());
+    assert_eq!(snapshot(&session), before);
     assert!(run(&mut session, "gather").contains("273.939 g"));
     run(&mut session, "begin gather 1 273.939");
     finish(&mut session);

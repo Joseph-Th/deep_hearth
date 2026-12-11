@@ -131,6 +131,7 @@ pub(super) enum TimedWaitMode {
         deep_hearth::core::quantity::Energy,
     ),
     AmbientCooling(deep_hearth::inventory::StockpileId),
+    Crop(SurfaceResourceId, VoxelCoord),
     WaterCollection(
         deep_hearth::fluid::FluidStoreId,
         deep_hearth::core::quantity::Volume,
@@ -144,6 +145,7 @@ impl TimedWaitMode {
             Self::EnergyEmpty(_)
                 | Self::LineCharge(..)
                 | Self::AmbientCooling(_)
+                | Self::Crop(..)
                 | Self::WaterCollection(..)
         )
     }
@@ -508,7 +510,31 @@ impl Session {
         if let TimedWaitMode::WaterCollection(store, target) = mode {
             return Ok(self.water_watch_stop(store, target));
         }
+        if let TimedWaitMode::Crop(resource, position) = mode {
+            if slow_advanced {
+                return Ok(self.crop_watch_stop(resource, position));
+            }
+        }
         Ok(None)
+    }
+
+    fn crop_watch_stop(
+        &self,
+        resource: SurfaceResourceId,
+        position: VoxelCoord,
+    ) -> Option<TimedStop> {
+        let Some(plot) = deep_hearth::surface::player_shrub_plot(
+            &self.registries,
+            &self.state,
+            resource,
+            position,
+        ) else {
+            return Some(TimedStop::Interrupted);
+        };
+        if plot.ripe {
+            return Some(TimedStop::HorizonReached);
+        }
+        (!plot.can_watch()).then_some(TimedStop::Interrupted)
     }
 
     fn line_charge_watch_stop(
@@ -585,6 +611,9 @@ impl Session {
                     TimedWaitMode::AmbientCooling(_) => {
                         "Cooling watch interrupted: a nearby fire stopped providing warmth. Reassess or tend fuel before continuing."
                     }
+                    TimedWaitMode::Crop(..) => {
+                        "Crop watch interrupted: a nearby fire stopped providing warmth. Reassess or tend fuel before continuing."
+                    }
                     _ => {
                         "Energy watch interrupted: a nearby fire stopped providing warmth. Reassess or tend fuel before continuing."
                     }
@@ -600,6 +629,7 @@ impl Session {
             }
             TimedWaitMode::WaterCollection(..)
             | TimedWaitMode::AmbientCooling(_)
+            | TimedWaitMode::Crop(..)
             | TimedWaitMode::LineCharge(..)
             | TimedWaitMode::EnergyEmpty(_) => {
                 previous.watch_attention(&current, self.player_position()?)

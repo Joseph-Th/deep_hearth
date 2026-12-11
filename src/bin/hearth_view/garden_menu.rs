@@ -45,6 +45,8 @@ fn growth_status(blocker: Option<ForageGrowthBlocker>, fungal: bool) -> String {
             f64::from(millikelvin) / 1000.0 - 273.15,
             if fungal { "7-26" } else { "10-30" }
         ),
+        Some(NoRootReserve) => "no remaining root biomass".to_owned(),
+        Some(InsufficientYield) => "no yield at current soil, light and moisture".to_owned(),
         Some(Season) => "outside growing season".to_owned(),
         Some(Light) => "needs daylight".to_owned(),
         Some(SoilOrObstruction) => "needs clear rootable soil".to_owned(),
@@ -103,6 +105,17 @@ fn tree_rows(scene: &Scene, player: VoxelCoord) -> impl Iterator<Item = CraftRow
         })
 }
 
+impl CraftRow {
+    pub(crate) fn crop_watch_target(
+        &self,
+    ) -> Option<(deep_hearth::surface::SurfaceResourceId, VoxelCoord)> {
+        match &self.action {
+            Some(Action::WatchCrop(resource, position)) => Some((*resource, *position)),
+            _ => None,
+        }
+    }
+}
+
 pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let Some(player) = scene.state.logistics().player().map(|p| p.position()) else {
         return Vec::new();
@@ -135,6 +148,20 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             icon: Icon::Material(plot.commodity),
             action: None,
         });
+        if plot.can_watch() {
+            let blocker = crate::live::local_watch_start_blocker(scene);
+            result.push(CraftRow {
+                label: format!(
+                    "Watch crop {} {name} | {}",
+                    direction(player, plot.position),
+                    blocker.unwrap_or("ready")
+                ),
+                icon: Icon::Material(plot.commodity),
+                action: blocker
+                    .is_none()
+                    .then_some(Action::WatchCrop(plot.resource, plot.position)),
+            });
+        }
     }
     for option in player_shrub_options(&scene.registries, &scene.state) {
         let name = scene

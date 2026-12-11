@@ -712,8 +712,9 @@ impl Session {
             ["empty", id] => power::wait_empty(self, id),
             ["charge", id, target] => power::wait_charge(self, id, target),
             ["collect", index, target] => water::wait_collect(self, index, target),
+            ["crop", site] => woodland::wait_crop(self, site),
             _ => Err(
-                "usage: wait cool CONTAINER | wait empty ID | wait charge ID JOULES|fill | wait collect N ML|fill".to_owned(),
+                "usage: wait cool CONTAINER | wait empty ID | wait charge ID JOULES|fill | wait collect N ML|fill | wait crop SITE".to_owned(),
             ),
         }
     }

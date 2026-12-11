@@ -288,11 +288,44 @@ pub fn validate_player_shrub_option(
 /// ecology gate as the actual seasonal cycle; it is not a guaranteed harvest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayerShrubPlot {
+    pub resource: SurfaceResourceId,
     pub position: VoxelCoord,
     pub commodity: CommodityKey,
     pub ripe: bool,
     pub growth: Option<crate::world::ForageGrowthBlocker>,
     pub transplanted_at: Option<SimulationTick>,
+}
+
+impl PlayerShrubPlot {
+    /// A recovery timer or presently viable dormant crop is worth watching.
+    /// A changed climate, soil or other growth blocker requires reassessment.
+    pub fn can_watch(self) -> bool {
+        !self.ripe
+            && matches!(
+                self.growth,
+                None | Some(crate::world::ForageGrowthBlocker::Recovery { .. })
+            )
+    }
+}
+
+fn project_plot(
+    registries: &Registries,
+    state: &AppState,
+    plant: &SurfaceResourceRecord,
+) -> PlayerShrubPlot {
+    let ripe = plant.lifecycle() == SurfaceResourceLifecycle::Available;
+    PlayerShrubPlot {
+        resource: plant.id(),
+        position: plant.position(),
+        commodity: plant.commodity(),
+        ripe,
+        growth: if ripe {
+            None
+        } else {
+            crate::world::assess_forage_growth(registries, state, plant).err()
+        },
+        transplanted_at: plant.last_shrub_transplant_at(),
+    }
 }
 
 pub fn player_shrub_plots(registries: &Registries, state: &AppState) -> Vec<PlayerShrubPlot> {
@@ -301,20 +334,23 @@ pub fn player_shrub_plots(registries: &Registries, state: &AppState) -> Vec<Play
     };
     std::iter::once(player)
         .chain(adjacent_sites(player))
-        .filter_map(|position| {
-            let plant = at(state, position)?;
-            let ripe = plant.lifecycle() == SurfaceResourceLifecycle::Available;
-            Some(PlayerShrubPlot {
-                position,
-                commodity: plant.commodity(),
-                ripe,
-                growth: if ripe {
-                    None
-                } else {
-                    crate::world::assess_forage_growth(registries, state, plant).err()
-                },
-                transplanted_at: plant.last_shrub_transplant_at(),
-            })
-        })
+        .filter_map(|position| at(state, position))
+        .map(|plant| project_plot(registries, state, plant))
         .collect()
+}
+
+/// Reobserve the same local living plant, never a replacement at its old site
+/// or the original plant after it has been moved elsewhere.
+pub fn player_shrub_plot(
+    registries: &Registries,
+    state: &AppState,
+    resource: SurfaceResourceId,
+    position: VoxelCoord,
+) -> Option<PlayerShrubPlot> {
+    let player = state.player_observation_position()?;
+    if player != position && !adjacent_sites(player).any(|site| site == position) {
+        return None;
+    }
+    let plant = at(state, position)?;
+    (plant.id() == resource).then(|| project_plot(registries, state, plant))
 }

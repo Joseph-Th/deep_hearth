@@ -4,7 +4,9 @@ use std::fmt::Write as _;
 
 use deep_hearth::content::MATERIAL_EDIBLE_FUNGI;
 use deep_hearth::spatial::{CubeFace, VoxelCoord};
-use deep_hearth::surface::{player_shrub_options, player_shrub_plots, validate_transplant_shrub};
+use deep_hearth::surface::{
+    player_shrub_options, player_shrub_plot, player_shrub_plots, validate_transplant_shrub,
+};
 use deep_hearth::survival::Vitality;
 use deep_hearth::world::ForageGrowthBlocker;
 use deep_hearth::world::{
@@ -145,6 +147,10 @@ fn growth_label(blocker: Option<ForageGrowthBlocker>, fungal: bool) -> String {
             )),
             if fungal { "7-26" } else { "10-30" }
         ),
+        Some(NoRootReserve) => "no remaining root biomass".to_owned(),
+        Some(InsufficientYield) => {
+            "no harvestable yield under current soil, light and moisture".to_owned()
+        }
         Some(Season) => "outside the growing season".to_owned(),
         Some(SoilOrObstruction) => "needs intact rootable soil and clear ground".to_owned(),
         Some(Light) => "too shaded to ripen; needs daylight".to_owned(),
@@ -155,7 +161,7 @@ fn growth_label(blocker: Option<ForageGrowthBlocker>, fungal: bool) -> String {
 pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String, String> {
     let player = standing_position(state)?;
     let mut out = String::from(
-        "Local garden (shrub or fungus FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height):\n",
+        "Local garden (shrub or fungus FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height; wait crop SITE watches a recovering plot):\n",
     );
     let plots = player_shrub_plots(registries, state);
     if plots.is_empty() {
@@ -177,9 +183,14 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
         };
         let _ = writeln!(
             out,
-            "  {site}: {name}{} | {status}",
+            "  {site}: {name}{} | {status}{}",
             if plot.transplanted_at.is_some() {
                 " (transplanted)"
+            } else {
+                ""
+            },
+            if plot.can_watch() {
+                " | wait crop available"
             } else {
                 ""
             }
@@ -206,6 +217,71 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
         );
     }
     out.push_str("Moving a stripped shrub or harvested fungal colony retains its finite living biomass and restarts recovery. Fungi can replenish from soil-connected exposed organic waste. No new biomass is created.\n");
+    Ok(out)
+}
+
+/// Watch the selected living crop, with the same bounded safety attention
+/// as other passive local watches. No growth or water is reserved.
+pub(super) fn wait_crop(session: &mut super::Session, site: &str) -> Result<String, String> {
+    use super::stepping::{TimedStop, TimedWaitMode};
+    use deep_hearth::simulation::PlayerDirectControlInput;
+    let player = standing_position(&session.state)?;
+    let position = if site == "here" {
+        player
+    } else {
+        terrace_position(player, site)?
+    };
+    let plot = player_shrub_plots(&session.registries, &session.state)
+        .into_iter()
+        .find(|plot| plot.position == position)
+        .ok_or("Select a living local plot from 'garden'")?;
+    if plot.ripe {
+        return Ok("Selected crop is already ripe; stand on the patch and gather.\n".to_owned());
+    }
+    let fungal = plot.commodity.material() == MATERIAL_EDIBLE_FUNGI;
+    if !plot.can_watch() {
+        return Err(format!(
+            "Crop watch blocked: {}",
+            growth_label(plot.growth, fungal)
+        ));
+    }
+    if session.state.player_work().active().is_some()
+        || session.state.logistics().has_pending_direct_action()
+    {
+        return Err("finish active or queued work before a crop watch".to_owned());
+    }
+    if view::urgency(&session.registries, &session.state)
+        .is_none_or(view::Urgency::requires_provisions_or_warmth)
+    {
+        return Err("resolve current survival warnings before a crop watch".to_owned());
+    }
+    let report = session.advance_many_with_report(
+        PlayerDirectControlInput::NEUTRAL,
+        super::activity::COMPLETION_WAIT_LIMIT,
+        false,
+        TimedWaitMode::Crop(plot.resource, position),
+    )?;
+    let mut out = report.output;
+    let Some(updated) =
+        player_shrub_plot(&session.registries, &session.state, plot.resource, position)
+    else {
+        out.push_str("Crop watch interrupted: selected plot no longer locally observable.\n");
+        return Ok(out);
+    };
+    if updated.ripe {
+        out.push_str("Selected crop is now ripe; stand on the patch and gather.\n");
+    } else {
+        let reason = if report.stop == TimedStop::Interrupted {
+            "Crop watch interrupted"
+        } else {
+            "Crop watch reached its one-hour limit"
+        };
+        let _ = writeln!(
+            out,
+            "{reason}: {}. Reassess with 'garden'.",
+            growth_label(updated.growth, fungal)
+        );
+    }
     Ok(out)
 }
 

@@ -689,6 +689,61 @@ fn graphical_garden_harvest_and_transplant_use_live_owner_actions() {
             .iter()
             .any(|row| row.contains("(moved)") && row.contains("recover"))
     );
+    // walk_cell bypasses the live renderer; synchronize the neighborhood before
+    // comparing watch snapshots so deferred chunk generation is not attributed
+    // to the watch or to paused simulation.
+    scene.refresh_live(true).unwrap();
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &scene.registries,
+            &scene.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&scene);
+    let moved = plots
+        .iter()
+        .find(|plot| plot.position == VoxelCoord::new(18, 2, 8))
+        .unwrap();
+    assert!(moved.can_watch());
+    let rows = crafting::rows(&scene, Menu::Garden);
+    let watch = rows
+        .iter()
+        .find(|row| row.crop_watch_target() == Some((moved.resource, moved.position)))
+        .unwrap();
+    assert!(watch.execute(&mut scene).is_err());
+    assert!(snapshot(&scene) == before, "direct execution changed state");
+    // The former position cannot resolve the moved plot by its stable ID.
+    assert!(
+        deep_hearth::surface::player_shrub_plot(
+            &scene.registries,
+            &scene.state,
+            moved.resource,
+            origin
+        )
+        .is_none()
+    );
+    select_menu_row(&mut live, &mut scene, "Watch crop W wild nuts");
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.watch_label(&scene).unwrap().contains("wild nuts"));
+    assert!(snapshot(&scene) == before, "arming changed state");
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let keys = HashSet::from([KeyCode::KeyV]);
+    live.advance(&mut scene, &mut camera, &keys, 0.25, false)
+        .unwrap();
+    assert!(snapshot(&scene) == before, "paused watch changed state");
+    live.advance(&mut scene, &mut camera, &keys, 0.25, true)
+        .unwrap();
+    assert!(live.accelerated_work());
+    assert!(scene.state.player_work().active().is_none());
+    assert_ne!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::KeyJ);
+    assert!(live.watch_label(&scene).is_none());
+    assert!(live.menu_open());
 }
 
 #[test]

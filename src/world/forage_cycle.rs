@@ -127,6 +127,8 @@ fn recovery_ticks(habitat: HabitatKind) -> u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForageGrowthBlocker {
     NotDormant,
+    NoRootReserve,
+    InsufficientYield,
     NoGeneratedTerrain,
     Season,
     Recovery { remaining_ticks: u64 },
@@ -158,6 +160,9 @@ fn ripening_site(
     };
     if source.lifecycle() != SurfaceResourceLifecycle::Depleted {
         return Err(ForageGrowthBlocker::NotDormant);
+    }
+    if source.perennial_root_mass().is_zero() {
+        return Err(ForageGrowthBlocker::NoRootReserve);
     }
     if !season_allows {
         return Err(ForageGrowthBlocker::Season);
@@ -247,15 +252,30 @@ pub(crate) fn assess_forage_growth(
         .world()
         .generation_profile()
         .ok_or(ForageGrowthBlocker::NoGeneratedTerrain)?;
-    ripening_site(
+    let shade = ripening_site(
         registries,
         state,
         source,
         profile.seed(),
         registries.core().calendar().season_at(state.tick()),
         state.tick(),
+    )?;
+    // A viable climate and root reserve are necessary, not sufficient.
+    // Reuse the actual crop calculation with disposable water allocation;
+    // no water or biomass is reserved by this isolated local projection.
+    let crop = water_backed_crop(
+        registries,
+        state,
+        source,
+        shade,
+        &mut None,
+        &mut RootWaterAllocation::default(),
     )
-    .map(|_| ())
+    .unwrap_or(Mass::ZERO);
+    if crop.is_zero() {
+        return Err(ForageGrowthBlocker::InsufficientYield);
+    }
+    Ok(())
 }
 
 /// Soil support is a continuous physical resource, not just a block label.
@@ -381,10 +401,7 @@ pub(crate) fn apply_natural_forage_cycle(
                     Some(at),
                 ));
             }
-            if plant.root_reserve.is_zero() {
-                return None;
-            }
-            // Region, soil, weather, roof and real canopy constraints are
+            // Root reserve, region, soil, weather, roof and real canopy constraints are
             // checked before any regional spring-moisture survey is allocated.
             let shade = ripening_site_shade(registries, state, source, profile.seed(), season, at)?;
             let batch = water_backed_crop(
