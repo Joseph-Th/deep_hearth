@@ -245,6 +245,7 @@ impl MemberBuildSite<'_> {
             BasicStructuralMember::Conductor => "conductor",
             BasicStructuralMember::GearedJunction => "geared junction",
             BasicStructuralMember::Channel => "water channel",
+            BasicStructuralMember::StoneColumn => "stone column",
         };
         let icon = Icon::Material(commodity);
         let supply = |detail: String| CraftRow {

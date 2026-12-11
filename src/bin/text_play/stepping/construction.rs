@@ -220,6 +220,7 @@ impl Session {
         let conductor = mass(BasicStructuralMember::Conductor)?;
         let junction = mass(BasicStructuralMember::GearedJunction)?;
         let channel = mass(BasicStructuralMember::Channel)?;
+        let stone_column = mass(BasicStructuralMember::StoneColumn)?;
         let mut report = format!(
             "Construction planning (plan-at STACK X Y Z; build-at STACK X Y Z):\n\
              Shelter: on level ground beside you, build three stacked post pieces (at foot level and one and two metres above), then attach a panel beside the top, over your head. Each post or framing piece requires {} g of timber log. On uneven ground, adjust the post height to your standing footprint.\n\
@@ -228,6 +229,7 @@ impl Session {
              Copper conductor windings form grounded electrical lines, requiring {} g per cell. Inspect power to open or close their isolation contacts.\n\
              Timber flywheel stock forms grounded 1:1 geared shaft junctions, requiring {} g per junction.\n\
              Copper reinforcement plate stock forms gravity water channels, requiring {} g per cell.\n\
+             Stone forms grounded compression columns for framing supports, requiring {} g per column.\n\
              Carried and exact-local construction materials (container:stack for local supplies):\n",
             view::grams(post),
             view::grams(panel),
@@ -235,6 +237,7 @@ impl Session {
             view::grams(conductor),
             view::grams(junction),
             view::grams(channel),
+            view::grams(stone_column),
         );
         let mut found = false;
         let candidates = player_member_placement_candidates(&self.registries, &self.state);
@@ -260,6 +263,9 @@ impl Session {
                     "copper reinforcement | grounded gravity water channels",
                     channel,
                 ),
+                BasicStructuralMember::StoneColumn => {
+                    ("stone | grounded compression columns", stone_column)
+                }
             };
             found = true;
             let _ = writeln!(
@@ -274,7 +280,7 @@ impl Session {
             }
         }
         if !found {
-            report.push_str("  (none; gather timber logs or craft boards, handles, timber flywheels, copper conductor windings or reinforcement plates)\n");
+            report.push_str("  (none; gather timber logs or stone, or craft boards, handles, timber flywheels, copper conductor windings or reinforcement plates)\n");
         }
         report.push_str("Use 'look' for your coordinates and nearby footing. Preview the exact clear, reachable destination with 'plan-at STACK X Y Z' before building; the preview checks material mass, support and work admission.\n");
         Ok(report)
@@ -364,7 +370,7 @@ impl Session {
                 "destination is not a clear cell within pointing reach".to_owned()
             }
             SecondaryActionOutcome::MaterialNotContextual => {
-                "build-at requires timber log, board, handle, flywheel, copper winding or reinforcement stock"
+                "build-at requires stone, timber log, board, handle, flywheel, copper winding or reinforcement stock"
                     .to_owned()
             }
             _ => feedback::secondary(&self.registries, &outcome),
@@ -374,10 +380,12 @@ impl Session {
         if preview {
             let (kind, mass, work) = match &validated {
                 ValidatedMemberPlacement::Grounded(plan) => {
-                    let kind = if member == Some(BasicStructuralMember::Panel) {
-                        "grounded timber panel"
-                    } else {
-                        "grounded timber post"
+                    let kind = match member {
+                        Some(BasicStructuralMember::Panel) => "grounded timber panel",
+                        Some(BasicStructuralMember::StoneColumn) => {
+                            "grounded stone compression column"
+                        }
+                        _ => "grounded timber post",
                     };
                     (kind, plan.required_mass(), plan.work())
                 }
@@ -427,6 +435,7 @@ impl Session {
             Some(BasicStructuralMember::GearedJunction) => "Geared shaft junction",
             Some(BasicStructuralMember::Conductor) => "Electrical conductor",
             Some(BasicStructuralMember::Roller) => "Mechanical roller",
+            Some(BasicStructuralMember::StoneColumn) => "Stone column",
             _ => "Structural",
         };
         Ok(format!(
@@ -457,6 +466,8 @@ fn utility_member_preview(
             "grounded mechanical roller",
             "A contiguous straight run transmits stored work between opposed buffers; each roller loses 20% of transmitted energy.",
         )),
-        BasicStructuralMember::Post | BasicStructuralMember::Panel => None,
+        BasicStructuralMember::Post
+        | BasicStructuralMember::Panel
+        | BasicStructuralMember::StoneColumn => None,
     }
 }

@@ -165,6 +165,11 @@ fn structural_construction_is_discoverable_before_acquiring_materials() {
             "gravity water channel",
             "448 g copper reinforcement",
         ),
+        (
+            BasicStructuralMember::StoneColumn,
+            "stone compression column",
+            "7950 g stone",
+        ),
     ] {
         let name = session
             .registries

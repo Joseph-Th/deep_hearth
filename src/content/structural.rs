@@ -1,8 +1,8 @@
 //! Built-in axial structural response profiles.
 
 use super::{
-    FORM_BOARD, FORM_ELECTRICAL_WINDING, FORM_FLYWHEEL, FORM_HANDLE, FORM_LOG, FORM_REINFORCEMENT,
-    MATERIAL_COPPER, MATERIAL_WOOD,
+    FORM_BOARD, FORM_ELECTRICAL_WINDING, FORM_FLYWHEEL, FORM_HANDLE, FORM_LOG, FORM_LUMP,
+    FORM_REINFORCEMENT, MATERIAL_COPPER, MATERIAL_STONE, MATERIAL_WOOD,
 };
 use crate::core::quantity::{Area, Length, Mass};
 use crate::material::{CommodityKey, MaterialRegistry};
@@ -43,6 +43,10 @@ pub const BASIC_TIMBER_GEARED_JUNCTION_CROSS_SECTION: Area = Area::from_square_m
 /// One metre of narrow folded copper sheet, representing 448 g of copper.
 pub const BASIC_COPPER_CHANNEL_LENGTH: Length = Length::from_micrometers(1_000_000);
 pub const BASIC_COPPER_CHANNEL_CROSS_SECTION: Area = Area::from_square_millimeters(50);
+/// A one-metre stone compression column with a 3000 mm2 section.
+/// It is a narrow structural prism, not a cubic metre of terrain.
+pub const BASIC_STONE_COLUMN_LENGTH: Length = Length::from_micrometers(1_000_000);
+pub const BASIC_STONE_COLUMN_CROSS_SECTION: Area = Area::from_square_millimeters(3_000);
 
 /// The authored one-cell members constructible through ordinary placement.
 /// Both admission and definition-level discovery use these same physical specifications.
@@ -54,16 +58,18 @@ pub enum BasicStructuralMember {
     Conductor,
     GearedJunction,
     Channel,
+    StoneColumn,
 }
 
 impl BasicStructuralMember {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Post,
         Self::Panel,
         Self::Roller,
         Self::Conductor,
         Self::GearedJunction,
         Self::Channel,
+        Self::StoneColumn,
     ];
 
     #[must_use]
@@ -75,6 +81,7 @@ impl BasicStructuralMember {
             Self::Conductor => "copper electrical conductor",
             Self::GearedJunction => "timber geared shaft junction",
             Self::Channel => "copper gravity water channel",
+            Self::StoneColumn => "stone compression column",
         }
     }
 
@@ -87,15 +94,20 @@ impl BasicStructuralMember {
             Self::Conductor => CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
             Self::GearedJunction => CommodityKey::new(MATERIAL_WOOD, FORM_FLYWHEEL),
             Self::Channel => CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+            Self::StoneColumn => CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
         }
     }
 
-    /// Transmission segments cannot use timber face support.
+    /// Transmission segments and unbraced stone columns require terrain grounding.
     #[must_use]
     pub const fn requires_grounding(self) -> bool {
         matches!(
             self,
-            Self::Roller | Self::Conductor | Self::GearedJunction | Self::Channel
+            Self::Roller
+                | Self::Conductor
+                | Self::GearedJunction
+                | Self::Channel
+                | Self::StoneColumn
         )
     }
 
@@ -130,13 +142,14 @@ impl BasicStructuralMember {
                 BASIC_COPPER_CHANNEL_LENGTH,
                 BASIC_COPPER_CHANNEL_CROSS_SECTION,
             ),
+            Self::StoneColumn => (BASIC_STONE_COLUMN_LENGTH, BASIC_STONE_COLUMN_CROSS_SECTION),
         }
     }
 
     #[must_use]
     pub const fn profile(self) -> StructuralProfileId {
         match self {
-            Self::Post | Self::Panel => STRUCTURAL_PROFILE_AXIAL_COMPRESSION,
+            Self::Post | Self::Panel | Self::StoneColumn => STRUCTURAL_PROFILE_AXIAL_COMPRESSION,
             Self::Roller => STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING,
             Self::Conductor => STRUCTURAL_PROFILE_COPPER_CONDUCTOR,
             Self::GearedJunction => STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION,

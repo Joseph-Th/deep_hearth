@@ -102,6 +102,67 @@ fn graphical_geology_lists_visible_solid_ore_without_authorizing_remote_mining()
 }
 
 #[test]
+fn graphical_stone_column_uses_gathered_material_and_recovers_it() {
+    use deep_hearth::content::BasicStructuralMember;
+    use deep_hearth::structural::StructuralLifecycle;
+
+    let mut scene = opening_scene("stone-column");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    for _ in 0..8 {
+        work(&mut live, &mut scene, KeyCode::KeyH, "stone");
+    }
+    let matter = calculate_matter_accounting(&scene.state).unwrap().total();
+    let before = snapshot(&scene);
+    let rows = crafting::rows(&scene, Menu::Structures);
+    let build = rows
+        .iter()
+        .find(|row| row.label.starts_with("Build stone column") && row.label.ends_with("ready"))
+        .unwrap_or_else(|| {
+            panic!(
+                "no stone column: {:?}",
+                rows.iter().map(|row| &row.label).collect::<Vec<_>>()
+            )
+        });
+    assert_eq!(snapshot(&scene), before);
+    choose(&mut live, &mut scene, KeyCode::KeyN, &build.label);
+    finish_work(&mut scene);
+    let member = scene.state.structures().elements().next().unwrap();
+    assert_eq!(member.lifecycle(), StructuralLifecycle::Active);
+    assert_eq!(
+        member.embodied_mass(),
+        BasicStructuralMember::StoneColumn
+            .required_mass(scene.registries.materials())
+            .unwrap()
+    );
+    assert!(member.is_grounded());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+    let after = snapshot(&scene);
+    assert!(build.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), after);
+    let recovery = crafting::rows(&scene, Menu::Structures)
+        .into_iter()
+        .find(|row| {
+            row.label.starts_with("Dismantle")
+                && row.label.contains("stone")
+                && row.label.ends_with("ready")
+        })
+        .expect("recoverable stone column");
+    choose(&mut live, &mut scene, KeyCode::KeyN, &recovery.label);
+    finish_work(&mut scene);
+    assert!(scene.state.structures().elements().next().is_none());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+}
+
+#[test]
 fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
     let mut scene = opening_scene("geology");
     let mut live = Live::default();

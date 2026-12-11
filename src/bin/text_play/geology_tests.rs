@@ -26,6 +26,67 @@ fn carried_stack(session: &Session, material_name: &str) -> usize {
 }
 
 #[test]
+fn ordinary_stone_column_construction_and_recovery_conserve_mass() {
+    use deep_hearth::content::BasicStructuralMember;
+    use deep_hearth::structural::StructuralLifecycle;
+
+    let mut session = Session::new(24318).unwrap();
+    move_along(
+        &mut session,
+        &["e 20", "wait 10", "e 20", "wait 10", "e 20", "wait 10"],
+    );
+    run(&mut session, "begin gather 1 max repeat 2");
+    run(&mut session, "wait boundary");
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    let catalog = run(&mut session, "plan-at");
+    assert!(catalog.contains("7950 g per column"), "{catalog}");
+    let build = catalog
+        .lines()
+        .find_map(|line| {
+            let (command, status) = line.trim().split_once(" | ")?;
+            (command.starts_with("build-at ") && status == "ready").then_some(command)
+        })
+        .unwrap_or_else(|| panic!("no admissible stone column: {catalog}"));
+    let preview = run(&mut session, &build.replace("build-at", "plan-at"));
+    assert!(
+        preview.contains("grounded stone compression column"),
+        "{preview}"
+    );
+    assert_eq!(snapshot(&session), before);
+    assert!(run(&mut session, build).contains("Stone column construction started"));
+    let pending = snapshot(&session);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert_eq!(snapshot(&session), pending);
+    assert!(finish_work(&mut session).contains("now load-bearing"));
+    let member = session.state.structures().elements().next().unwrap();
+    let mass = BasicStructuralMember::StoneColumn
+        .required_mass(session.registries.materials())
+        .unwrap();
+    assert_eq!(member.embodied_mass(), mass);
+    assert_eq!(member.lifecycle(), StructuralLifecycle::Active);
+    assert!(member.is_grounded());
+    assert!(!member.geometry().covers_horizontal_footprint());
+    let id = member.id().value();
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    run(&mut session, &format!("dismantle-member {id}"));
+    assert!(finish_work(&mut session).contains("Recovered 7950 g"));
+    assert!(session.state.structures().elements().next().is_none());
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_copper_progression_unlocks_quartz_excavation_and_conserves_matter() {
     let mut session = Session::new_natural(12_646_958_650_778_695_116).unwrap();
     // Replay the observed natural route: gather stone and wood, assemble both
