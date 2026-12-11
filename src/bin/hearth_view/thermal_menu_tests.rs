@@ -45,7 +45,7 @@ fn finish_thermal(scene: &mut Scene) {
     panic!("thermal job did not finish");
 }
 
-fn camp_with_small_fire(label: &str) -> (Scene, Live) {
+pub(super) fn camp_with_small_fire(label: &str) -> (Scene, Live) {
     let mut scene = opening_scene(label);
     let mut live = Live::default();
     for _ in 0..3 {
@@ -110,6 +110,73 @@ fn graphical_remote_fire_sight_is_read_only_and_returns_to_local_fueling() {
             .iter()
             .any(|row| row.label.starts_with("Sight: stone-ring campfire"))
     );
+}
+
+#[test]
+fn graphical_daylight_watch_stops_when_its_campfire_expires() {
+    use deep_hearth::core::quantity::Energy;
+    use deep_hearth::energy::{
+        passive_dissipation_ticks_until_empty, project_player_nearby_warmth_sources,
+    };
+    use deep_hearth::persistence::SaveEnvelope;
+
+    let (mut scene, mut live) = camp_with_small_fire("daylight-fire-loss");
+    live.key(&mut scene, KeyCode::KeyL);
+    let before = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    select_menu_row(&mut live, &mut scene, "Watch until Afternoon");
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        before
+    );
+    let fire = project_player_nearby_warmth_sources(&scene.registries, &scene.state)[0];
+    let expires = scene.state.tick().value()
+        + passive_dissipation_ticks_until_empty(
+            &scene.registries,
+            fire.definition(),
+            fire.stored(),
+        )
+        .unwrap()
+        .unwrap()
+        .value();
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let keys = HashSet::from([KeyCode::KeyV]);
+    for _ in 0..100 {
+        live.advance(&mut scene, &mut camera, &keys, 0.25, true)
+            .unwrap();
+        if live.watch_label(&scene).is_none() {
+            break;
+        }
+    }
+    assert!(live.watch_label(&scene).is_none());
+    assert!(
+        live.notice.contains("Nearby fire stopped providing warmth"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(scene.state.tick().value(), expires);
+    assert_eq!(
+        scene
+            .state
+            .energy()
+            .get_store(fire.store())
+            .unwrap()
+            .stored(),
+        Energy::ZERO
+    );
+    assert_eq!(
+        scene
+            .registries
+            .core()
+            .calendar()
+            .day_phase_at(scene.state.tick()),
+        DayPhase::Morning
+    );
+    assert!(scene.state.player_work().active().is_none());
 }
 
 #[test]

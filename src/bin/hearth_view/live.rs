@@ -4,7 +4,7 @@ use crate::camera::Camera;
 use crate::crafting::{self, Menu};
 use crate::scene::{Scene, SceneChanges};
 use deep_hearth::core::quantity::{Energy, Volume};
-use deep_hearth::core::time::{CONTROL_TICK_DURATION, ControlTick};
+use deep_hearth::core::time::{CONTROL_TICK_DURATION, ControlTick, DayPhase};
 use deep_hearth::energy::{
     EnergyStoreId, NearbyWarmthSource, passive_dissipation_ticks_until_empty,
     player_nearby_warmth_source_lost, project_player_nearby_warmth_sources,
@@ -51,6 +51,7 @@ enum WatchTarget {
         target: Energy,
     },
     Cooling(StockpileId),
+    Daylight(DayPhase),
 }
 
 struct LocalWatch {
@@ -72,6 +73,13 @@ fn local_energy_store(
 impl WatchTarget {
     fn stop_reason(&self, scene: &Scene) -> Option<&'static str> {
         match *self {
+            Self::Daylight(phase) => (scene
+                .registries
+                .core()
+                .calendar()
+                .day_phase_at(scene.state.tick())
+                == phase)
+                .then_some("Daylight target reached"),
             Self::Water { store, target } => {
                 let Some(status) =
                     player_water_collection_status(&scene.registries, &scene.state, store)
@@ -119,6 +127,14 @@ impl WatchTarget {
 
     fn label(&self, scene: &Scene) -> String {
         match *self {
+            Self::Daylight(phase) => {
+                let current = scene
+                    .registries
+                    .core()
+                    .calendar()
+                    .day_phase_at(scene.state.tick());
+                format!("{current:?} > {phase:?} (awake)")
+            }
             Self::Water { store, target } => {
                 let ml = |v: Volume| {
                     let ul = v.microliters();
@@ -180,7 +196,10 @@ impl LocalWatch {
             return Some("Nearby fire stopped providing warmth");
         }
         if scene.state.control_tick() >= self.deadline {
-            return Some("Watch reached one-hour limit");
+            return Some(match self.target {
+                WatchTarget::Daylight(_) => "Daylight watch reached its deadline",
+                _ => "Watch reached one-hour limit",
+            });
         }
         work_speed_blocker(scene)
     }
@@ -240,6 +259,7 @@ pub struct Live {
     combat: Option<CombatKey>,
     menu: Option<Menu>,
     cursor: usize,
+    survey_width_index: u8,
     quantity_entry: Option<(crafting::CraftRow, String, QuantityPurpose)>,
     meal_draft: crafting::MealDraft,
     catalog_query: String,
@@ -443,6 +463,15 @@ fn has_scheduled_work(scene: &Scene) -> bool {
     project_player_local_production_jobs(&scene.state)
         .into_iter()
         .any(|job| matches!(job.release, ProductionOccupancyRelease::Scheduled(_)))
+}
+
+pub(crate) fn local_watch_start_blocker(scene: &Scene) -> Option<&'static str> {
+    if scene.state.player_work().active().is_some()
+        || scene.state.logistics().has_pending_direct_action()
+    {
+        return Some("Finish active or queued work before starting a watch");
+    }
+    work_speed_blocker(scene)
 }
 
 fn work_speed_blocker(scene: &Scene) -> Option<&'static str> {
@@ -696,7 +725,11 @@ impl Live {
                 crafting::handbook_rows(scene, &self.catalog_query, self.handbook_selection)
             }
             _ => {
-                let mut rows = crafting::rows(scene, menu);
+                let mut rows = if menu == Menu::Geology {
+                    crafting::geology_rows(scene, 1 + i64::from(self.survey_width_index))
+                } else {
+                    crafting::rows(scene, menu)
+                };
                 let query = self.catalog_query.trim().to_ascii_lowercase();
                 if !query.is_empty() {
                     rows.retain(|row| row.label.to_ascii_lowercase().contains(&query));
@@ -864,6 +897,16 @@ impl Live {
             KeyCode::KeyK => self.toggle_menu(Menu::Thermal),
             KeyCode::KeyL => self.toggle_menu(Menu::Provisions),
             KeyCode::KeyM => self.toggle_menu(Menu::Geology),
+            KeyCode::ArrowLeft | KeyCode::ArrowRight if self.menu == Some(Menu::Geology) => {
+                self.survey_width_index = if code == KeyCode::ArrowLeft {
+                    self.survey_width_index.saturating_sub(1)
+                } else {
+                    (self.survey_width_index + 1).min(3)
+                };
+                self.cursor = 0;
+                let width = 1 + self.survey_width_index;
+                self.notice = format!("Survey footprint {width}x{width}; mining remains local");
+            }
             KeyCode::KeyP => self.toggle_menu(Menu::Power),
             KeyCode::KeyO => self.toggle_menu(Menu::PoweredOre),
             KeyCode::KeyU => self.toggle_menu(Menu::PoweredCraft),
@@ -1047,6 +1090,9 @@ impl Live {
         row: &crafting::CraftRow,
         exact: Option<u128>,
     ) -> Result<String, String> {
+        if let Some(phase) = row.daylight_watch_phase() {
+            return self.arm_local_watch(scene, WatchTarget::Daylight(phase));
+        }
         if let Some(store) = row.water_watch_store() {
             return self.arm_water_watch(scene, store, exact);
         }
@@ -1149,21 +1195,35 @@ impl Live {
     }
 
     fn arm_local_watch(&mut self, scene: &Scene, target: WatchTarget) -> Result<String, String> {
-        if scene.state.player_work().active().is_some()
-            || scene.state.logistics().has_pending_direct_action()
-        {
-            return Err("Finish active or queued work before starting a watch".to_owned());
-        }
-        if let Some(reason) = work_speed_blocker(scene) {
+        if let Some(reason) = local_watch_start_blocker(scene) {
             return Err(reason.to_owned());
         }
-        let watch = LocalWatch {
-            target,
-            deadline: scene
+        let deadline = if let WatchTarget::Daylight(phase) = target {
+            let span = scene
+                .registries
+                .core()
+                .calendar()
+                .ticks_until_day_phase(scene.state.tick(), phase)
+                .ok_or("Daylight phase unavailable")?;
+            if span.is_zero() {
+                return Err("Already in the selected daylight phase".to_owned());
+            }
+            scene
+                .state
+                .tick()
+                .checked_add_executable_span(span)
+                .and_then(ControlTick::from_simulation_tick)
+                .ok_or("Daylight deadline exceeds the clock range")?
+        } else {
+            scene
                 .state
                 .control_tick()
                 .checked_add_steps(LOCAL_WATCH_TICKS)
-                .unwrap_or(ControlTick::MAX_COMPLETE),
+                .unwrap_or(ControlTick::MAX_COMPLETE)
+        };
+        let watch = LocalWatch {
+            target,
+            deadline,
             fires: project_player_nearby_warmth_sources(&scene.registries, &scene.state),
         };
         let message = format!("Hold V: {}", watch.target.label(scene));

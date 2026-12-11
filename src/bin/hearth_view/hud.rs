@@ -629,14 +629,15 @@ impl Canvas {
                 Menu::Handbook => "UP/DOWN  ENTER DETAILS  / FIND  BKSP BACK/CLEAR".to_owned(),
                 Menu::Power => "ARROWS  ENTER ACT  X TARGET J  B SETTLE  / FIND".to_owned(),
                 Menu::Thermal => "ARROWS  ENTER ACT  X EXACT  B SETTLE  / FIND".to_owned(),
-                Menu::Gather | Menu::Geology | Menu::Structures => {
+                Menu::Geology => "LEFT/RIGHT AREA  ENTER ACT  X GRAMS  B SETTLE  / FIND".to_owned(),
+                Menu::Gather | Menu::Structures => {
                     "ARROWS  ENTER ACT  X GRAMS  B SETTLE  / FIND".to_owned()
                 }
                 Menu::Recipes | Menu::PoweredCraft => {
                     "ARROWS  ENTER ACT  X BATCHES  B SETTLE  / FIND".to_owned()
                 }
                 Menu::PoweredOre => "ARROWS  ENTER MAX  X GRAMS  B SETTLE  / FIND".to_owned(),
-                Menu::Provisions => "ENTER EAT/SERVE  Y MEAL  X EXACT  B SETTLE  / FIND".to_owned(),
+                Menu::Provisions => "ENTER ACT  Y MEAL  X EXACT  B SETTLE  / FIND".to_owned(),
                 _ => "ARROWS  ENTER ACT  B SETTLE  / FIND".to_owned(),
             }
         }

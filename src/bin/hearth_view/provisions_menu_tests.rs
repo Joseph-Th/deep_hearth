@@ -232,6 +232,135 @@ fn graphical_sleep_choices_and_receipt_share_unheated_cold_forecast() {
 }
 
 #[test]
+fn graphical_daylight_watch_uses_the_exact_calendar_boundary() {
+    use deep_hearth::core::time::{CONTROL_TICKS_PER_SIMULATION_TICK, DayPhase};
+    use deep_hearth::persistence::LoadedSaveEnvelope;
+    use deep_hearth::simulation::advance_neutral_control_span;
+    use std::num::NonZeroU64;
+
+    let mut scene = opening_scene("daylight-watch");
+    let calendar = scene.registries.core().calendar();
+    let duration = calendar
+        .ticks_until_day_phase(scene.state.tick(), DayPhase::Afternoon)
+        .unwrap();
+    let target = scene
+        .state
+        .tick()
+        .checked_add_executable_span(duration)
+        .unwrap();
+    let deadline = ControlTick::from_simulation_tick(target).unwrap();
+    let initial = snapshot(&scene);
+    let mut live = Live::default();
+    let rows = crafting::rows(&scene, Menu::Provisions);
+    let morning = rows
+        .iter()
+        .find(|row| row.label.starts_with("Watch until Morning"))
+        .unwrap();
+    assert!(morning.label.ends_with("already here"));
+    assert!(morning.daylight_watch_phase().is_none());
+    let afternoon = rows
+        .iter()
+        .find(|row| row.daylight_watch_phase() == Some(DayPhase::Afternoon))
+        .unwrap();
+    assert!(!afternoon.needs_boundary());
+    assert!(afternoon.execute(&mut scene).is_err());
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyL,
+        "Watch until Afternoon",
+    );
+    assert_eq!(live.local_watch.as_ref().unwrap().deadline, deadline);
+    assert!(
+        live.watch_label(&scene)
+            .unwrap()
+            .contains("Morning > Afternoon")
+    );
+    assert_eq!(snapshot(&scene), initial);
+    live.key(&mut scene, KeyCode::KeyL);
+    assert!(live.watch_label(&scene).is_none());
+    live.close_menu();
+
+    // Build a real campfire and retain its remaining fuel for the last part
+    // of the morning. Unheated waiting would leave this player too cold.
+    let (mut scene, mut live) =
+        super::thermal_menu_tests::camp_with_small_fire("daylight-boundary");
+    while scene.state.tick().value() + 400 < target.value() {
+        let _ = advance_neutral_control_span(
+            &scene.registries,
+            &mut scene.state,
+            NonZeroU64::new(CONTROL_TICKS_PER_SIMULATION_TICK).unwrap(),
+        )
+        .unwrap();
+    }
+    live.key(&mut scene, KeyCode::KeyK);
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| row.starts_with("Fuel H") && row.contains("timber log"))
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    enter_exact_grams(&mut live, &mut scene, "990");
+    assert!(live.notice.contains("Fueled"), "{}", live.notice);
+    live.close_menu();
+    // Reach the final slow tick through ordinary neutral simulation. Arming
+    // the watch off-boundary must not settle, consume reserves or schedule work.
+    while scene.state.tick().value() + 1 < target.value() {
+        let _ = advance_neutral_control_span(
+            &scene.registries,
+            &mut scene.state,
+            NonZeroU64::new(CONTROL_TICKS_PER_SIMULATION_TICK).unwrap(),
+        )
+        .unwrap();
+    }
+    step(&mut scene, 0, 0);
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyL);
+    select_menu_row(&mut live, &mut scene, "Watch until Afternoon");
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before);
+    assert_eq!(live.local_watch.as_ref().unwrap().deadline, deadline);
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let keys = HashSet::from([KeyCode::KeyV]);
+    live.advance(&mut scene, &mut camera, &keys, 0.25, false)
+        .unwrap();
+    assert_eq!(snapshot(&scene), before);
+    live.advance(&mut scene, &mut camera, &keys, 0.25, true)
+        .unwrap();
+    assert_eq!(scene.state.control_tick(), deadline);
+    assert_eq!(scene.state.tick(), target);
+    assert!(
+        live.notice.contains("Daylight target reached"),
+        "{}",
+        live.notice
+    );
+    assert!(live.watch_label(&scene).is_none());
+    assert!(!live.accelerated_work());
+    assert!(scene.state.player_work().active().is_none());
+    while replay.control_tick() < deadline {
+        let _ = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut replay,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        snapshot(&scene),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
+    );
+}
+
+#[test]
 fn graphical_sleep_choices_and_receipt_warn_before_thirst() {
     use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
     use deep_hearth::simulation::advance_neutral_control_span;

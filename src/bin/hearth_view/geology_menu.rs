@@ -109,7 +109,7 @@ fn icon(material: MaterialId) -> Icon {
     Icon::Material(CommodityKey::new(material, FORM_ORE))
 }
 
-fn local_region(scene: &Scene) -> Option<VoxelBounds> {
+fn local_region(scene: &Scene, width: i64) -> Option<VoxelBounds> {
     if scene.state.survival().player()?.vitality() == deep_hearth::survival::Vitality::ZERO {
         return None;
     }
@@ -117,9 +117,9 @@ fn local_region(scene: &Scene) -> Option<VoxelBounds> {
     VoxelBounds::new(
         p,
         VoxelCoord::new(
-            p.x().checked_add(1)?,
+            p.x().checked_add(width)?,
             p.y().checked_add(1)?,
-            p.z().checked_add(1)?,
+            p.z().checked_add(width)?,
         ),
     )
     .ok()
@@ -159,6 +159,10 @@ fn survey_rows(scene: &Scene, region: VoxelBounds, material: MaterialId, rows: &
             f64::from(option.abundance_uncertainty_ppm()) / 10_000.0,
             duration_label(Some(option.duration()))
         );
+        label.push_str(match option.spatial_resolution() {
+            deep_hearth::labor::ProspectingSpatialResolution::PerVoxel => " | per cell",
+            deep_hearth::labor::ProspectingSpatialResolution::AggregateRegion => " | aggregate",
+        });
         if let Some(mass) = option.resource_mass_resolution() {
             label.push_str(&format!(" | mass step {}g", grams(mass)));
         }
@@ -301,10 +305,21 @@ fn append_mining_rows(
 fn field_rows(
     scene: &Scene,
     region: VoxelBounds,
+    survey_region: VoxelBounds,
     rows: &mut Vec<CraftRow>,
     surveys: &mut Vec<CraftRow>,
 ) {
-    let map = build_geological_knowledge_map(scene.state.geological_knowledge(), region);
+    let knowledge = scene.state.geological_knowledge();
+    let map = build_geological_knowledge_map(knowledge, region);
+    let area_map =
+        (survey_region != region).then(|| build_geological_knowledge_map(knowledge, survey_region));
+    let mut survey_materials = area_map
+        .as_ref()
+        .unwrap_or(&map)
+        .assessments()
+        .iter()
+        .map(|a| a.material())
+        .collect::<Vec<_>>();
     let mut materials = map
         .assessments()
         .iter()
@@ -331,9 +346,32 @@ fn field_rows(
         if site == here {
             materials.push(MATERIAL_COPPER);
         }
+        if survey_region.has_voxel(site) {
+            survey_materials.push(MATERIAL_COPPER);
+        }
+    }
+    append_evidence_rows(scene, &map, "Sampled", rows);
+    if let Some(area) = &area_map {
+        append_evidence_rows(scene, area, "Area evidence", rows);
     }
     materials.sort_unstable();
     materials.dedup();
+    for material in materials {
+        mining_rows(scene, region, material, rows);
+    }
+    survey_materials.sort_unstable();
+    survey_materials.dedup();
+    for material in survey_materials {
+        survey_rows(scene, survey_region, material, surveys);
+    }
+}
+
+fn append_evidence_rows(
+    scene: &Scene,
+    map: &deep_hearth::geology::GeologicalKnowledgeMap,
+    prefix: &str,
+    rows: &mut Vec<CraftRow>,
+) {
     for assessment in map.assessments() {
         let material = assessment.material();
         let evidence = match assessment.consistency() {
@@ -359,16 +397,12 @@ fn field_rows(
         });
         rows.push(CraftRow {
             label: format!(
-                "Sampled {} | {evidence}{hardness}{mass}",
+                "{prefix} {} | {evidence}{hardness}{mass}",
                 material_name(scene, material)
             ),
             icon: icon(material),
             action: None,
         });
-    }
-    for material in materials {
-        mining_rows(scene, region, material, rows);
-        survey_rows(scene, region, material, surveys);
     }
 }
 
@@ -398,11 +432,18 @@ fn solid_mineral_rows(scene: &Scene, here: VoxelCoord, rows: &mut Vec<CraftRow>)
     }
 }
 
-pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
+pub(super) fn rows(scene: &Scene, width: i64) -> Vec<CraftRow> {
     let mut rows = Vec::new();
-    if let Some(region) = local_region(scene) {
+    if let (Some(region), Some(survey_region)) =
+        (local_region(scene, 1), local_region(scene, width))
+    {
+        rows.push(CraftRow {
+            label: format!("Survey area {width}x{width} east/south | left/right; mining local"),
+            icon: icon(MATERIAL_COPPER),
+            action: None,
+        });
         let mut surveys = Vec::new();
-        field_rows(scene, region, &mut rows, &mut surveys);
+        field_rows(scene, region, survey_region, &mut rows, &mut surveys);
         solid_mineral_rows(scene, region.min(), &mut rows);
         ore_menu::rows(scene, &mut rows);
         rows.extend(surveys);

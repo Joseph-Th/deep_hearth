@@ -4,7 +4,7 @@ use super::{Action, CraftRow};
 use crate::{icons::Icon, scene::Scene};
 use deep_hearth::content::{FORM_FIRED_CROCK, FORM_FOOD, MATERIAL_BERRIES, MATERIAL_CLAY};
 use deep_hearth::core::quantity::{Mass, Temperature, Volume};
-use deep_hearth::core::time::TickSpan;
+use deep_hearth::core::time::{DayPhase, TickSpan};
 use deep_hearth::energy::project_player_nearby_warmth_loss_horizon;
 use deep_hearth::fluid::{FluidContents, FluidStoreId};
 use deep_hearth::inventory::MaterialStackProjection;
@@ -26,6 +26,7 @@ mod den_menu;
 pub(super) enum ProvisionAction {
     Den(den_menu::DenAction),
     Sleep(TickSpan),
+    WatchDaylight(DayPhase),
     Wake,
     Eat(MaterialStackProjection),
     Meal(MealDraft),
@@ -40,12 +41,14 @@ impl ProvisionAction {
         match self {
             Self::Eat(_) => Some(super::ExactQuantity::Grams),
             Self::Drink { .. } => Some(super::ExactQuantity::Milliliters),
-            Self::Sleep(_) | Self::Wake | Self::Den(_) | Self::Meal(_) => None,
+            Self::Sleep(_) | Self::WatchDaylight(_) | Self::Wake | Self::Den(_) | Self::Meal(_) => {
+                None
+            }
         }
     }
 
     pub(super) fn needs_boundary(&self) -> bool {
-        !matches!(self, Self::Wake | Self::Den(_))
+        !matches!(self, Self::WatchDaylight(_) | Self::Wake | Self::Den(_))
     }
 
     pub(super) fn execute_exact_mass(
@@ -99,6 +102,7 @@ impl ProvisionAction {
         let state = &mut scene.state;
         match self {
             Self::Den(action) => action.execute(scene),
+            Self::WatchDaylight(_) => Err("Arm a daylight watch through live controls".to_owned()),
             Self::Sleep(duration) => {
                 let _ = validate_start_player_sleep(reg, state, *duration)
                     .map_err(|e| e.to_string())?
@@ -584,6 +588,50 @@ fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     }
 }
 
+impl CraftRow {
+    pub(crate) fn daylight_watch_phase(&self) -> Option<DayPhase> {
+        match &self.action {
+            Some(Action::Provision(ProvisionAction::WatchDaylight(phase))) => Some(*phase),
+            _ => None,
+        }
+    }
+}
+
+fn daylight_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    let calendar = scene.registries.core().calendar();
+    let now = scene.state.tick();
+    let blocker = crate::live::local_watch_start_blocker(scene);
+    let icon = Icon::Material(CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD));
+    for phase in [
+        DayPhase::Morning,
+        DayPhase::Afternoon,
+        DayPhase::Evening,
+        DayPhase::Night,
+    ] {
+        let Some(span) = calendar.ticks_until_day_phase(now, phase) else {
+            continue;
+        };
+        let rejection = if span.is_zero() {
+            Some("already here")
+        } else if now.checked_add_executable_span(span).is_none() {
+            Some("beyond clock range")
+        } else {
+            blocker
+        };
+        let status = rejection.map_or_else(
+            || format!("{} | ready", super::duration_label(Some(span))),
+            str::to_owned,
+        );
+        rows.push(CraftRow {
+            label: format!("Watch until {phase:?} (awake) | {status}"),
+            icon,
+            action: rejection
+                .is_none()
+                .then_some(Action::Provision(ProvisionAction::WatchDaylight(phase))),
+        });
+    }
+}
+
 pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) else {
         return Vec::new();
@@ -631,5 +679,6 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     water_rows(scene, &mut rows);
     den_menu::append_rows(scene, &mut rows);
     sleep_rows(scene, &mut rows);
+    daylight_rows(scene, &mut rows);
     rows
 }

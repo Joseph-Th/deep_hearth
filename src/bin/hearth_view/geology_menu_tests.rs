@@ -65,6 +65,80 @@ fn select(live: &mut Live, scene: &mut Scene, predicate: impl Fn(&str) -> bool) 
 }
 
 #[test]
+fn graphical_geology_regional_survey_preserves_local_mining_authority() {
+    use deep_hearth::content::PROSPECTING_REGIONAL_RECONNAISSANCE;
+    use deep_hearth::labor::PlayerWork;
+    use deep_hearth::spatial::{VoxelBounds, VoxelCoord};
+
+    let mut scene = opening_scene("regional-survey");
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::KeyM);
+    let before = snapshot(&scene);
+    assert!(
+        menu_labels(&live, &scene)
+            .iter()
+            .any(|r| r.starts_with("Survey area 1x1"))
+    );
+    assert!(
+        !menu_labels(&live, &scene)
+            .iter()
+            .any(|r| r.starts_with("Survey copper "))
+    );
+    live.key(&mut scene, KeyCode::ArrowLeft);
+    for _ in 0..5 {
+        live.key(&mut scene, KeyCode::ArrowRight);
+    }
+    let labels = menu_labels(&live, &scene);
+    assert!(labels.iter().any(|r| r.starts_with("Survey area 4x4")));
+    assert!(
+        labels.iter().any(|r| r.starts_with("Survey copper 3 ")
+            && r.contains("aggregate")
+            && r.ends_with("ready")),
+        "{labels:?}"
+    );
+    assert!(!labels.iter().any(|r| r.starts_with("Survey copper 2 ")));
+    assert!(
+        !labels
+            .iter()
+            .any(|r| r.starts_with("Mine copper ") && r.ends_with("ready"))
+    );
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::ArrowLeft);
+    assert!(
+        menu_labels(&live, &scene)
+            .iter()
+            .any(|r| r.starts_with("Survey area 3x3"))
+    );
+    live.key(&mut scene, KeyCode::ArrowRight);
+
+    select_menu_row(&mut live, &mut scene, "Survey copper 3 ");
+    let Some(PlayerWork::Prospecting { work }) = scene.state.player_work().active() else {
+        panic!("survey did not start: {}", live.notice);
+    };
+    let region = VoxelBounds::new(VoxelCoord::new(8, 2, 8), VoxelCoord::new(12, 3, 12)).unwrap();
+    assert_eq!(work.region(), region);
+    assert_eq!(work.method(), PROSPECTING_REGIONAL_RECONNAISSANCE);
+    finish_work(&mut scene);
+    let observations = scene
+        .state
+        .geological_knowledge()
+        .observations()
+        .collect::<Vec<_>>();
+    assert_eq!(observations.len(), 1);
+    live.key(&mut scene, KeyCode::KeyM);
+    let labels = menu_labels(&live, &scene);
+    assert!(
+        labels.iter().any(|r| r.starts_with("Area evidence copper")),
+        "{labels:?}"
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|r| r.starts_with("Mine copper ") && r.ends_with("ready"))
+    );
+}
+
+#[test]
 fn graphical_geology_lists_visible_solid_ore_without_authorizing_remote_mining() {
     let mut scene = Scene::generate(&Options {
         seed: 12646958650778695116,

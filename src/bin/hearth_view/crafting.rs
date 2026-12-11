@@ -607,7 +607,7 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
         Menu::Garden => garden_menu::rows(scene),
         Menu::Thermal => thermal_menu::rows(scene),
         Menu::Provisions => provisions_menu::rows(scene),
-        Menu::Geology => geology_menu::rows(scene),
+        Menu::Geology => return geology_rows(scene, 1),
         Menu::Power => power_menu::rows(scene),
         Menu::PoweredOre => powered_ore_menu::rows(scene),
         Menu::PoweredCraft => powered_craft_menu::rows(scene),
@@ -615,6 +615,12 @@ pub fn rows(scene: &Scene, menu: Menu) -> Vec<CraftRow> {
         Menu::Inventory => Vec::new(),
     };
     sight_menu::append_rows(scene, menu, &mut rows);
+    rows
+}
+
+pub(crate) fn geology_rows(scene: &Scene, width: i64) -> Vec<CraftRow> {
+    let mut rows = geology_menu::rows(scene, width);
+    sight_menu::append_rows(scene, Menu::Geology, &mut rows);
     rows
 }
 
