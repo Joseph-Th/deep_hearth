@@ -584,8 +584,12 @@ fn opening_resident_blocks_full_footprint_construction_before_terrain_generation
 }
 
 #[test]
-fn generated_player_body_blocks_full_footprint_materialization_but_not_slender_framing() {
-    for full_footprint in [true, false] {
+fn generated_player_body_blocks_colliding_members_but_not_other_slender_framing() {
+    for (full_footprint, section, collides) in [
+        (true, BASIC_TIMBER_COVER_PANEL_AREA, true),
+        (false, Area::from_square_millimeters(5_000), true),
+        (false, Area::from_square_millimeters(4_000), false),
+    ] {
         let (registries, mut state, spawn) = generated_chunk_construction_player();
         let bounds = VoxelBounds::new(
             spawn,
@@ -599,11 +603,7 @@ fn generated_player_body_blocks_full_footprint_materialization_but_not_slender_f
             } else {
                 Length::from_micrometers(1_000_000)
             },
-            if full_footprint {
-                BASIC_TIMBER_COVER_PANEL_AREA
-            } else {
-                Area::from_square_millimeters(5_000)
-            },
+            section,
         )
         .unwrap();
         assert_eq!(geometry.covers_horizontal_footprint(), full_footprint);
@@ -638,7 +638,7 @@ fn generated_player_body_blocks_full_footprint_materialization_but_not_slender_f
         .unwrap();
         let before = state.clone();
         let matter_before = calculate_matter_accounting(&state).unwrap().total();
-        if full_footprint {
+        if collides {
             assert_eq!(
                 validate_structural_construction(&registries, &state, resolution).err(),
                 Some(StructuralConstructionError::ActorOccupied {

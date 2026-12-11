@@ -226,11 +226,16 @@ fn exercise_pointed_column(live: &mut Live, scene: &mut Scene) {
     if let Some(path) = std::env::var_os("DEEP_HEARTH_STONE_COLUMN_SCREENSHOT") {
         let _ = scene.refresh_live(false).unwrap();
         live.key(scene, KeyCode::KeyN);
-        capture_stone_column(scene, live, &camera, std::path::Path::new(&path));
+        capture_structural_scene(scene, live, &camera, std::path::Path::new(&path));
     }
 }
 
-fn capture_stone_column(scene: &Scene, live: &Live, camera: &Camera, path: &std::path::Path) {
+pub(super) fn capture_structural_scene(
+    scene: &Scene,
+    live: &Live,
+    camera: &Camera,
+    path: &std::path::Path,
+) {
     let daylight = crate::daylight::Daylight::for_scene(scene, scene.day_fraction());
     let hud = crate::hud::Hud::project(scene, camera, live, false);
     let input = crate::renderer::FrameInput {

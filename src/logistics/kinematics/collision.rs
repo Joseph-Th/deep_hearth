@@ -267,7 +267,7 @@ impl CellFootprint {
             Some(Self::FULL)
         } else {
             record
-                .stone_column_horizontal_offsets()
+                .upright_horizontal_offsets()
                 .map(|(low, high)| Self { low, high })
         }
     }
@@ -314,7 +314,7 @@ fn embodied_collision_footprint(state: &AppState, voxel: VoxelCoord) -> Option<C
         .max_by_key(|shape| shape.high - shape.low)
 }
 
-/// Full cells and authored stone-column prisms are solid to a continuous
+/// Full cells and authored upright prisms are solid to a continuous
 /// player body in generated terrain. Inert plans remain non-colliding.
 pub(crate) fn first_player_structure_collision(
     registries: &Registries,

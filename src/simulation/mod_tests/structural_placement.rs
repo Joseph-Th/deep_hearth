@@ -653,10 +653,18 @@ fn pointed_stone_column_does_not_fall_back_to_campfire() {
 }
 
 #[test]
-fn stone_column_blocks_centered_motion_and_supports_a_real_landing() {
-    use crate::content::{
-        BasicStructuralMember, FORM_LUMP, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
-    };
+fn stone_and_timber_uprights_block_motion_and_support_real_landings() {
+    use crate::content::BasicStructuralMember;
+    for (kind, width) in [
+        (BasicStructuralMember::StoneColumn, 54_772_256),
+        (BasicStructuralMember::Post, 70_710_679),
+    ] {
+        exercise_upright_collision(kind, width);
+    }
+}
+
+fn exercise_upright_collision(kind: crate::content::BasicStructuralMember, expected_width: i64) {
+    use crate::content::STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER;
     use crate::inventory::project_material_stacks;
     use crate::logistics::{
         player_body_floor_structures, player_body_has_fixed_floor,
@@ -683,13 +691,12 @@ fn stone_column_blocks_centered_motion_and_supports_a_real_landing() {
         }
     }
     let carried = state.logistics().player().unwrap().carried_stockpile();
-    let kind = BasicStructuralMember::StoneColumn;
     let mass = kind.required_mass(registries.materials()).unwrap();
     deposit_lot_for_test(
         &registries,
         &mut state,
         carried,
-        CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+        kind.commodity(),
         mass,
         Temperature::from_millikelvin(293_150),
     )
@@ -707,8 +714,8 @@ fn stone_column_blocks_centered_motion_and_supports_a_real_landing() {
         let _ = advance_control_tick(&registries, &mut state).unwrap();
     }
     let member = state.structures().get_element(id).unwrap();
-    let (low, high) = member.stone_column_horizontal_offsets().unwrap();
-    assert_eq!(high - low, 54_772_256);
+    let (low, high) = member.upright_horizontal_offsets().unwrap();
+    assert_eq!(high - low, expected_width);
     let width = registries
         .survival()
         .physiology()

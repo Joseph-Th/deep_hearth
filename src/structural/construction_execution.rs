@@ -39,7 +39,7 @@ fn expected_player_overlap_revision(
     record: &StructuralElementRecord,
 ) -> Option<u64> {
     ((record.geometry().covers_horizontal_footprint()
-        || record.stone_column_horizontal_offsets().is_some())
+        || record.upright_horizontal_offsets().is_some())
         && state
             .world()
             .chunks_intersecting_horizontal_bounds(record.bounds())
@@ -350,7 +350,7 @@ fn validate_structural_construction_world(
             voxel,
         });
     }
-    if record.stone_column_horizontal_offsets().is_some()
+    if record.upright_horizontal_offsets().is_some()
         && let Some(voxel) =
             crate::logistics::first_player_body_overlap_with_member(registries, state, record)
     {

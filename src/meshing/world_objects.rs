@@ -445,7 +445,7 @@ pub(super) fn structure(
         );
     } else if member.profile() == STRUCTURAL_PROFILE_COPPER_CHANNEL {
         water_channel(&mut m, size, paint, cracked, member.channel_gate_closed());
-    } else if let Some((low, high)) = member.stone_column_horizontal_offsets() {
+    } else if let Some((low, high)) = member.upright_horizontal_offsets() {
         // Match the authoritative partial collision prism, including its
         // exact center and width. Damage affects appearance, not occupied
         // volume while the member retains its embodied material.

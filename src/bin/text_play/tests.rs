@@ -664,7 +664,12 @@ fn natural_post_mounts_equipment_and_storage_with_conserved_loads() {
         "wait finish",
         "begin build-at 2 -309 0 -109",
         "wait finish",
-        "trek w 1 steady",
+        // Approach the post off-center. The former centered trek now
+        // legitimately targets its top instead of walking through it.
+        "n 2",
+        "wait 10",
+        "w 20",
+        "wait 10",
         "ground",
         "stash 1 stone 500",
         "drop",
@@ -754,7 +759,11 @@ fn natural_post_mounts_equipment_and_storage_with_conserved_loads() {
     assert_eq!(snapshot(&session), saved);
 
     let unload = player_structural_support_options(&session.registries, &session.state)[0].clone();
-    run(&mut session, "trek e 1 steady");
+    // Keep the clear side approach for the return. Move the whole body
+    // outside the post cell before testing distant dismantling admission.
+    for command in ["e 20", "wait 10", "e 2", "wait 10"] {
+        run(&mut session, command);
+    }
     run(&mut session, "wait boundary");
     assert!(player_structural_support_options(&session.registries, &session.state).is_empty());
     let away = snapshot(&session);
@@ -769,7 +778,8 @@ fn natural_post_mounts_equipment_and_storage_with_conserved_loads() {
         "{blocked}"
     );
     assert_eq!(snapshot(&session), away);
-    run(&mut session, "trek w 1 steady");
+    run(&mut session, "w 20");
+    run(&mut session, "wait 10");
     run(&mut session, "support 1");
     run(&mut session, "support 2");
     assert_eq!(load(&session, StructuralLoadKind::Equipment), Force::ZERO);
@@ -1205,6 +1215,7 @@ fn natural_camp_builds_grounded_shelter_from_felled_timber() {
         calculate_matter_accounting(&session.state).unwrap().total(),
         matter
     );
+    exercise_timber_post_contact(&mut session);
     session.command("ground").unwrap();
     let before = snapshot(&session);
     let catalog = session.command("structures").unwrap().0;
@@ -1268,6 +1279,61 @@ fn natural_camp_builds_grounded_shelter_from_felled_timber() {
         matter
     );
     validate_persistable_state(&session.registries, &session.state).unwrap();
+}
+
+/// Branch from the ordinarily built shelter, not a provisioned body fixture.
+fn exercise_timber_post_contact(session: &mut Session) {
+    use deep_hearth::spatial::NANOMETERS_PER_VOXEL;
+    let before = snapshot(session);
+    let here = session.player_position().unwrap();
+    let post = deep_hearth::spatial::VoxelCoord::new(-309, 0, -109);
+    assert_eq!(here.x(), post.x() + 1);
+    assert_eq!(here.y(), post.y());
+    assert_eq!(here.z(), post.z());
+    assert!(!deep_hearth::logistics::project_player_standing_space(
+        &session.registries,
+        &session.state,
+        post,
+    ));
+    session.command("center").unwrap();
+    session.command("w 20").unwrap();
+    session.command("wait 10").unwrap();
+    let width = session
+        .registries
+        .survival()
+        .physiology()
+        .locomotion()
+        .body_width()
+        .micrometers() as i64
+        * 1000;
+    let expected = post.x() * NANOMETERS_PER_VOXEL + 535_355_339 + width / 2;
+    let body = session.state.logistics().player().unwrap().body();
+    assert_eq!(body.foot_position().x_nanometers(), expected);
+    // Recovery of a valid stopped contact must not introduce a penetration.
+    let contact = snapshot(session);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&contact)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert_eq!(snapshot(session), contact);
+    session.command("e 20").unwrap();
+    session.command("wait 10").unwrap();
+    assert!(
+        session
+            .state
+            .logistics()
+            .player()
+            .unwrap()
+            .body()
+            .foot_position()
+            .x_nanometers()
+            > expected
+    );
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert_eq!(snapshot(session), before);
 }
 
 #[test]

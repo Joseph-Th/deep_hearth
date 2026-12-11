@@ -1143,6 +1143,20 @@ fn graphical_structure_menu_guides_shortfalls_and_builds_overhead_cover() {
         calculate_matter_accounting(&scene.state).unwrap().total(),
         total
     );
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_TIMBER_SHELTER_SCREENSHOT") {
+        let _ = scene.refresh_live(false).unwrap();
+        let camera = Camera {
+            position: Vec3::from_array(scene.spawn_eye()),
+            yaw: 0.0,
+            pitch: 0.15,
+        };
+        geology_menu_tests::capture_structural_scene(
+            &scene,
+            &live,
+            &camera,
+            std::path::Path::new(&path),
+        );
+    }
     deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
 }
 
