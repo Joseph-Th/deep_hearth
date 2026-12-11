@@ -52,6 +52,20 @@ fn validate_supported_timber(
         Some(member @ (BasicStructuralMember::Post | BasicStructuralMember::Panel)) => member,
         _ => return Err(SecondaryActionOutcome::MaterialNotContextual),
     };
+    validate_supported_member(registries, state, stack, bounds, supports, member)
+}
+
+fn validate_supported_member(
+    registries: &Registries,
+    state: &AppState,
+    stack: &crate::inventory::MaterialStackProjection,
+    bounds: VoxelBounds,
+    supports: Vec<crate::structural::StructuralElementId>,
+    member: BasicStructuralMember,
+) -> Result<
+    crate::structural::ValidatedPlayerSupportedStructuralConstructionStart,
+    SecondaryActionOutcome,
+> {
     let (length, area) = member.dimensions();
     let geometry = StructuralElementGeometry::new(bounds, length, area)
         .unwrap_or_else(|error| panic!("built-in timber geometry is invalid: {error}"));
@@ -116,6 +130,36 @@ pub(in crate::simulation) fn validate_member_at(
     }
     validate_supported_timber(registries, state, stack, bounds, supports)
         .map(ValidatedMemberPlacement::Supported)
+}
+
+/// Walls must stand on terrain or extend an active, identically oriented
+/// wall immediately below. This explicit choice does not alter board RMB.
+pub(in crate::simulation) fn validate_wall_at(
+    registries: &Registries,
+    state: &AppState,
+    stack: &crate::inventory::MaterialStackProjection,
+    position: crate::spatial::VoxelCoord,
+    member: BasicStructuralMember,
+) -> Result<ValidatedMemberPlacement, SecondaryActionOutcome> {
+    if !member.is_wall() || stack.commodity() != member.commodity() {
+        return Err(SecondaryActionOutcome::MaterialNotContextual);
+    }
+    let bounds = exact_placement_bounds(registries, state, position)?;
+    validate_full_footprint_placement_position(state, position)
+        .map_err(structural_placement_error)?;
+    let support = CubeFace::Bottom.adjacent_voxel(position).and_then(|below| {
+        state.structures().elements_covering(below).find(|record| {
+            record.lifecycle() == crate::structural::StructuralLifecycle::Active
+                && record.wall_kind() == Some(member)
+        })
+    });
+    if let Some(support) = support {
+        validate_supported_member(registries, state, stack, bounds, vec![support.id()], member)
+            .map(ValidatedMemberPlacement::Supported)
+    } else {
+        validate_grounded_member_kind(registries, state, stack, bounds, member)
+            .map(ValidatedMemberPlacement::Grounded)
+    }
 }
 
 fn exact_placement_bounds(
@@ -269,6 +313,16 @@ fn validate_grounded_member(
 ) -> Result<ValidatedPlayerGroundedStructuralConstructionStart, SecondaryActionOutcome> {
     let member = BasicStructuralMember::from_commodity(stack.commodity())
         .ok_or(SecondaryActionOutcome::MaterialNotContextual)?;
+    validate_grounded_member_kind(registries, state, stack, bounds, member)
+}
+
+fn validate_grounded_member_kind(
+    registries: &Registries,
+    state: &AppState,
+    stack: &crate::inventory::MaterialStackProjection,
+    bounds: VoxelBounds,
+    member: BasicStructuralMember,
+) -> Result<ValidatedPlayerGroundedStructuralConstructionStart, SecondaryActionOutcome> {
     let (length, area) = member.dimensions();
     let geometry = StructuralElementGeometry::new(bounds, length, area)
         .unwrap_or_else(|error| panic!("built-in grounded member geometry is invalid: {error}"));

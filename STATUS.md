@@ -21,7 +21,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Processing | Ore dressing, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, exact-target sensible heating in both clients, PbS+Fe, sealed tin/hematite reduction, graphite casts (80/320 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW input), heat-store upgrades. |
 | Opening wilderness acquisition | Forage, theft, raid escorts, alarms, armed patrols, food-backed truces, paid hauling/foraging and renewable provision agreements; light/boxes deter theft. |
 | Natural starts | Seeded hills, ores, trees, soils, six wild foods; transplants and timber/trimming decay. No starter supplies. Camp loop, 8h rest proven. |
-| Structures | Timed timber framing/panels, 7.95 kg grounded stone columns, 195 g rollers, 1.95 kg gears, 53.76 g conductors, 448 g channels; pack or local unmounted supplies. |
+| Structures | Timed timber posts/roofs/walls, 7.95 kg stone columns, 195 g rollers, 1.95 kg gears, 53.76 g conductors, 448 g channels; pack or local unmounted supplies. |
 
 ## Current integration frontier
 
@@ -54,8 +54,8 @@ Owners may lack ordinary acquisition.
 | Loose surface matter | Finite gathering/drops; emergency fresh forage can spend vitality. Pickup respects capacity, heat, delay and work; timber loads deliberately. Deep residue obstructs storage footing. |
 | Energy and fluids | Finite energy/losses, shafts, conductors, campfire, drinking; exact local/downhill pouring forbids bare-hand fluid >353.15 K at touched ends. |
 | Storage | In-place enclosure and timed dismantling; equipment and empty energy-store recovery into local custody. |
-| Structures | Load/failure; framing/panels/rollers/conductors; mounting, safe support links, resumption and salvage in both clients. |
-| Block world | Excavation, partial backfill, upright collision, ores, trees, forage, springs, ruins. |
+| Structures | Load/failure; framing/roofs/walls/rollers/conductors; mounting, safe support links, resumption and salvage in both clients. |
+| Block world | Excavation, partial backfill, upright/wall collision, ores, trees, forage, springs, ruins. |
 | Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, PNG capture, first-person controls, local survival/production menus, exact transfer entry, charge targets, shared JSON/gzip saves, graphical save browser. |
 
 ## Capability-only evaluation

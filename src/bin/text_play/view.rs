@@ -296,6 +296,8 @@ fn nearby_structure_report(registries: &Registries, state: &AppState) -> String 
         let label =
             if member.profile() == deep_hearth::content::STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING {
                 "roller"
+            } else if member.wall_kind().is_some() {
+                "wall"
             } else if member.geometry().covers_horizontal_footprint() {
                 "panel"
             } else {

@@ -249,17 +249,17 @@ pub(crate) fn first_player_temple_caste_collision(
 }
 
 /// Local horizontal bounds of one vertically full-height collision prism.
-/// The current partial shape is a centered square; full cells use [0, 1m).
+/// Rectangular horizontal footprint of a full-height colliding member.
 #[derive(Clone, Copy)]
 pub(super) struct CellFootprint {
-    pub(super) low: i64,
-    pub(super) high: i64,
+    pub(super) x: (i64, i64),
+    pub(super) z: (i64, i64),
 }
 
 impl CellFootprint {
     pub(super) const FULL: Self = Self {
-        low: 0,
-        high: NANOMETERS_PER_VOXEL,
+        x: (0, NANOMETERS_PER_VOXEL),
+        z: (0, NANOMETERS_PER_VOXEL),
     };
 
     fn member(record: &StructuralElementRecord) -> Option<Self> {
@@ -267,18 +267,23 @@ impl CellFootprint {
             Some(Self::FULL)
         } else {
             record
-                .upright_horizontal_offsets()
-                .map(|(low, high)| Self { low, high })
+                .partial_horizontal_offsets()
+                .map(|[x, z]| Self { x, z })
         }
     }
 
     /// Compare half-open body and prism intervals without world-coordinate
     /// multiplication overflow, including negative voxels.
-    pub(super) fn overlaps_axis(self, center: i64, width: i64, cell: i64) -> bool {
+    pub(super) fn overlaps_axis(
+        (low, high): (i64, i64),
+        center: i64,
+        width: i64,
+        cell: i64,
+    ) -> bool {
         let origin = i128::from(cell) * i128::from(NANOMETERS_PER_VOXEL);
         let lower = i128::from(center) - i128::from(width / 2);
         let upper = lower + i128::from(width);
-        lower < origin + i128::from(self.high) && upper > origin + i128::from(self.low)
+        lower < origin + i128::from(high) && upper > origin + i128::from(low)
     }
 
     pub(super) fn overlaps_body(
@@ -291,8 +296,8 @@ impl CellFootprint {
             return true;
         };
         let foot = body.foot_position();
-        self.overlaps_axis(foot.x_nanometers(), width, voxel.x())
-            && self.overlaps_axis(foot.z_nanometers(), width, voxel.z())
+        Self::overlaps_axis(self.x, foot.x_nanometers(), width, voxel.x())
+            && Self::overlaps_axis(self.z, foot.z_nanometers(), width, voxel.z())
     }
 }
 
@@ -304,14 +309,14 @@ fn structure_collision_footprint(state: &AppState, voxel: VoxelCoord) -> Option<
 }
 
 fn embodied_collision_footprint(state: &AppState, voxel: VoxelCoord) -> Option<CellFootprint> {
-    // Full and centered square prisms are nested, so their union is the
-    // largest footprint, even at an overlapping authored joint.
+    // Walls have exclusive cell custody. Other collision footprints are
+    // nested full cells and centered squares, even at authored joints.
     state
         .structures()
         .elements_covering(voxel)
         .filter(|member| !member.embodied_material().is_empty())
         .filter_map(CellFootprint::member)
-        .max_by_key(|shape| shape.high - shape.low)
+        .max_by_key(|shape| i128::from(shape.x.1 - shape.x.0) * i128::from(shape.z.1 - shape.z.0))
 }
 
 /// Full cells and authored upright prisms are solid to a continuous

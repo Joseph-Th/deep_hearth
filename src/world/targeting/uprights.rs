@@ -66,18 +66,18 @@ impl UprightRay {
 
     /// Closed-face slab intersection. A ray that touches a physical edge
     /// counts as contact, matching tied-boundary terrain occlusion.
-    pub(crate) fn hit(self, voxel: VoxelCoord, (low, high): (i64, i64)) -> Option<UprightRayHit> {
+    pub(crate) fn hit(self, voxel: VoxelCoord, [x, z]: [(i64, i64); 2]) -> Option<UprightRayHit> {
         let base = [voxel.x(), voxel.y(), voxel.z()]
             .map(|cell| i128::from(cell) * i128::from(NANOMETERS_PER_VOXEL));
         let lower = [
-            base[0] + i128::from(low),
+            base[0] + i128::from(x.0),
             base[1],
-            base[2] + i128::from(low),
+            base[2] + i128::from(z.0),
         ];
         let upper = [
-            base[0] + i128::from(high),
+            base[0] + i128::from(x.1),
             base[1] + i128::from(NANOMETERS_PER_VOXEL),
-            base[2] + i128::from(high),
+            base[2] + i128::from(z.1),
         ];
         let faces = [
             (CubeFace::West, CubeFace::East),
@@ -133,7 +133,7 @@ impl UprightRay {
             .structures()
             .elements_covering(voxel)
             .filter(|member| !member.embodied_material().is_empty())
-            .filter_map(|member| self.hit(voxel, member.upright_horizontal_offsets()?))
+            .filter_map(|member| self.hit(voxel, member.partial_horizontal_offsets()?))
             .min_by(|a, b| a.entry.compare(b.entry))
     }
 }

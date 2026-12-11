@@ -465,8 +465,16 @@ fn wind_reaches_clear_cell(
         position.y(),
         position.z().checked_sub(dz)?,
     );
+    let barrier = if dx != 0 {
+        crate::content::BasicStructuralMember::WallZ
+    } else {
+        crate::content::BasicStructuralMember::WallX
+    };
     Some(
         air_cell_clear(registries, state, upwind)?
+            && !state.structures().elements_covering(upwind).any(|member| {
+                !member.embodied_material().is_empty() && member.wall_kind() == Some(barrier)
+            })
             && (open_sky || super::sky::has_open_sky(registries, state, upwind)),
     )
 }

@@ -512,6 +512,65 @@ fn hot_loose_stone_is_not_stealable_but_cool_stone_is_recovered_normally() {
 }
 
 #[test]
+fn opening_scout_cannot_cross_embodied_vertical_walls() {
+    use crate::content::BasicStructuralMember;
+    use crate::spatial::VoxelBounds;
+    use crate::structural::{
+        StructuralElementGeometry, add_structural_element, materialize_structural_element_for_test,
+    };
+
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let path = route(&mut state);
+    state
+        .kobold_state_mut()
+        .apply_opening_colony([path.den, path.junction, path.tip]);
+    for kind in [BasicStructuralMember::WallX, BasicStructuralMember::WallZ] {
+        let mut branch = state.clone();
+        let cell = path.junction;
+        let (length, section) = kind.dimensions();
+        let member = add_structural_element(
+            &registries,
+            &mut branch,
+            kind.profile(),
+            kind.commodity().material(),
+            StructuralElementGeometry::new(
+                VoxelBounds::new(
+                    cell,
+                    VoxelCoord::new(cell.x() + 1, cell.y() + 1, cell.z() + 1),
+                )
+                .unwrap(),
+                length,
+                section,
+            )
+            .unwrap(),
+            true,
+        )
+        .unwrap();
+        assert!(super::super::patrol::scout_can_enter(
+            &registries,
+            &branch,
+            cell,
+            None
+        ));
+        materialize_structural_element_for_test(
+            &registries,
+            &mut branch,
+            member,
+            kind.commodity().form(),
+        );
+        assert!(!branch.structures().blocks_full_cell(cell));
+        assert!(!super::super::patrol::scout_can_enter(
+            &registries,
+            &branch,
+            cell,
+            None
+        ));
+        assert_eq!(validate_loaded_state(&registries, &branch), Ok(()));
+    }
+}
+
+#[test]
 fn opening_scout_does_not_cross_a_materialized_full_cell_member() {
     use crate::content::{FORM_BOARD, MATERIAL_WOOD, STRUCTURAL_PROFILE_AXIAL_COMPRESSION};
     use crate::core::quantity::{Area, Length};

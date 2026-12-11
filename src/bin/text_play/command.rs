@@ -135,6 +135,22 @@ impl Session {
         }
     }
 
+    fn build_at_command(&mut self, args: &[&str], preview: bool) -> Result<String, String> {
+        let target = parse_voxel(args[1], args[2], args[3])?;
+        let wall = match args.get(4).copied() {
+            None => None,
+            Some("wall-x") => Some(deep_hearth::content::BasicStructuralMember::WallX),
+            Some("wall-z") => Some(deep_hearth::content::BasicStructuralMember::WallZ),
+            _ => {
+                return Err(
+                    "optional orientation must be wall-x (east-west) or wall-z (north-south)"
+                        .to_owned(),
+                );
+            }
+        };
+        self.build_at(args[0], target, preview, wall)
+    }
+
     fn passage_command(&mut self, verb: &str, args: &[&str]) -> Result<String, String> {
         let output = match verb {
             "parley" if args == ["supply"] => self.supply_command(false)?,
@@ -553,9 +569,8 @@ impl Session {
                     args.get(2).copied(),
                 )?
             }
-            "plan-at" | "build-at" if args.len() == 4 => {
-                let target = parse_voxel(args[1], args[2], args[3])?;
-                self.build_at(args[0], target, verb == "plan-at")?
+            "plan-at" | "build-at" if (4..=5).contains(&args.len()) => {
+                self.build_at_command(args, verb == "plan-at")?
             }
             "ground" if args.is_empty() => storage::ground(&self.registries, &mut self.state)?,
             "storage" if args.is_empty() || args == ["all"] => {
@@ -830,7 +845,7 @@ impl AlignedOrder {
             "dress" => ore::resolve_dressing_order(registries, state, args).map(Self::Dressing),
             "heat" => thermal::resolve_thermal_order(registries, state, args).map(Self::Thermal),
             "craft" => crafting::resolve_craft_order(registries, state, args).map(Self::Craft),
-            "build-at" if args.len() == 4 => {
+            "build-at" if (4..=5).contains(&args.len()) => {
                 session.construction_stack(args[0]).map(Self::Construction)
             }
             "generate" => power::resolve_generation(registries, state, args).map(Self::Generation),

@@ -11,6 +11,65 @@ use crate::survival::{ThermalExposure, assess_player_unheated_comfort_runway};
 use crate::world::{ChunkCoord, WorldGenerationSeed, validate_generate_chunk};
 
 #[test]
+fn embodied_vertical_walls_shield_only_crosswind_inlets() {
+    use crate::content::BasicStructuralMember;
+    use crate::spatial::VoxelBounds;
+    use crate::structural::{
+        StructuralElementGeometry, add_structural_element, materialize_structural_element_for_test,
+    };
+    use crate::world::{BlockStateId, set_generated_block_for_test};
+
+    let (registries, state, _) = generated_player();
+    let position = state.logistics().player().unwrap().position();
+    let weather = PlayerWeather {
+        wind_direction: Some(WindDirection::West),
+        ..assess_player_weather(&registries, &state).unwrap()
+    };
+    let upwind = VoxelCoord::new(position.x() + 1, position.y(), position.z());
+    for (kind, blocks) in [
+        (BasicStructuralMember::WallX, false),
+        (BasicStructuralMember::WallZ, true),
+    ] {
+        let mut branch = state.clone();
+        set_generated_block_for_test(registries.world(), &mut branch, upwind, BlockStateId::AIR);
+        let (length, section) = kind.dimensions();
+        let member = add_structural_element(
+            &registries,
+            &mut branch,
+            kind.profile(),
+            kind.commodity().material(),
+            StructuralElementGeometry::new(
+                VoxelBounds::new(
+                    upwind,
+                    VoxelCoord::new(upwind.x() + 1, upwind.y() + 1, upwind.z() + 1),
+                )
+                .unwrap(),
+                length,
+                section,
+            )
+            .unwrap(),
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            wind_reaches_clear_cell(&registries, &branch, position, weather, Some(true)),
+            Some(true)
+        );
+        materialize_structural_element_for_test(
+            &registries,
+            &mut branch,
+            member,
+            kind.commodity().form(),
+        );
+        assert_eq!(
+            wind_reaches_clear_cell(&registries, &branch, position, weather, Some(true)),
+            Some(!blocks)
+        );
+        assert!(!branch.structures().blocks_full_cell(upwind));
+    }
+}
+
+#[test]
 fn mild_afternoon_air_buys_work_time_without_erasing_cold_nights() {
     let calm = wind_cooling_ppm(WindCondition::Calm);
     let cold = air_cooling_multiplier_ppm(8, calm);

@@ -226,10 +226,14 @@ fn column_contact(
             let Some(shape) = footprint(voxel) else {
                 continue;
             };
-            if !shape.overlaps_axis(other_center, width, other) {
+            let (along, across) = match axis {
+                HorizontalAxis::X => (shape.x, shape.z),
+                HorizontalAxis::Z => (shape.z, shape.x),
+            };
+            if !CellFootprint::overlaps_axis(across, other_center, width, other) {
                 continue;
             }
-            let face = origin + i128::from(if positive { shape.low } else { shape.high });
+            let face = origin + i128::from(if positive { along.0 } else { along.1 });
             if !(i128::from(leading.min(proposed))..=i128::from(leading.max(proposed)))
                 .contains(&face)
             {

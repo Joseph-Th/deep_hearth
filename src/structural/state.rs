@@ -167,6 +167,16 @@ impl StructureState {
         })
     }
 
+    /// Opening residents move between cell centers, so a vertical wall blocks their
+    /// cell even though it does not provide a full-cell floor.
+    pub(crate) fn blocks_opening_resident_cell(&self, voxel: VoxelCoord) -> bool {
+        self.elements_covering(voxel).any(|element| {
+            !element.embodied_material().is_empty()
+                && (element.geometry().covers_horizontal_footprint()
+                    || element.wall_kind().is_some())
+        })
+    }
+
     /// Any embodied member occupies physical space here, including narrow posts that
     /// do not block an entire movement cell. Inert plans have no physical volume.
     #[must_use]
@@ -224,15 +234,12 @@ impl StructureState {
         })
     }
 
-    /// Identifies another embodied full-footprint member occupying the same voxel.
-    /// Narrow framing and inert plans can overlap a panel under the authored joint model.
-    pub(crate) fn overlapping_embodied_full_footprint(
+    /// Walls reserve their cell against any other embodied member. Otherwise
+    /// only two full-footprint members conflict; authored narrow joints remain.
+    pub(crate) fn overlapping_embodied_member(
         &self,
         candidate: &StructuralElementRecord,
     ) -> Option<(StructuralElementId, VoxelCoord)> {
-        if !candidate.geometry().covers_horizontal_footprint() {
-            return None;
-        }
         let bounds = candidate.bounds();
         self.elements_intersecting_horizontal_columns(
             bounds.min().x(),
@@ -243,7 +250,10 @@ impl StructureState {
         .find_map(|member| {
             if member.id() == candidate.id()
                 || member.embodied_material().is_empty()
-                || !member.geometry().covers_horizontal_footprint()
+                || !(candidate.wall_kind().is_some()
+                    || member.wall_kind().is_some()
+                    || (candidate.geometry().covers_horizontal_footprint()
+                        && member.geometry().covers_horizontal_footprint()))
                 || !candidate.bounds().has_intersection(member.bounds())
             {
                 return None;

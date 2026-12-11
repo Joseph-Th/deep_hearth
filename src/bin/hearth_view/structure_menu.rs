@@ -17,6 +17,7 @@ use deep_hearth::logistics::{
 use deep_hearth::material::CommodityKey;
 use deep_hearth::simulation::{
     SecondaryActionOutcome, player_member_placement_candidates, validate_start_player_member_at,
+    validate_start_player_wall_at,
 };
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::structural::{
@@ -43,7 +44,11 @@ pub(super) enum MemberAction {
     Gate(StructuralElementId, bool),
     Switch(StructuralElementId, bool),
     ShaftCoupling(StructuralElementId, bool),
-    Build(MaterialStackChoice, VoxelCoord),
+    Build(
+        MaterialStackChoice,
+        VoxelCoord,
+        Option<BasicStructuralMember>,
+    ),
     Backfill(MaterialStackChoice, VoxelCoord),
 }
 
@@ -165,7 +170,7 @@ impl MemberAction {
                     .map_err(|e| e.to_string())?;
                 Ok(format!("Cancelled empty plan #{}", id.value()))
             }
-            Self::Build(choice, position) => {
+            Self::Build(choice, position, wall) => {
                 let stack =
                     resolve_material_stack_choice(reg, state, choice).map_err(|e| e.to_string())?;
                 let source = if state
@@ -177,11 +182,16 @@ impl MemberAction {
                 } else {
                     "local storage"
                 };
-                let plan = validate_start_player_member_at(reg, state, &stack, position)
-                    .map_err(|error| placement_blocker(&error))?;
+                let plan = if let Some(kind) = wall {
+                    validate_start_player_wall_at(reg, state, &stack, position, kind)
+                } else {
+                    validate_start_player_member_at(reg, state, &stack, position)
+                }
+                .map_err(|error| placement_blocker(&error))?;
                 let _ = plan.commit(state).map_err(|e| e.to_string())?;
+                let label = wall.map_or("member", BasicStructuralMember::name);
                 Ok(format!(
-                    "Building at ({},{},{}) from {source}",
+                    "Building {label} at ({},{},{}) from {source}",
                     position.x(),
                     position.y(),
                     position.z()
@@ -246,6 +256,9 @@ impl MemberBuildSite<'_> {
             BasicStructuralMember::GearedJunction => "geared junction",
             BasicStructuralMember::Channel => "water channel",
             BasicStructuralMember::StoneColumn => "stone column",
+            BasicStructuralMember::WallX | BasicStructuralMember::WallZ => {
+                unreachable!("board stock defaults to panels")
+            }
         };
         let icon = Icon::Material(commodity);
         let supply = |detail: String| CraftRow {
@@ -299,11 +312,51 @@ impl MemberBuildSite<'_> {
                 icon,
                 action: result
                     .ok()
-                    .map(|_| Action::Member(MemberAction::Build(stack.choice(), position))),
+                    .map(|_| Action::Member(MemberAction::Build(stack.choice(), position, None))),
             });
         }
         if rows.len() == first {
             rows.push(supply("| no admissible cell - check supports".to_owned()));
+        }
+        if member == BasicStructuralMember::Panel {
+            self.append_wall_rows(stack, source, rows);
+        }
+    }
+
+    fn append_wall_rows(
+        &self,
+        stack: &MaterialStackProjection,
+        source: &str,
+        rows: &mut Vec<CraftRow>,
+    ) {
+        for &position in &self.candidates {
+            for kind in [BasicStructuralMember::WallX, BasicStructuralMember::WallZ] {
+                if validate_start_player_wall_at(
+                    &self.scene.registries,
+                    &self.scene.state,
+                    stack,
+                    position,
+                    kind,
+                )
+                .is_ok()
+                {
+                    rows.push(CraftRow {
+                        label: format!(
+                            "Build {} E{:+} Y{:+} S{:+} from {source} | ready",
+                            kind.name(),
+                            position.x() - self.player.x(),
+                            position.y() - self.player.y(),
+                            position.z() - self.player.z()
+                        ),
+                        icon: Icon::Material(stack.commodity()),
+                        action: Some(Action::Member(MemberAction::Build(
+                            stack.choice(),
+                            position,
+                            Some(kind),
+                        ))),
+                    });
+                }
+            }
         }
     }
 
@@ -361,7 +414,7 @@ fn append_build_rows(scene: &Scene, player: VoxelCoord, rows: &mut Vec<CraftRow>
         action: None,
     });
     rows.push(CraftRow {
-        label: "Shelter on level ground: three stacked posts + overhead panel. I for recipes."
+        label: "Shelter: three stacked posts + roof panel. Vertical walls use boards (east-west / north-south)."
             .to_owned(),
         icon: Icon::Material(BasicStructuralMember::Post.commodity()),
         action: None,
@@ -496,7 +549,9 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             .materials()
             .get_material(member.material())
             .map_or("material", |definition| definition.name());
-        let shape = if member.geometry().covers_horizontal_footprint() {
+        let shape = if let Some(kind) = member.wall_kind() {
+            kind.name()
+        } else if member.geometry().covers_horizontal_footprint() {
             "panel"
         } else {
             "member"

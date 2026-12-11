@@ -39,7 +39,7 @@ fn expected_player_overlap_revision(
     record: &StructuralElementRecord,
 ) -> Option<u64> {
     ((record.geometry().covers_horizontal_footprint()
-        || record.upright_horizontal_offsets().is_some())
+        || record.partial_horizontal_offsets().is_some())
         && state
             .world()
             .chunks_intersecting_horizontal_bounds(record.bounds())
@@ -340,17 +340,14 @@ fn validate_structural_construction_world(
             voxel,
         });
     }
-    if let Some((existing, voxel)) = state
-        .structures()
-        .overlapping_embodied_full_footprint(record)
-    {
+    if let Some((existing, voxel)) = state.structures().overlapping_embodied_member(record) {
         return Err(StructuralConstructionError::OverlappingEmbodiedMember {
             element: record.id(),
             existing,
             voxel,
         });
     }
-    if record.upright_horizontal_offsets().is_some()
+    if record.partial_horizontal_offsets().is_some()
         && let Some(voxel) =
             crate::logistics::first_player_body_overlap_with_member(registries, state, record)
     {
@@ -370,6 +367,8 @@ fn validate_structural_construction_world(
                 voxel,
             });
         }
+    }
+    if record.geometry().covers_horizontal_footprint() || record.wall_kind().is_some() {
         if let Some(voxel) = state
             .surface()
             .available_resources_in_bounds(record.bounds())
@@ -426,7 +425,7 @@ fn validate_structural_construction_world(
         registries,
         state,
         record.bounds(),
-        record.geometry().covers_horizontal_footprint(),
+        record.geometry().covers_horizontal_footprint() || record.wall_kind().is_some(),
     ) {
         return Err(StructuralConstructionError::ActorOccupied {
             element: record.id(),

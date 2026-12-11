@@ -445,15 +445,15 @@ pub(super) fn structure(
         );
     } else if member.profile() == STRUCTURAL_PROFILE_COPPER_CHANNEL {
         water_channel(&mut m, size, paint, cracked, member.channel_gate_closed());
-    } else if let Some((low, high)) = member.upright_horizontal_offsets() {
+    } else if let Some([x, z]) = member.partial_horizontal_offsets() {
         // Match the authoritative partial collision prism, including its
         // exact center and width. Damage affects appearance, not occupied
         // volume while the member retains its embodied material.
-        let center = (low + high) as f32 / 2_000_000_000.0;
-        let half = (high - low) as f32 / 2_000_000_000.0;
+        let center = |(low, high): (i64, i64)| (low + high) as f32 / 2_000_000_000.0;
+        let half = |(low, high): (i64, i64)| (high - low) as f32 / 2_000_000_000.0;
         m.box_part(
-            [center, length * 0.5, center],
-            [half, length * 0.5, half],
+            [center(x), length * 0.5, center(z)],
+            [half(x), length * 0.5, half(z)],
             if cracked { paint.tint(0.65) } else { paint },
         );
     } else if member.geometry().covers_horizontal_footprint() {

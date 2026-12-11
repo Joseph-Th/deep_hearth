@@ -335,7 +335,7 @@ fn indexed_structural_overlap_preserves_lowest_id_and_real_voxel_intersection_af
         let structure = state.structures();
         let record = structure.get_element(candidate).unwrap();
         assert_eq!(
-            structure.overlapping_embodied_full_footprint(record),
+            structure.overlapping_embodied_member(record),
             Some((built[0], VoxelCoord::new(9, 0, 9))),
             "lowest member ID must win even when its column sorts later"
         );

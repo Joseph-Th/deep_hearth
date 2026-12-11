@@ -38,6 +38,7 @@ pub(crate) fn validate_loaded_structure(
         )?;
     }
     validate_embodied_footprint_overlap(state)?;
+    validate_wall_overlap(state)?;
     validate_support_index_coverage(state)?;
     validate_support_edges(state)?;
     validate_reverse_support_edges(state)?;
@@ -79,6 +80,23 @@ fn validate_embodied_footprint_overlap(
             });
         }
         active.push(record);
+    }
+    Ok(())
+}
+
+fn validate_wall_overlap(state: &StructureState) -> Result<(), StructureValidationError> {
+    for wall in state
+        .elements
+        .values()
+        .filter(|record| !record.embodied_material().is_empty() && record.wall_kind().is_some())
+    {
+        if let Some((existing, voxel)) = state.overlapping_embodied_member(wall) {
+            return Err(StructureValidationError::OverlappingEmbodiedMembers {
+                element: wall.id(),
+                existing,
+                voxel,
+            });
+        }
     }
     Ok(())
 }

@@ -2416,7 +2416,7 @@ tests; built uprights block rays through their material but not through the surr
 Inert plans and other slender profiles retain their cell-scale selection convention.
 The player can pass beside an upright or land on its top; this narrow footprint does not authorize
 cell-wide stationary custody. Floor-indexed fast-forward retains the gravity sample when
-dismantling removes the player's support. The renderer uses the same prism dimensions.
+dismantling removes the player's support. The renderer uses the same prism dimensions. Authored vertical timber wall sections occupy a 1 m by 1 m by 10 mm rectangular prism and cost 6500 g of boards. The two orientation profiles share collision, ray, load and salvage authority; a wall excludes other embodied members in its cell. Ordinary placement accepts fixed ground or a matching active section immediately below. Wind shelter tests perpendicular embodied walls in the adjacent upwind cell at each body sample; parallel walls and inert plans do not shelter. Opening residents use cell-center passage and cannot enter embodied wall cells. Walls are not full-cell floors or overhead cover.
 Construction tokens for colliding members bind logistics revision when generated terrain
 is authoritative. Incoming chunks check existing member collision before activating continuous
 motion. Pre-generation authored traversal graphs retain their existing collision semantics.

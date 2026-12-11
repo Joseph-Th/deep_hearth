@@ -10,6 +10,7 @@ mod structural_target;
 pub use contextual::project_pointed_equipment_pickup_target;
 pub(super) use placement::{
     project_pointed_stone_column_target, project_pointed_timber_cover_target, validate_member_at,
+    validate_wall_at,
 };
 
 /// Read-only standing-tree selection used by primary break admission.

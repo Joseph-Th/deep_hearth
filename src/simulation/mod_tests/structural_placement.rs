@@ -663,6 +663,17 @@ fn stone_and_timber_uprights_block_motion_and_support_real_landings() {
     }
 }
 
+#[test]
+fn oriented_timber_walls_block_motion_and_support_real_landings() {
+    use crate::content::BasicStructuralMember;
+    for (kind, width) in [
+        (BasicStructuralMember::WallX, NANOMETERS_PER_VOXEL),
+        (BasicStructuralMember::WallZ, 10_000_000),
+    ] {
+        exercise_upright_collision(kind, width);
+    }
+}
+
 fn exercise_upright_collision(kind: crate::content::BasicStructuralMember, expected_width: i64) {
     use crate::content::STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER;
     use crate::inventory::project_material_stacks;
@@ -705,16 +716,18 @@ fn exercise_upright_collision(kind: crate::content::BasicStructuralMember, expec
         .unwrap()
         .remove(0);
     let conserved = calculate_matter_accounting(&state).unwrap().total();
-    let work = validate_start_player_member_at(&registries, &state, &stack, destination)
-        .unwrap()
-        .commit(&mut state)
-        .unwrap();
+    let placement = if kind.is_wall() {
+        validate_start_player_wall_at(&registries, &state, &stack, destination, kind)
+    } else {
+        validate_start_player_member_at(&registries, &state, &stack, destination)
+    };
+    let work = placement.unwrap().commit(&mut state).unwrap();
     let id = work.element();
     while state.player_work().active().is_some() {
         let _ = advance_control_tick(&registries, &mut state).unwrap();
     }
     let member = state.structures().get_element(id).unwrap();
-    let (low, high) = member.upright_horizontal_offsets().unwrap();
+    let [(low, high), _] = member.partial_horizontal_offsets().unwrap();
     assert_eq!(high - low, expected_width);
     let width = registries
         .survival()

@@ -54,7 +54,7 @@ impl Display for StructureValidationError {
                 voxel,
             } => write!(
                 formatter,
-                "structural elements {} and {} both embody full-cell matter at ({},{},{})",
+                "structural elements {} and {} conflict in embodied cell custody at ({},{},{})",
                 element.value(),
                 existing.value(),
                 voxel.x(),

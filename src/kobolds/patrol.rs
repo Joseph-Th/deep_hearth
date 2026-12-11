@@ -122,7 +122,7 @@ pub(super) fn opening_resident_can_enter(
                 // equipment and energy/fluid stores are locality markers,
                 // not full-cube terrain; illumination owns fire deterrence.
                 && !state.has_enclosed_stockpile_at(cell)
-                && !state.structures().blocks_full_cell(cell)
+                && !state.structures().blocks_opening_resident_cell(cell)
         })
 }
 
@@ -147,7 +147,7 @@ fn scout_has_fixed_standing_clearance(
         && (terrain_floor == Some(true) || state.structures().blocks_full_cell(floor))
         && [position, head].into_iter().all(|cell| {
             world.full_cell_collision_at(registries.world(), cell) == Some(false)
-                && !state.structures().blocks_full_cell(cell)
+                && !state.structures().blocks_opening_resident_cell(cell)
         })
 }
 

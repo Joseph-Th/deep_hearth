@@ -938,7 +938,7 @@ fn graphical_structure_menu_recovers_a_member_built_from_gathered_timber() {
 }
 
 #[test]
-fn graphical_structure_menu_builds_grounded_panel_from_carried_boards() {
+fn graphical_structure_menu_builds_grounded_panel_and_walls_from_carried_boards() {
     use deep_hearth::content::{FORM_BOARD, MATERIAL_WOOD};
     use deep_hearth::core::quantity::Mass;
     use deep_hearth::material::CommodityKey;
@@ -1036,7 +1036,72 @@ fn graphical_structure_menu_builds_grounded_panel_from_carried_boards() {
         calculate_matter_accounting(&scene.state).unwrap().total(),
         before
     );
+    exercise_graphical_wall_sections(&mut live, &mut scene, before);
     deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+fn exercise_graphical_wall_sections(
+    live: &mut Live,
+    scene: &mut Scene,
+    before: deep_hearth::core::quantity::AggregateMass,
+) {
+    use deep_hearth::content::BasicStructuralMember;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::structural::StructuralLifecycle;
+    for kind in [BasicStructuralMember::WallX, BasicStructuralMember::WallZ] {
+        choose(
+            live,
+            scene,
+            KeyCode::KeyN,
+            &format!("Build {} E+0 Y+0 S+1 from P:", kind.name()),
+        );
+        finish_work(scene);
+        let member = scene.state.structures().elements().next().unwrap();
+        let id = member.id();
+        let position = member.bounds().min();
+        assert_eq!(member.wall_kind(), Some(kind));
+        assert_eq!(member.lifecycle(), StructuralLifecycle::Active);
+        assert_eq!(member.embodied_mass().milligrams(), 6_500_000);
+        assert!(!member.geometry().covers_horizontal_footprint());
+        assert_eq!(
+            calculate_matter_accounting(&scene.state).unwrap().total(),
+            before
+        );
+        if kind == BasicStructuralMember::WallX
+            && let Some(path) = std::env::var_os("DEEP_HEARTH_WALL_SCREENSHOT")
+        {
+            let _ = scene.refresh_live(false).unwrap();
+            let aim =
+                deep_hearth::world::aim_player_at_voxel(&scene.registries, &scene.state, position)
+                    .unwrap();
+            let x = aim.x_parts_per_million() as f32;
+            let y = aim.y_parts_per_million() as f32;
+            let z = aim.z_parts_per_million() as f32;
+            let camera = Camera {
+                position: Vec3::from_array(scene.spawn_eye()),
+                yaw: x.atan2(z),
+                pitch: y.atan2(x.hypot(z)),
+            };
+            geology_menu_tests::capture_structural_scene(
+                scene,
+                live,
+                &camera,
+                std::path::Path::new(&path),
+            );
+        }
+        choose(
+            live,
+            scene,
+            KeyCode::KeyN,
+            &format!("Dismantle #{}", id.value()),
+        );
+        finish_work(scene);
+        assert!(scene.state.structures().get_element(id).is_none());
+        assert_eq!(
+            calculate_matter_accounting(&scene.state).unwrap().total(),
+            before
+        );
+    }
 }
 
 #[test]

@@ -24,6 +24,11 @@ pub const STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION: StructuralProfileId =
     StructuralProfileId::new(5);
 /// A shallow copper gravity channel folded from hammered plate stock.
 pub const STRUCTURAL_PROFILE_COPPER_CHANNEL: StructuralProfileId = StructuralProfileId::new(6);
+/// Authored vertical board sections spanning the X or Z axis of one cell.
+pub const STRUCTURAL_PROFILE_TIMBER_WALL_X: StructuralProfileId = StructuralProfileId::new(7);
+pub const STRUCTURAL_PROFILE_TIMBER_WALL_Z: StructuralProfileId = StructuralProfileId::new(8);
+/// One metre tall and wide, ten millimetres thick: 6.5 kg of boards.
+const BASIC_TIMBER_WALL_CROSS_SECTION: Area = Area::from_square_millimeters(10_000);
 /// Familiar one-voxel timber post used by the first direct pointed-face build gesture.
 pub const BASIC_TIMBER_POST_LENGTH: Length = Length::from_micrometers(1_000_000);
 pub const BASIC_TIMBER_POST_CROSS_SECTION: Area = Area::from_square_millimeters(5_000);
@@ -59,10 +64,12 @@ pub enum BasicStructuralMember {
     GearedJunction,
     Channel,
     StoneColumn,
+    WallX,
+    WallZ,
 }
 
 impl BasicStructuralMember {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Post,
         Self::Panel,
         Self::Roller,
@@ -70,6 +77,8 @@ impl BasicStructuralMember {
         Self::GearedJunction,
         Self::Channel,
         Self::StoneColumn,
+        Self::WallX,
+        Self::WallZ,
     ];
 
     #[must_use]
@@ -82,6 +91,8 @@ impl BasicStructuralMember {
             Self::GearedJunction => "timber geared shaft junction",
             Self::Channel => "copper gravity water channel",
             Self::StoneColumn => "stone compression column",
+            Self::WallX => "timber wall east-west",
+            Self::WallZ => "timber wall north-south",
         }
     }
 
@@ -89,7 +100,7 @@ impl BasicStructuralMember {
     pub const fn commodity(self) -> CommodityKey {
         match self {
             Self::Post => CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
-            Self::Panel => CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+            Self::Panel | Self::WallX | Self::WallZ => CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
             Self::Roller => CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE),
             Self::Conductor => CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
             Self::GearedJunction => CommodityKey::new(MATERIAL_WOOD, FORM_FLYWHEEL),
@@ -119,6 +130,11 @@ impl BasicStructuralMember {
     }
 
     #[must_use]
+    pub const fn is_wall(self) -> bool {
+        matches!(self, Self::WallX | Self::WallZ)
+    }
+
+    #[must_use]
     pub const fn dimensions(self) -> (Length, Area) {
         match self {
             Self::Post => (BASIC_TIMBER_POST_LENGTH, BASIC_TIMBER_POST_CROSS_SECTION),
@@ -143,6 +159,9 @@ impl BasicStructuralMember {
                 BASIC_COPPER_CHANNEL_CROSS_SECTION,
             ),
             Self::StoneColumn => (BASIC_STONE_COLUMN_LENGTH, BASIC_STONE_COLUMN_CROSS_SECTION),
+            Self::WallX | Self::WallZ => {
+                (BASIC_TIMBER_POST_LENGTH, BASIC_TIMBER_WALL_CROSS_SECTION)
+            }
         }
     }
 
@@ -154,6 +173,8 @@ impl BasicStructuralMember {
             Self::Conductor => STRUCTURAL_PROFILE_COPPER_CONDUCTOR,
             Self::GearedJunction => STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION,
             Self::Channel => STRUCTURAL_PROFILE_COPPER_CHANNEL,
+            Self::WallX => STRUCTURAL_PROFILE_TIMBER_WALL_X,
+            Self::WallZ => STRUCTURAL_PROFILE_TIMBER_WALL_Z,
         }
     }
 
@@ -220,6 +241,22 @@ pub(crate) fn build_structural_registry() -> StructuralRegistry {
             550_000,
             800_000,
             850_000,
+        ),
+        StructuralProfileDefinition::new(
+            STRUCTURAL_PROFILE_TIMBER_WALL_X,
+            "timber wall east-west",
+            StructuralLoadMode::Compression,
+            600_000,
+            850_000,
+            900_000,
+        ),
+        StructuralProfileDefinition::new(
+            STRUCTURAL_PROFILE_TIMBER_WALL_Z,
+            "timber wall north-south",
+            StructuralLoadMode::Compression,
+            600_000,
+            850_000,
+            900_000,
         ),
     ])
 }

@@ -47,7 +47,7 @@ pub(super) fn resolve_direct_structural_face_target(
         for record in state.structures().elements_covering(voxel) {
             let (group, contact_face) = if record.embodied_material().is_empty() {
                 (&mut planned, face)
-            } else if let Some(offsets) = record.upright_horizontal_offsets() {
+            } else if let Some(offsets) = record.partial_horizontal_offsets() {
                 let Some(hit) = ray.hit(voxel, offsets) else {
                     continue;
                 };

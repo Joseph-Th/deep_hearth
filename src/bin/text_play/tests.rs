@@ -1890,6 +1890,129 @@ fn prepare_timber_panel_materials(session: &mut Session) {
 }
 
 #[test]
+fn ordinary_wall_sections_stack_and_recover_exact_boards() {
+    use deep_hearth::content::BasicStructuralMember;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::structural::StructuralLifecycle;
+
+    let mut session = Session::new(80705).unwrap();
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let run = |session: &mut Session, command: &str| {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"))
+            .0
+    };
+    for command in [
+        "s 20",
+        "wait 10",
+        "s 20",
+        "wait 10",
+        "w 20",
+        "wait 10",
+        "gather 1 1000 repeat 22",
+        "e 20",
+        "wait 10",
+        "s 20",
+        "wait 10",
+        "gather 1 1000",
+        "wait work",
+        "build-fire",
+        "feed-fire 1 1",
+        "craft 14 17",
+        "wait finish",
+        "wait boundary",
+    ] {
+        run(&mut session, command);
+    }
+    let boards = |session: &Session| {
+        let inventory =
+            deep_hearth::logistics::project_player_inventory(&session.registries, &session.state)
+                .unwrap();
+        inventory
+            .carried()
+            .stacks()
+            .iter()
+            .position(|stack| stack.commodity() == BasicStructuralMember::Panel.commodity())
+            .unwrap()
+            + 1
+    };
+    let before = snapshot(&session);
+    let choice = boards(&session);
+    let catalog = run(&mut session, "plan-at");
+    assert!(
+        catalog.contains(&format!("build-at {choice} 9 -1 11 wall-z | ready")),
+        "{catalog}"
+    );
+    let preview = run(&mut session, &format!("plan-at {choice} 9 -1 11 wall-z"));
+    assert!(
+        preview.contains("Ready: timber wall north-south") && preview.contains("Requires 6500 g"),
+        "{preview}"
+    );
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, &format!("build-at {choice} 9 -1 11 wall-z"));
+    let saved = snapshot(&session);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert_eq!(snapshot(&session), saved);
+    assert!(run(&mut session, "wait finish").contains("Construction finished"));
+    let first = session.state.structures().elements().next().unwrap().id();
+    let choice = boards(&session);
+    let before_upper = snapshot(&session);
+    assert!(
+        session
+            .command(&format!("plan-at {choice} 9 0 11 wall-x"))
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), before_upper);
+    run(
+        &mut session,
+        &format!("begin build-at {choice} 9 0 11 wall-z"),
+    );
+    assert!(run(&mut session, "wait finish").contains("Construction finished"));
+    let members = session.state.structures().elements().collect::<Vec<_>>();
+    assert_eq!(members.len(), 2);
+    assert!(members.iter().all(|member| {
+        member.wall_kind() == Some(BasicStructuralMember::WallZ)
+            && member.lifecycle() == StructuralLifecycle::Active
+            && !member.geometry().covers_horizontal_footprint()
+            && member.embodied_mass().milligrams() == 6_500_000
+    }));
+    let upper = members[1].id();
+    assert_eq!(
+        session
+            .state
+            .structures()
+            .supports(upper)
+            .unwrap()
+            .collect::<Vec<_>>(),
+        vec![first]
+    );
+    assert!(run(&mut session, "look at 9 0 11").contains("Break target: timber wall north-south"));
+    let before_block = snapshot(&session);
+    assert!(
+        session
+            .command(&format!("dismantle-member {}", first.value()))
+            .unwrap_err()
+            .contains("dependent")
+    );
+    assert_eq!(snapshot(&session), before_block);
+    for id in [upper, first] {
+        run(&mut session, &format!("dismantle-member {}", id.value()));
+        assert!(run(&mut session, "wait finish").contains("Recovered 6500 g"));
+    }
+    assert_eq!(session.state.structures().elements().count(), 0);
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn exact_top_aim_completes_an_overhead_timber_cover_on_the_played_seed() {
     use deep_hearth::core::state::validate_loaded_state;
     use deep_hearth::matter::calculate_matter_accounting;

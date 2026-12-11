@@ -22,7 +22,9 @@ pub(super) use timber::{
     attempt_buffered_member_placement, attempt_selected_member_placement,
     attempt_selected_timber_cover_placement,
 };
-pub(in crate::simulation) use timber::{project_pointed_stone_column_target, validate_member_at};
+pub(in crate::simulation) use timber::{
+    project_pointed_stone_column_target, validate_member_at, validate_wall_at,
+};
 
 /// Read-only counterpart of timber-panel pointed target resolution.
 /// Placement previews must reuse the actual face and occupancy checks without

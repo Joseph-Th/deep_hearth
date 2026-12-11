@@ -111,6 +111,19 @@ pub fn validate_start_player_member_at(
     direct_actions::validate_member_at(registries, state, stack, position)
 }
 
+/// Exact ordinary placement of a vertical timber wall with explicit
+/// east-west or north-south orientation. All existing work and custody
+/// admission remains authoritative.
+pub fn validate_start_player_wall_at(
+    registries: &crate::registry::Registries,
+    state: &crate::core::state::AppState,
+    stack: &crate::inventory::MaterialStackProjection,
+    position: crate::spatial::VoxelCoord,
+    kind: crate::content::BasicStructuralMember,
+) -> Result<ValidatedMemberPlacement, SecondaryActionOutcome> {
+    direct_actions::validate_wall_at(registries, state, stack, position, kind)
+}
+
 /// Preview the physical destination of a pointed timber cover panel, without
 /// committing work or materials. Uses the placement owner's target resolution.
 pub fn project_pointed_timber_cover_target(

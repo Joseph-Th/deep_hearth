@@ -11,8 +11,8 @@ fn centered_partial_prism_clips_both_axes_and_allows_clear_side_passage() {
     let body = PlayerBodyState::centered_on_voxel_floor(VoxelCoord::new(0, 0, 0)).unwrap();
     let (lower, upper) = body_horizontal_extents(locomotion).unwrap();
     let shape = CellFootprint {
-        low: 472_613_872,
-        high: 527_386_128,
+        x: (472_613_872, 527_386_128),
+        z: (472_613_872, 527_386_128),
     };
     for axis in [HorizontalAxis::X, HorizontalAxis::Z] {
         for (sign, cell) in [(1_i64, 1_i64), (-1, -1)] {
@@ -24,9 +24,9 @@ fn centered_partial_prism_clips_both_axes_and_allows_clear_side_passage() {
             let proposed = 500_000_000 + sign * 3 * NANOMETERS_PER_VOXEL;
             let expected = cell * NANOMETERS_PER_VOXEL
                 + if sign > 0 {
-                    shape.low - upper
+                    shape.x.0 - upper
                 } else {
-                    shape.high + lower
+                    shape.x.1 + lower
                 };
             assert_eq!(
                 sweep_horizontal_axis(body, locomotion, proposed, axis, &footprint),
@@ -40,7 +40,7 @@ fn centered_partial_prism_clips_both_axes_and_allows_clear_side_passage() {
                 sweep_horizontal_axis(body, locomotion, expected - sign, axis, &footprint),
                 Ok((expected - sign, false))
             );
-            let offset = shape.low - upper;
+            let offset = shape.x.0 - upper;
             let foot = match axis {
                 HorizontalAxis::X => WorldPoint::new(500_000_000, 0, offset),
                 HorizontalAxis::Z => WorldPoint::new(offset, 0, 500_000_000),

@@ -85,7 +85,7 @@ fn validate_opening_resident_infrastructure(
                     .get_stockpile(id)
                     .is_some_and(|stockpile| stockpile.enclosure().is_some())
             });
-            if enclosed || state.structures().blocks_full_cell(cell) {
+            if enclosed || state.structures().blocks_opening_resident_cell(cell) {
                 return Err("constructed infrastructure intersects an opening kobold resident");
             }
         }

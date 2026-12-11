@@ -247,6 +247,38 @@ impl StructuralElementRecord {
         Some((low, low + width))
     }
 
+    /// Authored wall orientation, distinct from horizontal roof panels.
+    #[must_use]
+    pub fn wall_kind(&self) -> Option<crate::content::BasicStructuralMember> {
+        use crate::content::BasicStructuralMember;
+        [BasicStructuralMember::WallX, BasicStructuralMember::WallZ]
+            .into_iter()
+            .find(|kind| {
+                self.profile() == kind.profile()
+                    && self.material() == kind.commodity().material()
+                    && self.bounds().voxel_count() == Some(1)
+                    && (self.length(), self.cross_section()) == kind.dimensions()
+            })
+    }
+
+    /// Physical local X and Z intervals for authored full-height partial
+    /// prisms. Full-cell and other structural conventions are separate.
+    #[must_use]
+    pub(crate) fn partial_horizontal_offsets(&self) -> Option<[(i64, i64); 2]> {
+        use crate::content::BasicStructuralMember;
+        use crate::spatial::NANOMETERS_PER_VOXEL;
+        if let Some(offsets) = self.upright_horizontal_offsets() {
+            return Some([offsets; 2]);
+        }
+        let full = (0, NANOMETERS_PER_VOXEL);
+        let thin = (495_000_000, 505_000_000);
+        match self.wall_kind()? {
+            BasicStructuralMember::WallX => Some([full, thin]),
+            BasicStructuralMember::WallZ => Some([thin, full]),
+            _ => None,
+        }
+    }
+
     /// Copper channel segments include an integral folded sluice flap.
     /// The flap shares the channel's existing material stock.
     #[must_use]

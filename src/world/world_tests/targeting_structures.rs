@@ -14,9 +14,11 @@ use crate::structural::{
 fn built_uprights_occlude_only_rays_intersecting_their_physical_sections() {
     use crate::content::BasicStructuralMember;
     let bypass = ViewDirection::new(995_037, 0, 99_504).unwrap();
-    for kind in [
-        BasicStructuralMember::Post,
-        BasicStructuralMember::StoneColumn,
+    for (kind, bypass_clear, close_clear) in [
+        (BasicStructuralMember::Post, true, true),
+        (BasicStructuralMember::StoneColumn, true, true),
+        (BasicStructuralMember::WallX, true, false),
+        (BasicStructuralMember::WallZ, false, true),
     ] {
         let (registries, mut state, floor_y) = generated_targeting_player_at(0, 0);
         let y = floor_y + 1;
@@ -71,16 +73,22 @@ fn built_uprights_occlude_only_rays_intersecting_their_physical_sections() {
             .unwrap();
         let before = state.clone();
         assert_eq!(terrain_hit(&state, positive_x_view()), Ok(None));
-        assert_eq!(terrain_hit(&state, bypass), Ok(Some(terrain)));
+        assert_eq!(
+            terrain_hit(&state, bypass),
+            Ok(bypass_clear.then_some(terrain))
+        );
         assert_eq!(
             raycast_player_air_voxel(&registries, &state, positive_x_view(), select_far),
             Ok(None)
         );
         assert_eq!(
             raycast_player_air_voxel(&registries, &state, bypass, select_far),
-            Ok(Some(beyond))
+            Ok(bypass_clear.then_some(beyond))
         );
-        for (direction, expected) in [(positive_x_view(), Some(member)), (bypass, None)] {
+        for (direction, expected) in [
+            (positive_x_view(), Some(member)),
+            (bypass, (!bypass_clear).then_some(member)),
+        ] {
             assert_eq!(
                 crate::simulation::project_pointed_structural_break_target(
                     &registries,
@@ -103,9 +111,9 @@ fn built_uprights_occlude_only_rays_intersecting_their_physical_sections() {
         );
         assert_eq!(
             raycast_player_air_voxel_with_reach(&registries, &state, bypass, 3_000, close),
-            Ok(Some(barrier))
+            Ok(bypass_clear.then_some(barrier))
         );
-        // The coarse cell entry is in reach before the narrow prism face is.
+        // Only a prism spanning X reaches the coarse cell entry face.
         assert_eq!(
             raycast_player_air_voxel_with_reach(
                 &registries,
@@ -114,7 +122,7 @@ fn built_uprights_occlude_only_rays_intersecting_their_physical_sections() {
                 1_600,
                 close
             ),
-            Ok(Some(barrier))
+            Ok(close_clear.then_some(barrier))
         );
         assert_eq!(state, before);
         assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
