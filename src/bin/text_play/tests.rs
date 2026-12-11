@@ -31,6 +31,35 @@ fn snapshot(session: &Session) -> Vec<u8> {
 }
 
 #[test]
+fn natural_sleep_receipt_warns_of_unheated_cold_within_requested_rest() {
+    use deep_hearth::world::HabitatKind;
+
+    let mut session =
+        Session::new_natural_in_habitat(1837596006, Some(HabitatKind::DampGrove)).unwrap();
+    let before = snapshot(&session);
+    let short = session.command("sleep 1").unwrap().0;
+    assert!(!short.contains("Warning: without local heat"), "{short}");
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    let long = session.command("sleep 480").unwrap().0;
+    let forecast = deep_hearth::survival::assess_player_unheated_comfort_runway(
+        &session.registries,
+        &session.state,
+    )
+    .unwrap();
+    let timing = view::runway_label(Some(forecast.current().unwrap().value()));
+    assert!(
+        long.contains(&format!("cold warning in about {timing}")),
+        "{long}"
+    );
+    assert!(long.contains("Weather may change"), "{long}");
+    let report = session.command("wait finish").unwrap().0;
+    assert!(report.contains("Warnings: cold exposure"), "{report}");
+}
+
+#[test]
 fn thermal_search_does_not_advertise_below_fusion_infrastructure() {
     let mut session = Session::new_natural(13272638487779952663).unwrap();
     let before = snapshot(&session);

@@ -834,7 +834,7 @@ impl MiningOrder {
         Ok((
             job,
             format!(
-                "Started {} g {} extraction (job {}) with carried tool {}; scheduled work {}. Use 'wait finish'.\n",
+                "Started {} g {} extraction (job {}) with carried tool {}; scheduled work {}.\n",
                 view::grams(self.mass),
                 material_name(registries, self.target.material()),
                 job.value(),
@@ -848,8 +848,10 @@ impl MiningOrder {
 impl Session {
     pub(super) fn execute_mining_order(&mut self, order: MiningOrder) -> Result<String, String> {
         let Some(count) = order.repetitions else {
-            let (_, report) = order.start(&self.registries, &mut self.state)?;
-            return Ok(report + &view::status(&self.registries, &self.state));
+            let (_, mut report) = order.start(&self.registries, &mut self.state)?;
+            report.push_str("Use 'wait finish'.\n");
+            report.push_str(&view::status(&self.registries, &self.state));
+            return Ok(report);
         };
         let mut output = String::new();
         let mut completed = 0;

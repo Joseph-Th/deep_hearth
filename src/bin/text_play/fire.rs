@@ -281,11 +281,12 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             .ok_or("local fire has no authored definition")?;
         let _ = writeln!(
             output,
-            "  {count}. {} | {} stored / {} capacity | {}",
+            "  {count}. {} | {} stored / {} capacity | {} | stable store ID {}",
             definition.name(),
             energy_label(record.stored()),
             energy_label(definition.capacity()),
             burn_runway_label(registries, record.definition(), record.stored()),
+            id.value(),
         );
         append_fuel_choices(
             registries,
@@ -307,6 +308,9 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
                 &mut output,
             );
         }
+    }
+    if count > 0 {
+        output.push_str("Use 'recover-energy' to inspect recovery readiness and 'wait empty ID' to watch passive emptying; use stable store IDs, not fire row numbers.\n");
     }
     if count == 0 {
         output.push_str("  (none at your current location)\n");
@@ -377,7 +381,8 @@ pub fn build(
         .map(|index| format!(" (local fire {})", index + 1))
         .unwrap_or_default();
     Ok(format!(
-        "Built a stone-ring campfire{local_number}. Use the listed 'feed-fire' choices below to charge it.\n"
+        "Built a stone-ring campfire{local_number}. Stable store ID {} for 'recover-energy' or 'wait empty'; use the listed 'feed-fire' choices below to charge it.\n",
+        id.value()
     ))
 }
 

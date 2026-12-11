@@ -463,7 +463,7 @@ fn start_batch(
     Ok((
         job,
         format!(
-            "Started {} (job {}) on {} g from stack selection; {} in {}. Use 'wait finish' to await completion.\n",
+            "Started {} (job {}) on {} g from stack selection; {} in {}.\n",
             process_name(registries, process),
             job.value(),
             view::grams(mass),
@@ -486,7 +486,7 @@ impl Session {
             repetitions,
         } = order;
         let Some(count) = repetitions else {
-            let (_, report) = start_batch(
+            let (_, mut report) = start_batch(
                 &self.registries,
                 &mut self.state,
                 process,
@@ -494,7 +494,9 @@ impl Session {
                 mass,
                 equipment,
             )?;
-            return Ok(report + &view::status(&self.registries, &self.state));
+            report.push_str("Use 'wait finish' to await completion.\n");
+            report.push_str(&view::status(&self.registries, &self.state));
+            return Ok(report);
         };
         let mut output = String::new();
         let mut completed = 0;

@@ -54,6 +54,37 @@ fn sleep_fire_warning(session: &Session, duration: deep_hearth::core::time::Tick
     }
 }
 
+fn sleep_cold_warning(session: &Session, duration: deep_hearth::core::time::TickSpan) -> String {
+    if !deep_hearth::energy::project_player_nearby_warmth_sources(
+        &session.registries,
+        &session.state,
+    )
+    .is_empty()
+    {
+        return String::new();
+    }
+    let Some(runway) = deep_hearth::survival::assess_player_unheated_comfort_runway(
+        &session.registries,
+        &session.state,
+    ) else {
+        return String::new();
+    };
+    let Some(ticks) = runway
+        .current()
+        .filter(|ticks| ticks.value() <= duration.value())
+    else {
+        return String::new();
+    };
+    let timing = if ticks.is_zero() {
+        "now".to_owned()
+    } else {
+        format!("in about {}", view::runway_label(Some(ticks.value())))
+    };
+    format!(
+        "\nWarning: without local heat, cold warning {timing} by sleep end at current exposure. Weather may change; inspect 'fire' for warmth and use 'wake' before tending fuel or moving."
+    )
+}
+
 fn sleep_provision_warning(
     session: &Session,
     duration: deep_hearth::core::time::TickSpan,
@@ -235,10 +266,11 @@ impl Session {
             .commit(&mut self.state)
             .map_err(|error| error.to_string())?;
         Ok(format!(
-            "Sleeping for {}. Use 'wait finish' to advance, or 'wake' to stop. {}{}{}\n",
+            "Sleeping for {}. Use 'wait finish' to advance, or 'wake' to stop. {}{}{}{}\n",
             super::activity::gathering_duration(duration.value()),
             sleep_surface(&self.state),
             sleep_fire_warning(self, duration),
+            sleep_cold_warning(self, duration),
             sleep_provision_warning(self, duration)
         ))
     }

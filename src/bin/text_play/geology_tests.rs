@@ -559,6 +559,7 @@ fn repeated_mining_matches_explicit_batches_and_conserves_matter() {
         report.contains("Mining repeat: 3 batches completed"),
         "{report}"
     );
+    assert!(!report.contains("Use 'wait finish'"), "{report}");
     assert_eq!(
         report.matches("Mining produced: 200 g").count(),
         3,
@@ -1287,6 +1288,7 @@ fn repeated_dressing_matches_individual_batches_and_preserves_matter() {
         report.contains("Dressing repeat: 3 batches completed."),
         "{report}"
     );
+    assert!(!report.contains("Use 'wait finish'"), "{report}");
     for _ in 0..3 {
         let index = carried_stack(&manual, "copper ore");
         run(&mut manual, &format!("dress 15 {index} 100"));

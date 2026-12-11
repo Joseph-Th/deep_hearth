@@ -4,6 +4,41 @@ use super::*;
 use deep_hearth::core::quantity::Energy;
 
 #[test]
+fn campfire_recovery_identity_survives_local_row_renumbering() {
+    let mut session = super::super::Session::new(24318).unwrap();
+    for command in [
+        "trek e 1",
+        "trek e 2 steady",
+        "gather 1 3000",
+        "wait finish",
+    ] {
+        session.command(command).unwrap();
+    }
+    let first = session.command("build-fire").unwrap().0;
+    let second = session.command("build-fire").unwrap().0;
+    assert!(
+        first.contains("local fire 1") && first.contains("Stable store ID 1"),
+        "{first}"
+    );
+    assert!(
+        second.contains("local fire 2") && second.contains("Stable store ID 2"),
+        "{second}"
+    );
+    session.command("recover-energy 1").unwrap();
+    let catalog = session.command("fire").unwrap().0;
+    assert!(
+        catalog.contains("1. stone-ring campfire | 0.000 MJ stored / 24.000 MJ capacity | extinguished | stable store ID 2"),
+        "{catalog}"
+    );
+    assert!(
+        catalog.contains("use stable store IDs, not fire row numbers"),
+        "{catalog}"
+    );
+    session.command("recover-energy 2").unwrap();
+    assert!(campfires(&session.state, &session.registries).is_empty());
+}
+
+#[test]
 fn campfire_build_and_fuel_consume_local_stock_without_pack_round_trips() {
     use deep_hearth::content::{FORM_LOG, FORM_LUMP, MATERIAL_STONE, MATERIAL_WOOD};
     use deep_hearth::core::quantity::Mass;
