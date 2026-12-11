@@ -60,6 +60,19 @@ pub(super) fn pointed_report(
         output.push_str(&timber_cover_preview(registries, state, aim));
     }
     if let Some(target) =
+        deep_hearth::simulation::project_pointed_stone_column_target(registries, state, aim)
+    {
+        let member = deep_hearth::content::BasicStructuralMember::StoneColumn;
+        if let Ok(mass) = member.required_mass(registries.materials()) {
+            let _ = writeln!(
+                output,
+                "Stone column target: {} | requires {} g. Use 'plan-at' for readiness or 'use' with this aim; use 'build-fire' for a campfire.",
+                pos(target),
+                grams(mass)
+            );
+        }
+    }
+    if let Some(target) =
         deep_hearth::simulation::project_pointed_equipment_pickup_target(registries, state, aim)
     {
         use deep_hearth::logistics::PointedEquipmentPickupTarget;

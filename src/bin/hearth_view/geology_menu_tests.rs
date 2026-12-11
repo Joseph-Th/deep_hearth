@@ -116,6 +116,12 @@ fn graphical_stone_column_uses_gathered_material_and_recovers_it() {
     }
     let matter = calculate_matter_accounting(&scene.state).unwrap().total();
     let before = snapshot(&scene);
+    exercise_pointed_column(&mut live, &mut scene);
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    live = Live::default();
     let rows = crafting::rows(&scene, Menu::Structures);
     let build = rows
         .iter()
@@ -160,6 +166,83 @@ fn graphical_stone_column_uses_gathered_material_and_recovers_it() {
         calculate_matter_accounting(&scene.state).unwrap().total(),
         matter
     );
+}
+
+fn exercise_pointed_column(live: &mut Live, scene: &mut Scene) {
+    use deep_hearth::spatial::VoxelCoord;
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    live.key(scene, KeyCode::KeyE);
+    let labels = menu_labels(live, scene);
+    let index = labels
+        .iter()
+        .position(|label| label.contains("stone"))
+        .unwrap();
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    live.key(scene, KeyCode::Enter);
+    live.close_menu();
+    let before = snapshot(scene);
+    let mut camera = deep_hearth::simulation::player_member_placement_candidates(
+        &scene.registries,
+        &scene.state,
+    )
+    .into_iter()
+    .find_map(|cell| {
+        let floor = VoxelCoord::new(cell.x(), cell.y() - 1, cell.z());
+        let aim =
+            deep_hearth::world::aim_player_at_voxel(&scene.registries, &scene.state, floor).ok()?;
+        let x = aim.x_parts_per_million() as f32;
+        let y = aim.y_parts_per_million() as f32;
+        let z = aim.z_parts_per_million() as f32;
+        let camera = Camera {
+            position: Vec3::from_array(scene.spawn_eye()),
+            yaw: x.atan2(z),
+            pitch: y.atan2(x.hypot(z)),
+        };
+        let target = crate::feedback::target(scene, &camera)?;
+        target.label.contains("RMB stone column").then_some(camera)
+    })
+    .expect("reachable pointed stone-column target");
+    assert_eq!(snapshot(scene), before);
+    live.mouse(MouseButton::Right, true);
+    live.mouse(MouseButton::Right, false);
+    live.advance(scene, &mut camera, &HashSet::new(), 0.05, true)
+        .unwrap();
+    for _ in 0..72 {
+        if scene.state.player_work().active().is_some() {
+            break;
+        }
+        step(scene, 0, 0);
+    }
+    finish_work(scene);
+    let member = scene.state.structures().elements().next().unwrap();
+    assert_eq!(member.embodied_mass().milligrams(), 7_950_000);
+    assert!(scene.state.energy().stores().next().is_none());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_STONE_COLUMN_SCREENSHOT") {
+        let _ = scene.refresh_live(false).unwrap();
+        live.key(scene, KeyCode::KeyN);
+        capture_stone_column(scene, live, &camera, std::path::Path::new(&path));
+    }
+}
+
+fn capture_stone_column(scene: &Scene, live: &Live, camera: &Camera, path: &std::path::Path) {
+    let daylight = crate::daylight::Daylight::for_scene(scene, scene.day_fraction());
+    let hud = crate::hud::Hud::project(scene, camera, live, false);
+    let input = crate::renderer::FrameInput {
+        scene,
+        camera,
+        daylight: &daylight,
+        time_seconds: 0.0,
+        frame_index: 0,
+        hud: Some(&hud),
+        viewmodel: Some(crate::viewmodel::ViewModelInput::new(scene, live, false)),
+    };
+    crate::capture::render_to_file(scene, &input, (1600, 900), path, 0, true).unwrap();
 }
 
 #[test]

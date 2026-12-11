@@ -75,7 +75,10 @@ impl Session {
                 out,
                 "    dismantle-member {} | {}",
                 id.value(),
-                result.map_or_else(|error| error.to_string(), |_| "ready".to_owned())
+                result.map_or_else(
+                    |error| feedback::dismantling_blocker(&error),
+                    |_| "ready".to_owned()
+                )
             );
             if let Some(inventory) = &inventory {
                 for (index, pile) in inventory.local_containers().iter().enumerate() {
@@ -91,7 +94,10 @@ impl Session {
                         "    dismantle-member {} to {} | {}",
                         id.value(),
                         index + 1,
-                        result.map_or_else(|error| error.to_string(), |_| "ready".to_owned())
+                        result.map_or_else(
+                            |error| feedback::dismantling_blocker(&error),
+                            |_| "ready".to_owned()
+                        )
                     );
                 }
             }
@@ -172,7 +178,7 @@ impl Session {
                 let _ = validate_start_player_structural_dismantling_to(
                     reg, state, id, HAND_SET, target,
                 )
-                .map_err(|error| error.to_string())?
+                .map_err(|error| feedback::dismantling_blocker(&error))?
                 .commit(state)
                 .map_err(|error| error.to_string())?;
                 "Started structural dismantling"

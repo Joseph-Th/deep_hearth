@@ -9,7 +9,9 @@ use deep_hearth::inventory::MaterialStackProjectionError;
 use deep_hearth::simulation::{
     ActiveSelectionDropOutcome, PrimaryActionOutcome, SecondaryActionOutcome,
 };
-use deep_hearth::structural::PlayerGroundedStructuralConstructionError;
+use deep_hearth::structural::{
+    PlayerGroundedStructuralConstructionError, PlayerStructuralDismantlingError,
+};
 use deep_hearth::world::{BlockExcavationError, TreeFellingError, TreeFellingStartError};
 
 fn contact(action: &str, outcome: &PrimitiveAttackOutcome) -> String {
@@ -79,6 +81,20 @@ fn tree_blocker(error: &TreeFellingStartError) -> String {
     .into()
 }
 
+pub(crate) fn dismantling_blocker(error: &PlayerStructuralDismantlingError) -> String {
+    match error {
+        PlayerStructuralDismantlingError::RecoveryCapacity {
+            required,
+            available,
+        } => format!(
+            "Recovery needs {}g free; {}g available | T ground; N choose storage",
+            grams(*required),
+            grams(*available),
+        ),
+        _ => error.to_string(),
+    }
+}
+
 pub(crate) fn primary(outcome: &PrimaryActionOutcome) -> String {
     use PrimaryActionOutcome::*;
     match outcome {
@@ -109,7 +125,7 @@ pub(crate) fn primary(outcome: &PrimaryActionOutcome) -> String {
         TreeFellingStarted(_) => "Felling tree | wood lands on ground".to_owned(),
         TreeFellingRejected(error) => tree_blocker(error),
         StructuralDismantlingStarted(_) => "Dismantling structural member".to_owned(),
-        StructuralDismantlingRejected(error) => error.to_string(),
+        StructuralDismantlingRejected(error) => dismantling_blocker(error),
         AmbiguousStructuralTarget { count } => {
             format!("{count} overlapping members; aim more precisely")
         }

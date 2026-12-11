@@ -146,7 +146,7 @@ impl MemberAction {
                     HAND_SET,
                     destination,
                 )
-                .map_err(|e| e.to_string())?
+                .map_err(|e| crate::feedback::dismantling_blocker(&e))?
                 .commit(state)
                 .map_err(|e| e.to_string())?;
                 let destination = destination.map_or_else(
@@ -530,7 +530,8 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             &format!("Dismantle {label}"),
             icon,
             MemberAction::Dismantle(id, None),
-            validate_start_player_structural_dismantling(reg, state, id, HAND_SET),
+            validate_start_player_structural_dismantling(reg, state, id, HAND_SET)
+                .map_err(|e| crate::feedback::dismantling_blocker(&e)),
         ));
         if let Some(inventory) = &inventory {
             for pile in inventory.local_containers() {
@@ -545,7 +546,8 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
                         id,
                         HAND_SET,
                         Some(destination),
-                    ),
+                    )
+                    .map_err(|e| crate::feedback::dismantling_blocker(&e)),
                 ));
             }
         }

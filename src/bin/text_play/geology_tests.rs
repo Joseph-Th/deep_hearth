@@ -41,6 +41,11 @@ fn ordinary_stone_column_construction_and_recovery_conserve_mass() {
     let before = snapshot(&session);
     let catalog = run(&mut session, "plan-at");
     assert!(catalog.contains("7950 g per column"), "{catalog}");
+    exercise_pointed_stone_column(&mut session, &catalog);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
     let build = catalog
         .lines()
         .find_map(|line| {
@@ -81,6 +86,133 @@ fn ordinary_stone_column_construction_and_recovery_conserve_mass() {
     assert_eq!(
         calculate_matter_accounting(&session.state).unwrap().total(),
         matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+fn exercise_pointed_stone_column(session: &mut Session, catalog: &str) {
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let stack = carried_stack(session, "stone");
+    run(session, &format!("select {stack}"));
+    let before = snapshot(session);
+    let mut aim = None;
+    for line in catalog.lines().filter(|line| line.ends_with(" | ready")) {
+        let Some((command, _)) = line.trim().split_once(" | ") else {
+            continue;
+        };
+        let parts = command.split_whitespace().collect::<Vec<_>>();
+        if parts.len() != 5 || parts[0] != "build-at" {
+            continue;
+        }
+        let floor_y = parts[3].parse::<i64>().unwrap() - 1;
+        let at = format!("at {} {floor_y} {}", parts[2], parts[4]);
+        if run(session, &format!("look {at}")).contains("Stone column target:") {
+            aim = Some(at);
+            break;
+        }
+    }
+    let aim = aim.unwrap_or_else(|| panic!("no pointed column target among: {catalog}"));
+    assert_eq!(snapshot(session), before);
+    let receipt = run(session, &format!("use {aim}"));
+    assert!(
+        receipt.contains("Action queued") || receipt.contains("Structural construction started"),
+        "{receipt}"
+    );
+    let report = run(session, "wait finish");
+    assert!(report.contains("now load-bearing"), "{report}");
+    let member = session.state.structures().elements().next().unwrap();
+    assert_eq!(member.embodied_mass().milligrams(), 7_950_000);
+    assert!(session.state.energy().stores().next().is_none());
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+}
+
+#[test]
+fn mixed_stone_shelter_recovers_into_ground_when_pack_is_full() {
+    use deep_hearth::logistics::{PlayerOverheadCoverAssessment, assess_player_overhead_cover};
+
+    let mut session = Session::new(24318).unwrap();
+    move_along(
+        &mut session,
+        &[
+            "e 20",
+            "wait 10",
+            "e 20",
+            "wait 10",
+            "e 20",
+            "wait 10",
+            "begin gather 1 max repeat 2",
+            "wait boundary",
+            "select 1",
+            "use e-down",
+            "wait finish",
+            "w 20",
+            "wait 10",
+            "s 20",
+            "wait 10",
+            "begin gather 1 5000 repeat 4",
+            "craft 14 9",
+            "wait finish",
+            "n 20",
+            "wait 10",
+            "e 20",
+            "wait 10",
+            "wait boundary",
+            "center",
+            "wait boundary",
+            "build-at 2 12 3 8",
+            "wait finish",
+            "build-at 2 12 4 8",
+            "wait finish",
+            "build-at 4 11 4 8",
+            "wait finish",
+        ],
+    );
+    assert_eq!(
+        assess_player_overhead_cover(&session.registries, &session.state),
+        Some(PlayerOverheadCoverAssessment::Covered)
+    );
+    assert_eq!(session.state.structures().elements().count(), 4);
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    assert!(
+        session
+            .command("dismantle-member 1")
+            .unwrap_err()
+            .contains("still supports dependent members")
+    );
+    assert_eq!(snapshot(&session), before);
+    for id in [4, 3, 2] {
+        run(&mut session, &format!("dismantle-member {id}"));
+        assert!(finish_work(&mut session).contains("Recovered"));
+    }
+    let before = snapshot(&session);
+    let error = session.command("dismantle-member 1").unwrap_err();
+    assert!(
+        error.contains("Recovery needs 7950 g free; only 4087.327 g available"),
+        "{error}"
+    );
+    assert!(error.contains("use 'ground' and 'structures'"), "{error}");
+    assert!(run(&mut session, "structures").contains(&error));
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "ground");
+    assert!(run(&mut session, "structures").contains("dismantle-member 1 to 1 | ready"));
+    run(&mut session, "dismantle-member 1 to 1");
+    assert!(finish_work(&mut session).contains("Recovered 7950 g"));
+    assert!(session.state.structures().elements().next().is_none());
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert_eq!(
+        inventory.local_containers()[0].stacks()[0]
+            .mass()
+            .milligrams(),
+        7_950_000
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
     );
     deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
         .unwrap();

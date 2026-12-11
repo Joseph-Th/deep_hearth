@@ -8,7 +8,7 @@ use deep_hearth::simulation::{
 
 #[path = "direct_feedback.rs"]
 mod direct_feedback;
-pub(crate) use direct_feedback::{drop, primary, secondary};
+pub(crate) use direct_feedback::{dismantling_blocker, drop, primary, secondary};
 
 pub struct Target {
     pub label: String,
@@ -90,6 +90,10 @@ pub fn target(scene: &Scene, camera: &Camera) -> Option<Target> {
             ),
             Err(error) => format!("Backfill blocked: {error}"),
         }
+    } else if deep_hearth::simulation::project_pointed_stone_column_target(reg, state, aim)
+        .is_some()
+    {
+        format!("{} | RMB stone column; N build / K fire", block.name())
     } else {
         block.name().to_owned()
     };

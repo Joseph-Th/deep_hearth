@@ -514,6 +514,145 @@ fn pointed_supported_post_retains_priority_over_local_refueling() {
 }
 
 #[test]
+fn pointed_stone_column_does_not_fall_back_to_campfire() {
+    use crate::content::{BasicStructuralMember, FORM_LUMP};
+
+    let (registries, mut state, foot_y) = generated_grounded_player_at(0, 0);
+    let destination = VoxelCoord::new(1, foot_y, 0);
+    let floor = VoxelCoord::new(1, foot_y - 1, 0);
+    set_generated_block_for_test(registries.world(), &mut state, floor, BLOCK_STATE_STONE);
+    for y in foot_y..=foot_y + 1 {
+        set_generated_block_for_test(
+            registries.world(),
+            &mut state,
+            VoxelCoord::new(1, y, 0),
+            BlockStateId::AIR,
+        );
+    }
+    let carried = state.logistics().player().unwrap().carried_stockpile();
+    let stone = CommodityKey::new(MATERIAL_STONE, FORM_LUMP);
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        carried,
+        stone,
+        Mass::from_milligrams(1_000_000),
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    validate_set_active_selection(
+        &registries,
+        &state,
+        Some(PlayerActiveSelection::material(stone)),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let direction = ViewDirection::new(600_000, -800_000, 0).unwrap();
+    let input = PlayerDirectControlInput::NEUTRAL
+        .with_secondary(SecondaryControlIntent::use_active(direction));
+    assert_eq!(
+        project_pointed_stone_column_target(&registries, &state, direction),
+        Some(destination)
+    );
+    let initial_inventory = state.inventory().clone();
+    let mut short = state.clone();
+    assert_eq!(
+        advance_control_tick_with_direct_input(&registries, &mut short, input)
+            .unwrap()
+            .secondary_action(),
+        Some(&SecondaryActionOutcome::QueuedUntilSimulationBoundary)
+    );
+    let mut rejected = None;
+    for _ in 1..CONTROL_TICKS_PER_SIMULATION_TICK {
+        rejected = advance_control_tick(&registries, &mut short)
+            .unwrap()
+            .secondary_action()
+            .cloned();
+    }
+    assert!(
+        matches!(
+            rejected,
+            Some(SecondaryActionOutcome::StructuralPlacementRejected(_))
+        ),
+        "{rejected:?}"
+    );
+    assert_eq!(short.inventory(), &initial_inventory);
+    assert!(short.energy().stores().next().is_none());
+    assert!(short.structures().elements().next().is_none());
+
+    let needed = BasicStructuralMember::StoneColumn
+        .required_mass(registries.materials())
+        .unwrap();
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        carried,
+        stone,
+        needed
+            .checked_sub(Mass::from_milligrams(1_000_000))
+            .unwrap(),
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let conserved = calculate_matter_accounting(&state).unwrap().total();
+    assert_eq!(
+        advance_control_tick_with_direct_input(&registries, &mut state, input)
+            .unwrap()
+            .secondary_action(),
+        Some(&SecondaryActionOutcome::QueuedUntilSimulationBoundary)
+    );
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    let mut blocked = state.clone();
+    set_generated_block_for_test(
+        registries.world(),
+        &mut blocked,
+        destination,
+        BLOCK_STATE_STONE,
+    );
+    let mut completed = None;
+    let mut invalidated = None;
+    for _ in 1..CONTROL_TICKS_PER_SIMULATION_TICK {
+        let receipt = advance_control_tick(&registries, &mut state).unwrap();
+        assert_eq!(
+            receipt,
+            advance_control_tick(&registries, &mut replay).unwrap()
+        );
+        completed = receipt.secondary_action().cloned();
+        invalidated = advance_control_tick(&registries, &mut blocked)
+            .unwrap()
+            .secondary_action()
+            .cloned();
+    }
+    assert_eq!(state, replay);
+    assert_eq!(
+        invalidated,
+        Some(SecondaryActionOutcome::BufferedContextChanged)
+    );
+    assert!(blocked.energy().stores().next().is_none());
+    assert!(blocked.structures().elements().next().is_none());
+    let Some(SecondaryActionOutcome::StructuralConstructionStarted(work)) = completed else {
+        panic!("pointed column did not start: {completed:?}");
+    };
+    let member = state.structures().get_element(work.element()).unwrap();
+    assert_eq!(member.bounds().min(), destination);
+    assert_eq!(member.embodied_mass(), needed);
+    assert!(state.energy().stores().next().is_none());
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(
+        crate::core::state::validate_loaded_state(&registries, &state),
+        Ok(())
+    );
+}
+
+#[test]
 fn pointed_embodied_support_takes_priority_over_local_fire() {
     use crate::content::{
         BASIC_TIMBER_COVER_PANEL_AREA, BASIC_TIMBER_COVER_PANEL_THICKNESS,

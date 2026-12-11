@@ -98,8 +98,8 @@ pub fn player_member_placement_candidates(
     candidates
 }
 
-/// Validate exact destination placement of a grounded or supported timber post or panel,
-/// grounded mechanical roller, or grounded electrical conductor. All variants require a
+/// Validate exact destination placement of an authored grounded or supported member.
+/// All variants require a
 /// reachable visible air cell and the ordinary material, support and work checks.
 /// The stack must come from carried or exact-local unmounted custody.
 pub fn validate_start_player_member_at(
@@ -119,6 +119,17 @@ pub fn project_pointed_timber_cover_target(
     direction: crate::spatial::ViewDirection,
 ) -> Result<Option<crate::spatial::VoxelCoord>, SecondaryActionOutcome> {
     direct_actions::project_pointed_timber_cover_target(registries, state, direction)
+}
+
+/// Preview the clear terrain top-face destination of selected stone. A target
+/// selects column construction rather than local campfire assembly, but does
+/// not imply material or work readiness.
+pub fn project_pointed_stone_column_target(
+    registries: &crate::registry::Registries,
+    state: &crate::core::state::AppState,
+    direction: crate::spatial::ViewDirection,
+) -> Option<crate::spatial::VoxelCoord> {
+    direct_actions::project_pointed_stone_column_target(registries, state, direction)
 }
 
 /// Preview the structural member selected by a pointed primary break, if any.

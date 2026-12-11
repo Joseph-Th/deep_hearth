@@ -10,7 +10,8 @@ use deep_hearth::simulation::{
     SecondaryActionOutcome,
 };
 use deep_hearth::structural::{
-    PlayerGroundedStructuralConstructionError, StructuralElementId, StructuralLifecycle,
+    PlayerGroundedStructuralConstructionError, PlayerStructuralDismantlingError,
+    StructuralElementId, StructuralLifecycle,
 };
 use deep_hearth::surface::SurfaceGatheringError;
 use deep_hearth::world::BlockExcavationError;
@@ -29,6 +30,20 @@ pub(super) fn construction_finished(state: &AppState, element: StructuralElement
             .map(|member| member.lifecycle()),
     )
     .to_owned()
+}
+
+pub(super) fn dismantling_blocker(error: &PlayerStructuralDismantlingError) -> String {
+    match error {
+        PlayerStructuralDismantlingError::RecoveryCapacity {
+            required,
+            available,
+        } => format!(
+            "Recovery needs {} g free; only {} g available. Free capacity or use 'ground' and 'structures' to select local storage.",
+            view::grams(*required),
+            view::grams(*available),
+        ),
+        _ => error.to_string(),
+    }
 }
 
 fn construction_status(lifecycle: Option<StructuralLifecycle>) -> &'static str {
@@ -98,7 +113,7 @@ pub(super) fn primary(outcome: &PrimaryActionOutcome) -> String {
         PrimaryActionOutcome::StructuralDismantlingStarted(_) => {
             "Structural dismantling started.".to_owned()
         }
-        PrimaryActionOutcome::StructuralDismantlingRejected(error) => error.to_string(),
+        PrimaryActionOutcome::StructuralDismantlingRejected(error) => dismantling_blocker(error),
         PrimaryActionOutcome::AmbiguousStructuralTarget { count } => {
             format!("{count} structures overlap the target. Aim more precisely.")
         }

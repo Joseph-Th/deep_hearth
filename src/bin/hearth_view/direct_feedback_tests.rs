@@ -32,6 +32,22 @@ fn compare_tick(
 }
 
 #[test]
+fn structural_recovery_capacity_feedback_uses_grams_and_ground_storage() {
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::structural::PlayerStructuralDismantlingError;
+    let error = PlayerStructuralDismantlingError::RecoveryCapacity {
+        required: Mass::from_milligrams(7_950_000),
+        available: Mass::from_milligrams(4_087_327),
+    };
+    let report = crate::feedback::primary(&PrimaryActionOutcome::StructuralDismantlingRejected(
+        error.clone(),
+    ));
+    assert_eq!(report, crate::feedback::dismantling_blocker(&error));
+    assert!(report.contains("7950g free; 4087.327g available"));
+    assert!(report.contains("T ground; N choose storage"));
+}
+
+#[test]
 fn graphical_direct_feedback_guides_missing_tools_and_empty_drop() {
     let mut scene = opening_scene("direct-feedback");
     let mut live = Live::default();

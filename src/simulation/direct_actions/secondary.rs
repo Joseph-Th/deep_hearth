@@ -16,7 +16,7 @@ use super::SecondaryActionOutcome;
 use super::placement::{
     attempt_buffered_member_placement, attempt_selected_member_placement,
     attempt_selected_storage_placement, attempt_selected_timber_cover_placement,
-    has_pointed_timber_target,
+    has_pointed_timber_target, project_pointed_stone_column_target,
 };
 
 mod combustion;
@@ -94,6 +94,15 @@ pub(super) fn attempt_selected_secondary_action(
                 return combustion;
             }
         }
+        return outcome;
+    }
+    // Loose stone can assemble a fire at the actor or become a column at
+    // an independently pointed clear site. Do not spend stone on a fire
+    // when a valid destination selects construction but lacks enough mass.
+    if project_pointed_stone_column_target(registries, state, direction).is_some()
+        && let Some(outcome) =
+            attempt_selected_member_placement(registries, state, commodity, direction)
+    {
         return outcome;
     }
     if let Some(outcome) = attempt_selected_combustion(registries, state, commodity) {

@@ -242,6 +242,25 @@ fn resolve_grounded_member_bounds(
         .ok_or(SecondaryActionOutcome::StructuralPlacementCoordinateOverflow)
 }
 
+/// The clear terrain top-face gesture selects a column rather than a campfire.
+/// This is target resolution only: material, work, and support admission remain
+/// with the canonical member validator at the actual execution boundary.
+pub(in crate::simulation) fn project_pointed_stone_column_target(
+    registries: &Registries,
+    state: &AppState,
+    direction: ViewDirection,
+) -> Option<crate::spatial::VoxelCoord> {
+    let stone = BasicStructuralMember::StoneColumn.commodity();
+    if state.logistics().active_selection()
+        != Some(crate::logistics::PlayerActiveSelection::material(stone))
+    {
+        return None;
+    }
+    resolve_grounded_member_bounds(registries, state, direction)
+        .ok()
+        .map(|bounds| bounds.min())
+}
+
 fn validate_grounded_member(
     registries: &Registries,
     state: &AppState,
