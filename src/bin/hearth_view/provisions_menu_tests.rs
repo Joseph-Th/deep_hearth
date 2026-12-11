@@ -180,6 +180,58 @@ fn graphical_den_cooperation_uses_real_food_and_visible_terms() {
 }
 
 #[test]
+fn graphical_sleep_choices_and_receipt_share_unheated_cold_forecast() {
+    use deep_hearth::core::time::TickSpan;
+    use deep_hearth::survival::{
+        assess_player_sleep_cold_warning, assess_player_unheated_comfort_runway,
+    };
+    use deep_hearth::world::HabitatKind;
+
+    let mut scene = Scene::generate(&Options {
+        play: true,
+        seed: 1837596006,
+        habitat: Some(HabitatKind::DampGrove),
+        radius: 1,
+        ..Options::default()
+    })
+    .unwrap();
+    let duration = TickSpan::new(1000);
+    let before = snapshot(&scene);
+    let horizon =
+        assess_player_sleep_cold_warning(&scene.registries, &scene.state, duration).unwrap();
+    assert!(horizon.value() > 1 && horizon.value() < duration.value());
+    assert_eq!(
+        assess_player_sleep_cold_warning(&scene.registries, &scene.state, TickSpan::new(1)),
+        None
+    );
+    let rows = crafting::rows(&scene, Menu::Provisions);
+    let one_hour = rows
+        .iter()
+        .find(|row| row.label.starts_with("Sleep 1h | ready"))
+        .unwrap();
+    let warning = one_hour.label.split(" | unheated cold").nth(1).unwrap();
+    assert!(warning.starts_with(" in ~"), "{}", one_hour.label);
+    assert_eq!(snapshot(&scene), before);
+    let mut live = Live::default();
+    choose(&mut live, &mut scene, KeyCode::KeyL, "Sleep 1h | ready");
+    assert!(
+        live.notice.contains(&format!("unheated cold{warning}")),
+        "{}",
+        live.notice
+    );
+    assert_eq!(
+        assess_player_unheated_comfort_runway(&scene.registries, &scene.state)
+            .unwrap()
+            .current(),
+        Some(horizon)
+    );
+    let clock = scene.state.control_tick();
+    choose(&mut live, &mut scene, KeyCode::KeyL, "Wake from sleep");
+    assert!(scene.state.player_work().active().is_none());
+    assert_eq!(scene.state.control_tick(), clock);
+}
+
+#[test]
 fn graphical_sleep_choices_and_receipt_warn_before_thirst() {
     use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
     use deep_hearth::simulation::advance_neutral_control_span;
@@ -211,7 +263,9 @@ fn graphical_sleep_choices_and_receipt_warn_before_thirst() {
         .find(|row| row.label.starts_with("Sleep 8h | ready"))
         .unwrap();
     assert!(long.label.contains("thirst in "), "{}", long.label);
-    assert!(rows.iter().any(|row| row.label == "Sleep 4h | ready"));
+    assert!(rows.iter().any(|row| {
+        row.label.starts_with("Sleep 4h | ready") && !row.label.contains("thirst in ")
+    }));
     assert_eq!(snapshot(&scene), before);
     let mut live = Live::default();
     choose(&mut live, &mut scene, KeyCode::KeyL, "Sleep 8h | ready");

@@ -20,7 +20,8 @@ pub(crate) use consumption::{
 pub use assessment::{
     HungerState, HydrationState, PlayerRestingProvisionRunway, PlayerUnheatedComfortRunway,
     PlayerWindShelter, SurvivalAssessment, ThermalComfortState,
-    assess_player_resting_provision_runway, assess_player_unheated_comfort_runway, assess_survival,
+    assess_player_resting_provision_runway, assess_player_sleep_cold_warning,
+    assess_player_unheated_comfort_runway, assess_survival,
 };
 pub use consumption::{
     AdjacentDrinkSource, DrinkCommitError, DrinkError, DrinkHydrationProjectionError, DrinkOutcome,

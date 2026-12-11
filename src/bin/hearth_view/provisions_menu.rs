@@ -14,9 +14,10 @@ use deep_hearth::material::CommodityKey;
 use deep_hearth::survival::{
     DrinkError, DrinkStoreToTargetError, EatError, EatStackPortionsError, EatStackToTargetError,
     FoodCategory, FoodFreshness, FoodStackPortion, PlayerRestingProvisionRunway,
-    assess_food_stack_freshness, assess_player_resting_provision_runway, assess_survival,
-    available_local_drink_sources, validate_drink, validate_drink_store_to_full,
-    validate_eat_stack_portions, validate_eat_stack_to_full,
+    assess_food_stack_freshness, assess_player_resting_provision_runway,
+    assess_player_sleep_cold_warning, assess_survival, available_local_drink_sources,
+    validate_drink, validate_drink_store_to_full, validate_eat_stack_portions,
+    validate_eat_stack_to_full,
 };
 
 #[path = "den_menu.rs"]
@@ -108,6 +109,9 @@ impl ProvisionAction {
                     *duration,
                 ) + &sleep_provision_warning(
                     assess_player_resting_provision_runway(reg, state),
+                    *duration,
+                ) + &sleep_cold_warning(
+                    assess_player_sleep_cold_warning(reg, state, *duration),
                     *duration,
                 );
                 Ok(format!("Sleeping{warning}; open L to wake"))
@@ -459,6 +463,17 @@ fn sleep_heat_warning(horizon: Option<TickSpan>, duration: TickSpan) -> String {
     }
 }
 
+fn sleep_cold_warning(horizon: Option<TickSpan>, duration: TickSpan) -> String {
+    match horizon.filter(|ticks| ticks.value() <= duration.value()) {
+        Some(ticks) if ticks.is_zero() => " | unheated cold now".to_owned(),
+        Some(ticks) => format!(
+            " | unheated cold in ~{}",
+            super::duration_label(Some(ticks))
+        ),
+        None => String::new(),
+    }
+}
+
 fn sleep_provision_warning(
     runway: Option<PlayerRestingProvisionRunway>,
     duration: TickSpan,
@@ -541,6 +556,9 @@ fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     }
     let fire_horizon = project_player_nearby_warmth_loss_horizon(&scene.registries, state);
     let provisions = assess_player_resting_provision_runway(&scene.registries, state);
+    // A shorter sleep shares the same thermal trajectory until its end.
+    let cold_horizon =
+        assess_player_sleep_cold_warning(&scene.registries, state, TickSpan::new(8000));
     for hours in [1, 4, 8] {
         let duration = TickSpan::new(hours * 1000);
         let status = validate_start_player_sleep(&scene.registries, state, duration);
@@ -553,9 +571,10 @@ fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         };
         rows.push(CraftRow {
             label: format!(
-                "Sleep {hours}h | {hint}{}{}",
+                "Sleep {hours}h | {hint}{}{}{}",
                 sleep_provision_warning(provisions, duration),
-                sleep_heat_warning(fire_horizon, duration)
+                sleep_heat_warning(fire_horizon, duration),
+                sleep_cold_warning(cold_horizon, duration)
             ),
             icon,
             action: status

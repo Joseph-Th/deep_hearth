@@ -125,7 +125,7 @@ Remaining construction work: broader panels/walls/joints, general terrain-suppor
 dependent demolition, general enclosures, and insulation.
 
 Remaining survival and wilderness work: terrain snow and weather beyond deterministic fronts,
-sleep posture, material-specific bedding insulation and stored moisture, and an all-need branch that actually requires water. Broader exploration and ecology still
+sleep posture, material-specific bedding insulation and stored moisture, and sustained all-need survival across habitats. Broader exploration and ecology still
 need route generation/pathfinding, hydrology/flow/recharge, and world discovery.
 
 Remaining environmental and presentation work: environmental heat transport, atmospheric

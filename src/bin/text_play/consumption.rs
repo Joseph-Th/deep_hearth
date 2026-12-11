@@ -55,24 +55,11 @@ fn sleep_fire_warning(session: &Session, duration: deep_hearth::core::time::Tick
 }
 
 fn sleep_cold_warning(session: &Session, duration: deep_hearth::core::time::TickSpan) -> String {
-    if !deep_hearth::energy::project_player_nearby_warmth_sources(
+    let Some(ticks) = deep_hearth::survival::assess_player_sleep_cold_warning(
         &session.registries,
         &session.state,
-    )
-    .is_empty()
-    {
-        return String::new();
-    }
-    let Some(runway) = deep_hearth::survival::assess_player_unheated_comfort_runway(
-        &session.registries,
-        &session.state,
+        duration,
     ) else {
-        return String::new();
-    };
-    let Some(ticks) = runway
-        .current()
-        .filter(|ticks| ticks.value() <= duration.value())
-    else {
         return String::new();
     };
     let timing = if ticks.is_zero() {

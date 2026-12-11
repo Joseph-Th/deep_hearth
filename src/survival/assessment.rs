@@ -212,6 +212,33 @@ pub fn assess_player_unheated_comfort_runway(
     registries: &Registries,
     state: &AppState,
 ) -> Option<PlayerUnheatedComfortRunway> {
+    unheated_comfort_runway(registries, state, None)
+}
+
+/// Conditional first cold warning within the requested sleep interval, assuming
+/// unchanged local weather and no additional heat. This previews the actual
+/// local sleep surface without admitting work or changing the clock. A nearby
+/// radiating source suppresses this unheated warning, not other survival risks.
+/// Sleep admission remains the labor owner's responsibility.
+#[must_use]
+pub fn assess_player_sleep_cold_warning(
+    registries: &Registries,
+    state: &AppState,
+    duration: TickSpan,
+) -> Option<TickSpan> {
+    if !crate::energy::project_player_nearby_warmth_sources(registries, state).is_empty() {
+        return None;
+    }
+    unheated_comfort_runway(registries, state, Some(duration))?
+        .current()
+        .filter(|ticks| ticks.value() <= duration.value())
+}
+
+fn unheated_comfort_runway(
+    registries: &Registries,
+    state: &AppState,
+    planned_sleep: Option<TickSpan>,
+) -> Option<PlayerUnheatedComfortRunway> {
     let player = state.survival().player()?;
     if player.vitality() == Vitality::ZERO {
         return None;
@@ -232,13 +259,14 @@ pub fn assess_player_unheated_comfort_runway(
                     _ => unreachable!("there are exactly two wind-facing body samples"),
                 },
             });
-    let sleep = match state.player_work().active() {
-        Some(PlayerWork::Sleeping { work }) => work
-            .completes_at()
-            .checked_duration_since(state.tick())
-            .map(|duration| (local_sleep_surface(state), duration)),
-        _ => None,
-    };
+    let sleep = planned_sleep
+        .or_else(|| match state.player_work().active() {
+            Some(PlayerWork::Sleeping { work }) => {
+                work.completes_at().checked_duration_since(state.tick())
+            }
+            _ => None,
+        })
+        .map(|duration| (local_sleep_surface(state), duration));
     let runway = |covered, cooling| {
         super::wetness::unheated_runway(
             comfort,
