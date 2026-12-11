@@ -1686,52 +1686,34 @@ fn extend_worksite_with_shelter(
     .unwrap_or_else(|error| panic!("long-stay shelter board selection failed: {error}"))
     .commit(state)
     .unwrap_or_else(|error| panic!("long-stay shelter board selection commit failed: {error}"));
-    // The same camera aim is not guaranteed to hit the upper support from different
-    // sub-voxel stopping positions. Treat a reported body-intersection or absent target
-    // as useful feedback and adjust the view, just as the player would.
-    let mut roof_work = None;
-    let mut last_rejection = None;
-    for (horizontal, upward) in [(707_107, 707_107), (600_000, 800_000), (800_000, 600_000)] {
-        let roof_view = ViewDirection::new(horizontal, upward, 0)
-            .unwrap_or_else(|error| panic!("long-stay shelter roof view failed: {error}"));
-        let direct = PlayerDirectControlInput::NEUTRAL
-            .with_secondary(SecondaryControlIntent::use_active(roof_view));
-        let first = advance_control_tick_with_direct_input(registries, state, direct)
-            .unwrap_or_else(|error| panic!("long-stay shelter roof action failed: {error}"));
-        let mut attempted = first.secondary_action().cloned();
-        let mut queued_ticks = 0_u64;
-        while attempted.is_none()
-            || matches!(
-                attempted,
-                Some(SecondaryActionOutcome::QueuedUntilSimulationBoundary)
-            )
-        {
-            assert!(
-                queued_ticks < 72,
-                "long-stay roof queued input did not resolve"
-            );
-            let control = advance_control_tick(registries, state)
-                .unwrap_or_else(|error| panic!("long-stay roof continuation failed: {error}"));
-            attempted = control.secondary_action().cloned();
-            queued_ticks += 1;
-        }
-        match attempted {
-            Some(SecondaryActionOutcome::StructuralConstructionStarted(work)) => {
-                roof_work = Some(work);
-                break;
-            }
-            Some(
-                rejected @ (SecondaryActionOutcome::StructuralPlacementIntersectsPlayer { .. }
-                | SecondaryActionOutcome::NoStructuralPlacementTarget),
-            ) => last_rejection = Some(rejected),
-            other => panic!("long-stay shelter roof rejected after aiming: {other:?}"),
-        }
+    // Use the actual center of the narrow upper support instead of a
+    // cardinal approximation that can pass beside its material.
+    let roof_view = deep_hearth::world::aim_player_at_voxel(registries, state, shelter_upper)
+        .unwrap_or_else(|error| panic!("long-stay shelter roof view failed: {error}"));
+    let direct = PlayerDirectControlInput::NEUTRAL
+        .with_secondary(SecondaryControlIntent::use_active(roof_view));
+    let first = advance_control_tick_with_direct_input(registries, state, direct)
+        .unwrap_or_else(|error| panic!("long-stay shelter roof action failed: {error}"));
+    let mut attempted = first.secondary_action().cloned();
+    let mut queued_ticks = 0_u64;
+    while attempted.is_none()
+        || matches!(
+            attempted,
+            Some(SecondaryActionOutcome::QueuedUntilSimulationBoundary)
+        )
+    {
+        assert!(
+            queued_ticks < 72,
+            "long-stay roof queued input did not resolve"
+        );
+        let control = advance_control_tick(registries, state)
+            .unwrap_or_else(|error| panic!("long-stay roof continuation failed: {error}"));
+        attempted = control.secondary_action().cloned();
+        queued_ticks += 1;
     }
-    assert!(
-        roof_work.is_some(),
-        "long-stay roof remained untargetable after view adjustment: {last_rejection:?}"
-    );
-    let roof_work = roof_work.unwrap_or_else(|| unreachable!("long-stay shelter roof resolved"));
+    let Some(SecondaryActionOutcome::StructuralConstructionStarted(roof_work)) = attempted else {
+        panic!("long-stay shelter roof rejected after aiming: {attempted:?}");
+    };
     let roof = roof_work.element();
     let roof_record = state
         .structures()

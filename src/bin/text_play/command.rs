@@ -8,8 +8,8 @@ use super::{
 use deep_hearth::logistics::{HorizontalControlInput, PlayerControlInput};
 use deep_hearth::ore_processing::PlayerPoweredOreOperation;
 use deep_hearth::simulation::PlayerDirectControlInput;
-use deep_hearth::spatial::{ViewDirection, VoxelCoord};
-use deep_hearth::world::aim_player_at_voxel;
+use deep_hearth::spatial::{CubeFace, ViewDirection, VoxelCoord};
+use deep_hearth::world::{aim_player_at_voxel, aim_player_at_voxel_end};
 
 mod control;
 
@@ -125,7 +125,13 @@ impl Session {
                 aim_player_at_voxel(&self.registries, &self.state, target)
                     .map_err(|error| error.to_string())
             }
-            _ => Err("use a direction or 'at X Y Z' to aim at a voxel centre".to_owned()),
+            ["at", x, y, z, end @ ("top" | "bottom")] => {
+                let target = parse_voxel(x, y, z)?;
+                let face = if *end == "top" { CubeFace::Top } else { CubeFace::Bottom };
+                aim_player_at_voxel_end(&self.registries, &self.state, target, face)
+                    .map_err(|error| error.to_string())
+            }
+            _ => Err("use a direction, 'at X Y Z' for the centre, or 'at X Y Z top|bottom' for an end face".to_owned()),
         }
     }
 

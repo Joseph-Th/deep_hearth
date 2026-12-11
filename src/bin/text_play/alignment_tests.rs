@@ -262,7 +262,7 @@ fn queued_finish_stops_at_admission_when_pickup_occurs_on_the_same_frame() {
         32
     );
     select(&mut session, FORM_BOARD);
-    let (queued, _) = session.command("use e-shallow").unwrap();
+    let (queued, _) = session.command("use at 9 -1 11 top").unwrap();
     assert!(queued.contains("Action queued"), "{queued}");
     let before = snapshot(&session);
     let mut reference = Session {

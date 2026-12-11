@@ -4,7 +4,7 @@ use crate::core::state::AppState;
 use crate::registry::Registries;
 use crate::spatial::{CubeFace, ViewDirection, VoxelCoord};
 use crate::structural::StructuralElementId;
-use crate::world::raycast_player_air_voxel;
+use crate::world::{player_upright_ray, raycast_player_air_voxel};
 
 pub(super) enum DirectStructuralTargetError {
     TargetUnavailable,
@@ -38,24 +38,35 @@ pub(super) fn resolve_direct_structural_face_target(
     state: &AppState,
     direction: ViewDirection,
 ) -> Result<Option<DirectStructuralFaceTarget>, DirectStructuralTargetError> {
+    let ray = player_upright_ray(registries, state, direction)
+        .map_err(|_| DirectStructuralTargetError::TargetUnavailable)?;
     let mut first_plan = None;
     let traced = raycast_player_air_voxel(registries, state, direction, |voxel, face| {
         let mut embodied = (None, 0_usize);
         let mut planned = (None, 0_usize);
         for record in state.structures().elements_covering(voxel) {
-            let group = if record.embodied_material().is_empty() {
-                &mut planned
+            let (group, contact_face) = if record.embodied_material().is_empty() {
+                (&mut planned, face)
+            } else if let Some(offsets) = record.upright_horizontal_offsets() {
+                let Some(hit) = ray.hit(voxel, offsets) else {
+                    continue;
+                };
+                (&mut embodied, hit.face.unwrap_or(face))
             } else {
-                &mut embodied
+                (&mut embodied, face)
             };
-            group.0.get_or_insert(record.id());
+            group.0.get_or_insert(DirectStructuralFaceTarget {
+                element: record.id(),
+                voxel,
+                face: contact_face,
+            });
             group.1 += 1;
         }
         if embodied.1 != 0 {
-            return direct_structural_face_candidate(embodied, voxel, face);
+            return direct_structural_face_candidate(embodied);
         }
         if first_plan.is_none() {
-            first_plan = direct_structural_face_candidate(planned, voxel, face);
+            first_plan = direct_structural_face_candidate(planned);
         }
         None
     });
@@ -72,19 +83,7 @@ pub(super) fn resolve_direct_structural_face_target(
 }
 
 fn direct_structural_face_candidate(
-    (first, count): (Option<StructuralElementId>, usize),
-    voxel: VoxelCoord,
-    face: CubeFace,
+    (first, count): (Option<DirectStructuralFaceTarget>, usize),
 ) -> Option<Result<DirectStructuralFaceTarget, usize>> {
-    first.map(|element| {
-        if count == 1 {
-            Ok(DirectStructuralFaceTarget {
-                element,
-                voxel,
-                face,
-            })
-        } else {
-            Err(count)
-        }
-    })
+    first.map(|target| if count == 1 { Ok(target) } else { Err(count) })
 }

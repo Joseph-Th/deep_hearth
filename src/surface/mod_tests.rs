@@ -3559,11 +3559,34 @@ fn secondary_use_places_selected_storage_body_through_canonical_storage_placemen
     )
     .unwrap_or_else(|error| panic!("storage obstruction creation failed: {error}"));
     materialize_structural_element_for_test(&registries, &mut framed, frame, FORM_LOG);
+    let mut occluded = framed.clone();
+    let blocked = advance_control_tick_with_direct_input(
+        &registries,
+        &mut occluded,
+        PlayerDirectControlInput::NEUTRAL
+            .with_secondary(SecondaryControlIntent::use_active(positive_x_view())),
+    )
+    .unwrap();
+    assert_eq!(
+        blocked.secondary_action(),
+        Some(&SecondaryActionOutcome::NoStoragePlacementTarget)
+    );
+    assert_eq!(
+        occluded
+            .inventory()
+            .get_stockpile(carried)
+            .unwrap()
+            .get_mass(commodity),
+        body_mass
+    );
+    // A ray beside the physical post still reaches the wall, but the
+    // whole-cell enclosure cannot share the post's occupied destination.
+    let bypass = ViewDirection::new(995_037, 0, 99_504).unwrap();
     let obstructed = advance_control_tick_with_direct_input(
         &registries,
         &mut framed,
         PlayerDirectControlInput::NEUTRAL
-            .with_secondary(SecondaryControlIntent::use_active(positive_x_view())),
+            .with_secondary(SecondaryControlIntent::use_active(bypass)),
     )
     .unwrap_or_else(|error| panic!("structurally obstructed placement control failed: {error}"));
     assert_eq!(
@@ -4171,8 +4194,9 @@ fn secondary_use_sets_one_grounded_timber_post_on_pointed_terrain_top_face() {
         matter_before.total()
     );
 
+    let post_aim = crate::world::aim_player_at_voxel(&registries, &state, placement).unwrap();
     let dismantle_input = PlayerDirectControlInput::NEUTRAL
-        .with_primary(PrimaryControlIntent::break_target(forward_down_view()));
+        .with_primary(PrimaryControlIntent::break_target(post_aim));
     let queued = advance_control_tick_with_direct_input(&registries, &mut state, dismantle_input)
         .unwrap_or_else(|error| panic!("timber-post dismantling queue failed: {error}"));
     assert_eq!(

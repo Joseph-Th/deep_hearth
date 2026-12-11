@@ -18,8 +18,10 @@ pub const LANDMARK_SIGHT_HORIZONTAL_RADIUS: u8 = 24;
 
 mod mineral_sight;
 mod traversal;
+mod uprights;
 pub use mineral_sight::available_visible_mineral_faces;
 use traversal::{VoxelTraceStep, targetable_full_cube, trace_generated_voxels};
+use uprights::UprightRay;
 
 /// Observe a living trunk at landscape scale without granting interaction range.
 ///
@@ -121,6 +123,7 @@ fn clear_landmark_ray(
     else {
         return false;
     };
+    let upright_ray = UprightRay::new(eye, direction, reach);
     trace_generated_voxels(
         registries,
         state,
@@ -136,6 +139,7 @@ fn clear_landmark_ray(
                 }
             } else if targetable_full_cube(registries, block)
                 || state.structures().blocks_full_cell(voxel)
+                || upright_ray.first_embodied_hit(state, voxel).is_some()
                 || state.world().tree_trunk_at(voxel).is_some()
             {
                 VoxelTraceStep::Blocked
@@ -163,8 +167,36 @@ pub fn aim_player_at_voxel(
 }
 
 fn direction_to_voxel_center(eye: WorldPoint, target: VoxelCoord) -> Option<(ViewDirection, u128)> {
+    direction_to_voxel_height(eye, target, 500_000_000)
+}
+
+/// Aim one millimetre inside a voxel's top or bottom centre. For an upright
+/// this is inside its real section, even when the player stands off-centre.
+/// This produces input only; the actual ray still resolves the struck face.
+pub fn aim_player_at_voxel_end(
+    registries: &Registries,
+    state: &AppState,
+    target: VoxelCoord,
+    face: CubeFace,
+) -> Result<ViewDirection, PlayerBlockTargetError> {
+    let height = match face {
+        CubeFace::Top => 999_000_000,
+        CubeFace::Bottom => 1_000_000,
+        _ => return Err(PlayerBlockTargetError::InvalidAimPoint),
+    };
+    let (eye, _) = player_view_origin_and_reach(registries, state)?;
+    direction_to_voxel_height(eye, target, height)
+        .map(|(direction, _)| direction)
+        .ok_or(PlayerBlockTargetError::InvalidAimPoint)
+}
+
+fn direction_to_voxel_height(
+    eye: WorldPoint,
+    target: VoxelCoord,
+    height: i64,
+) -> Option<(ViewDirection, u128)> {
     let floor = WorldPoint::centered_on_voxel_floor(target)?;
-    let center_y = floor.y_nanometers().checked_add(500_000_000)?;
+    let center_y = floor.y_nanometers().checked_add(height)?;
     let delta = [
         i128::from(floor.x_nanometers()) - i128::from(eye.x_nanometers()),
         i128::from(center_y) - i128::from(eye.y_nanometers()),
@@ -259,7 +291,7 @@ impl PlayerBlockTarget {
 /// Resolves the first full-cube block under the admitted player's authored interaction reach.
 ///
 /// Missing chunks and unsupported vertical world space are not transparent. Materialized
-/// full-footprint structures also occlude terrain targeting. The query fails closed at the first
+/// full-footprint structures and intersected uprights occlude terrain targeting. The query fails closed at the first
 /// unavailable voxel so interaction can never infer or act through absent authority.
 pub fn raycast_player_block(
     registries: &Registries,
@@ -267,6 +299,7 @@ pub fn raycast_player_block(
     direction: ViewDirection,
 ) -> Result<Option<PlayerBlockTarget>, PlayerBlockTargetError> {
     let (origin, reach_nanometers) = player_view_origin_and_reach(registries, state)?;
+    let upright_ray = UprightRay::new(origin, direction, reach_nanometers);
     trace_generated_voxels(
         registries,
         state,
@@ -274,6 +307,9 @@ pub fn raycast_player_block(
         direction,
         reach_nanometers,
         |voxel, block_state, face| {
+            if upright_ray.first_embodied_hit(state, voxel).is_some() {
+                return VoxelTraceStep::Blocked;
+            }
             let Some(face) = face else {
                 // The eye's own air cell has no entered face and cannot be a block hit.
                 return VoxelTraceStep::Continue;
@@ -354,6 +390,7 @@ fn trace_player_air_voxels<T>(
 ) -> Result<Option<T>, PlayerBlockTargetError> {
     let (origin, interaction_reach) = player_view_origin_and_reach(registries, state)?;
     let reach_nanometers = interaction_reach.min(i64::from(reach_millimeters) * 1_000_000);
+    let upright_ray = UprightRay::new(origin, direction, reach_nanometers);
     trace_generated_voxels(
         registries,
         state,
@@ -361,14 +398,16 @@ fn trace_player_air_voxels<T>(
         direction,
         reach_nanometers,
         |voxel, block_state, face| {
-            let structure_blocks = state.structures().blocks_full_cell(voxel)
+            let upright = upright_ray.first_embodied_hit(state, voxel);
+            let structure_blocks = upright.is_some()
+                || state.structures().blocks_full_cell(voxel)
                 || state.world().tree_trunk_at(voxel).is_some();
             if targetable_full_cube(registries, block_state)
                 || (structure_blocks && matches!(mode, AirRayMode::UnobstructedContact))
             {
                 return VoxelTraceStep::Blocked;
             }
-            if let Some(target) = select(voxel, face) {
+            if let Some(target) = select(voxel, face.or(upright.and_then(|hit| hit.face))) {
                 return VoxelTraceStep::Hit(target);
             }
             if structure_blocks {
@@ -378,6 +417,16 @@ fn trace_player_air_voxels<T>(
             }
         },
     )
+}
+
+/// Expose exactly the admitted interaction ray for per-member selection.
+pub(crate) fn player_upright_ray(
+    registries: &Registries,
+    state: &AppState,
+    direction: ViewDirection,
+) -> Result<UprightRay, PlayerBlockTargetError> {
+    let (origin, reach) = player_view_origin_and_reach(registries, state)?;
+    Ok(UprightRay::new(origin, direction, reach))
 }
 
 fn player_view_origin_and_reach(

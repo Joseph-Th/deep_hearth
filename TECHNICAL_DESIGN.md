@@ -2411,7 +2411,10 @@ In generated terrain, full-footprint materialization and authored stone columns 
 verify that the continuous player body does not intersect the proposed collision prism. Uprights
 occupy centered squares of 3000 mm² (stone) or 5000 mm² (timber) and one metre in height, with
 nanometre-rounded horizontal faces shared by sweeps, clearance, landing, construction and save
-admission. The player can pass beside an upright or land on its top; this narrow footprint does not authorize
+admission. The eye ray intersects the same upright prism, with exact entered-face and reach
+tests; built uprights block rays through their material but not through the surrounding air.
+Inert plans and other slender profiles retain their cell-scale selection convention.
+The player can pass beside an upright or land on its top; this narrow footprint does not authorize
 cell-wide stationary custody. Floor-indexed fast-forward retains the gravity sample when
 dismantling removes the player's support. The renderer uses the same prism dimensions.
 Construction tokens for colliding members bind logistics revision when generated terrain

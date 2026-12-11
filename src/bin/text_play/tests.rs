@@ -1890,7 +1890,7 @@ fn prepare_timber_panel_materials(session: &mut Session) {
 }
 
 #[test]
-fn shallow_aim_completes_an_overhead_timber_cover_on_the_played_seed() {
+fn exact_top_aim_completes_an_overhead_timber_cover_on_the_played_seed() {
     use deep_hearth::core::state::validate_loaded_state;
     use deep_hearth::matter::calculate_matter_accounting;
 
@@ -1899,7 +1899,7 @@ fn shallow_aim_completes_an_overhead_timber_cover_on_the_played_seed() {
     prepare_timber_panel_materials(&mut session);
     session.command("select 3").unwrap();
     let before_preview = snapshot(&session);
-    let (preview, _) = session.command("look e-shallow").unwrap();
+    let (preview, _) = session.command("look at 9 -1 11 top").unwrap();
     assert!(
         preview.contains("Cover preview: panel would occupy (9,0,11)"),
         "a player must see the real panel destination before committing materials: {preview}"
@@ -1913,7 +1913,7 @@ fn shallow_aim_completes_an_overhead_timber_cover_on_the_played_seed() {
         before_preview,
         "preview must be read-only"
     );
-    let (started, _) = session.command("use e-shallow").unwrap();
+    let (started, _) = session.command("use at 9 -1 11 top").unwrap();
     assert!(started.contains("Action queued"), "{started}");
     assert!(started.contains("Queued interaction:"), "{started}");
     let before_wait = snapshot(&session);
@@ -2049,7 +2049,7 @@ fn upward_aim_extends_a_real_walkable_shelter_over_lower_ground() {
         "wait boundary",
         "wait work",
         "select 3",
-        "use n-shallow",
+        "use at 8 -1 8 top",
         "wait boundary",
         "wait work",
         // Approach the far side of the ledge; retain actual continuous motion.
@@ -3753,7 +3753,7 @@ fn angled_pointing_constructs_real_timber_post_with_local_visibility_and_replay(
     assert!(finished.contains("Construction finished"));
     let (look, _) = session.command("look").unwrap();
     assert!(look.contains("Nearby framing: axial compression at (11,2,9) | Active | 3250 g"));
-    let (aimed, _) = session.command("look e-down").unwrap();
+    let (aimed, _) = session.command("look at 11 2 9").unwrap();
     assert!(
         aimed.contains("Break target: framing at (11,2,9) | 3250 g."),
         "the pointed look must identify the structural break target: {aimed}"
@@ -3765,7 +3765,7 @@ fn angled_pointing_constructs_real_timber_post_with_local_visibility_and_replay(
         total,
     );
     session.command("empty").unwrap();
-    let (broken, _) = session.command("break e-down").unwrap();
+    let (broken, _) = session.command("break at 11 2 9").unwrap();
     assert!(broken.contains("Action queued"), "{broken}");
     let (started, _) = session.command("wait boundary").unwrap();
     assert!(

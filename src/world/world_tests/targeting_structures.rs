@@ -1,4 +1,4 @@
-//! Pointed interaction respects physically built panels without hiding the nearest panel itself.
+//! Pointed interaction respects physically built structures and their exposed shapes.
 
 use super::*;
 
@@ -9,6 +9,117 @@ use crate::structural::{
     StructuralElementGeometry, add_structural_element, materialize_structural_element_for_test,
     validate_activate_structural_element,
 };
+
+#[test]
+fn built_uprights_occlude_only_rays_intersecting_their_physical_sections() {
+    use crate::content::BasicStructuralMember;
+    let bypass = ViewDirection::new(995_037, 0, 99_504).unwrap();
+    for kind in [
+        BasicStructuralMember::Post,
+        BasicStructuralMember::StoneColumn,
+    ] {
+        let (registries, mut state, floor_y) = generated_targeting_player_at(0, 0);
+        let y = floor_y + 1;
+        let barrier = VoxelCoord::new(2, y, 0);
+        let beyond = VoxelCoord::new(3, y, 0);
+        let terrain = VoxelCoord::new(4, y, 0);
+        for x in 1..=4 {
+            set_generated_block_for_test(
+                registries.world(),
+                &mut state,
+                VoxelCoord::new(x, y, 0),
+                BlockStateId::AIR,
+            );
+        }
+        set_generated_block_for_test(
+            registries.world(),
+            &mut state,
+            VoxelCoord::new(2, y - 1, 0),
+            BLOCK_STATE_STONE,
+        );
+        set_generated_block_for_test(registries.world(), &mut state, terrain, BLOCK_STATE_STONE);
+        let (length, section) = kind.dimensions();
+        let member = add_structural_element(
+            &registries,
+            &mut state,
+            kind.profile(),
+            kind.commodity().material(),
+            StructuralElementGeometry::new(
+                VoxelBounds::new(barrier, VoxelCoord::new(3, y + 1, 1)).unwrap(),
+                length,
+                section,
+            )
+            .unwrap(),
+            true,
+        )
+        .unwrap();
+        let select_far = |voxel, _face| (voxel == beyond).then_some(voxel);
+        let terrain_hit = |state: &AppState, direction| {
+            raycast_player_block(&registries, state, direction)
+                .map(|target| target.map(PlayerBlockTarget::voxel))
+        };
+        assert_eq!(terrain_hit(&state, positive_x_view()), Ok(Some(terrain)));
+        materialize_structural_element_for_test(
+            &registries,
+            &mut state,
+            member,
+            kind.commodity().form(),
+        );
+        let _ = validate_activate_structural_element(&registries, &state, member)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        let before = state.clone();
+        assert_eq!(terrain_hit(&state, positive_x_view()), Ok(None));
+        assert_eq!(terrain_hit(&state, bypass), Ok(Some(terrain)));
+        assert_eq!(
+            raycast_player_air_voxel(&registries, &state, positive_x_view(), select_far),
+            Ok(None)
+        );
+        assert_eq!(
+            raycast_player_air_voxel(&registries, &state, bypass, select_far),
+            Ok(Some(beyond))
+        );
+        for (direction, expected) in [(positive_x_view(), Some(member)), (bypass, None)] {
+            assert_eq!(
+                crate::simulation::project_pointed_structural_break_target(
+                    &registries,
+                    &state,
+                    direction
+                ),
+                Ok(expected)
+            );
+        }
+        let close = |voxel, _face| (voxel == barrier).then_some(voxel);
+        assert_eq!(
+            raycast_player_air_voxel_with_reach(
+                &registries,
+                &state,
+                positive_x_view(),
+                3_000,
+                close
+            ),
+            Ok(None)
+        );
+        assert_eq!(
+            raycast_player_air_voxel_with_reach(&registries, &state, bypass, 3_000, close),
+            Ok(Some(barrier))
+        );
+        // The coarse cell entry is in reach before the narrow prism face is.
+        assert_eq!(
+            raycast_player_air_voxel_with_reach(
+                &registries,
+                &state,
+                positive_x_view(),
+                1_600,
+                close
+            ),
+            Ok(Some(barrier))
+        );
+        assert_eq!(state, before);
+        assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    }
+}
 
 #[test]
 fn dead_player_cannot_raycast_world_blocks_or_contact_targets() {
