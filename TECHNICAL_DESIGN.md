@@ -2400,18 +2400,24 @@ voxel. Construction validation checks full-cell vacancy alongside solid terrain 
 and its revision-bound commit rejects intervening surface changes before removing exact
 inventory material.
 Conversely, surface creation and trusted-load promotion reject loose matter inside an embodied
-full-cell structural member, while narrow supports remain traversable. Surface-creation tokens
+full-cell structural member, while narrow supports can share surface custody. Surface-creation tokens
 bind the structural revision, and physical scavenging cannot move parcels through a built full-cell
 obstruction.
 Materialization and trusted-load promotion also reject two embodied full-footprint members
 claiming the same voxel. Distinct inert plans and slender structural framing retain their
 separate permitted overlap rules. Construction vacancy queries use the surface position index,
 not a scan of remote and depleted resources.
-In generated terrain, full-footprint materialization also verifies that the continuous player
-body does not occupy the proposed member, using the same body extent as locomotion and save
-admission. Full-footprint construction tokens bind logistics revision when generated terrain
-is authoritative, so a body moving into the vacant target invalidates the token before matter
-egress. Pre-generation authored traversal graphs retain their existing collision semantics.
+In generated terrain, full-footprint materialization and the authored 7.95 kg stone column
+verify that the continuous player body does not intersect the proposed collision prism. Stone
+columns occupy a centered square of 3000 mm² and one metre in height, with nanometre-rounded
+horizontal faces shared by sweeps, clearance, landing, construction and save admission. The
+player can pass beside a column or land on its top; this narrow footprint does not authorize
+cell-wide stationary custody. Floor-indexed fast-forward retains the gravity sample when
+dismantling removes the player's support. The renderer uses the same prism dimensions.
+Construction tokens for colliding members bind logistics revision when generated terrain
+is authoritative. Incoming chunks check existing member collision before activating continuous
+motion. Pre-generation authored traversal graphs retain their existing collision semantics.
+Other narrow structural profiles retain their prior coarse interaction bounds.
 If a player in a pre-generation graph attempts to drop material inside embodied full-cell
 obstruction, the surface owner reports a typed placement rejection without spending inventory.
 

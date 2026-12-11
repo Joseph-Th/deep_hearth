@@ -5,6 +5,7 @@ use crate::registry::Registries;
 use crate::spatial::{HorizontalVelocity, NANOMETERS_PER_VOXEL, VoxelCoord, WorldPoint};
 use crate::survival::LocomotionDefinition;
 
+use super::collision::{CellFootprint, body_cell_blocks_motion, player_motion_footprint};
 use crate::logistics::PlayerBodyState;
 
 use super::{
@@ -42,12 +43,16 @@ pub fn project_player_level_approach(
     } else {
         (HorizontalAxis::Z, center.z_nanometers())
     };
-    let blocked = |voxel| super::collision::player_cell_blocks_motion(registries, state, voxel);
-    if super::collision::first_player_body_collision_where(body, locomotion, &blocked).is_some() {
+    let footprint = |voxel| player_motion_footprint(registries, state, voxel);
+    if super::collision::first_player_body_collision_where(body, locomotion, |voxel| {
+        body_cell_blocks_motion(registries, state, body, locomotion, voxel)
+    })
+    .is_some()
+    {
         return false;
     }
     if !matches!(
-        sweep_horizontal_axis(body, locomotion, proposed, axis, &blocked),
+        sweep_horizontal_axis(body, locomotion, proposed, axis, &footprint),
         Ok((resolved, _)) if resolved == proposed
     ) {
         return false;
@@ -72,7 +77,7 @@ pub(super) fn resolve_horizontal_motion(
     body: PlayerBodyState,
     locomotion: LocomotionDefinition,
     velocity: HorizontalVelocity,
-    blocked: &impl Fn(VoxelCoord) -> bool,
+    footprint: &impl Fn(VoxelCoord) -> Option<CellFootprint>,
 ) -> Result<(WorldPoint, bool, bool), PlayerBodyMotionError> {
     let position = body.foot_position();
     let proposed_x = position
@@ -84,7 +89,7 @@ pub(super) fn resolve_horizontal_motion(
         .checked_add(integrate_velocity(velocity.z_nanometers_per_second())?)
         .ok_or(PlayerBodyMotionError::CoordinateOverflow)?;
     let (resolved_x, collided_x) =
-        sweep_horizontal_axis(body, locomotion, proposed_x, HorizontalAxis::X, blocked)?;
+        sweep_horizontal_axis(body, locomotion, proposed_x, HorizontalAxis::X, footprint)?;
     let x_resolved = body.with_motion(
         WorldPoint::new(resolved_x, position.y_nanometers(), position.z_nanometers()),
         velocity,
@@ -96,7 +101,7 @@ pub(super) fn resolve_horizontal_motion(
         locomotion,
         proposed_z,
         HorizontalAxis::Z,
-        blocked,
+        footprint,
     )?;
     Ok((
         WorldPoint::new(resolved_x, position.y_nanometers(), resolved_z),
@@ -119,7 +124,7 @@ pub(super) fn sweep_horizontal_axis(
     locomotion: LocomotionDefinition,
     proposed: i64,
     axis: HorizontalAxis,
-    blocked: &impl Fn(VoxelCoord) -> bool,
+    footprint: &impl Fn(VoxelCoord) -> Option<CellFootprint>,
 ) -> Result<(i64, bool), PlayerBodyMotionError> {
     let position = body.foot_position();
     let current = match axis {
@@ -137,6 +142,23 @@ pub(super) fn sweep_horizontal_axis(
         HorizontalAxis::X => (min_z, max_z),
         HorizontalAxis::Z => (min_x, max_x),
     };
+    let other_center = match axis {
+        HorizontalAxis::X => position.z_nanometers(),
+        HorizontalAxis::Z => position.x_nanometers(),
+    };
+    let column = |cell, leading, proposed| {
+        column_contact(
+            axis,
+            cell,
+            (min_y, max_y),
+            (min_other, max_other),
+            other_center,
+            lower + upper,
+            leading,
+            proposed,
+            footprint,
+        )
+    };
     if proposed > current {
         let current_leading = current
             .checked_add(upper)
@@ -147,10 +169,7 @@ pub(super) fn sweep_horizontal_axis(
         let first = current_leading.div_euclid(NANOMETERS_PER_VOXEL);
         let last = proposed_leading.div_euclid(NANOMETERS_PER_VOXEL);
         for cell in first..=last {
-            if column_blocks(axis, cell, min_y, max_y, min_other, max_other, blocked) {
-                let wall = cell
-                    .checked_mul(NANOMETERS_PER_VOXEL)
-                    .ok_or(PlayerBodyMotionError::CoordinateOverflow)?;
+            if let Some(wall) = column(cell, current_leading, proposed_leading)? {
                 return Ok((
                     wall.checked_sub(upper)
                         .ok_or(PlayerBodyMotionError::CoordinateOverflow)?,
@@ -172,11 +191,7 @@ pub(super) fn sweep_horizontal_axis(
             .ok_or(PlayerBodyMotionError::CoordinateOverflow)?
             .div_euclid(NANOMETERS_PER_VOXEL);
         for cell in (first..=last).rev() {
-            if column_blocks(axis, cell, min_y, max_y, min_other, max_other, blocked) {
-                let wall = cell
-                    .checked_add(1)
-                    .and_then(|value| value.checked_mul(NANOMETERS_PER_VOXEL))
-                    .ok_or(PlayerBodyMotionError::CoordinateOverflow)?;
+            if let Some(wall) = column(cell, current_leading, proposed_leading)? {
                 return Ok((
                     wall.checked_add(lower)
                         .ok_or(PlayerBodyMotionError::CoordinateOverflow)?,
@@ -188,27 +203,50 @@ pub(super) fn sweep_horizontal_axis(
     Ok((proposed, false))
 }
 
-fn column_blocks(
+fn column_contact(
     axis: HorizontalAxis,
     cell: i64,
-    min_y: i64,
-    max_y: i64,
-    min_other: i64,
-    max_other: i64,
-    blocked: &impl Fn(VoxelCoord) -> bool,
-) -> bool {
+    (min_y, max_y): (i64, i64),
+    (min_other, max_other): (i64, i64),
+    other_center: i64,
+    width: i64,
+    leading: i64,
+    proposed: i64,
+    footprint: &impl Fn(VoxelCoord) -> Option<CellFootprint>,
+) -> Result<Option<i64>, PlayerBodyMotionError> {
+    let positive = proposed > leading;
+    let mut nearest: Option<i64> = None;
+    let origin = i128::from(cell) * i128::from(NANOMETERS_PER_VOXEL);
     for y in min_y..=max_y {
         for other in min_other..=max_other {
             let voxel = match axis {
                 HorizontalAxis::X => VoxelCoord::new(cell, y, other),
                 HorizontalAxis::Z => VoxelCoord::new(other, y, cell),
             };
-            if blocked(voxel) {
-                return true;
+            let Some(shape) = footprint(voxel) else {
+                continue;
+            };
+            if !shape.overlaps_axis(other_center, width, other) {
+                continue;
             }
+            let face = origin + i128::from(if positive { shape.low } else { shape.high });
+            if !(i128::from(leading.min(proposed))..=i128::from(leading.max(proposed)))
+                .contains(&face)
+            {
+                continue;
+            }
+            let face =
+                i64::try_from(face).map_err(|_| PlayerBodyMotionError::CoordinateOverflow)?;
+            nearest = Some(nearest.map_or(face, |prior| {
+                if positive {
+                    prior.min(face)
+                } else {
+                    prior.max(face)
+                }
+            }));
         }
     }
-    false
+    Ok(nearest)
 }
 
 fn body_horizontal_extents(

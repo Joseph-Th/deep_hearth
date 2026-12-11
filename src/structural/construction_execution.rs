@@ -31,14 +31,15 @@ pub(crate) use requirement::resolve_required_mass;
 #[cfg(any(test, feature = "test-gameplay"))]
 pub(crate) use requirement::resolve_structural_material_requirement;
 
-/// Player movement invalidates full-footprint materialization only when
+/// Player movement invalidates colliding member materialization only when
 /// generated terrain overlaps the member. A generated column elsewhere
 /// cannot activate continuous collision in an opening graph.
 fn expected_player_overlap_revision(
     state: &AppState,
     record: &StructuralElementRecord,
 ) -> Option<u64> {
-    (record.geometry().covers_horizontal_footprint()
+    ((record.geometry().covers_horizontal_footprint()
+        || record.stone_column_horizontal_offsets().is_some())
         && state
             .world()
             .chunks_intersecting_horizontal_bounds(record.bounds())
@@ -346,6 +347,15 @@ fn validate_structural_construction_world(
         return Err(StructuralConstructionError::OverlappingEmbodiedMember {
             element: record.id(),
             existing,
+            voxel,
+        });
+    }
+    if record.stone_column_horizontal_offsets().is_some()
+        && let Some(voxel) =
+            crate::logistics::first_player_body_overlap_with_member(registries, state, record)
+    {
+        return Err(StructuralConstructionError::ActorOccupied {
+            element: record.id(),
             voxel,
         });
     }

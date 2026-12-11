@@ -4,9 +4,9 @@ use super::{
     AppState, CONTROL_TICK_DURATION, LocomotionDefinition, MICROSECONDS_PER_SECOND,
     NANOMETERS_PER_MICROMETER, PlayerBodyMotionError, PlayerBodyState, PlayerControlAvailability,
     PlayerControlInput, PlayerFallImpactOutcome, Registries, Speed, WorldPoint,
-    assess_player_carrying, body_height, horizontal_chunks_generated, horizontal_voxel_bounds,
-    integrate_velocity, length_nanometers, player_cell_blocks_motion,
-    player_cell_has_fixed_support, player_voxel_change_allowed,
+    assess_player_carrying, body_cell_blocks_motion, body_height, horizontal_chunks_generated,
+    horizontal_voxel_bounds, integrate_velocity, length_nanometers, player_fixed_footprint,
+    player_voxel_change_allowed,
 };
 use crate::spatial::{NANOMETERS_PER_VOXEL, VerticalVelocity, VoxelCoord};
 
@@ -166,7 +166,15 @@ fn resolve_vertical_collision(
     let current_y = body.foot_position().y_nanometers();
     if proposed_y <= current_y {
         let floor = crossed_floor_y(
-            &|voxel| player_cell_blocks_motion(registries, state, voxel),
+            &|voxel| {
+                body_cell_blocks_motion(
+                    registries,
+                    state,
+                    body,
+                    registries.survival().physiology().locomotion(),
+                    voxel,
+                )
+            },
             bounds,
             proposed_y,
             current_y,
@@ -186,7 +194,15 @@ fn resolve_vertical_collision(
         .checked_add(height)
         .ok_or(PlayerBodyMotionError::CoordinateOverflow)?;
     if let Some(ceiling) = crossed_ceiling_y(
-        &|voxel| player_cell_blocks_motion(registries, state, voxel),
+        &|voxel| {
+            body_cell_blocks_motion(
+                registries,
+                state,
+                body,
+                registries.survival().physiology().locomotion(),
+                voxel,
+            )
+        },
         bounds,
         current_top,
         proposed_top,
@@ -230,7 +246,7 @@ pub fn project_player_descent_approach(
     let Some(bounds) = horizontal_voxel_bounds(body, locomotion) else {
         return false;
     };
-    let blocked = |voxel| player_cell_blocks_motion(registries, state, voxel);
+    let blocked = |voxel| body_cell_blocks_motion(registries, state, body, locomotion, voxel);
     if !horizontal_chunks_generated(state.world(), bounds)
         || !super::collision::player_body_fits_continuous_world(body, locomotion)
         || super::collision::first_player_body_collision_where(body, locomotion, blocked).is_some()
@@ -341,7 +357,10 @@ fn body_has_fixed_floor(registries: &Registries, state: &AppState, body: PlayerB
         return false;
     };
     crossed_floor_y(
-        &|voxel| player_cell_has_fixed_support(registries, state, voxel),
+        &|voxel| {
+            player_fixed_footprint(registries, state, voxel)
+                .is_some_and(|shape| shape.overlaps_body(body, locomotion, voxel))
+        },
         bounds,
         probe,
         foot,
@@ -395,7 +414,15 @@ pub(super) fn supporting_floor_y(
     let foot = body.foot_position().y_nanometers();
     let probe = foot.checked_sub(1)?;
     crossed_floor_y(
-        &|voxel| player_cell_blocks_motion(registries, state, voxel),
+        &|voxel| {
+            body_cell_blocks_motion(
+                registries,
+                state,
+                body,
+                registries.survival().physiology().locomotion(),
+                voxel,
+            )
+        },
         bounds,
         probe,
         foot,

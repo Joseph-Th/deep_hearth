@@ -5,6 +5,7 @@ use super::{
     Registries, supporting_floor_y,
 };
 use crate::spatial::{NANOMETERS_PER_VOXEL, VoxelBounds, VoxelCoord};
+use crate::structural::StructuralElementRecord;
 use crate::world::{
     BlockCollisionShape, ChunkCoord, WORLD_MAX_Y_EXCLUSIVE, WORLD_MIN_Y, WorldChunk, WorldRegistry,
     WorldState,
@@ -83,7 +84,7 @@ pub(super) fn player_body_is_grounded_at(
     supporting_floor_y(registries, state, body, bounds) == Some(body.foot_position().y_nanometers())
 }
 
-/// A materialized full-cell member beneath any part of the player's horizontal
+/// A materialized collision member beneath any part of the player's horizontal
 /// footprint can be the current floor. Its removal at a slow boundary must
 /// retain the immediately following 20 Hz gravity/collision step.
 pub(crate) fn player_body_stands_above_structure(
@@ -94,16 +95,18 @@ pub(crate) fn player_body_stands_above_structure(
     let Some(record) = state.structures().get_element(element) else {
         return false;
     };
-    if record.embodied_material().is_empty() || !record.geometry().covers_horizontal_footprint() {
+    if record.embodied_material().is_empty() {
         return false;
     }
+    let Some(shape) = CellFootprint::member(record) else {
+        return false;
+    };
     let Some(player) = state.logistics().player() else {
         return false;
     };
-    let Some((min_x, max_x, min_z, max_z)) = horizontal_voxel_bounds(
-        player.body(),
-        registries.survival().physiology().locomotion(),
-    ) else {
+    let locomotion = registries.survival().physiology().locomotion();
+    let Some((min_x, max_x, min_z, max_z)) = horizontal_voxel_bounds(player.body(), locomotion)
+    else {
         return true;
     };
     let Some(below_y) = player.body().foot_position().y_nanometers().checked_sub(1) else {
@@ -113,12 +116,13 @@ pub(crate) fn player_body_stands_above_structure(
     let bounds = record.bounds();
     let min = bounds.min();
     let max = bounds.max_exclusive();
-    min.y() <= below_y
-        && below_y < max.y()
-        && min.x() <= max_x
-        && max.x() > min_x
-        && min.z() <= max_z
-        && max.z() > min_z
+    if !(min.y() <= below_y && below_y < max.y()) {
+        return false;
+    }
+    (min_z.max(min.z())..=max_z.min(max.z() - 1)).any(|z| {
+        (min_x.max(min.x())..=max_x.min(max.x() - 1))
+            .any(|x| shape.overlaps_body(player.body(), locomotion, VoxelCoord::new(x, below_y, z)))
+    })
 }
 
 /// Whether one currently missing chunk intersects the player's continuous
@@ -132,10 +136,9 @@ pub(crate) fn player_body_footprint_intersects_chunk(
     let Some(player) = state.logistics().player() else {
         return false;
     };
-    let Some((min_x, max_x, min_z, max_z)) = horizontal_voxel_bounds(
-        player.body(),
-        registries.survival().physiology().locomotion(),
-    ) else {
+    let locomotion = registries.survival().physiology().locomotion();
+    let Some((min_x, max_x, min_z, max_z)) = horizontal_voxel_bounds(player.body(), locomotion)
+    else {
         return false;
     };
     let first = ChunkCoord::containing(VoxelCoord::new(min_x, 0, min_z));
@@ -154,10 +157,9 @@ pub(crate) fn player_body_floor_structures(
     let Some(player) = state.logistics().player() else {
         return Vec::new();
     };
-    let Some((min_x, max_x, min_z, max_z)) = horizontal_voxel_bounds(
-        player.body(),
-        registries.survival().physiology().locomotion(),
-    ) else {
+    let locomotion = registries.survival().physiology().locomotion();
+    let Some((min_x, max_x, min_z, max_z)) = horizontal_voxel_bounds(player.body(), locomotion)
+    else {
         return Vec::new();
     };
     let Some(below_y) = player.body().foot_position().y_nanometers().checked_sub(1) else {
@@ -172,7 +174,13 @@ pub(crate) fn player_body_floor_structures(
                 .elements_covering(VoxelCoord::new(x, below_y, z))
             {
                 if !member.embodied_material().is_empty()
-                    && member.geometry().covers_horizontal_footprint()
+                    && CellFootprint::member(member).is_some_and(|shape| {
+                        shape.overlaps_body(
+                            player.body(),
+                            locomotion,
+                            VoxelCoord::new(x, below_y, z),
+                        )
+                    })
                     && !floor.contains(&member.id())
                 {
                     floor.push(member.id());
@@ -197,10 +205,9 @@ pub(crate) fn player_body_stands_above_temple_caste(
     let Some(player) = state.logistics().player() else {
         return false;
     };
-    let Some((min_x, max_x, min_z, max_z)) = horizontal_voxel_bounds(
-        player.body(),
-        registries.survival().physiology().locomotion(),
-    ) else {
+    let locomotion = registries.survival().physiology().locomotion();
+    let Some((min_x, max_x, min_z, max_z)) = horizontal_voxel_bounds(player.body(), locomotion)
+    else {
         return true;
     };
     let Some(below_y) = player.body().foot_position().y_nanometers().checked_sub(1) else {
@@ -241,8 +248,74 @@ pub(crate) fn first_player_temple_caste_collision(
     })
 }
 
-/// Fully spanning built structural members are solid to a continuous player
-/// body in generated terrain. Inert plans and narrow supports remain traversable.
+/// Local horizontal bounds of one vertically full-height collision prism.
+/// The current partial shape is a centered square; full cells use [0, 1m).
+#[derive(Clone, Copy)]
+pub(super) struct CellFootprint {
+    pub(super) low: i64,
+    pub(super) high: i64,
+}
+
+impl CellFootprint {
+    pub(super) const FULL: Self = Self {
+        low: 0,
+        high: NANOMETERS_PER_VOXEL,
+    };
+
+    fn member(record: &StructuralElementRecord) -> Option<Self> {
+        if record.geometry().covers_horizontal_footprint() {
+            Some(Self::FULL)
+        } else {
+            record
+                .stone_column_horizontal_offsets()
+                .map(|(low, high)| Self { low, high })
+        }
+    }
+
+    /// Compare half-open body and prism intervals without world-coordinate
+    /// multiplication overflow, including negative voxels.
+    pub(super) fn overlaps_axis(self, center: i64, width: i64, cell: i64) -> bool {
+        let origin = i128::from(cell) * i128::from(NANOMETERS_PER_VOXEL);
+        let lower = i128::from(center) - i128::from(width / 2);
+        let upper = lower + i128::from(width);
+        lower < origin + i128::from(self.high) && upper > origin + i128::from(self.low)
+    }
+
+    pub(super) fn overlaps_body(
+        self,
+        body: PlayerBodyState,
+        locomotion: LocomotionDefinition,
+        voxel: VoxelCoord,
+    ) -> bool {
+        let Some(width) = length_nanometers(locomotion.body_width()) else {
+            return true;
+        };
+        let foot = body.foot_position();
+        self.overlaps_axis(foot.x_nanometers(), width, voxel.x())
+            && self.overlaps_axis(foot.z_nanometers(), width, voxel.z())
+    }
+}
+
+fn structure_collision_footprint(state: &AppState, voxel: VoxelCoord) -> Option<CellFootprint> {
+    if !state.world().has_generated_terrain_at(voxel) {
+        return None;
+    }
+    embodied_collision_footprint(state, voxel)
+}
+
+fn embodied_collision_footprint(state: &AppState, voxel: VoxelCoord) -> Option<CellFootprint> {
+    // Full and centered square prisms are nested, so their union is the
+    // largest footprint, even at an overlapping authored joint.
+    state
+        .structures()
+        .elements_covering(voxel)
+        .filter(|member| !member.embodied_material().is_empty())
+        .filter_map(CellFootprint::member)
+        .max_by_key(|shape| shape.high - shape.low)
+}
+
+/// Full cells and authored stone-column prisms are solid to a continuous
+/// player body in generated terrain. Inert plans remain non-colliding.
 pub(crate) fn first_player_structure_collision(
     registries: &Registries,
     state: &AppState,
@@ -250,7 +323,8 @@ pub(crate) fn first_player_structure_collision(
 ) -> Option<VoxelCoord> {
     let locomotion = registries.survival().physiology().locomotion();
     first_player_body_collision_where(body, locomotion, |voxel| {
-        structure_blocks_player_cell(state, voxel)
+        structure_collision_footprint(state, voxel)
+            .is_some_and(|shape| shape.overlaps_body(body, locomotion, voxel))
     })
 }
 
@@ -260,6 +334,7 @@ fn structure_blocks_player_cell(state: &AppState, voxel: VoxelCoord) -> bool {
 
 pub(crate) fn first_player_body_collision_in_chunk(
     registry: &WorldRegistry,
+    state: &AppState,
     chunk: &WorldChunk,
     body: PlayerBodyState,
     locomotion: LocomotionDefinition,
@@ -267,7 +342,9 @@ pub(crate) fn first_player_body_collision_in_chunk(
     first_player_body_collision_where(body, locomotion, |voxel| {
         ChunkCoord::containing(voxel) == chunk.coord()
             && (!(WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE).contains(&voxel.y())
-                || block_is_solid(registry, chunk.block_at(voxel)))
+                || block_is_solid(registry, chunk.block_at(voxel))
+                || embodied_collision_footprint(state, voxel)
+                    .is_some_and(|shape| shape.overlaps_body(body, locomotion, voxel)))
     })
 }
 
@@ -282,6 +359,22 @@ pub(crate) fn first_player_body_overlap_with_bounds(
     let locomotion = registries.survival().physiology().locomotion();
     first_player_body_collision_where(body, locomotion, |voxel| {
         state.world().has_generated_terrain_at(voxel) && bounds.has_voxel(voxel)
+    })
+}
+
+/// Proposed member collision, before any material has been transferred.
+pub(crate) fn first_player_body_overlap_with_member(
+    registries: &Registries,
+    state: &AppState,
+    member: &StructuralElementRecord,
+) -> Option<VoxelCoord> {
+    let shape = CellFootprint::member(member)?;
+    let body = state.logistics().player()?.body();
+    let locomotion = registries.survival().physiology().locomotion();
+    first_player_body_collision_where(body, locomotion, |voxel| {
+        state.world().has_generated_terrain_at(voxel)
+            && member.bounds().has_voxel(voxel)
+            && shape.overlaps_body(body, locomotion, voxel)
     })
 }
 
@@ -360,13 +453,39 @@ pub(super) const fn body_height(
 /// Small opening residents are contact targets rather than full-cube walls:
 /// same-cell melee and den-custody recovery must remain possible. Their patrol
 /// separately avoids entering the larger player's occupied footprint.
-pub(super) fn player_cell_blocks_motion(
+pub(super) fn player_motion_footprint(
     registries: &Registries,
     state: &AppState,
     voxel: VoxelCoord,
+) -> Option<CellFootprint> {
+    if crate::kobolds::temple_caste_occupies_voxel(registries, state, voxel) {
+        Some(CellFootprint::FULL)
+    } else {
+        player_fixed_footprint(registries, state, voxel)
+    }
+}
+
+pub(super) fn player_fixed_footprint(
+    registries: &Registries,
+    state: &AppState,
+    voxel: VoxelCoord,
+) -> Option<CellFootprint> {
+    if world_cell_blocks_motion(registries.world(), state.world(), voxel) {
+        Some(CellFootprint::FULL)
+    } else {
+        structure_collision_footprint(state, voxel)
+    }
+}
+
+pub(super) fn body_cell_blocks_motion(
+    registries: &Registries,
+    state: &AppState,
+    body: PlayerBodyState,
+    locomotion: LocomotionDefinition,
+    voxel: VoxelCoord,
 ) -> bool {
-    player_cell_has_fixed_support(registries, state, voxel)
-        || crate::kobolds::temple_caste_occupies_voxel(registries, state, voxel)
+    player_motion_footprint(registries, state, voxel)
+        .is_some_and(|shape| shape.overlaps_body(body, locomotion, voxel))
 }
 
 /// Terrain, standing trunks and embodied structures remain in place between

@@ -218,6 +218,30 @@ impl StructuralElementRecord {
         self.configuration.is_grounded
     }
 
+    /// Exact centered square footprint of the authored one-metre stone column,
+    /// expressed as local nanometre bounds [min, max). This is configuration
+    /// geometry, independent of whether the member has been materialized.
+    /// The integer ceiling square root preserves the represented section to
+    /// within one nanometre of width.
+    #[must_use]
+    pub(crate) fn stone_column_horizontal_offsets(&self) -> Option<(i64, i64)> {
+        let kind = crate::content::BasicStructuralMember::StoneColumn;
+        let (length, area) = kind.dimensions();
+        if self.profile() != kind.profile()
+            || self.material() != kind.commodity().material()
+            || self.length() != length
+            || self.cross_section() != area
+            || self.bounds().voxel_count() != Some(1)
+        {
+            return None;
+        }
+        let area_nm2 = u128::from(area.square_millimeters()) * 1_000_000_000_000;
+        let root = area_nm2.isqrt();
+        let width = i64::try_from(root + u128::from(root * root != area_nm2)).ok()?;
+        let low = (crate::spatial::NANOMETERS_PER_VOXEL - width) / 2;
+        Some((low, low + width))
+    }
+
     /// Copper channel segments include an integral folded sluice flap.
     /// The flap shares the channel's existing material stock.
     #[must_use]

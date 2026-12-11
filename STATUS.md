@@ -55,7 +55,7 @@ Owners may lack ordinary acquisition.
 | Energy and fluids | Finite energy/losses, shafts, conductors, campfire, drinking; exact local/downhill pouring forbids bare-hand fluid >353.15 K at touched ends. |
 | Storage | In-place enclosure and timed dismantling; equipment and empty energy-store recovery into local custody. |
 | Structures | Load/failure; framing/panels/rollers/conductors; mounting, safe support links, resumption and salvage in both clients. |
-| Block world | Excavation, partial backfill (pack/local), ores, trees, rooted forage, springs and ruins. |
+| Block world | Excavation, partial backfill, partial stone-column collision, ores, trees, forage, springs, ruins. |
 | Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, PNG capture, first-person controls, local survival/production menus, exact transfer entry, charge targets, shared JSON/gzip saves, graphical save browser. |
 
 ## Capability-only evaluation
@@ -75,7 +75,7 @@ Canonical execution after controlled setup, not ordinary acquisition.
 | --- | --- |
 | Wilderness opening | Full open-ended journey, terrain snow, pathfinding, flowing water, propagated lighting, enclosures, and sustained all-need survival across habitats. |
 | Engine/platform | Complete graphical action coverage, audio, networking, ECS and general engine shell. |
-| World representation | Residency, general terrain placement, partial shapes, regional geology/biomes and discovery beyond local clues. |
+| World representation | Residency, general placement, broader partial shapes, regional geology/biomes and discovery beyond local clues. |
 | Logistics | Access generation, hauling, remote acquisition, fluid transport, mounted-production geometry. |
 | Advanced geology/mining | Mixed-grade world ore, regional topology, laboratory surveys, mechanized mining, drainage, ground control and tailings transport. |
 | Thermal/chemical industry | Environmental heat, vaporization, general combustion/emissions, gas transport/venting, alloy phases, other reduction/smelting, alloying, forging, machining and recycling. Campfire is not an atmospheric model. |

@@ -13,7 +13,8 @@ use super::super::{
     PlayerStance, assess_player_carrying,
 };
 use super::collision::{
-    first_player_body_collision_where, horizontal_voxel_bounds, player_cell_blocks_motion,
+    body_cell_blocks_motion, first_player_body_collision_where, horizontal_voxel_bounds,
+    player_motion_footprint,
 };
 use super::horizontal::resolve_horizontal_motion;
 use super::player_voxel_change_allowed;
@@ -57,7 +58,7 @@ pub(super) fn resolve_horizontal_control(
     };
     let (mut position, collided_x, collided_z) =
         resolve_horizontal_motion(stance_body, locomotion, velocity, &|voxel| {
-            player_cell_blocks_motion(registries, state, voxel)
+            player_motion_footprint(registries, state, voxel)
         })?;
     velocity = collision_clipped_horizontal_velocity(velocity, collided_x, collided_z);
     (position, velocity) = guard_crouched_ledge(
@@ -203,7 +204,7 @@ fn resolve_stance(
     }
     let standing = body.with_stance(PlayerStance::Standing);
     if first_player_body_collision_where(standing, locomotion, |voxel| {
-        player_cell_blocks_motion(registries, state, voxel)
+        body_cell_blocks_motion(registries, state, standing, locomotion, voxel)
     })
     .is_none()
     {

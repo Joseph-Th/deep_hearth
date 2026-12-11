@@ -30,16 +30,17 @@ use climb::resolve_ledge_climb;
 pub use climb::{MAX_LEDGE_CLIMB_METERS, project_player_climb_target};
 pub(super) use collision::player_cell_has_fixed_support;
 use collision::{
-    body_height, horizontal_chunks_generated, horizontal_voxel_bounds, length_nanometers,
-    player_cell_blocks_motion,
+    body_cell_blocks_motion, body_height, horizontal_chunks_generated, horizontal_voxel_bounds,
+    length_nanometers, player_fixed_footprint, player_motion_footprint,
 };
 pub(crate) use collision::{
     first_player_body_collision, first_player_body_collision_in_chunk,
-    first_player_body_overlap_with_bounds, first_player_structure_collision,
-    first_player_temple_caste_collision, player_body_fits_continuous_world,
-    player_body_floor_structures, player_body_footprint_intersects_chunk,
-    player_body_occupies_voxel, player_body_stands_above_structure,
-    player_body_stands_above_temple_caste, player_body_uses_generated_world,
+    first_player_body_overlap_with_bounds, first_player_body_overlap_with_member,
+    first_player_structure_collision, first_player_temple_caste_collision,
+    player_body_fits_continuous_world, player_body_floor_structures,
+    player_body_footprint_intersects_chunk, player_body_occupies_voxel,
+    player_body_stands_above_structure, player_body_stands_above_temple_caste,
+    player_body_uses_generated_world,
 };
 pub use collision::{player_body_is_grounded, project_player_standing_space};
 use exertion::resolve_control_exertion;

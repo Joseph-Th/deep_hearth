@@ -13,9 +13,9 @@ use super::player_voxel_change_allowed;
 use super::vertical::crossed_ceiling_y;
 use super::{
     AppState, HorizontalControlInput, LocomotionDefinition, PlayerBodyMotionError, PlayerBodyState,
-    PlayerStance, Registries, assess_player_carrying, body_height, horizontal_voxel_bounds,
-    integrate_velocity, length_nanometers, player_cell_blocks_motion,
-    player_cell_has_fixed_support, project_player_standing_space,
+    PlayerStance, Registries, assess_player_carrying, body_cell_blocks_motion, body_height,
+    horizontal_voxel_bounds, integrate_velocity, length_nanometers, player_cell_has_fixed_support,
+    player_motion_footprint, project_player_standing_space,
 };
 use crate::survival::Vitality;
 
@@ -141,7 +141,7 @@ fn clear_approach(
     locomotion: LocomotionDefinition,
     ledge: Ledge,
 ) -> bool {
-    let blocked = |voxel| player_cell_blocks_motion(registries, state, voxel);
+    let blocked = |voxel| body_cell_blocks_motion(registries, state, body, locomotion, voxel);
     let Some(bounds) = horizontal_voxel_bounds(body, locomotion) else {
         return false;
     };
@@ -167,9 +167,12 @@ fn clear_approach(
         VerticalVelocity::ZERO,
         body.stance(),
     );
-    if first_player_body_collision_where(raised, locomotion, blocked).is_some()
+    if first_player_body_collision_where(raised, locomotion, |voxel| {
+        body_cell_blocks_motion(registries, state, raised, locomotion, voxel)
+    })
+    .is_some()
         || !matches!(
-            sweep_horizontal_axis(raised, locomotion, ledge.axis_end, ledge.axis, &blocked),
+            sweep_horizontal_axis(raised, locomotion, ledge.axis_end, ledge.axis, &|voxel| player_motion_footprint(registries, state, voxel)),
             Ok((resolved, _)) if resolved == ledge.axis_end
         )
     {

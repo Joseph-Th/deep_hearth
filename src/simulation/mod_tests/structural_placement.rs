@@ -653,6 +653,178 @@ fn pointed_stone_column_does_not_fall_back_to_campfire() {
 }
 
 #[test]
+fn stone_column_blocks_centered_motion_and_supports_a_real_landing() {
+    use crate::content::{
+        BasicStructuralMember, FORM_LUMP, STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
+    };
+    use crate::inventory::project_material_stacks;
+    use crate::logistics::{
+        player_body_floor_structures, player_body_has_fixed_floor,
+        player_body_stands_above_structure,
+    };
+    use crate::structural::validate_start_player_structural_dismantling;
+
+    let (registries, mut state, foot_y) = generated_grounded_player_at(0, 0);
+    let destination = VoxelCoord::new(1, foot_y, 0);
+    for x in 0..=2 {
+        set_generated_block_for_test(
+            registries.world(),
+            &mut state,
+            VoxelCoord::new(x, foot_y - 1, 0),
+            BLOCK_STATE_STONE,
+        );
+        for y in foot_y..=foot_y + 3 {
+            set_generated_block_for_test(
+                registries.world(),
+                &mut state,
+                VoxelCoord::new(x, y, 0),
+                BlockStateId::AIR,
+            );
+        }
+    }
+    let carried = state.logistics().player().unwrap().carried_stockpile();
+    let kind = BasicStructuralMember::StoneColumn;
+    let mass = kind.required_mass(registries.materials()).unwrap();
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        carried,
+        CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+        mass,
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let stack = project_material_stacks(&registries, &state, carried)
+        .unwrap()
+        .remove(0);
+    let conserved = calculate_matter_accounting(&state).unwrap().total();
+    let work = validate_start_player_member_at(&registries, &state, &stack, destination)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let id = work.element();
+    while state.player_work().active().is_some() {
+        let _ = advance_control_tick(&registries, &mut state).unwrap();
+    }
+    let member = state.structures().get_element(id).unwrap();
+    let (low, high) = member.stone_column_horizontal_offsets().unwrap();
+    assert_eq!(high - low, 54_772_256);
+    let width = registries
+        .survival()
+        .physiology()
+        .locomotion()
+        .body_width()
+        .micrometers() as i64
+        * 1000;
+    let contact = NANOMETERS_PER_VOXEL + low - (width - width / 2);
+    let input = PlayerDirectControlInput::new(PlayerControlInput::new(
+        HorizontalControlInput::new(1_000_000, 0).unwrap(),
+    ));
+    for _ in 0..40 {
+        let _ = advance_control_tick_with_direct_input(&registries, &mut state, input).unwrap();
+    }
+    assert_eq!(
+        state
+            .logistics()
+            .player()
+            .unwrap()
+            .body()
+            .foot_position()
+            .x_nanometers(),
+        contact
+    );
+    assert!(!crate::logistics::project_player_standing_space(
+        &registries,
+        &state,
+        destination
+    ));
+    // Isolate the vertical contact from horizontal jump timing using the
+    // existing controlled body-position fixture. Gravity and landing still
+    // execute through the ordinary control-rate owner.
+    crate::logistics::relocate_player_for_test(&mut state, VoxelCoord::new(1, foot_y + 2, 0));
+    assert!(!player_body_has_fixed_floor(&registries, &state));
+    for _ in 0..60 {
+        let _ = advance_control_tick(&registries, &mut state).unwrap();
+        if player_body_floor_structures(&registries, &state).contains(&id)
+            && player_body_has_fixed_floor(&registries, &state)
+        {
+            break;
+        }
+    }
+    assert!(player_body_stands_above_structure(&registries, &state, id));
+    assert!(player_body_has_fixed_floor(&registries, &state));
+    assert_eq!(
+        state
+            .logistics()
+            .player()
+            .unwrap()
+            .body()
+            .foot_position()
+            .y_nanometers(),
+        (foot_y + 1) * NANOMETERS_PER_VOXEL
+    );
+    // Settle horizontal momentum with neutral input before admitting work.
+    for _ in 0..20 {
+        let _ = advance_control_tick(&registries, &mut state).unwrap();
+    }
+    assert!(player_body_has_fixed_floor(&registries, &state));
+    assert!(player_body_floor_structures(&registries, &state).contains(&id));
+    while !state.control_tick().is_simulation_boundary() {
+        let _ = advance_control_tick(&registries, &mut state).unwrap();
+    }
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap(),
+        state
+    );
+    let recovery = validate_start_player_structural_dismantling(
+        &registries,
+        &state,
+        id,
+        STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    while state.tick().value() + 1 < recovery.completes_at().value() {
+        let _ = advance_tick(&registries, &mut state).unwrap();
+    }
+    let before_removal = state.clone();
+    assert_eq!(
+        advance_tick(&registries, &mut state),
+        Err(TickError::ControlSteppingRequired {
+            current: before_removal.control_tick()
+        })
+    );
+    assert_eq!(state, before_removal);
+    for _ in 0..CONTROL_TICKS_PER_SIMULATION_TICK {
+        let _ = advance_control_tick(&registries, &mut state).unwrap();
+    }
+    assert!(state.structures().get_element(id).is_none());
+    assert!(
+        state
+            .logistics()
+            .player()
+            .unwrap()
+            .body()
+            .vertical_velocity()
+            .nanometers_per_second()
+            < 0
+    );
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(
+        crate::core::state::validate_loaded_state(&registries, &state),
+        Ok(())
+    );
+}
+
+#[test]
 fn pointed_embodied_support_takes_priority_over_local_fire() {
     use crate::content::{
         BASIC_TIMBER_COVER_PANEL_AREA, BASIC_TIMBER_COVER_PANEL_THICKNESS,

@@ -85,6 +85,7 @@ pub(super) fn validate_generated_chunk_occupancy(
     if let Some(player) = state.logistics().player()
         && let Some(voxel) = first_player_body_collision_in_chunk(
             registry,
+            state,
             chunk,
             player.body(),
             registries.survival().physiology().locomotion(),
