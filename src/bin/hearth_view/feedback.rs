@@ -79,6 +79,17 @@ pub fn target(scene: &Scene, camera: &Camera) -> Option<Target> {
             Ok(_) => format!("{} | RMB place equipment", block.name()),
             Err(error) => format!("Placement blocked: {error}"),
         }
+    } else if let Some(preview) =
+        deep_hearth::world::project_pointed_terrain_backfill(reg, state, aim)
+    {
+        match preview {
+            Ok(receipt) => format!(
+                "{} | RMB backfill {:.3} g",
+                block.name(),
+                receipt.added.milligrams() as f64 / 1000.0
+            ),
+            Err(error) => format!("Backfill blocked: {error}"),
+        }
     } else {
         block.name().to_owned()
     };

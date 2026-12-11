@@ -82,6 +82,8 @@ pub enum QuickAccessSelectionOutcome {
 #[must_use]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SecondaryActionOutcome {
+    TerrainBackfilled(crate::world::TerrainBackfillOutcome),
+    TerrainBackfillRejected(crate::world::TerrainBackfillError),
     EatingStarted(EatOutcome),
     DrinkingStarted(DrinkOutcome),
     EnergyStoreAssembled {

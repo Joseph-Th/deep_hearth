@@ -545,6 +545,49 @@ fn standing_tree_soil_damage_checkpoints_growth_and_felled_biomass() {
         .unwrap();
     assert_eq!(replay, state);
 
+    // Repair the same excavated soil using its recovered inventory matter.
+    // The original branch retains the damaged-root history for later felling.
+    let mut repaired = state.clone();
+    let soil = crate::inventory::project_material_stacks(&registries, &repaired, carried)
+        .unwrap()
+        .into_iter()
+        .find(|stack| {
+            stack.commodity()
+                == CommodityKey::new(crate::content::MATERIAL_SOIL, crate::content::FORM_CHIP)
+        })
+        .expect("excavation recovered soil fragments");
+    let receipt =
+        super::backfill::backfill_terrain(&registries, &mut repaired, &soil, aim).unwrap();
+    assert_eq!(receipt.target, floor);
+    assert_eq!(receipt.added, amount);
+    assert!(receipt.remaining_deficit.is_zero());
+    assert_eq!(
+        repaired
+            .world()
+            .represented_mass_at(registries.world(), floor),
+        Some(full)
+    );
+    assert_eq!(
+        repaired.world().tree_at(root).unwrap().root_soil_ppm(),
+        original.root_soil_ppm()
+    );
+    assert_eq!(
+        calculate_matter_accounting(&repaired).unwrap().total(),
+        before_matter
+    );
+    assert_eq!(validate_loaded_state(&registries, &repaired), Ok(()));
+    let encoded = serde_json::to_value(SaveEnvelope::new(&registries, &repaired)).unwrap();
+    let loaded = serde_json::from_value::<LoadedSaveEnvelope>(encoded)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(loaded, repaired);
+    assert_eq!(
+        super::backfill::backfill_terrain(&registries, &mut repaired, &soil, aim),
+        Err(super::TerrainBackfillError::IntactTerrain)
+    );
+    assert_eq!(loaded, repaired);
+
     // Felling needs same-height reach. Move the test actor onto a real
     // neighboring level cell, then settle the grown timber canonically.
     let position = [(-1, 0), (1, 0), (0, -1), (0, 1)]

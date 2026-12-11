@@ -1,5 +1,6 @@
 //! Persistent block-world definitions, compact chunk storage, generation, and trusted-load validation.
 
+mod backfill;
 mod campfire_sight;
 mod decomposition;
 mod definitions;
@@ -27,6 +28,11 @@ mod woodland_population;
 mod woodland_water;
 
 pub(crate) use sky::living_canopy_shade_at;
+
+pub use backfill::{
+    TerrainBackfillError, TerrainBackfillOutcome, project_pointed_terrain_backfill,
+};
+pub(crate) use backfill::{backfill_selected_terrain, is_backfill_material};
 
 pub use campfire_sight::{VisibleCampfire, available_visible_campfires};
 pub(crate) use decomposition::{

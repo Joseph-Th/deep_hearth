@@ -33,6 +33,24 @@ pub(super) fn pointed_report(
     } else {
         terrain_and_structure_preview(registries, state, aim, output);
     }
+    if let Some(preview) =
+        deep_hearth::world::project_pointed_terrain_backfill(registries, state, aim)
+    {
+        match preview {
+            Ok(receipt) => {
+                let _ = writeln!(
+                    output,
+                    "Backfill preview: {} g at {}; {} g missing afterward. Use 'use' with this aim.",
+                    grams(receipt.added),
+                    pos(receipt.target),
+                    grams(receipt.remaining_deficit)
+                );
+            }
+            Err(error) => {
+                let _ = writeln!(output, "Backfill unavailable: {error}");
+            }
+        }
+    }
     if state.logistics().active_selection()
         == Some(PlayerActiveSelection::material(CommodityKey::new(
             MATERIAL_WOOD,

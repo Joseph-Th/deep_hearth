@@ -123,6 +123,12 @@ pub(crate) fn secondary(reg: &Registries, outcome: &SecondaryActionOutcome) -> S
     use SecondaryActionOutcome::*;
     match outcome {
         EatingStarted(_) => "Eating started".to_owned(),
+        TerrainBackfilled(outcome) => format!(
+            "Backfilled {} g | {} g missing",
+            grams(outcome.added),
+            grams(outcome.remaining_deficit)
+        ),
+        TerrainBackfillRejected(error) => error.to_string(),
         DrinkingStarted(_) => "Drinking started".to_owned(),
         SurfaceGatheringStarted(_) => "Gathering started".to_owned(),
         EnergyStoreAssembled { definition, .. } => format!(

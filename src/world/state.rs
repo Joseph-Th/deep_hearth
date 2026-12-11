@@ -707,7 +707,7 @@ impl WorldState {
         );
     }
 
-    fn apply_timed_cell_mass_change(
+    pub(super) fn apply_timed_cell_mass_change(
         &mut self,
         expected_revision: u64,
         next_revision: u64,

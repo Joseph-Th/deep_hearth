@@ -154,6 +154,12 @@ pub(super) fn secondary(registries: &Registries, outcome: &SecondaryActionOutcom
     use SecondaryActionOutcome as Action;
     match outcome {
         Action::EatingStarted(_) => "Eating started.".to_owned(),
+        Action::TerrainBackfilled(outcome) => format!(
+            "Backfilled {} g at ({},{},{}); {} g of missing terrain mass remains.",
+            view::grams(outcome.added), outcome.target.x(), outcome.target.y(), outcome.target.z(),
+            view::grams(outcome.remaining_deficit)
+        ),
+        Action::TerrainBackfillRejected(error) => error.to_string(),
         Action::DrinkingStarted(_) => "Drinking started.".to_owned(),
         Action::SurfaceGatheringStarted(_) => "Gathering started.".to_owned(),
         Action::EnergyStoreAssembled { definition, .. } => format!(

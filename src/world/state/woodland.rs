@@ -271,14 +271,14 @@ impl WorldState {
         self.soil_cuts.iter()
     }
 
-    /// Update only a tree directly rooted in the excavated cell. The elapsed
-    /// interval is settled using the old rate before the physical cut changes it.
+    /// Update only a tree directly rooted in the changed cell. The elapsed
+    /// interval is settled using the old rate before excavation or backfill.
     pub(super) fn record_soil_cut(
         &mut self,
         cut: SoilCutRecord,
         full: crate::core::quantity::Mass,
     ) {
-        assert!(cut.remaining < cut.before);
+        assert!(!cut.before.is_zero() && cut.remaining != cut.before && cut.remaining <= full);
         assert!(self.soil_cuts.last().is_none_or(|prior| prior.at <= cut.at));
         if let Some(y) = cut.cell.y().checked_add(1) {
             let root = VoxelCoord::new(cut.cell.x(), y, cut.cell.z());

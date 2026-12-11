@@ -204,6 +204,59 @@ fn repeated_terrain_excavation_matches_authorized_batches_and_conserves_matter()
 }
 
 #[test]
+fn ordinary_terrain_backfill_replays_after_excavation() {
+    let mut session = equipped_for_copper_survey_and_mining();
+    run(&mut session, "equip 2");
+    let aim = deep_hearth::spatial::ViewDirection::new(0, -1_000_000, 0).unwrap();
+    let target = deep_hearth::world::raycast_player_block(&session.registries, &session.state, aim)
+        .unwrap()
+        .unwrap();
+    let commodity = session
+        .registries
+        .world()
+        .block_for_state(target.state())
+        .unwrap()
+        .excavation()
+        .unwrap()
+        .fragmented_commodity();
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let excavation = run(&mut session, "break down repeat 6");
+    assert!(
+        excavation.contains("Excavation repeat: 6 batches completed."),
+        "{excavation}"
+    );
+    let name = session
+        .registries
+        .materials()
+        .commodity_name(commodity)
+        .unwrap();
+    let index = carried_stack(&session, name);
+    run(&mut session, &format!("select {index}"));
+    let before = snapshot(&session);
+    let preview = run(&mut session, "look down");
+    assert!(preview.contains("Backfill preview: 1000 g"), "{preview}");
+    assert_eq!(snapshot(&session), before);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let receipt = run(&mut session, "use down");
+    assert!(receipt.contains("Backfilled 1000 g"), "{receipt}");
+    assert_eq!(receipt, run(&mut replay, "use down"));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn repeated_mining_matches_explicit_batches_and_conserves_matter() {
     let mut repeated = equipped_for_copper_survey_and_mining();
     let unsurveyed = snapshot(&repeated);

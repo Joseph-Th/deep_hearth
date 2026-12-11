@@ -39,7 +39,13 @@ impl<'a> SoilHistory<'a> {
             let history = cuts.entry(cut.cell).or_default();
             let before = history.last().map_or(full, |last| last.remaining);
             if cut.before != before
-                || cut.remaining >= cut.before
+                || cut.before.is_zero()
+                || cut.remaining == cut.before
+                || cut.remaining > full
+                || cut
+                    .remaining
+                    .checked_sub(cut.before)
+                    .is_some_and(|added| added > super::super::backfill::BACKFILL_BATCH)
                 || previous_tick.is_some_and(|previous| previous > cut.at)
             {
                 return Err(WorldValidationError::InvalidSoilCutHistory { cell: cut.cell });
@@ -74,8 +80,8 @@ impl<'a> SoilHistory<'a> {
         root_soil_fraction(remaining, self.full)
     }
 
-    /// Excavation is monotone: recover the represented soil mass before
-    /// a historical cut even if that cell is now air. Unknown or rock cells
+    /// Recover the represented soil mass before a historical cut or backfill,
+    /// even if that cell is now air. Unknown or rock cells
     /// without a soil removal record remain nonconductive.
     pub(in crate::world) fn historical_resistance(
         &self,

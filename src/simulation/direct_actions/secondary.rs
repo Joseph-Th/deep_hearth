@@ -38,6 +38,14 @@ pub(super) fn attempt_selected_secondary_action(
     commodity: CommodityKey,
     direction: ViewDirection,
 ) -> SecondaryActionOutcome {
+    if crate::world::is_backfill_material(commodity) {
+        return match crate::world::backfill_selected_terrain(
+            registries, state, commodity, direction,
+        ) {
+            Ok(outcome) => SecondaryActionOutcome::TerrainBackfilled(outcome),
+            Err(error) => SecondaryActionOutcome::TerrainBackfillRejected(error),
+        };
+    }
     // Boards are cover material, fuel-rack material, and campfire fuel.
     // A physically pointed member selects cover construction first; a terrain face
     // instead selects storage. Without either target, try local combustion before
