@@ -8,6 +8,225 @@ use crate::matter::calculate_matter_accounting;
 use crate::surface::{SurfaceResourceKind, SurfaceResourceSpec, insert_surface_resource_for_test};
 
 #[test]
+fn timber_gate_reorients_conserved_collision_and_rejects_occupied_swing() {
+    use crate::content::BasicStructuralMember;
+    use crate::inventory::project_material_stacks;
+    use crate::structural::{MemberControlError, validate_timber_gate_change};
+    let (registries, mut state, foot_y) = generated_grounded_player_at(0, 0);
+    let destination = VoxelCoord::new(1, foot_y, 0);
+    for x in 0..=2 {
+        set_generated_block_for_test(
+            registries.world(),
+            &mut state,
+            VoxelCoord::new(x, foot_y - 1, 0),
+            BLOCK_STATE_STONE,
+        );
+        for y in foot_y..=foot_y + 3 {
+            set_generated_block_for_test(
+                registries.world(),
+                &mut state,
+                VoxelCoord::new(x, y, 0),
+                BlockStateId::AIR,
+            );
+        }
+    }
+    let kind = BasicStructuralMember::GateZ;
+    let mass = kind.required_mass(registries.materials()).unwrap();
+    assert_eq!(mass.milligrams(), 6_435_000);
+    let carried = state.logistics().player().unwrap().carried_stockpile();
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        carried,
+        kind.commodity(),
+        mass,
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let stack = project_material_stacks(&registries, &state, carried)
+        .unwrap()
+        .remove(0);
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let id =
+        validate_start_player_oriented_member_at(&registries, &state, &stack, destination, kind)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap()
+            .element();
+    while state.player_work().active().is_some() {
+        let _ = advance_control_tick(&registries, &mut state).unwrap();
+    }
+    let closed = [(0, 10_000_000), (0, 990_000_000)];
+    let opened = [(0, 990_000_000), (0, 10_000_000)];
+    assert_eq!(
+        state
+            .structures()
+            .get_element(id)
+            .unwrap()
+            .partial_horizontal_offsets(),
+        Some(closed)
+    );
+    let stale = validate_timber_gate_change(&registries, &state, id, true).unwrap();
+    // A real empty-hand press strikes the closed leaf, not the space behind it.
+    let aim = crate::world::aim_player_at_voxel_end(
+        &registries,
+        &state,
+        destination,
+        crate::spatial::CubeFace::Bottom,
+    )
+    .unwrap();
+    let press =
+        PlayerDirectControlInput::NEUTRAL.with_secondary(SecondaryControlIntent::use_active(aim));
+    let outcome = advance_control_tick_with_direct_input(&registries, &mut state, press).unwrap();
+    assert_eq!(
+        outcome.secondary_action(),
+        Some(&SecondaryActionOutcome::TimberGateChanged {
+            element: id,
+            open: true
+        })
+    );
+    assert_eq!(
+        state
+            .structures()
+            .get_element(id)
+            .unwrap()
+            .partial_horizontal_offsets(),
+        Some(opened)
+    );
+    let snapshot = state.clone();
+    assert_eq!(stale.commit(&mut state), Err(MemberControlError::Stale));
+    assert_eq!(state, snapshot);
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap(),
+        state
+    );
+    validate_timber_gate_change(&registries, &state, id, false)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let east = PlayerDirectControlInput::new(PlayerControlInput::new(
+        HorizontalControlInput::new(1_000_000, 0).unwrap(),
+    ));
+    for _ in 0..40 {
+        let _ = advance_control_tick_with_direct_input(&registries, &mut state, east).unwrap();
+    }
+    assert_eq!(
+        state.logistics().player().unwrap().position().x(),
+        0,
+        "closed leaf stops motion"
+    );
+    validate_timber_gate_change(&registries, &state, id, true)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    for _ in 0..40 {
+        let _ = advance_control_tick_with_direct_input(&registries, &mut state, east).unwrap();
+        if state.logistics().player().unwrap().position().x() == 1 {
+            break;
+        }
+    }
+    assert_eq!(
+        state.logistics().player().unwrap().position().x(),
+        1,
+        "open leaf leaves a walkable passage"
+    );
+    let occupied = state.clone();
+    assert_eq!(
+        validate_timber_gate_change(&registries, &state, id, false).err(),
+        Some(MemberControlError::NotReachable)
+    );
+    assert_eq!(state, occupied);
+    for _ in 0..10 {
+        let _ = advance_control_tick(&registries, &mut state).unwrap();
+    }
+    let marker = crate::logistics::validate_allocate_player_ground_stockpile(
+        &registries,
+        &state,
+        Mass::from_milligrams(10_000_000),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    assert_eq!(
+        state.logistics().stationary_stockpile_position(marker),
+        Some(destination)
+    );
+    for _ in 0..40 {
+        let _ = advance_control_tick_with_direct_input(&registries, &mut state, east).unwrap();
+        if state
+            .logistics()
+            .player()
+            .unwrap()
+            .body()
+            .foot_position()
+            .x_nanometers()
+            >= 2_350_000_000
+        {
+            break;
+        }
+    }
+    for _ in 0..10 {
+        let _ = advance_control_tick(&registries, &mut state).unwrap();
+    }
+    assert_eq!(state.logistics().player().unwrap().position().x(), 2);
+    assert_gate_swing_custody(&registries, &state, id, marker, kind.commodity());
+    validate_timber_gate_change(&registries, &state, id, false)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(
+        state
+            .structures()
+            .get_element(id)
+            .unwrap()
+            .partial_horizontal_offsets(),
+        Some(closed)
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(
+        crate::core::state::validate_loaded_state(&registries, &state),
+        Ok(())
+    );
+}
+
+/// A swept cell's empty ground marker does not hold physical matter; a
+/// newly filled marker must invalidate a previously admitted movement.
+fn assert_gate_swing_custody(
+    registries: &Registries,
+    state: &AppState,
+    gate: crate::structural::StructuralElementId,
+    marker: crate::inventory::StockpileId,
+    commodity: CommodityKey,
+) {
+    use crate::structural::{MemberControlError, validate_timber_gate_change};
+    let pending = validate_timber_gate_change(registries, state, gate, false)
+        .expect("an empty unenclosed designation is not a swing obstacle");
+    let mut filled = state.clone();
+    deposit_lot_for_test(
+        registries,
+        &mut filled,
+        marker,
+        commodity,
+        Mass::from_milligrams(100_000),
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    assert_eq!(state.logistics().revision(), filled.logistics().revision());
+    let before = filled.clone();
+    assert_eq!(pending.commit(&mut filled), Err(MemberControlError::Stale));
+    assert_eq!(filled, before);
+    assert_eq!(
+        validate_timber_gate_change(registries, &filled, gate, false).err(),
+        Some(MemberControlError::GateSwingOccupied)
+    );
+    assert_eq!(filled, before);
+}
+
+#[test]
 fn selected_boards_prioritize_physical_cover_over_storage() {
     use crate::content::{
         BASIC_TIMBER_COVER_PANEL_AREA, BASIC_TIMBER_COVER_PANEL_THICKNESS,

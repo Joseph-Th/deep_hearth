@@ -259,6 +259,9 @@ pub(super) fn secondary(registries: &Registries, outcome: &SecondaryActionOutcom
             "Shaft #{} coupling {}.", element.value(),
             if *disengaged { "disengaged" } else { "engaged" }
         ),
+        Action::TimberGateChanged { element, open } => format!(
+            "Timber gate #{} {}.", element.value(), if *open { "opened" } else { "closed" }
+        ),
         Action::UtilityControlRejected { error, .. } => error.to_string(),
         Action::AmbiguousUtilityTarget { count } => format!("{count} overlapping members. Aim more precisely or inspect 'structures'."),
         Action::AlreadySatisfied => "The food or hydration target is already satisfied; no intake was needed.".to_owned(),

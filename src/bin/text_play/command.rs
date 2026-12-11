@@ -143,9 +143,11 @@ impl Session {
             Some("wall-z") => Some(deep_hearth::content::BasicStructuralMember::WallZ),
             Some("span-x") => Some(deep_hearth::content::BasicStructuralMember::SpanX),
             Some("span-z") => Some(deep_hearth::content::BasicStructuralMember::SpanZ),
+            Some("gate-x") => Some(deep_hearth::content::BasicStructuralMember::GateX),
+            Some("gate-z") => Some(deep_hearth::content::BasicStructuralMember::GateZ),
             _ => {
                 return Err(
-                    "optional orientation: wall-x, wall-z, span-x or span-z (X east-west; Z north-south)"
+                    "optional orientation: wall-x, wall-z, span-x, span-z, gate-x or gate-z (X east-west; Z north-south)"
                         .to_owned(),
                 );
             }
@@ -555,6 +557,7 @@ impl Session {
             }
             "plan-at" if args.is_empty() => self.construction_catalog()?,
             "structures" if args.is_empty() => self.structural_members(),
+            "gate" if args.len() == 2 => self.timber_gate_action(args)?,
             "support" => self.support_action(args)?,
             "finish-member" | "dismantle-member" | "cancel-plan"
                 if args.len() == 1

@@ -16,7 +16,7 @@ use deep_hearth::structural::{
     StructuralElementId, StructuralLifecycle, available_player_local_structural_members,
     player_structural_support_options, validate_cancel_player_structural_plan,
     validate_start_player_structural_construction, validate_start_player_structural_dismantling,
-    validate_start_player_structural_dismantling_to,
+    validate_start_player_structural_dismantling_to, validate_timber_gate_change,
 };
 
 const HAND_SET: deep_hearth::labor::StructuralConstructionMethodId =
@@ -71,6 +71,18 @@ impl Session {
                     result.map_or_else(|error| error.to_string(), |_| "ready".to_owned())
                 );
             }
+            if member.has_timber_gate() {
+                let open = member.timber_gate_open();
+                let action = if open { "close" } else { "open" };
+                let status = validate_timber_gate_change(reg, state, id, !open)
+                    .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
+                let _ = writeln!(
+                    out,
+                    "    Timber gate {} | gate {} {action} | {status}",
+                    if open { "open" } else { "closed" },
+                    id.value()
+                );
+            }
             let result = validate_start_player_structural_dismantling(reg, state, id, HAND_SET);
             let _ = writeln!(
                 out,
@@ -115,6 +127,35 @@ impl Session {
             }
         }
         out
+    }
+
+    pub(in crate::text_play) fn timber_gate_action(
+        &mut self,
+        args: &[&str],
+    ) -> Result<String, String> {
+        let id = args[0]
+            .parse::<u32>()
+            .ok()
+            .filter(|id| *id != 0)
+            .ok_or("gate ID must be a positive integer")?;
+        let open = match args[1] {
+            "open" => true,
+            "close" => false,
+            _ => return Err("usage: gate ID open|close".to_owned()),
+        };
+        validate_timber_gate_change(
+            &self.registries,
+            &self.state,
+            StructuralElementId::new(id),
+            open,
+        )
+        .map_err(|error| error.to_string())?
+        .commit(&mut self.state)
+        .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Timber gate #{id} {}.\n",
+            if open { "opened" } else { "closed" }
+        ))
     }
 
     pub(in crate::text_play) fn support_action(&mut self, args: &[&str]) -> Result<String, String> {
@@ -223,6 +264,7 @@ impl Session {
         };
         let post = mass(BasicStructuralMember::Post)?;
         let panel = mass(BasicStructuralMember::Panel)?;
+        let gate = mass(BasicStructuralMember::GateX)?;
         let roller = mass(BasicStructuralMember::Roller)?;
         let conductor = mass(BasicStructuralMember::Conductor)?;
         let junction = mass(BasicStructuralMember::GearedJunction)?;
@@ -234,6 +276,7 @@ impl Session {
              Shape timber boards ('recipes find timber board') for grounded panels or supported roof panels over clear standing space beside a raised post. Each panel requires {} g of timber board.\n\
              Vertical timber walls use the same board mass. Add wall-x (east-west) or wall-z (north-south) after the coordinates. Stack walls on a matching active section below or on terrain.\n\
              Terrain spans use the same boards between opposite natural terrain faces, span-x east-west or span-z north-south. Both anchors must remain solid; no floor beneath is required.\n\
+             Timber gates require {} g of boards. Add gate-x or gate-z to build a grounded, hinged one-metre leaf; use gate ID open|close or an empty hand on its physical face.\n\
              Wood handles can form grounded mechanical rollers, requiring {} g per roller.\n\
              Copper conductor windings form grounded electrical lines, requiring {} g per cell. Inspect power to open or close their isolation contacts.\n\
              Timber flywheel stock forms grounded 1:1 geared shaft junctions, requiring {} g per junction.\n\
@@ -242,6 +285,7 @@ impl Session {
              Carried and exact-local construction materials (container:stack for local supplies):\n",
             view::grams(post),
             view::grams(panel),
+            view::grams(gate),
             view::grams(roller),
             view::grams(conductor),
             view::grams(junction),
@@ -278,7 +322,9 @@ impl Session {
                 BasicStructuralMember::WallX
                 | BasicStructuralMember::WallZ
                 | BasicStructuralMember::SpanX
-                | BasicStructuralMember::SpanZ => {
+                | BasicStructuralMember::SpanZ
+                | BasicStructuralMember::GateX
+                | BasicStructuralMember::GateZ => {
                     unreachable!("board stock defaults to panels")
                 }
             };
@@ -292,9 +338,9 @@ impl Session {
             );
             if stack.mass() >= required {
                 self.append_build_choices(&choice, stack, &candidates, &mut report);
-                if member == BasicStructuralMember::Panel {
-                    self.append_oriented_choices(&choice, stack, &candidates, &mut report);
-                }
+            }
+            if member == BasicStructuralMember::Panel && stack.mass() >= gate {
+                self.append_oriented_choices(&choice, stack, &candidates, &mut report);
             }
         }
         if !found {
@@ -382,9 +428,14 @@ impl Session {
         report: &mut String,
     ) {
         let walls = candidates.iter().flat_map(|&position| {
-            [BasicStructuralMember::WallX, BasicStructuralMember::WallZ]
-                .into_iter()
-                .map(move |kind| (position, kind))
+            [
+                BasicStructuralMember::WallX,
+                BasicStructuralMember::WallZ,
+                BasicStructuralMember::GateX,
+                BasicStructuralMember::GateZ,
+            ]
+            .into_iter()
+            .map(move |kind| (position, kind))
         });
         for (position, kind) in walls.chain(player_terrain_span_candidates(
             &self.registries,
@@ -395,6 +446,8 @@ impl Session {
                 BasicStructuralMember::WallZ => "wall-z",
                 BasicStructuralMember::SpanX => "span-x",
                 BasicStructuralMember::SpanZ => "span-z",
+                BasicStructuralMember::GateX => "gate-x",
+                BasicStructuralMember::GateZ => "gate-z",
                 _ => unreachable!("oriented construction"),
             };
             if validate_start_player_oriented_member_at(
@@ -472,7 +525,9 @@ impl Session {
                 view::grams(mass)
             );
             if let Some(kind) = oriented {
-                let guidance = if kind.is_wall() {
+                let guidance = if kind.is_gate() {
+                    "A grounded 990 mm wide, 1 m tall hinged leaf; turns 90 degrees inside the cell. Clear the cell before operation."
+                } else if kind.is_wall() {
                     "A 1 m x 1 m x 10 mm vertical section; not overhead cover."
                 } else {
                     "A horizontal one-cell panel supported by two opposite natural terrain faces; both anchors must remain solid. Authored load ceiling: 1500 N."
@@ -522,6 +577,8 @@ impl Session {
             Some(BasicStructuralMember::WallZ) => "North-south timber wall",
             Some(BasicStructuralMember::SpanX) => "East-west terrain span",
             Some(BasicStructuralMember::SpanZ) => "North-south terrain span",
+            Some(BasicStructuralMember::GateX) => "East-west timber gate",
+            Some(BasicStructuralMember::GateZ) => "North-south timber gate",
             _ => "Structural",
         };
         Ok(format!(
@@ -558,6 +615,8 @@ fn utility_member_preview(
         | BasicStructuralMember::WallX
         | BasicStructuralMember::WallZ
         | BasicStructuralMember::SpanX
-        | BasicStructuralMember::SpanZ => None,
+        | BasicStructuralMember::SpanZ
+        | BasicStructuralMember::GateX
+        | BasicStructuralMember::GateZ => None,
     }
 }

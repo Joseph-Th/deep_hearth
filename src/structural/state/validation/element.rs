@@ -77,7 +77,7 @@ fn validate_structural_element_identity(
 fn validate_element_geometry_shape(
     record: &StructuralElementRecord,
 ) -> Result<(), StructureValidationError> {
-    super::super::super::geometry::validate_terrain_span_geometry(
+    super::super::super::geometry::validate_authored_grounded_geometry(
         record.profile(),
         record.material(),
         record.geometry(),
@@ -187,6 +187,15 @@ fn validate_embodied_trace_identity(
             element: record.id,
             expected: record.material(),
             found: commodity.material(),
+        });
+    }
+    if record
+        .timber_gate_kind()
+        .is_some_and(|kind| commodity != kind.commodity())
+    {
+        return Err(StructureValidationError::Geometry {
+            element: record.id(),
+            error: super::super::super::geometry::StructuralGeometryError::InvalidTimberGate,
         });
     }
     if trace.profile().composition().pure_material() != Some(record.material()) {

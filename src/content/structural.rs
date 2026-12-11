@@ -30,6 +30,8 @@ pub const STRUCTURAL_PROFILE_TIMBER_WALL_Z: StructuralProfileId = StructuralProf
 /// A one-cell board deck wedged between opposite natural terrain faces.
 pub const STRUCTURAL_PROFILE_TIMBER_SPAN_X: StructuralProfileId = StructuralProfileId::new(9);
 pub const STRUCTURAL_PROFILE_TIMBER_SPAN_Z: StructuralProfileId = StructuralProfileId::new(10);
+const STRUCTURAL_PROFILE_TIMBER_GATE_X: StructuralProfileId = StructuralProfileId::new(11);
+const STRUCTURAL_PROFILE_TIMBER_GATE_Z: StructuralProfileId = StructuralProfileId::new(12);
 /// One metre tall and wide, ten millimetres thick: 6.5 kg of boards.
 const BASIC_TIMBER_WALL_CROSS_SECTION: Area = Area::from_square_millimeters(10_000);
 /// Familiar one-voxel timber post used by the first direct pointed-face build gesture.
@@ -71,10 +73,12 @@ pub enum BasicStructuralMember {
     WallZ,
     SpanX,
     SpanZ,
+    GateX,
+    GateZ,
 }
 
 impl BasicStructuralMember {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::Post,
         Self::Panel,
         Self::Roller,
@@ -86,6 +90,8 @@ impl BasicStructuralMember {
         Self::WallZ,
         Self::SpanX,
         Self::SpanZ,
+        Self::GateX,
+        Self::GateZ,
     ];
 
     #[must_use]
@@ -102,6 +108,8 @@ impl BasicStructuralMember {
             Self::WallZ => "timber wall north-south",
             Self::SpanX => "timber terrain span east-west",
             Self::SpanZ => "timber terrain span north-south",
+            Self::GateX => "timber gate east-west",
+            Self::GateZ => "timber gate north-south",
         }
     }
 
@@ -109,9 +117,13 @@ impl BasicStructuralMember {
     pub const fn commodity(self) -> CommodityKey {
         match self {
             Self::Post => CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
-            Self::Panel | Self::WallX | Self::WallZ | Self::SpanX | Self::SpanZ => {
-                CommodityKey::new(MATERIAL_WOOD, FORM_BOARD)
-            }
+            Self::Panel
+            | Self::WallX
+            | Self::WallZ
+            | Self::SpanX
+            | Self::SpanZ
+            | Self::GateX
+            | Self::GateZ => CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
             Self::Roller => CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE),
             Self::Conductor => CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
             Self::GearedJunction => CommodityKey::new(MATERIAL_WOOD, FORM_FLYWHEEL),
@@ -132,6 +144,8 @@ impl BasicStructuralMember {
                 | Self::StoneColumn
                 | Self::SpanX
                 | Self::SpanZ
+                | Self::GateX
+                | Self::GateZ
         )
     }
 
@@ -145,6 +159,20 @@ impl BasicStructuralMember {
     #[must_use]
     pub const fn is_wall(self) -> bool {
         matches!(self, Self::WallX | Self::WallZ)
+    }
+
+    #[must_use]
+    pub const fn is_gate(self) -> bool {
+        matches!(self, Self::GateX | Self::GateZ)
+    }
+
+    #[must_use]
+    pub fn from_gate_profile(profile: StructuralProfileId) -> Option<Self> {
+        match profile {
+            STRUCTURAL_PROFILE_TIMBER_GATE_X => Some(Self::GateX),
+            STRUCTURAL_PROFILE_TIMBER_GATE_Z => Some(Self::GateZ),
+            _ => None,
+        }
     }
 
     #[must_use]
@@ -194,6 +222,12 @@ impl BasicStructuralMember {
             Self::WallX | Self::WallZ => {
                 (BASIC_TIMBER_POST_LENGTH, BASIC_TIMBER_WALL_CROSS_SECTION)
             }
+            // 990 mm wide, 10 mm thick and 1 m tall. The 10 mm
+            // clearance leaves the complete hinge sweep inside its cell.
+            Self::GateX | Self::GateZ => (
+                BASIC_TIMBER_POST_LENGTH,
+                Area::from_square_millimeters(9_900),
+            ),
         }
     }
 
@@ -209,6 +243,8 @@ impl BasicStructuralMember {
             Self::WallZ => STRUCTURAL_PROFILE_TIMBER_WALL_Z,
             Self::SpanX => STRUCTURAL_PROFILE_TIMBER_SPAN_X,
             Self::SpanZ => STRUCTURAL_PROFILE_TIMBER_SPAN_Z,
+            Self::GateX => STRUCTURAL_PROFILE_TIMBER_GATE_X,
+            Self::GateZ => STRUCTURAL_PROFILE_TIMBER_GATE_Z,
         }
     }
 
@@ -300,6 +336,8 @@ pub(crate) fn build_structural_registry() -> StructuralRegistry {
             STRUCTURAL_PROFILE_TIMBER_SPAN_Z,
             "timber terrain span north-south",
         ),
+        terrain_span_profile(STRUCTURAL_PROFILE_TIMBER_GATE_X, "timber gate east-west"),
+        terrain_span_profile(STRUCTURAL_PROFILE_TIMBER_GATE_Z, "timber gate north-south"),
     ])
 }
 

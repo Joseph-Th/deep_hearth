@@ -152,6 +152,15 @@ fn structural_target_label(member: &deep_hearth::structural::StructuralElementRe
                 "OPEN"
             }
         )
+    } else if member.has_timber_gate() {
+        format!(
+            "Timber gate {} | empty hand RMB / N",
+            if member.timber_gate_open() {
+                "OPEN"
+            } else {
+                "CLOSED"
+            }
+        )
     } else if member.has_shaft_coupling() {
         format!(
             "Shaft {} | empty hand RMB",

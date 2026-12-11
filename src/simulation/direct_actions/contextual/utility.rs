@@ -6,13 +6,14 @@ use crate::simulation::SecondaryActionOutcome;
 use crate::spatial::ViewDirection;
 use crate::structural::{
     StructuralElementId, validate_channel_gate_change, validate_conductor_switch_change,
-    validate_shaft_coupling_change,
+    validate_shaft_coupling_change, validate_timber_gate_change,
 };
 
 pub(super) enum PointedControl {
     Gate(StructuralElementId, bool),
     Switch(StructuralElementId, bool),
     Shaft(StructuralElementId, bool),
+    TimberGate(StructuralElementId, bool),
     Ambiguous(usize),
 }
 
@@ -28,7 +29,12 @@ pub(super) fn pointed_control(
             Err(count) => return Some(PointedControl::Ambiguous(count)),
         };
     let member = state.structures().get_element(element)?;
-    if member.has_channel_gate() {
+    if member.has_timber_gate() {
+        Some(PointedControl::TimberGate(
+            element,
+            !member.timber_gate_open(),
+        ))
+    } else if member.has_channel_gate() {
         Some(PointedControl::Gate(element, !member.channel_gate_closed()))
     } else if member.has_conductor_switch() {
         Some(PointedControl::Switch(
@@ -69,6 +75,11 @@ impl PointedControl {
                     element,
                     disengaged,
                 },
+            ),
+            Self::TimberGate(element, open) => (
+                element,
+                validate_timber_gate_change(registries, state, element, open),
+                SecondaryActionOutcome::TimberGateChanged { element, open },
             ),
             Self::Ambiguous(count) => {
                 return SecondaryActionOutcome::AmbiguousUtilityTarget { count };

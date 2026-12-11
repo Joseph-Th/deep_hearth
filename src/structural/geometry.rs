@@ -12,6 +12,7 @@ pub enum StructuralGeometryError {
     ZeroCrossSection,
     ZeroLength,
     InvalidTerrainSpan,
+    InvalidTimberGate,
     UnknownMaterial { material: MaterialId },
     ArithmeticOverflow,
     VolumeOutOfRange,
@@ -27,6 +28,9 @@ impl Display for StructuralGeometryError {
             Self::ZeroLength => formatter.write_str("structural member length must be nonzero"),
             Self::InvalidTerrainSpan => formatter.write_str(
                 "a terrain span must be a one-cell grounded timber deck with its authored geometry",
+            ),
+            Self::InvalidTimberGate => formatter.write_str(
+                "a timber gate requires its authored grounded one-cell geometry and timber board stock",
             ),
             Self::UnknownMaterial { material } => write!(
                 formatter,
@@ -47,9 +51,9 @@ impl Display for StructuralGeometryError {
 
 impl Error for StructuralGeometryError {}
 
-/// New terrain-span profiles encode a specific ground-anchor geometry.
+/// Terrain spans and timber gates encode specific ground-anchor geometry.
 /// Other profiles retain their ordinary prismatic geometry contract.
-pub(super) fn validate_terrain_span_geometry(
+pub(super) fn validate_authored_grounded_geometry(
     profile: super::definitions::StructuralProfileId,
     material: MaterialId,
     geometry: super::state::StructuralElementGeometry,
@@ -62,6 +66,14 @@ pub(super) fn validate_terrain_span_geometry(
             || (geometry.length(), geometry.cross_section()) != kind.dimensions())
     {
         return Err(StructuralGeometryError::InvalidTerrainSpan);
+    }
+    if let Some(kind) = crate::content::BasicStructuralMember::from_gate_profile(profile)
+        && (!grounded
+            || material != kind.commodity().material()
+            || geometry.bounds().voxel_count() != Some(1)
+            || (geometry.length(), geometry.cross_section()) != kind.dimensions())
+    {
+        return Err(StructuralGeometryError::InvalidTimberGate);
     }
     Ok(())
 }

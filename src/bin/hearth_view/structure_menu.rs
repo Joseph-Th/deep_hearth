@@ -27,7 +27,7 @@ use deep_hearth::structural::{
     validate_cancel_player_structural_plan, validate_channel_gate_change,
     validate_conductor_switch_change, validate_shaft_coupling_change,
     validate_start_player_structural_construction, validate_start_player_structural_dismantling,
-    validate_start_player_structural_dismantling_to,
+    validate_start_player_structural_dismantling_to, validate_timber_gate_change,
 };
 use deep_hearth::world::{
     aim_at_backfill_target, available_player_backfill_targets, backfill_terrain_from_stack,
@@ -44,6 +44,7 @@ pub(super) enum MemberAction {
     Gate(StructuralElementId, bool),
     Switch(StructuralElementId, bool),
     ShaftCoupling(StructuralElementId, bool),
+    TimberGate(StructuralElementId, bool),
     Build(
         MaterialStackChoice,
         VoxelCoord,
@@ -77,6 +78,7 @@ impl MemberAction {
                 | Self::Gate(_, _)
                 | Self::Switch(_, _)
                 | Self::ShaftCoupling(_, _)
+                | Self::TimberGate(_, _)
                 | Self::Backfill(_, _)
         )
     }
@@ -133,6 +135,17 @@ impl MemberAction {
                     "Shaft #{} coupling {}",
                     id.value(),
                     if disengaged { "disengaged" } else { "engaged" }
+                ))
+            }
+            Self::TimberGate(id, open) => {
+                validate_timber_gate_change(reg, state, id, open)
+                    .map_err(|e| e.to_string())?
+                    .commit(state)
+                    .map_err(|e| e.to_string())?;
+                Ok(format!(
+                    "Timber gate #{} {}",
+                    id.value(),
+                    if open { "opened" } else { "closed" }
                 ))
             }
             Self::Finish(id) => {
@@ -259,7 +272,9 @@ impl MemberBuildSite<'_> {
             BasicStructuralMember::WallX
             | BasicStructuralMember::WallZ
             | BasicStructuralMember::SpanX
-            | BasicStructuralMember::SpanZ => {
+            | BasicStructuralMember::SpanZ
+            | BasicStructuralMember::GateX
+            | BasicStructuralMember::GateZ => {
                 unreachable!("board stock defaults to panels")
             }
         };
@@ -290,6 +305,13 @@ impl MemberBuildSite<'_> {
                 icon,
                 action: None,
             });
+            if member == BasicStructuralMember::Panel
+                && BasicStructuralMember::GateX
+                    .required_mass(reg.materials())
+                    .is_ok_and(|mass| stack.mass() >= mass)
+            {
+                self.append_oriented_rows(stack, source, rows);
+            }
             return;
         }
         let first = rows.len();
@@ -333,9 +355,14 @@ impl MemberBuildSite<'_> {
         rows: &mut Vec<CraftRow>,
     ) {
         let walls = self.candidates.iter().flat_map(|&position| {
-            [BasicStructuralMember::WallX, BasicStructuralMember::WallZ]
-                .into_iter()
-                .map(move |kind| (position, kind))
+            [
+                BasicStructuralMember::WallX,
+                BasicStructuralMember::WallZ,
+                BasicStructuralMember::GateX,
+                BasicStructuralMember::GateZ,
+            ]
+            .into_iter()
+            .map(move |kind| (position, kind))
         });
         for (position, kind) in walls.chain(player_terrain_span_candidates(
             &self.scene.registries,
@@ -423,7 +450,7 @@ fn append_build_rows(scene: &Scene, player: VoxelCoord, rows: &mut Vec<CraftRow>
         action: None,
     });
     rows.push(CraftRow {
-        label: "Shelter: three stacked posts + roof panel; boards also form walls and opposed terrain spans."
+        label: "Shelter: three stacked posts + roof panel; boards also form walls, timber gates and opposed terrain spans."
             .to_owned(),
         icon: Icon::Material(BasicStructuralMember::Post.commodity()),
         action: None,
@@ -495,6 +522,19 @@ fn append_control_rows(
     let reg = &scene.registries;
     let state = &scene.state;
     let id = member.id();
+    if member.has_timber_gate() {
+        let open = member.timber_gate_open();
+        rows.push(row(
+            &format!(
+                "{} timber gate #{}",
+                if open { "Close" } else { "Open" },
+                id.value()
+            ),
+            icon,
+            MemberAction::TimberGate(id, !open),
+            validate_timber_gate_change(reg, state, id, !open),
+        ));
+    }
     if member.has_channel_gate() {
         let closed = member.channel_gate_closed();
         rows.push(row(
@@ -558,7 +598,11 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             .materials()
             .get_material(member.material())
             .map_or("material", |definition| definition.name());
-        let shape = if let Some(kind) = member.wall_kind().or_else(|| member.terrain_span_kind()) {
+        let shape = if let Some(kind) = member
+            .wall_kind()
+            .or_else(|| member.terrain_span_kind())
+            .or_else(|| member.timber_gate_kind())
+        {
             kind.name()
         } else if member.geometry().covers_horizontal_footprint() {
             "panel"

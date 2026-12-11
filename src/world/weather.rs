@@ -473,7 +473,8 @@ fn wind_reaches_clear_cell(
     Some(
         air_cell_clear(registries, state, upwind)?
             && !state.structures().elements_covering(upwind).any(|member| {
-                !member.embodied_material().is_empty() && member.wall_kind() == Some(barrier)
+                !member.embodied_material().is_empty()
+                    && member.wind_barrier_kind() == Some(barrier)
             })
             && (open_sky || super::sky::has_open_sky(registries, state, upwind)),
     )

@@ -23,7 +23,7 @@ mod test_support;
 
 pub use channel_gate::{
     MemberControlError, ValidatedMemberControlChange, validate_channel_gate_change,
-    validate_conductor_switch_change, validate_shaft_coupling_change,
+    validate_conductor_switch_change, validate_shaft_coupling_change, validate_timber_gate_change,
 };
 
 pub use analysis::{

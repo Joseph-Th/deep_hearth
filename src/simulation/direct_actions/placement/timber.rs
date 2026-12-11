@@ -133,7 +133,8 @@ pub(in crate::simulation) fn validate_member_at(
 }
 
 /// Walls use the ground or an active matching wall immediately below;
-/// terrain spans require opposed natural faces. Neither changes board RMB.
+/// terrain spans require opposed natural faces; gates require grounded
+/// footing. These explicit choices do not change board RMB.
 pub(in crate::simulation) fn validate_oriented_member_at(
     registries: &Registries,
     state: &AppState,
@@ -141,7 +142,7 @@ pub(in crate::simulation) fn validate_oriented_member_at(
     position: crate::spatial::VoxelCoord,
     member: BasicStructuralMember,
 ) -> Result<ValidatedMemberPlacement, SecondaryActionOutcome> {
-    if (!member.is_wall() && member.terrain_span_faces().is_none())
+    if (!member.is_wall() && !member.is_gate() && member.terrain_span_faces().is_none())
         || stack.commodity() != member.commodity()
     {
         return Err(SecondaryActionOutcome::MaterialNotContextual);
@@ -149,7 +150,7 @@ pub(in crate::simulation) fn validate_oriented_member_at(
     let bounds = exact_placement_bounds(registries, state, position)?;
     validate_full_footprint_placement_position(state, position)
         .map_err(structural_placement_error)?;
-    if member.terrain_span_faces().is_some() {
+    if member.requires_grounding() {
         return validate_grounded_member_kind(registries, state, stack, bounds, member)
             .map(ValidatedMemberPlacement::Grounded);
     }

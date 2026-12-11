@@ -229,6 +229,11 @@ pub(crate) fn secondary(reg: &Registries, outcome: &SecondaryActionOutcome) -> S
             element.value(),
             if *disengaged { "disengaged" } else { "engaged" }
         ),
+        TimberGateChanged { element, open } => format!(
+            "Timber gate #{} {}",
+            element.value(),
+            if *open { "opened" } else { "closed" }
+        ),
         UtilityControlRejected { error, .. } => error.to_string(),
         AmbiguousUtilityTarget { count } => {
             format!("{count} overlapping members | aim more precisely or use N")

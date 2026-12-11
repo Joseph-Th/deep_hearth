@@ -267,6 +267,48 @@ impl StructuralElementRecord {
             })
     }
 
+    /// The authored closed orientation, independent of the current hinge position.
+    #[must_use]
+    pub fn timber_gate_kind(&self) -> Option<crate::content::BasicStructuralMember> {
+        crate::content::BasicStructuralMember::from_gate_profile(self.profile())
+    }
+
+    #[must_use]
+    pub fn timber_gate_open(&self) -> bool {
+        self.timber_gate_kind().is_some() && self.utility_blocked
+    }
+
+    /// Both end positions occupy the same cell at the north-west hinge.
+    /// The open leaf remains physical and blocks passage from its own side.
+    fn gate_horizontal_offsets(&self) -> Option<[(i64, i64); 2]> {
+        use crate::content::BasicStructuralMember;
+        let long = (0, 990_000_000);
+        let thin = (0, 10_000_000);
+        match (self.timber_gate_kind()?, self.timber_gate_open()) {
+            (BasicStructuralMember::GateX, false) | (BasicStructuralMember::GateZ, true) => {
+                Some([long, thin])
+            }
+            (BasicStructuralMember::GateZ, false) | (BasicStructuralMember::GateX, true) => {
+                Some([thin, long])
+            }
+            _ => None,
+        }
+    }
+
+    /// Local airflow sees the leaf in its actual current orientation.
+    #[must_use]
+    pub(crate) fn wind_barrier_kind(&self) -> Option<crate::content::BasicStructuralMember> {
+        use crate::content::BasicStructuralMember;
+        if let Some([x, _]) = self.gate_horizontal_offsets() {
+            return Some(if x.1 - x.0 == 990_000_000 {
+                BasicStructuralMember::WallX
+            } else {
+                BasicStructuralMember::WallZ
+            });
+        }
+        self.wall_kind()
+    }
+
     /// Physical local X and Z intervals for authored full-height partial
     /// prisms. Full-cell and other structural conventions are separate.
     #[must_use]
@@ -275,6 +317,9 @@ impl StructuralElementRecord {
         use crate::spatial::NANOMETERS_PER_VOXEL;
         if let Some(offsets) = self.upright_horizontal_offsets() {
             return Some([offsets; 2]);
+        }
+        if let Some(offsets) = self.gate_horizontal_offsets() {
+            return Some(offsets);
         }
         let full = (0, NANOMETERS_PER_VOXEL);
         let thin = (495_000_000, 505_000_000);
@@ -313,7 +358,16 @@ impl StructuralElementRecord {
     }
 
     pub(super) fn has_utility_control(&self) -> bool {
-        self.has_channel_gate() || self.has_conductor_switch() || self.has_shaft_coupling()
+        self.has_channel_gate()
+            || self.has_conductor_switch()
+            || self.has_shaft_coupling()
+            || self.has_timber_gate()
+    }
+
+    #[must_use]
+    pub fn has_timber_gate(&self) -> bool {
+        self.timber_gate_kind()
+            .is_some_and(|kind| self.matches_utility_member(kind))
     }
 
     fn matches_utility_member(&self, kind: crate::content::BasicStructuralMember) -> bool {

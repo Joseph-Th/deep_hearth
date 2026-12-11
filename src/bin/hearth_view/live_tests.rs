@@ -88,6 +88,11 @@ fn walk_cell(scene: &mut Scene, x: i32, z: i32) {
 fn choose(live: &mut Live, scene: &mut Scene, menu_key: KeyCode, name: &str) {
     live.key(scene, menu_key);
     live.key(scene, KeyCode::KeyB);
+    select_menu_row(live, scene, name);
+    assert!(!live.menu_open(), "{}", live.notice);
+}
+
+fn select_menu_row(live: &mut Live, scene: &mut Scene, name: &str) {
     let rows = menu_labels(live, scene);
     let index = rows
         .iter()
@@ -97,7 +102,6 @@ fn choose(live: &mut Live, scene: &mut Scene, menu_key: KeyCode, name: &str) {
         live.key(scene, KeyCode::ArrowDown);
     }
     live.key(scene, KeyCode::Enter);
-    assert!(!live.menu_open(), "{}", live.notice);
 }
 
 fn finish_work(scene: &mut Scene) {
@@ -1125,7 +1129,131 @@ fn graphical_structure_menu_builds_grounded_panel_and_walls_from_carried_boards(
         before
     );
     exercise_graphical_wall_sections(&mut live, &mut scene, before);
+    exercise_graphical_timber_gate(&mut live, &mut scene, before);
     deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+fn exercise_graphical_timber_gate(
+    live: &mut Live,
+    scene: &mut Scene,
+    matter: deep_hearth::core::quantity::AggregateMass,
+) {
+    use deep_hearth::content::BasicStructuralMember;
+    use deep_hearth::matter::calculate_matter_accounting;
+    let bank = scene.state.logistics().player().unwrap().position();
+    choose(
+        live,
+        scene,
+        KeyCode::KeyN,
+        "Build timber gate east-west E+0 Y+0 S+1 from P:",
+    );
+    finish_work(scene);
+    let member = scene.state.structures().elements().next().unwrap();
+    let id = member.id();
+    let target = member.bounds().min();
+    assert_eq!(
+        member.timber_gate_kind(),
+        Some(BasicStructuralMember::GateX)
+    );
+    assert_eq!(member.embodied_mass().milligrams(), 6_435_000);
+    assert!(!member.timber_gate_open());
+    for _ in 0..20 {
+        step(scene, 0, 1_000_000);
+    }
+    for _ in 0..10 {
+        step(scene, 0, 0);
+    }
+    assert_eq!(scene.state.logistics().player().unwrap().position(), bank);
+    let clock = scene.state.control_tick();
+    live.key(scene, KeyCode::KeyN);
+    select_menu_row(live, scene, &format!("Open timber gate #{}", id.value()));
+    assert!(live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("opened"), "{}", live.notice);
+    assert_eq!(scene.state.control_tick(), clock);
+    assert!(
+        scene
+            .state
+            .structures()
+            .get_element(id)
+            .unwrap()
+            .timber_gate_open()
+    );
+    live.close_menu();
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_TIMBER_GATE_SCREENSHOT") {
+        let _ = scene.refresh_live(false).unwrap();
+        let aim = deep_hearth::world::aim_player_at_voxel(&scene.registries, &scene.state, target)
+            .unwrap();
+        let x = aim.x_parts_per_million() as f32;
+        let y = aim.y_parts_per_million() as f32;
+        let z = aim.z_parts_per_million() as f32;
+        let camera = Camera {
+            position: Vec3::from_array(scene.spawn_eye()),
+            yaw: x.atan2(z),
+            pitch: y.atan2(x.hypot(z)),
+        };
+        geology_menu_tests::capture_structural_scene(
+            scene,
+            live,
+            &camera,
+            std::path::Path::new(&path),
+        );
+    }
+    walk_cell(scene, 0, 1_000_000);
+    assert_eq!(scene.state.logistics().player().unwrap().position(), target);
+    assert!(
+        deep_hearth::structural::validate_timber_gate_change(
+            &scene.registries,
+            &scene.state,
+            id,
+            false
+        )
+        .is_err()
+    );
+    // Return to the original bank and clear the complete swept cell.
+    walk_cell(scene, 0, -1_000_000);
+    for _ in 0..20 {
+        let foot = scene
+            .state
+            .logistics()
+            .player()
+            .unwrap()
+            .body()
+            .foot_position();
+        if foot.z_nanometers() <= target.z() * 1_000_000_000 - 350_000_000 {
+            break;
+        }
+        step(scene, 0, -1_000_000);
+    }
+    for _ in 0..10 {
+        step(scene, 0, 0);
+    }
+    let clock = scene.state.control_tick();
+    live.key(scene, KeyCode::KeyN);
+    select_menu_row(live, scene, &format!("Close timber gate #{}", id.value()));
+    assert!(live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("closed"), "{}", live.notice);
+    assert_eq!(scene.state.control_tick(), clock);
+    assert!(
+        !scene
+            .state
+            .structures()
+            .get_element(id)
+            .unwrap()
+            .timber_gate_open()
+    );
+    live.close_menu();
+    choose(
+        live,
+        scene,
+        KeyCode::KeyN,
+        &format!("Dismantle #{}", id.value()),
+    );
+    finish_work(scene);
+    assert!(scene.state.structures().get_element(id).is_none());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
 }
 
 fn exercise_graphical_wall_sections(

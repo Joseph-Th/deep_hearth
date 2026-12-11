@@ -10,7 +10,7 @@ use crate::inventory::{
     ValidatedMaterialEgress, ValidatedStockpileStructuralLoad, apply_material_egress,
     validate_material_egress_from_selection, validate_stockpile_stored_mass_changes,
 };
-use crate::material::{MAX_HAND_SAFE_MATERIAL_TEMPERATURE, MaterialId};
+use crate::material::MAX_HAND_SAFE_MATERIAL_TEMPERATURE;
 use crate::registry::Registries;
 
 use super::load::calculate_aggregate_weight_force_ceiling;
@@ -311,8 +311,7 @@ fn validate_construction_batch(
     validate_structural_construction_world(registries, state, record)?;
     validate_structural_construction_material(
         registries,
-        element,
-        record.material(),
+        record,
         resolution.selection().consumed_inputs(),
     )?;
     let required_mass = resolve_required_mass(registries.materials(), record)
@@ -368,7 +367,10 @@ fn validate_structural_construction_world(
             });
         }
     }
-    if record.geometry().covers_horizontal_footprint() || record.wall_kind().is_some() {
+    if record.geometry().covers_horizontal_footprint()
+        || record.wall_kind().is_some()
+        || record.timber_gate_kind().is_some()
+    {
         if let Some(voxel) = state
             .surface()
             .available_resources_in_bounds(record.bounds())
@@ -425,7 +427,9 @@ fn validate_structural_construction_world(
         registries,
         state,
         record.bounds(),
-        record.geometry().covers_horizontal_footprint() || record.wall_kind().is_some(),
+        record.geometry().covers_horizontal_footprint()
+            || record.wall_kind().is_some()
+            || record.timber_gate_kind().is_some(),
     ) {
         return Err(StructuralConstructionError::ActorOccupied {
             element: record.id(),
@@ -472,11 +476,21 @@ fn validate_structural_construction_target(
 
 fn validate_structural_construction_material(
     registries: &Registries,
-    element: StructuralElementId,
-    expected_material: MaterialId,
+    record: &StructuralElementRecord,
     traces: &[ConsumedMaterialTrace],
 ) -> Result<(), StructuralConstructionError> {
+    let element = record.id();
+    let expected_material = record.material();
     for trace in traces {
+        if record
+            .timber_gate_kind()
+            .is_some_and(|kind| trace.profile().commodity() != kind.commodity())
+        {
+            return Err(StructuralConstructionError::Geometry {
+                element,
+                error: super::geometry::StructuralGeometryError::InvalidTimberGate,
+            });
+        }
         let form_id = trace.profile().commodity().form();
         let Some(form) = registries.materials().get_form(form_id) else {
             return Err(StructuralConstructionError::UnknownMaterialForm {

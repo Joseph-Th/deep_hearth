@@ -173,7 +173,8 @@ impl StructureState {
         self.elements_covering(voxel).any(|element| {
             !element.embodied_material().is_empty()
                 && (element.geometry().covers_horizontal_footprint()
-                    || element.wall_kind().is_some())
+                    || element.wall_kind().is_some()
+                    || element.timber_gate_kind().is_some())
         })
     }
 

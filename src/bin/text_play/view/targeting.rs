@@ -222,7 +222,7 @@ fn structural_break_preview(
             .structures()
             .get_element(element)
             .map_or_else(String::new, |member| {
-                let label = if let Some(kind) = member.wall_kind().or_else(|| member.terrain_span_kind()) {
+                let label = if let Some(kind) = member.wall_kind().or_else(|| member.terrain_span_kind()).or_else(|| member.timber_gate_kind()) {
                     kind.name()
                 } else if member.geometry().covers_horizontal_footprint() {
                     "panel"
@@ -249,7 +249,7 @@ fn utility_control_preview(
 ) -> String {
     use deep_hearth::structural::{
         validate_channel_gate_change, validate_conductor_switch_change,
-        validate_shaft_coupling_change,
+        validate_shaft_coupling_change, validate_timber_gate_change,
     };
     let (label, status, plan) = if member.has_conductor_switch() {
         let open = member.conductor_switch_open();
@@ -268,6 +268,13 @@ fn utility_control_preview(
             "Channel gate",
             if closed { "closed" } else { "open" },
             validate_channel_gate_change(registries, state, member.id(), !closed),
+        )
+    } else if member.has_timber_gate() {
+        let open = member.timber_gate_open();
+        (
+            "Timber gate",
+            if open { "open" } else { "closed" },
+            validate_timber_gate_change(registries, state, member.id(), !open),
         )
     } else if member.has_shaft_coupling() {
         let disengaged = member.shaft_coupling_disengaged();

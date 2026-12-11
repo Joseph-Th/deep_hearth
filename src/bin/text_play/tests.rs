@@ -1890,6 +1890,134 @@ fn prepare_timber_panel_materials(session: &mut Session) {
 }
 
 #[test]
+fn ordinary_timber_gate_opens_passage_and_recovers_exact_boards() {
+    use deep_hearth::content::BasicStructuralMember;
+    use deep_hearth::matter::calculate_matter_accounting;
+    let mut session = Session::new(80705).unwrap();
+    let run = |session: &mut Session, command: &str| {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"))
+            .0
+    };
+    for command in [
+        "s 20",
+        "wait 10",
+        "s 20",
+        "wait 10",
+        "w 20",
+        "wait 10",
+        "gather 1 1000 repeat 14",
+        "e 20",
+        "wait 10",
+        "s 20",
+        "wait 10",
+        "gather 1 1000",
+        "wait work",
+        "build-fire",
+        "feed-fire 1 1",
+        "craft 14 9",
+        "wait finish",
+        "center",
+        "wait boundary",
+    ] {
+        run(&mut session, command);
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(8, -1, 11)
+    );
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let catalog = run(&mut session, "plan-at");
+    let ready = catalog
+        .lines()
+        .find_map(|line| {
+            let (command, status) = line.trim().split_once(" | ")?;
+            (command.ends_with(" 9 -1 11 gate-z") && status == "ready")
+                .then_some(command.to_owned())
+        })
+        .unwrap_or_else(|| panic!("missing gate placement: {catalog}"));
+    let before = snapshot(&session);
+    let preview = run(&mut session, &ready.replacen("build-at", "plan-at", 1));
+    assert!(preview.contains("Requires 6435 g"), "{preview}");
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, &ready);
+    run(&mut session, "wait finish");
+    let member = session
+        .state
+        .structures()
+        .elements()
+        .find(|member| member.timber_gate_kind() == Some(BasicStructuralMember::GateZ))
+        .unwrap();
+    let id = member.id();
+    assert!(!member.timber_gate_open());
+    assert_eq!(member.embodied_mass().milligrams(), 6_435_000);
+    run(&mut session, "e 20");
+    run(&mut session, "wait 10");
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(8, -1, 11)
+    );
+    let open = format!("gate {} open", id.value());
+    assert!(run(&mut session, "structures").contains(&open));
+    assert!(run(&mut session, &open).contains("opened"));
+    let saved = snapshot(&session);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert_eq!(snapshot(&session), saved);
+    run(&mut session, "e 20");
+    run(&mut session, "wait 10");
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(9, -1, 11)
+    );
+    let occupied = snapshot(&session);
+    let close = format!("gate {} close", id.value());
+    assert!(session.command(&close).is_err());
+    assert_eq!(snapshot(&session), occupied);
+    run(&mut session, "ground");
+    run(&mut session, "stash 1 timber board 100");
+    for command in ["e 20", "wait 10", "center", "wait boundary"] {
+        run(&mut session, command);
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(10, -1, 11)
+    );
+    let filled = snapshot(&session);
+    let error = session.command(&close).unwrap_err();
+    assert!(error.contains("clear the gate cell"), "{error}");
+    assert_eq!(snapshot(&session), filled);
+    for command in ["w 20", "wait 10", "center", "wait boundary"] {
+        run(&mut session, command);
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(9, -1, 11)
+    );
+    run(&mut session, "withdraw 1 timber board 100");
+    for command in ["e 20", "wait 10", "center", "wait boundary"] {
+        run(&mut session, command);
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(10, -1, 11)
+    );
+    assert!(run(&mut session, &close).contains("closed"));
+    run(&mut session, &format!("dismantle-member {}", id.value()));
+    assert!(run(&mut session, "wait finish").contains("Recovered 6435 g"));
+    assert!(session.state.structures().get_element(id).is_none());
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn ordinary_terrain_span_bridges_a_natural_depression_and_recovers_boards() {
     use deep_hearth::content::BasicStructuralMember;
     use deep_hearth::matter::calculate_matter_accounting;

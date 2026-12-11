@@ -116,6 +116,10 @@ pub enum SecondaryActionOutcome {
         element: StructuralElementId,
         disengaged: bool,
     },
+    TimberGateChanged {
+        element: StructuralElementId,
+        open: bool,
+    },
     UtilityControlRejected {
         element: StructuralElementId,
         error: crate::structural::MemberControlError,

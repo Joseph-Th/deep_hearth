@@ -144,7 +144,7 @@ fn validate_definition(
     if material_definition.properties().structural().is_none() {
         return Err(AddStructuralElementError::NonStructuralMaterial { material });
     }
-    super::geometry::validate_terrain_span_geometry(profile, material, geometry, grounded)
+    super::geometry::validate_authored_grounded_geometry(profile, material, geometry, grounded)
         .map_err(AddStructuralElementError::Geometry)?;
     geometry
         .validate()
