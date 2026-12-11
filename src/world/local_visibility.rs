@@ -50,7 +50,7 @@ pub(crate) fn has_clear_two_step_sightline(
         return false;
     }
     if within_manhattan_reach(from, to, 1) {
-        return true;
+        return !state.structures().blocks_gate_center_edge(from, to);
     }
     let toward = |first: i64, second: i64| {
         if first < second {
@@ -59,15 +59,20 @@ pub(crate) fn has_clear_two_step_sightline(
             first.checked_sub(1)
         }
     };
+    let clear_through = |mid| {
+        transparent(mid)
+            && !state.structures().blocks_gate_center_edge(from, mid)
+            && !state.structures().blocks_gate_center_edge(mid, to)
+    };
     (from.x() == to.x()
         || toward(from.x(), to.x())
-            .is_some_and(|x| transparent(VoxelCoord::new(x, from.y(), from.z()))))
+            .is_some_and(|x| clear_through(VoxelCoord::new(x, from.y(), from.z()))))
         && (from.y() == to.y()
             || toward(from.y(), to.y())
-                .is_some_and(|y| transparent(VoxelCoord::new(from.x(), y, from.z()))))
+                .is_some_and(|y| clear_through(VoxelCoord::new(from.x(), y, from.z()))))
         && (from.z() == to.z()
             || toward(from.z(), to.z())
-                .is_some_and(|z| transparent(VoxelCoord::new(from.x(), from.y(), z))))
+                .is_some_and(|z| clear_through(VoxelCoord::new(from.x(), from.y(), z))))
 }
 
 /// Every local visual probe uses the same 25-cell Manhattan envelope.

@@ -377,7 +377,7 @@ fn audible_with_reach(
         && ChunkCoord::containing(source) == ChunkCoord::containing(listener)
         && !state
             .structures()
-            .has_full_cell_member_in_voxel_box(source, listener)
+            .has_air_route_barrier_in_voxel_box(source, listener)
     {
         return true;
     }
@@ -396,6 +396,9 @@ fn audible_with_reach(
             // lower bound. Skip cells outside the remaining acoustic budget
             // before consulting terrain and structural occupancy.
             if within_manhattan_reach(neighbor, listener, u64::from(reach - next_distance))
+                && !state
+                    .structures()
+                    .blocks_gate_center_edge(current, neighbor)
                 && visited.insert(neighbor)
                 && passable(neighbor)
             {

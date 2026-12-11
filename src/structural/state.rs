@@ -167,14 +167,41 @@ impl StructureState {
         })
     }
 
-    /// Opening residents move between cell centers, so a vertical wall blocks their
-    /// cell even though it does not provide a full-cell floor.
+    /// Opening residents move between cell centers, so a central vertical wall
+    /// blocks their cell. A corner-hinged gate leaves its center clear and
+    /// instead obstructs one of the horizontal traversal edges.
     pub(crate) fn blocks_opening_resident_cell(&self, voxel: VoxelCoord) -> bool {
         self.elements_covering(voxel).any(|element| {
             !element.embodied_material().is_empty()
                 && (element.geometry().covers_horizontal_footprint()
-                    || element.wall_kind().is_some()
-                    || element.timber_gate_kind().is_some())
+                    || element.wall_kind().is_some())
+        })
+    }
+
+    /// A horizontal center-to-center edge crosses a gate leaf at its actual
+    /// north or west boundary. Check both travel directions using the same
+    /// local prism that drives continuous collision and rendering.
+    /// Vertical center edges never intersect these off-center leaves.
+    pub(crate) fn blocks_gate_center_edge(&self, from: VoxelCoord, to: VoxelCoord) -> bool {
+        if from.y() != to.y() || !from.is_face_adjacent_to(to) {
+            return false;
+        }
+        let west = from.x() != to.x();
+        let cell = if west {
+            if from.x() > to.x() { from } else { to }
+        } else if from.z() > to.z() {
+            from
+        } else {
+            to
+        };
+        let center = crate::spatial::NANOMETERS_PER_VOXEL / 2;
+        self.elements_covering(cell).any(|member| {
+            !member.embodied_material().is_empty()
+                && member.timber_gate_kind().is_some()
+                && member.partial_horizontal_offsets().is_some_and(|[x, z]| {
+                    let (across, along) = if west { (x, z) } else { (z, x) };
+                    across.0 <= center && across.1 >= 0 && (along.0..=along.1).contains(&center)
+                })
         })
     }
 
@@ -196,6 +223,29 @@ impl StructureState {
         from: VoxelCoord,
         to: VoxelCoord,
     ) -> bool {
+        self.has_route_member_in_voxel_box(from, to, |member| {
+            member.geometry().covers_horizontal_footprint()
+        })
+    }
+
+    /// The light and sound graph also has gate-blocked edges; direct vertical
+    /// skylight retains the full-footprint-only query above.
+    pub(crate) fn has_air_route_barrier_in_voxel_box(
+        &self,
+        from: VoxelCoord,
+        to: VoxelCoord,
+    ) -> bool {
+        self.has_route_member_in_voxel_box(from, to, |member| {
+            member.geometry().covers_horizontal_footprint() || member.timber_gate_kind().is_some()
+        })
+    }
+
+    fn has_route_member_in_voxel_box(
+        &self,
+        from: VoxelCoord,
+        to: VoxelCoord,
+        barrier: impl Fn(&StructuralElementRecord) -> bool,
+    ) -> bool {
         let min_y = from.y().min(to.y());
         let max_y = from.y().max(to.y());
         self.elements_intersecting_horizontal_columns(
@@ -206,7 +256,7 @@ impl StructureState {
         )
         .any(|member| {
             !member.embodied_material().is_empty()
-                && member.geometry().covers_horizontal_footprint()
+                && barrier(member)
                 && member.bounds().min().y() <= max_y
                 && member.bounds().max_exclusive().y() > min_y
         })

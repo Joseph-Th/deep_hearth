@@ -61,12 +61,22 @@ pub(super) fn scout_can_enter(
 
 /// An authored traversal edge is sufficient only in wholly abstract space.
 /// Once either endpoint has generated terrain, both must have physical authority.
+/// A centered resident must also be able to cross both body-height gate edges.
 pub(super) fn opening_patrol_edge_has_authority(
     state: &AppState,
     from: VoxelCoord,
     to: VoxelCoord,
 ) -> bool {
     state.world().has_generated_terrain_at(from) == state.world().has_generated_terrain_at(to)
+        && !state.structures().blocks_gate_center_edge(from, to)
+        && crate::spatial::CubeFace::Top
+            .adjacent_voxel(from)
+            .zip(crate::spatial::CubeFace::Top.adjacent_voxel(to))
+            .is_some_and(|(head_from, head_to)| {
+                !state
+                    .structures()
+                    .blocks_gate_center_edge(head_from, head_to)
+            })
 }
 
 /// Physical admission shared by scout movement and den cargo disposal.

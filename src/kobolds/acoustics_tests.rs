@@ -43,6 +43,64 @@ fn solid_generated_chunk() -> (Registries, AppState) {
 }
 
 #[test]
+fn timber_gate_changes_the_shortest_air_route_for_sound() {
+    use crate::content::BasicStructuralMember;
+    use crate::structural::validate_timber_gate_change;
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let source = VoxelCoord::new(1, 0, 2);
+    let gate_cell = VoxelCoord::new(2, 0, 2);
+    let listener = VoxelCoord::new(3, 0, 2);
+    let kind = BasicStructuralMember::GateZ;
+    let (length, area) = kind.dimensions();
+    let gate = add_structural_element(
+        &registries,
+        &mut state,
+        kind.profile(),
+        kind.commodity().material(),
+        StructuralElementGeometry::new(
+            VoxelBounds::new(gate_cell, VoxelCoord::new(3, 1, 3)).unwrap(),
+            length,
+            area,
+        )
+        .unwrap(),
+        true,
+    )
+    .unwrap();
+    assert!(audible_with_reach(&registries, &state, source, listener, 2));
+    materialize_structural_element_for_test(&registries, &mut state, gate, kind.commodity().form());
+    let _ = validate_activate_structural_element(&registries, &state, gate)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert!(!audible_with_reach(
+        &registries,
+        &state,
+        source,
+        listener,
+        2
+    ));
+    assert!(audible_with_reach(&registries, &state, source, listener, 4));
+    validate_admit_player(&registries, &state, source)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    validate_timber_gate_change(&registries, &state, gate, true)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert!(audible_with_reach(&registries, &state, source, listener, 2));
+    assert!(!audible_with_reach(
+        &registries,
+        &state,
+        VoxelCoord::new(2, 0, 1),
+        gate_cell,
+        1
+    ));
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
 fn distant_generated_chunk_does_not_mute_ungenerated_local_percussion() {
     let registries = build_registries();
     let mut state = AppState::new();

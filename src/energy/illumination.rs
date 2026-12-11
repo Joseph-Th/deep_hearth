@@ -228,7 +228,7 @@ fn propagated_light_level(
         && ChunkCoord::containing(source.position()) == ChunkCoord::containing(target)
         && !state
             .structures()
-            .has_full_cell_member_in_voxel_box(source.position(), target)
+            .has_air_route_barrier_in_voxel_box(source.position(), target)
     {
         return source.level()
             - u8::try_from(distance).expect("distance is below bounded source light level");
@@ -255,7 +255,10 @@ fn propagated_light_level(
             }
             // Occlusion is constant throughout this read-only search. Remember
             // blocked cells as well, so another path cannot repeat their lookup.
-            if !visited.insert(adjacent)
+            if state
+                .structures()
+                .blocks_gate_center_edge(position, adjacent)
+                || !visited.insert(adjacent)
                 || !voxel_transmits_light_on_route(registries, state, adjacent, locally_generated)
             {
                 continue;

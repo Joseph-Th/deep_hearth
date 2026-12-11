@@ -54,7 +54,12 @@ fn unpruned_light_level(
             let Some(adjacent) = face.adjacent_voxel(position) else {
                 continue;
             };
-            if voxel_transmits_light(registries, state, adjacent) && visited.insert(adjacent) {
+            if !state
+                .structures()
+                .blocks_gate_center_edge(position, adjacent)
+                && voxel_transmits_light(registries, state, adjacent)
+                && visited.insert(adjacent)
+            {
                 frontier.push_back((adjacent, level - 1));
             }
         }
@@ -80,6 +85,114 @@ fn assert_light_matches_unpruned_paths(
             }
         }
     }
+}
+
+#[test]
+fn timber_gate_redirects_finite_light_without_destroying_the_open_detour() {
+    use crate::content::BasicStructuralMember;
+    use crate::structural::validate_timber_gate_change;
+    let registries = build_registries();
+    let mut state = AppState::new();
+    validate_generate_chunk(
+        &registries,
+        &state,
+        WorldGenerationSeed::new(0x4C49_4748_5457_414C),
+        ChunkCoord::new(0, 0),
+        BLOCK_STATE_STONE,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let source = VoxelCoord::new(8, -10, 8);
+    let gate_cell = VoxelCoord::new(9, -10, 8);
+    let target = VoxelCoord::new(10, -10, 8);
+    for cell in [
+        source,
+        gate_cell,
+        target,
+        VoxelCoord::new(8, -9, 8),
+        VoxelCoord::new(9, -9, 8),
+    ] {
+        set_generated_block_for_test(registries.world(), &mut state, cell, BlockStateId::AIR);
+    }
+    let carried = validate_admit_player(&registries, &state, source)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    for (commodity, mass) in [
+        (
+            CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+            Mass::from_milligrams(1_000_000),
+        ),
+        (
+            CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
+            CAMPFIRE_FUEL_MASS,
+        ),
+    ] {
+        deposit_bulk_for_test(&registries, &mut state, carried, commodity, mass).unwrap();
+    }
+    let fire =
+        validate_assemble_energy_store(&registries, &state, ENERGY_STONE_RING_CAMPFIRE, carried)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+    validate_combust_fuel(&registries, &state, fire, carried)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let kind = BasicStructuralMember::GateZ;
+    let (length, area) = kind.dimensions();
+    let gate = add_structural_element(
+        &registries,
+        &mut state,
+        kind.profile(),
+        kind.commodity().material(),
+        StructuralElementGeometry::new(
+            VoxelBounds::new(gate_cell, VoxelCoord::new(10, -9, 9)).unwrap(),
+            length,
+            area,
+        )
+        .unwrap(),
+        true,
+    )
+    .unwrap();
+    materialize_structural_element_for_test(&registries, &mut state, gate, kind.commodity().form());
+    let _ = validate_activate_structural_element(&registries, &state, gate)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let brightness = assess_local_illumination(&registries, &state, source).level();
+    assert!(brightness >= 5);
+    // The direct two-cell path crosses the closed leaf. The upper air
+    // bypass remains valid and must not be lost to a prematurely visited cell.
+    assert_eq!(
+        assess_local_illumination(&registries, &state, target).level(),
+        brightness - 4
+    );
+    assert_light_matches_unpruned_paths(&registries, &state, source, brightness);
+    assert!(!crate::world::has_clear_two_step_sightline(
+        &registries,
+        &state,
+        source,
+        target
+    ));
+    validate_timber_gate_change(&registries, &state, gate, true)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(
+        assess_local_illumination(&registries, &state, target).level(),
+        brightness - 2
+    );
+    assert!(crate::world::has_clear_two_step_sightline(
+        &registries,
+        &state,
+        source,
+        target
+    ));
+    assert_light_matches_unpruned_paths(&registries, &state, source, brightness);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
 }
 
 #[test]

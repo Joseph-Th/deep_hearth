@@ -512,6 +512,171 @@ fn hot_loose_stone_is_not_stealable_but_cool_stone_is_recovered_normally() {
 }
 
 #[test]
+fn timber_gate_routes_residents_and_cargo_through_its_actual_open_edge() {
+    use crate::content::BasicStructuralMember;
+    use crate::kobolds::patrol::scout_can_traverse_edge;
+    use crate::spatial::VoxelBounds;
+    use crate::structural::{
+        MemberControlError, StructuralElementGeometry, add_structural_element,
+        materialize_structural_element_for_test, validate_activate_structural_element,
+        validate_timber_gate_change,
+    };
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let path = route(&mut state);
+    state
+        .kobold_state_mut()
+        .apply_opening_colony([path.den, path.junction, path.tip]);
+    let far = VoxelCoord::new(10, 0, 10);
+    validate_admit_player(&registries, &state, far)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let kind = BasicStructuralMember::GateZ;
+    let cell = path.junction;
+    let (length, section) = kind.dimensions();
+    let gate = add_structural_element(
+        &registries,
+        &mut state,
+        kind.profile(),
+        kind.commodity().material(),
+        StructuralElementGeometry::new(
+            VoxelBounds::new(
+                cell,
+                VoxelCoord::new(cell.x() + 1, cell.y() + 1, cell.z() + 1),
+            )
+            .unwrap(),
+            length,
+            section,
+        )
+        .unwrap(),
+        true,
+    )
+    .unwrap();
+    materialize_structural_element_for_test(&registries, &mut state, gate, kind.commodity().form());
+    let _ = validate_activate_structural_element(&registries, &state, gate)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let cargo =
+        validate_create_surface_resources(&registries, &state, [drop(path.tip, false, 100_000)])
+            .unwrap();
+    let cargo_id = cargo.first_resource_id();
+    cargo.commit(&mut state).unwrap();
+    let total = calculate_matter_accounting(&state).unwrap().total();
+    for (from, to) in [(path.den, cell), (cell, path.den)] {
+        assert!(!scout_can_traverse_edge(
+            &registries,
+            &state,
+            from,
+            to,
+            None
+        ));
+        assert!(!crate::world::has_clear_two_step_sightline(
+            &registries,
+            &state,
+            from,
+            to
+        ));
+    }
+    assert!(scout_can_traverse_edge(
+        &registries,
+        &state,
+        path.side_stone,
+        cell,
+        None
+    ));
+    while state.tick().value() < 195 {
+        let _ = advance_tick(&registries, &mut state).unwrap();
+    }
+    assert_eq!(
+        state
+            .kobold_state()
+            .colony
+            .as_ref()
+            .unwrap()
+            .scout_position(),
+        path.den
+    );
+    crate::logistics::relocate_player_for_test(&mut state, path.side_food);
+    validate_timber_gate_change(&registries, &state, gate, true)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert!(scout_can_traverse_edge(
+        &registries,
+        &state,
+        path.den,
+        cell,
+        None
+    ));
+    assert!(scout_can_traverse_edge(
+        &registries,
+        &state,
+        cell,
+        path.den,
+        None
+    ));
+    assert!(!scout_can_traverse_edge(
+        &registries,
+        &state,
+        path.side_stone,
+        cell,
+        None
+    ));
+    assert!(!crate::world::has_clear_two_step_sightline(
+        &registries,
+        &state,
+        path.side_stone,
+        cell
+    ));
+    assert!(crate::world::has_clear_two_step_sightline(
+        &registries,
+        &state,
+        path.den,
+        cell
+    ));
+    crate::logistics::relocate_player_for_test(&mut state, far);
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    let mut occupied = None;
+    while state.tick().value() < 260 {
+        assert_eq!(
+            advance_tick(&registries, &mut state).unwrap(),
+            advance_tick(&registries, &mut replay).unwrap()
+        );
+        if occupied.is_none()
+            && state
+                .kobold_state()
+                .colony
+                .as_ref()
+                .unwrap()
+                .scout_position()
+                == cell
+        {
+            occupied = Some(state.clone());
+        }
+    }
+    let mut occupied = occupied.expect("resident must pass through the actual open gate");
+    assert_eq!(state, replay);
+    assert_eq!(state.surface().get(cargo_id).unwrap().position(), path.den);
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    // Gate operation is forbidden while a resident occupies the swept cell.
+    // The movement proof above permits this lawful center occupancy, unlike
+    // construction or a swing which would sweep the whole cell.
+    assert_eq!(validate_loaded_state(&registries, &occupied), Ok(()));
+    crate::logistics::relocate_player_for_test(&mut occupied, path.side_food);
+    assert_eq!(
+        validate_timber_gate_change(&registries, &occupied, gate, false).err(),
+        Some(MemberControlError::GateSwingOccupied)
+    );
+}
+
+#[test]
 fn opening_scout_cannot_cross_embodied_vertical_walls() {
     use crate::content::BasicStructuralMember;
     use crate::spatial::VoxelBounds;
