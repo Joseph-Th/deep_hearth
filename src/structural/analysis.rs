@@ -89,9 +89,14 @@ pub fn calculate_pristine_member_capacity(
     };
 
     // 1 kPa * 1 mm^2 = 1 mN, so authored strength and cross-section multiply exactly.
-    Some(Force::from_millinewtons(
+    let axial = Force::from_millinewtons(
         u128::from(strength_kpa) * u128::from(cross_section.square_millimeters()),
-    ))
+    );
+    Some(
+        profile
+            .capacity_ceiling()
+            .map_or(axial, |ceiling| axial.min(ceiling)),
+    )
 }
 
 /// Why a structural member crossed into irreversible failure during one analysis.

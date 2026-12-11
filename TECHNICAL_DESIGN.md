@@ -2487,6 +2487,7 @@ member support; unmounting physical custody requires a valid ground floor. The p
 member terminates its load path in solid terrain, not a living trunk or another member. Its
 embodied base requires an unreserved terrain foundation in every generated column of its
 footprint, including during materialization, prospective terrain admission, and trusted loading.
+The authored one-cell timber span profiles instead require two opposing generated natural terrain faces, selected by profile orientation. Both anchor cells claim footing until the embodied member is recovered, and complete excavation of either is prohibited. Their 6500 g board geometry retains panel collision semantics; the structural capacity calculation caps pristine strength at 1500 N rather than inferring a bending model from axial compression.
 An inert blueprint does not claim a foundation; construction authorization binds the player-work
 revision so a pending floor-removal reservation cannot invalidate it. Member-supported structures
 use their explicit load paths. Unembodied capability fixtures do not claim physical footing.

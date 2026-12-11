@@ -77,6 +77,16 @@ fn validate_structural_element_identity(
 fn validate_element_geometry_shape(
     record: &StructuralElementRecord,
 ) -> Result<(), StructureValidationError> {
+    super::super::super::geometry::validate_terrain_span_geometry(
+        record.profile(),
+        record.material(),
+        record.geometry(),
+        record.is_grounded(),
+    )
+    .map_err(|error| StructureValidationError::Geometry {
+        element: record.id(),
+        error,
+    })?;
     if record.cross_section().is_zero() {
         return Err(StructureValidationError::ZeroCrossSection { element: record.id });
     }

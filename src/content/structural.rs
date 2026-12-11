@@ -27,6 +27,9 @@ pub const STRUCTURAL_PROFILE_COPPER_CHANNEL: StructuralProfileId = StructuralPro
 /// Authored vertical board sections spanning the X or Z axis of one cell.
 pub const STRUCTURAL_PROFILE_TIMBER_WALL_X: StructuralProfileId = StructuralProfileId::new(7);
 pub const STRUCTURAL_PROFILE_TIMBER_WALL_Z: StructuralProfileId = StructuralProfileId::new(8);
+/// A one-cell board deck wedged between opposite natural terrain faces.
+pub const STRUCTURAL_PROFILE_TIMBER_SPAN_X: StructuralProfileId = StructuralProfileId::new(9);
+pub const STRUCTURAL_PROFILE_TIMBER_SPAN_Z: StructuralProfileId = StructuralProfileId::new(10);
 /// One metre tall and wide, ten millimetres thick: 6.5 kg of boards.
 const BASIC_TIMBER_WALL_CROSS_SECTION: Area = Area::from_square_millimeters(10_000);
 /// Familiar one-voxel timber post used by the first direct pointed-face build gesture.
@@ -66,10 +69,12 @@ pub enum BasicStructuralMember {
     StoneColumn,
     WallX,
     WallZ,
+    SpanX,
+    SpanZ,
 }
 
 impl BasicStructuralMember {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Post,
         Self::Panel,
         Self::Roller,
@@ -79,6 +84,8 @@ impl BasicStructuralMember {
         Self::StoneColumn,
         Self::WallX,
         Self::WallZ,
+        Self::SpanX,
+        Self::SpanZ,
     ];
 
     #[must_use]
@@ -93,6 +100,8 @@ impl BasicStructuralMember {
             Self::StoneColumn => "stone compression column",
             Self::WallX => "timber wall east-west",
             Self::WallZ => "timber wall north-south",
+            Self::SpanX => "timber terrain span east-west",
+            Self::SpanZ => "timber terrain span north-south",
         }
     }
 
@@ -100,7 +109,9 @@ impl BasicStructuralMember {
     pub const fn commodity(self) -> CommodityKey {
         match self {
             Self::Post => CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
-            Self::Panel | Self::WallX | Self::WallZ => CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+            Self::Panel | Self::WallX | Self::WallZ | Self::SpanX | Self::SpanZ => {
+                CommodityKey::new(MATERIAL_WOOD, FORM_BOARD)
+            }
             Self::Roller => CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE),
             Self::Conductor => CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
             Self::GearedJunction => CommodityKey::new(MATERIAL_WOOD, FORM_FLYWHEEL),
@@ -119,6 +130,8 @@ impl BasicStructuralMember {
                 | Self::GearedJunction
                 | Self::Channel
                 | Self::StoneColumn
+                | Self::SpanX
+                | Self::SpanZ
         )
     }
 
@@ -135,10 +148,29 @@ impl BasicStructuralMember {
     }
 
     #[must_use]
+    pub const fn terrain_span_faces(self) -> Option<[crate::spatial::CubeFace; 2]> {
+        use crate::spatial::CubeFace;
+        match self {
+            Self::SpanX => Some([CubeFace::West, CubeFace::East]),
+            Self::SpanZ => Some([CubeFace::North, CubeFace::South]),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn from_terrain_span_profile(profile: StructuralProfileId) -> Option<Self> {
+        match profile {
+            STRUCTURAL_PROFILE_TIMBER_SPAN_X => Some(Self::SpanX),
+            STRUCTURAL_PROFILE_TIMBER_SPAN_Z => Some(Self::SpanZ),
+            _ => None,
+        }
+    }
+
+    #[must_use]
     pub const fn dimensions(self) -> (Length, Area) {
         match self {
             Self::Post => (BASIC_TIMBER_POST_LENGTH, BASIC_TIMBER_POST_CROSS_SECTION),
-            Self::Panel => (
+            Self::Panel | Self::SpanX | Self::SpanZ => (
                 BASIC_TIMBER_COVER_PANEL_THICKNESS,
                 BASIC_TIMBER_COVER_PANEL_AREA,
             ),
@@ -175,6 +207,8 @@ impl BasicStructuralMember {
             Self::Channel => STRUCTURAL_PROFILE_COPPER_CHANNEL,
             Self::WallX => STRUCTURAL_PROFILE_TIMBER_WALL_X,
             Self::WallZ => STRUCTURAL_PROFILE_TIMBER_WALL_Z,
+            Self::SpanX => STRUCTURAL_PROFILE_TIMBER_SPAN_X,
+            Self::SpanZ => STRUCTURAL_PROFILE_TIMBER_SPAN_Z,
         }
     }
 
@@ -258,5 +292,27 @@ pub(crate) fn build_structural_registry() -> StructuralRegistry {
             850_000,
             900_000,
         ),
+        terrain_span_profile(
+            STRUCTURAL_PROFILE_TIMBER_SPAN_X,
+            "timber terrain span east-west",
+        ),
+        terrain_span_profile(
+            STRUCTURAL_PROFILE_TIMBER_SPAN_Z,
+            "timber terrain span north-south",
+        ),
     ])
+}
+
+/// Explicit conservative bearing limit for the authored one-metre board span;
+/// the axial material strength alone cannot establish a plate's bending strength.
+fn terrain_span_profile(id: StructuralProfileId, name: &str) -> StructuralProfileDefinition {
+    StructuralProfileDefinition::new(
+        id,
+        name,
+        StructuralLoadMode::Compression,
+        600_000,
+        850_000,
+        900_000,
+    )
+    .with_capacity_ceiling(crate::core::quantity::Force::from_millinewtons(1_500_000))
 }

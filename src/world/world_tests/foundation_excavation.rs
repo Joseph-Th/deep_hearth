@@ -344,6 +344,174 @@ fn held_pick_partially_excavates_supported_foundation_without_undermining_it() {
 }
 
 #[test]
+fn terrain_span_claims_both_side_anchors_without_a_floor_and_recovers_matter() {
+    use crate::content::BasicStructuralMember;
+    use crate::simulation::validate_start_player_oriented_member_at;
+    use crate::structural::{
+        calculate_pristine_member_capacity, validate_start_player_structural_dismantling,
+    };
+
+    let (registries, mut state, pick, target) = generated_excavation_fixture();
+    let y = target.y();
+    let north = VoxelCoord::new(2, y, 0);
+    let span = VoxelCoord::new(2, y, 1);
+    let south = VoxelCoord::new(2, y, 2);
+    let below = VoxelCoord::new(2, y - 1, 1);
+    for cell in [
+        span,
+        below,
+        south,
+        VoxelCoord::new(0, y, 1),
+        VoxelCoord::new(0, y - 1, 1),
+        VoxelCoord::new(1, y, 1),
+    ] {
+        set_generated_block_for_test(registries.world(), &mut state, cell, BlockStateId::AIR);
+    }
+    for cell in [north, VoxelCoord::new(0, y - 2, 1)] {
+        set_generated_block_for_test(registries.world(), &mut state, cell, BLOCK_STATE_STONE);
+    }
+    crate::logistics::relocate_player_for_test(&mut state, VoxelCoord::new(0, y - 1, 1));
+    let full = registries
+        .world()
+        .represented_mass_for_state(BLOCK_STATE_STONE)
+        .unwrap();
+    let revision = state.world().revision();
+    state.world_state_mut().apply_excavated_cell_mass(
+        revision,
+        revision + 1,
+        north,
+        BLOCK_STATE_STONE,
+        full,
+        Mass::from_milligrams(2),
+    );
+    let request = |state: &AppState| {
+        BlockExcavationRequest::new(
+            crate::world::aim_player_at_voxel(&registries, state, north).unwrap(),
+            MINING_METHOD_HAND_PICK,
+            pick,
+            Mass::from_milligrams(2),
+        )
+    };
+    let kind = BasicStructuralMember::SpanZ;
+    let mass = kind.required_mass(registries.materials()).unwrap();
+    let carried = state.logistics().player().unwrap().carried_stockpile();
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        carried,
+        kind.commodity(),
+        mass,
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let stack = project_material_stacks(&registries, &state, carried)
+        .unwrap()
+        .into_iter()
+        .find(|stack| stack.commodity() == kind.commodity())
+        .unwrap();
+    let before = state.clone();
+    assert!(
+        validate_start_player_oriented_member_at(&registries, &state, &stack, span, kind).is_err()
+    );
+    assert_eq!(state, before);
+    set_generated_block_for_test(registries.world(), &mut state, south, BLOCK_STATE_STONE);
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let work = validate_start_player_oriented_member_at(&registries, &state, &stack, span, kind)
+        .expect("two natural rock faces support a deck without a floor")
+        .commit(&mut state)
+        .unwrap();
+    let id = work.element();
+    assert_span_anchors(&state, id, north, south, below);
+    let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    while state.player_work().active().is_some() {
+        assert_eq!(
+            advance_control_tick(&registries, &mut state).unwrap(),
+            advance_control_tick(&registries, &mut replay).unwrap()
+        );
+    }
+    assert_eq!(state, replay);
+    let member = state.structures().get_element(id).unwrap();
+    assert_eq!(member.lifecycle(), StructuralLifecycle::Active);
+    assert_eq!(member.terrain_span_kind(), Some(kind));
+    assert_eq!(member.embodied_mass(), mass);
+    let profile = registries
+        .structural()
+        .get_profile(member.profile())
+        .unwrap();
+    let material = registries
+        .materials()
+        .get_material(member.material())
+        .unwrap();
+    assert_eq!(
+        calculate_pristine_member_capacity(profile, material, member.cross_section()),
+        Some(crate::core::quantity::Force::from_millinewtons(1_500_000))
+    );
+    assert_eq!(
+        validate_start_player_block_excavation(&registries, &state, request(&state)).err(),
+        Some(BlockExcavationError::GroundedStructureRequiresFloor {
+            target: north,
+            element: id
+        })
+    );
+    let mut broken = state.clone();
+    set_generated_block_for_test(registries.world(), &mut broken, south, BlockStateId::AIR);
+    assert_eq!(
+        validate_loaded_state(&registries, &broken),
+        Err(
+            StateValidationError::GroundedStructureRequiresTerrainFoundation {
+                element: id,
+                voxel: south
+            }
+        )
+    );
+    let _ = validate_start_player_structural_dismantling(
+        &registries,
+        &state,
+        id,
+        STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    while state.player_work().active().is_some() {
+        let _ = advance_control_tick(&registries, &mut state).unwrap();
+    }
+    assert!(state.structures().get_element(id).is_none());
+    assert!(validate_start_player_block_excavation(&registries, &state, request(&state)).is_ok());
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(carried)
+            .unwrap()
+            .get_mass(kind.commodity()),
+        mass
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+fn assert_span_anchors(
+    state: &AppState,
+    id: StructuralElementId,
+    north: VoxelCoord,
+    south: VoxelCoord,
+    below: VoxelCoord,
+) {
+    for cell in [north, south] {
+        assert!(
+            matches!(crate::world::FixedFootingOwner::at(state, cell), Some(crate::world::FixedFootingOwner::GroundedStructure(found)) if found == id)
+        );
+    }
+    assert!(
+        !matches!(crate::world::FixedFootingOwner::at(state, below), Some(crate::world::FixedFootingOwner::GroundedStructure(found)) if found == id)
+    );
+}
+
+#[test]
 fn opening_resident_footing_invalidates_an_earlier_full_excavation_plan() {
     let (registries, mut state, pick, target) = almost_excavated_foundation();
     let den = VoxelCoord::new(target.x(), target.y() + 1, target.z());

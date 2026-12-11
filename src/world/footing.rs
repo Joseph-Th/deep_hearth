@@ -7,7 +7,7 @@ use crate::core::state::AppState;
 use crate::equipment::EquipmentId;
 use crate::inventory::StockpileId;
 use crate::registry::Registries;
-use crate::spatial::{VoxelBounds, VoxelCoord};
+use crate::spatial::VoxelCoord;
 use crate::structural::{StructuralElementId, StructuralElementRecord};
 use crate::surface::SurfaceResourceId;
 
@@ -413,8 +413,12 @@ pub(crate) fn first_missing_terrain_foundation_in_chunk(
     registry: &super::WorldRegistry,
     state: &AppState,
     chunk: &super::WorldChunk,
-    bounds: VoxelBounds,
+    member: &StructuralElementRecord,
 ) -> Option<VoxelCoord> {
+    if let Some(kind) = member.terrain_span_kind() {
+        return first_missing_span_anchor(state, member.bounds().min(), kind, Some(chunk));
+    }
+    let bounds = member.bounds();
     let min = bounds.min();
     let max = bounds.max_exclusive();
     let chunk_x = chunk.coord().world_min_x()?;
@@ -448,27 +452,86 @@ pub(crate) fn first_missing_terrain_foundation_in_chunk(
 pub(crate) fn first_missing_terrain_foundation(
     registries: &Registries,
     state: &AppState,
-    bounds: VoxelBounds,
+    member: &StructuralElementRecord,
 ) -> Option<VoxelCoord> {
+    if let Some(kind) = member.terrain_span_kind() {
+        return first_missing_span_anchor(state, member.bounds().min(), kind, None);
+    }
     state
         .world()
-        .chunks_intersecting_horizontal_bounds(bounds)
+        .chunks_intersecting_horizontal_bounds(member.bounds())
         .find_map(|chunk| {
-            first_missing_terrain_foundation_in_chunk(registries.world(), state, chunk, bounds)
+            first_missing_terrain_foundation_in_chunk(registries.world(), state, chunk, member)
         })
+}
+
+/// Unlike abstract grounded members, a span requires two actual generated
+/// natural terrain faces. No member, tree, temple fixture or unknown cell
+/// can substitute for either retained anchor.
+pub(crate) fn first_missing_span_anchor(
+    state: &AppState,
+    position: VoxelCoord,
+    kind: crate::content::BasicStructuralMember,
+    incoming: Option<&super::WorldChunk>,
+) -> Option<VoxelCoord> {
+    for face in kind.terrain_span_faces().expect("terrain span profile") {
+        let Some(anchor) = face.adjacent_voxel(position) else {
+            return Some(position);
+        };
+        let block = incoming
+            .filter(|chunk| super::ChunkCoord::containing(anchor) == chunk.coord())
+            .filter(|_| (super::WORLD_MIN_Y..super::WORLD_MAX_Y_EXCLUSIVE).contains(&anchor.y()))
+            .map(|chunk| chunk.block_at(anchor))
+            .or_else(|| state.world().block_at(anchor));
+        if !block.is_some_and(super::BlockStateId::is_natural_ground)
+            || fixed_floor_reserved_for_removal(state, anchor)
+        {
+            return Some(anchor);
+        }
+    }
+    None
 }
 
 fn grounded_structure_resting_on(
     state: &AppState,
     floor: VoxelCoord,
 ) -> Option<StructuralElementId> {
-    let above = VoxelCoord::new(floor.x(), floor.y().checked_add(1)?, floor.z());
-    state
-        .structures()
-        .elements_covering(above)
-        .filter(|member| {
-            grounded_member_claims_foundation(member) && member.bounds().min().y() == above.y()
-        })
+    use crate::spatial::CubeFace;
+    let below_claim = CubeFace::Top
+        .adjacent_voxel(floor)
+        .into_iter()
+        .flat_map(|above| {
+            state
+                .structures()
+                .elements_covering(above)
+                .filter(move |member| {
+                    grounded_member_claims_foundation(member)
+                        && member.terrain_span_kind().is_none()
+                        && member.bounds().min().y() == above.y()
+                })
+        });
+    let side_claims = [
+        CubeFace::North,
+        CubeFace::South,
+        CubeFace::East,
+        CubeFace::West,
+    ]
+    .into_iter()
+    .filter_map(|face| face.adjacent_voxel(floor))
+    .flat_map(|cell| state.structures().elements_covering(cell))
+    .filter(|member| {
+        grounded_member_claims_foundation(member)
+            && member
+                .terrain_span_kind()
+                .and_then(|kind| kind.terrain_span_faces())
+                .is_some_and(|faces| {
+                    faces
+                        .into_iter()
+                        .any(|face| face.adjacent_voxel(member.bounds().min()) == Some(floor))
+                })
+    });
+    below_claim
+        .chain(side_claims)
         .map(|member| member.id())
         .min()
 }

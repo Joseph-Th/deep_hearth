@@ -434,7 +434,7 @@ fn validate_structural_construction_world(
     }
     if record.is_grounded()
         && let Some(voxel) =
-            crate::world::first_missing_terrain_foundation(registries, state, record.bounds())
+            crate::world::first_missing_terrain_foundation(registries, state, record)
     {
         return Err(
             StructuralConstructionError::GroundedMemberRequiresTerrainFoundation {

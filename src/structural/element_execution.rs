@@ -131,6 +131,7 @@ fn validate_definition(
     profile: StructuralProfileId,
     material: MaterialId,
     geometry: StructuralElementGeometry,
+    grounded: bool,
 ) -> Result<(), AddStructuralElementError> {
     registries
         .structural()
@@ -143,6 +144,8 @@ fn validate_definition(
     if material_definition.properties().structural().is_none() {
         return Err(AddStructuralElementError::NonStructuralMaterial { material });
     }
+    super::geometry::validate_terrain_span_geometry(profile, material, geometry, grounded)
+        .map_err(AddStructuralElementError::Geometry)?;
     geometry
         .validate()
         .map_err(AddStructuralElementError::Geometry)
@@ -548,7 +551,7 @@ fn validate_plan_player_structural_element(
     if !bounds_are_within_player_reach(registries, state, bounds) {
         return Err(PlanPlayerStructuralElementError::TargetOutOfReach { player: position });
     }
-    validate_definition(registries, profile, material, geometry)
+    validate_definition(registries, profile, material, geometry, !requires_support)
         .map_err(PlanPlayerStructuralElementError::Element)?;
     if requires_support && supports.is_empty() {
         return Err(PlanPlayerStructuralElementError::SupportSetEmpty);
@@ -666,7 +669,7 @@ pub(crate) fn add_structural_element(
     geometry: StructuralElementGeometry,
     is_grounded: bool,
 ) -> Result<StructuralElementId, AddStructuralElementError> {
-    validate_definition(registries, profile, material, geometry)?;
+    validate_definition(registries, profile, material, geometry, is_grounded)?;
     let structures = state.structures();
     let id = StructuralElementId::new(structures.next_element_id());
     let next_element_id = structures

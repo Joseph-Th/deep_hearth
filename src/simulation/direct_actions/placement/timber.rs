@@ -132,21 +132,27 @@ pub(in crate::simulation) fn validate_member_at(
         .map(ValidatedMemberPlacement::Supported)
 }
 
-/// Walls must stand on terrain or extend an active, identically oriented
-/// wall immediately below. This explicit choice does not alter board RMB.
-pub(in crate::simulation) fn validate_wall_at(
+/// Walls use the ground or an active matching wall immediately below;
+/// terrain spans require opposed natural faces. Neither changes board RMB.
+pub(in crate::simulation) fn validate_oriented_member_at(
     registries: &Registries,
     state: &AppState,
     stack: &crate::inventory::MaterialStackProjection,
     position: crate::spatial::VoxelCoord,
     member: BasicStructuralMember,
 ) -> Result<ValidatedMemberPlacement, SecondaryActionOutcome> {
-    if !member.is_wall() || stack.commodity() != member.commodity() {
+    if (!member.is_wall() && member.terrain_span_faces().is_none())
+        || stack.commodity() != member.commodity()
+    {
         return Err(SecondaryActionOutcome::MaterialNotContextual);
     }
     let bounds = exact_placement_bounds(registries, state, position)?;
     validate_full_footprint_placement_position(state, position)
         .map_err(structural_placement_error)?;
+    if member.terrain_span_faces().is_some() {
+        return validate_grounded_member_kind(registries, state, stack, bounds, member)
+            .map(ValidatedMemberPlacement::Grounded);
+    }
     let support = CubeFace::Bottom.adjacent_voxel(position).and_then(|below| {
         state.structures().elements_covering(below).find(|record| {
             record.lifecycle() == crate::structural::StructuralLifecycle::Active

@@ -23,7 +23,7 @@ pub(super) use timber::{
     attempt_selected_timber_cover_placement,
 };
 pub(in crate::simulation) use timber::{
-    project_pointed_stone_column_target, validate_member_at, validate_wall_at,
+    project_pointed_stone_column_target, validate_member_at, validate_oriented_member_at,
 };
 
 /// Read-only counterpart of timber-panel pointed target resolution.

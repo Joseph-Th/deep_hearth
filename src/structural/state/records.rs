@@ -218,6 +218,12 @@ impl StructuralElementRecord {
         self.configuration.is_grounded
     }
 
+    /// Authored opposed side supports; ordinary members instead use their floor or graph.
+    #[must_use]
+    pub fn terrain_span_kind(&self) -> Option<crate::content::BasicStructuralMember> {
+        crate::content::BasicStructuralMember::from_terrain_span_profile(self.profile())
+    }
+
     /// Exact centered square footprint of an authored one-metre upright,
     /// expressed as local nanometre bounds [min, max). This is configuration
     /// geometry, independent of whether the member has been materialized.

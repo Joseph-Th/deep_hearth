@@ -137,18 +137,20 @@ impl Session {
 
     fn build_at_command(&mut self, args: &[&str], preview: bool) -> Result<String, String> {
         let target = parse_voxel(args[1], args[2], args[3])?;
-        let wall = match args.get(4).copied() {
+        let oriented = match args.get(4).copied() {
             None => None,
             Some("wall-x") => Some(deep_hearth::content::BasicStructuralMember::WallX),
             Some("wall-z") => Some(deep_hearth::content::BasicStructuralMember::WallZ),
+            Some("span-x") => Some(deep_hearth::content::BasicStructuralMember::SpanX),
+            Some("span-z") => Some(deep_hearth::content::BasicStructuralMember::SpanZ),
             _ => {
                 return Err(
-                    "optional orientation must be wall-x (east-west) or wall-z (north-south)"
+                    "optional orientation: wall-x, wall-z, span-x or span-z (X east-west; Z north-south)"
                         .to_owned(),
                 );
             }
         };
-        self.build_at(args[0], target, preview, wall)
+        self.build_at(args[0], target, preview, oriented)
     }
 
     fn passage_command(&mut self, verb: &str, args: &[&str]) -> Result<String, String> {

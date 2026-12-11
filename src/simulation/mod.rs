@@ -111,17 +111,50 @@ pub fn validate_start_player_member_at(
     direct_actions::validate_member_at(registries, state, stack, position)
 }
 
-/// Exact ordinary placement of a vertical timber wall with explicit
-/// east-west or north-south orientation. All existing work and custody
-/// admission remains authoritative.
-pub fn validate_start_player_wall_at(
+/// Exact ordinary placement of a vertical wall or terrain-spanning deck
+/// with explicit orientation. The ordinary construction owner admits work.
+pub fn validate_start_player_oriented_member_at(
     registries: &crate::registry::Registries,
     state: &crate::core::state::AppState,
     stack: &crate::inventory::MaterialStackProjection,
     position: crate::spatial::VoxelCoord,
     kind: crate::content::BasicStructuralMember,
 ) -> Result<ValidatedMemberPlacement, SecondaryActionOutcome> {
-    direct_actions::validate_wall_at(registries, state, stack, position, kind)
+    direct_actions::validate_oriented_member_at(registries, state, stack, position, kind)
+}
+
+/// Nearby geometric candidates for opposed terrain anchors. A candidate is
+/// not a work or visibility admission; the selected stack and cell still
+/// pass the ordinary exact placement validator.
+pub fn player_terrain_span_candidates(
+    registries: &crate::registry::Registries,
+    state: &crate::core::state::AppState,
+) -> Vec<(
+    crate::spatial::VoxelCoord,
+    crate::content::BasicStructuralMember,
+)> {
+    use crate::content::BasicStructuralMember;
+    use crate::world::{
+        BlockStateId, first_missing_span_anchor, nearby_two_step_cells, player_eye_voxel,
+    };
+    let Some(player) = state.player_observation_position() else {
+        return Vec::new();
+    };
+    let Some(eye) = player_eye_voxel(registries, state) else {
+        return Vec::new();
+    };
+    nearby_two_step_cells(player)
+        .chain(nearby_two_step_cells(eye))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter(|&cell| state.world().block_at(cell) == Some(BlockStateId::AIR))
+        .flat_map(|cell| {
+            [BasicStructuralMember::SpanX, BasicStructuralMember::SpanZ]
+                .into_iter()
+                .filter(move |&kind| first_missing_span_anchor(state, cell, kind, None).is_none())
+                .map(move |kind| (cell, kind))
+        })
+        .collect()
 }
 
 /// Preview the physical destination of a pointed timber cover panel, without

@@ -222,7 +222,7 @@ fn structural_break_preview(
             .structures()
             .get_element(element)
             .map_or_else(String::new, |member| {
-                let label = if let Some(kind) = member.wall_kind() {
+                let label = if let Some(kind) = member.wall_kind().or_else(|| member.terrain_span_kind()) {
                     kind.name()
                 } else if member.geometry().covers_horizontal_footprint() {
                     "panel"

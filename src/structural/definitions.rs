@@ -40,6 +40,7 @@ pub struct StructuralProfileDefinition {
     strained_at_ppm: u32,
     cracking_at_ppm: u32,
     cracked_capacity_ppm: u32,
+    capacity_ceiling: Option<crate::core::quantity::Force>,
 }
 
 impl StructuralProfileDefinition {
@@ -77,7 +78,23 @@ impl StructuralProfileDefinition {
             strained_at_ppm,
             cracking_at_ppm,
             cracked_capacity_ppm,
+            capacity_ceiling: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_capacity_ceiling(mut self, ceiling: crate::core::quantity::Force) -> Self {
+        assert!(
+            !ceiling.is_zero(),
+            "authored capacity ceiling must be positive"
+        );
+        self.capacity_ceiling = Some(ceiling);
+        self
+    }
+
+    #[must_use]
+    pub const fn capacity_ceiling(&self) -> Option<crate::core::quantity::Force> {
+        self.capacity_ceiling
     }
 
     #[must_use]

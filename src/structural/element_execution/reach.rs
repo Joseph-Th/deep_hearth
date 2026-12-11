@@ -56,28 +56,34 @@ pub(crate) fn bounds_are_within_player_reach(
     // even when the target is within the interaction radius. The world ray
     // treats the selected structural target as reachable on its exposed face
     // and refuses missing generated truth rather than treating it as air.
-    let Some(direction) = direction_to_target_interior(eye, target) else {
-        return false;
-    };
-    // The target's own stone is not an intervening obstruction. Preserve
-    // materialization's specific embedded-in-terrain diagnostic, while still
-    // rejecting walls that are hit *before* the selected target cell.
-    if state.world().block_at(target).is_some_and(|block| {
+    // A nearest-point ray can graze an obstructing bank at a cell edge.
+    // Also try its center, through the same bounded physical raycaster.
+    // Neither ray can reach through intervening terrain or exceed hand reach.
+    let directions = [
+        direction_to_target_interior(eye, target),
+        crate::world::aim_player_at_voxel(registries, state, target).ok(),
+    ];
+    let solid = state.world().block_at(target).is_some_and(|block| {
         registries
             .world()
             .block_for_state(block)
             .is_some_and(|definition| {
                 definition.collision() == crate::world::BlockCollisionShape::FullCube
             })
-    }) {
-        crate::world::raycast_player_block(registries, state, direction)
-            .is_ok_and(|hit| hit.is_some_and(|block| block.voxel() == target))
-    } else {
-        crate::world::raycast_player_air_voxel(registries, state, direction, |voxel, _| {
-            (voxel == target).then_some(())
-        })
-        .is_ok_and(|hit| hit.is_some())
-    }
+    });
+    directions.into_iter().flatten().any(|direction| {
+        // The target's own stone is not an intervening obstruction. Preserve
+        // materialization's specific embedded-in-terrain diagnostic.
+        if solid {
+            crate::world::raycast_player_block(registries, state, direction)
+                .is_ok_and(|hit| hit.is_some_and(|block| block.voxel() == target))
+        } else {
+            crate::world::raycast_player_air_voxel(registries, state, direction, |voxel, _| {
+                (voxel == target).then_some(())
+            })
+            .is_ok_and(|hit| hit.is_some())
+        }
+    })
 }
 
 /// A ray into the nearest interior point preserves the existing nearest-point

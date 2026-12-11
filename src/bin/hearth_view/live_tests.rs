@@ -112,10 +112,13 @@ fn finish_work(scene: &mut Scene) {
 }
 
 fn opening_scene(tag: &str) -> Scene {
+    opening_scene_at(tag, 24318, deep_hearth::spatial::VoxelCoord::new(8, 2, 8))
+}
+
+fn opening_scene_at(tag: &str, seed: u64, spawn: deep_hearth::spatial::VoxelCoord) -> Scene {
     use deep_hearth::content::BLOCK_STATE_STONE;
     use deep_hearth::persistence::SaveEnvelope;
     use deep_hearth::player::validate_admit_player;
-    use deep_hearth::spatial::VoxelCoord;
     use deep_hearth::world::{ChunkCoord, WorldGenerationSeed, validate_generate_chunk};
     use deep_hearth::world_generation::validate_generate_initial_wilderness;
     use deep_hearth::{AppState, build_registries};
@@ -124,8 +127,7 @@ fn opening_scene(tag: &str) -> Scene {
     // No inserted lots, fabricated equipment, or direct state edits.
     let registries = build_registries();
     let mut state = AppState::new();
-    let seed = WorldGenerationSeed::new(24318);
-    let spawn = VoxelCoord::new(8, 2, 8);
+    let seed = WorldGenerationSeed::new(seed);
     validate_generate_chunk(
         &registries,
         &state,
@@ -933,6 +935,92 @@ fn graphical_structure_menu_recovers_a_member_built_from_gathered_timber() {
     assert_eq!(
         calculate_matter_accounting(&scene.state).unwrap().total(),
         before
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
+fn graphical_terrain_span_bridges_the_natural_depression() {
+    use deep_hearth::content::BasicStructuralMember;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::spatial::VoxelCoord;
+    let mut scene = opening_scene_at("terrain-span", 80705, VoxelCoord::new(8, -1, 8));
+    let mut live = Live::default();
+    walk_cell(&mut scene, 0, 1_000_000);
+    walk_cell(&mut scene, 0, 1_000_000);
+    walk_cell(&mut scene, -1_000_000, 0);
+    for _ in 0..9 {
+        choose(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+        finish_work(&mut scene);
+        choose(&mut live, &mut scene, KeyCode::KeyF, "shape timber boards");
+        finish_work(&mut scene);
+    }
+    walk_cell(&mut scene, 1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, -1_000_000, 0);
+    assert_eq!(
+        scene.state.logistics().player().unwrap().position(),
+        VoxelCoord::new(6, -1, 11)
+    );
+    let total = calculate_matter_accounting(&scene.state).unwrap().total();
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyN,
+        "Build timber terrain span east-west E-1 Y-1 S+0",
+    );
+    finish_work(&mut scene);
+    let member = scene.state.structures().elements().next().unwrap();
+    let id = member.id();
+    let position = member.bounds().min();
+    assert_eq!(position, VoxelCoord::new(5, -2, 11));
+    assert_eq!(
+        member.terrain_span_kind(),
+        Some(BasicStructuralMember::SpanX)
+    );
+    assert_eq!(
+        member.lifecycle(),
+        deep_hearth::structural::StructuralLifecycle::Active
+    );
+    assert_eq!(member.embodied_mass().milligrams(), 6_500_000);
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_TERRAIN_SPAN_SCREENSHOT") {
+        let _ = scene.refresh_live(false).unwrap();
+        let aim =
+            deep_hearth::world::aim_player_at_voxel(&scene.registries, &scene.state, position)
+                .unwrap();
+        let x = aim.x_parts_per_million() as f32;
+        let y = aim.y_parts_per_million() as f32;
+        let z = aim.z_parts_per_million() as f32;
+        let camera = Camera {
+            position: Vec3::from_array(scene.spawn_eye()),
+            yaw: x.atan2(z),
+            pitch: y.atan2(x.hypot(z)),
+        };
+        geology_menu_tests::capture_structural_scene(
+            &scene,
+            &live,
+            &camera,
+            std::path::Path::new(&path),
+        );
+    }
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, -1_000_000, 0);
+    assert_eq!(
+        scene.state.logistics().player().unwrap().position(),
+        VoxelCoord::new(4, -1, 11)
+    );
+    choose(
+        &mut live,
+        &mut scene,
+        KeyCode::KeyN,
+        &format!("Dismantle #{}", id.value()),
+    );
+    finish_work(&mut scene);
+    assert!(scene.state.structures().elements().next().is_none());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        total
     );
     deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
 }

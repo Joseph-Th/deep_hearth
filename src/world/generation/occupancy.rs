@@ -509,12 +509,9 @@ fn validate_grounded_foundations_in_generated_chunk(
         )
         .filter(|member| crate::world::grounded_member_claims_foundation(member))
     {
-        if let Some(voxel) = crate::world::first_missing_terrain_foundation_in_chunk(
-            registry,
-            state,
-            chunk,
-            member.bounds(),
-        ) {
+        if let Some(voxel) =
+            crate::world::first_missing_terrain_foundation_in_chunk(registry, state, chunk, member)
+        {
             return Err(
                 ChunkGenerationError::GroundedStructureRequiresTerrainFoundation {
                     element: member.id(),

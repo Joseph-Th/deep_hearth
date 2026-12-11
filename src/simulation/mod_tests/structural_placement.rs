@@ -717,7 +717,7 @@ fn exercise_upright_collision(kind: crate::content::BasicStructuralMember, expec
         .remove(0);
     let conserved = calculate_matter_accounting(&state).unwrap().total();
     let placement = if kind.is_wall() {
-        validate_start_player_wall_at(&registries, &state, &stack, destination, kind)
+        validate_start_player_oriented_member_at(&registries, &state, &stack, destination, kind)
     } else {
         validate_start_player_member_at(&registries, &state, &stack, destination)
     };

@@ -11,6 +11,7 @@ use crate::material::{MaterialId, MaterialRegistry};
 pub enum StructuralGeometryError {
     ZeroCrossSection,
     ZeroLength,
+    InvalidTerrainSpan,
     UnknownMaterial { material: MaterialId },
     ArithmeticOverflow,
     VolumeOutOfRange,
@@ -24,6 +25,9 @@ impl Display for StructuralGeometryError {
                 formatter.write_str("structural member cross-sectional area must be nonzero")
             }
             Self::ZeroLength => formatter.write_str("structural member length must be nonzero"),
+            Self::InvalidTerrainSpan => formatter.write_str(
+                "a terrain span must be a one-cell grounded timber deck with its authored geometry",
+            ),
             Self::UnknownMaterial { material } => write!(
                 formatter,
                 "structural geometry references unknown material {}",
@@ -42,6 +46,25 @@ impl Display for StructuralGeometryError {
 }
 
 impl Error for StructuralGeometryError {}
+
+/// New terrain-span profiles encode a specific ground-anchor geometry.
+/// Other profiles retain their ordinary prismatic geometry contract.
+pub(super) fn validate_terrain_span_geometry(
+    profile: super::definitions::StructuralProfileId,
+    material: MaterialId,
+    geometry: super::state::StructuralElementGeometry,
+    grounded: bool,
+) -> Result<(), StructuralGeometryError> {
+    if let Some(kind) = crate::content::BasicStructuralMember::from_terrain_span_profile(profile)
+        && (!grounded
+            || material != kind.commodity().material()
+            || geometry.bounds().voxel_count() != Some(1)
+            || (geometry.length(), geometry.cross_section()) != kind.dimensions())
+    {
+        return Err(StructuralGeometryError::InvalidTerrainSpan);
+    }
+    Ok(())
+}
 
 /// Returns conservative solid volume for a prismatic member.
 ///

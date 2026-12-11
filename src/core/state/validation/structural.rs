@@ -172,7 +172,7 @@ pub(super) fn validate_structural_integrations(
         .filter(|member| crate::world::grounded_member_claims_foundation(member))
     {
         if let Some(voxel) =
-            crate::world::first_missing_terrain_foundation(registries, state, member.bounds())
+            crate::world::first_missing_terrain_foundation(registries, state, member)
         {
             return Err(
                 StateValidationError::GroundedStructureRequiresTerrainFoundation {

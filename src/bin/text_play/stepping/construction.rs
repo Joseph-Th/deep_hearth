@@ -7,7 +7,8 @@ use deep_hearth::content::{BasicStructuralMember, STRUCTURAL_CONSTRUCTION_HAND_S
 use deep_hearth::logistics::{PlayerPanelCoverRelation, project_player_overhead_cover_footprint};
 use deep_hearth::simulation::{
     SecondaryActionOutcome, ValidatedMemberPlacement, player_member_placement_candidates,
-    validate_start_player_member_at, validate_start_player_wall_at,
+    player_terrain_span_candidates, validate_start_player_member_at,
+    validate_start_player_oriented_member_at,
 };
 use deep_hearth::spatial::VoxelCoord;
 use deep_hearth::structural::{
@@ -232,6 +233,7 @@ impl Session {
              Shelter: on level ground beside you, build three stacked post pieces (at foot level and one and two metres above), then attach a panel beside the top, over your head. Each post or framing piece requires {} g of timber log. On uneven ground, adjust the post height to your standing footprint.\n\
              Shape timber boards ('recipes find timber board') for grounded panels or supported roof panels over clear standing space beside a raised post. Each panel requires {} g of timber board.\n\
              Vertical timber walls use the same board mass. Add wall-x (east-west) or wall-z (north-south) after the coordinates. Stack walls on a matching active section below or on terrain.\n\
+             Terrain spans use the same boards between opposite natural terrain faces, span-x east-west or span-z north-south. Both anchors must remain solid; no floor beneath is required.\n\
              Wood handles can form grounded mechanical rollers, requiring {} g per roller.\n\
              Copper conductor windings form grounded electrical lines, requiring {} g per cell. Inspect power to open or close their isolation contacts.\n\
              Timber flywheel stock forms grounded 1:1 geared shaft junctions, requiring {} g per junction.\n\
@@ -273,7 +275,10 @@ impl Session {
                 BasicStructuralMember::StoneColumn => {
                     ("stone | grounded compression columns", stone_column)
                 }
-                BasicStructuralMember::WallX | BasicStructuralMember::WallZ => {
+                BasicStructuralMember::WallX
+                | BasicStructuralMember::WallZ
+                | BasicStructuralMember::SpanX
+                | BasicStructuralMember::SpanZ => {
                     unreachable!("board stock defaults to panels")
                 }
             };
@@ -288,7 +293,7 @@ impl Session {
             if stack.mass() >= required {
                 self.append_build_choices(&choice, stack, &candidates, &mut report);
                 if member == BasicStructuralMember::Panel {
-                    self.append_wall_choices(&choice, stack, &candidates, &mut report);
+                    self.append_oriented_choices(&choice, stack, &candidates, &mut report);
                 }
             }
         }
@@ -369,35 +374,45 @@ impl Session {
         }
     }
 
-    fn append_wall_choices(
+    fn append_oriented_choices(
         &self,
         choice: &str,
         stack: &deep_hearth::inventory::MaterialStackProjection,
         candidates: &std::collections::BTreeSet<VoxelCoord>,
         report: &mut String,
     ) {
-        for &position in candidates {
-            for (kind, suffix) in [
-                (BasicStructuralMember::WallX, "wall-x"),
-                (BasicStructuralMember::WallZ, "wall-z"),
-            ] {
-                if validate_start_player_wall_at(
-                    &self.registries,
-                    &self.state,
-                    stack,
-                    position,
-                    kind,
-                )
-                .is_ok()
-                {
-                    let _ = writeln!(
-                        report,
-                        "     build-at {choice} {} {} {} {suffix} | ready",
-                        position.x(),
-                        position.y(),
-                        position.z()
-                    );
-                }
+        let walls = candidates.iter().flat_map(|&position| {
+            [BasicStructuralMember::WallX, BasicStructuralMember::WallZ]
+                .into_iter()
+                .map(move |kind| (position, kind))
+        });
+        for (position, kind) in walls.chain(player_terrain_span_candidates(
+            &self.registries,
+            &self.state,
+        )) {
+            let suffix = match kind {
+                BasicStructuralMember::WallX => "wall-x",
+                BasicStructuralMember::WallZ => "wall-z",
+                BasicStructuralMember::SpanX => "span-x",
+                BasicStructuralMember::SpanZ => "span-z",
+                _ => unreachable!("oriented construction"),
+            };
+            if validate_start_player_oriented_member_at(
+                &self.registries,
+                &self.state,
+                stack,
+                position,
+                kind,
+            )
+            .is_ok()
+            {
+                let _ = writeln!(
+                    report,
+                    "     build-at {choice} {} {} {} {suffix} | ready",
+                    position.x(),
+                    position.y(),
+                    position.z()
+                );
             }
         }
     }
@@ -407,11 +422,17 @@ impl Session {
         choice: &str,
         position: VoxelCoord,
         preview: bool,
-        wall: Option<BasicStructuralMember>,
+        oriented: Option<BasicStructuralMember>,
     ) -> Result<String, String> {
         let stack = self.construction_stack(choice)?;
-        let placement = if let Some(kind) = wall {
-            validate_start_player_wall_at(&self.registries, &self.state, &stack, position, kind)
+        let placement = if let Some(kind) = oriented {
+            validate_start_player_oriented_member_at(
+                &self.registries,
+                &self.state,
+                &stack,
+                position,
+                kind,
+            )
         } else {
             validate_start_player_member_at(&self.registries, &self.state, &stack, position)
         };
@@ -426,7 +447,7 @@ impl Session {
             _ => feedback::secondary(&self.registries, &outcome),
         })?;
         let coordinates = format!("({},{},{})", position.x(), position.y(), position.z());
-        let member = wall.or_else(|| BasicStructuralMember::from_commodity(stack.commodity()));
+        let member = oriented.or_else(|| BasicStructuralMember::from_commodity(stack.commodity()));
         if preview {
             let (kind, mass, work) = match &validated {
                 ValidatedMemberPlacement::Grounded(plan) => {
@@ -450,10 +471,15 @@ impl Session {
                 "Requires {} g from stack {choice}; scheduled work {duration}.",
                 view::grams(mass)
             );
-            if let Some(wall) = wall {
+            if let Some(kind) = oriented {
+                let guidance = if kind.is_wall() {
+                    "A 1 m x 1 m x 10 mm vertical section; not overhead cover."
+                } else {
+                    "A horizontal one-cell panel supported by two opposite natural terrain faces; both anchors must remain solid. Authored load ceiling: 1500 N."
+                };
                 return Ok(format!(
-                    "Ready: {} at {coordinates}. {cost}\nA 1 m x 1 m x 10 mm vertical section; not overhead cover.\n",
-                    wall.name()
+                    "Ready: {} at {coordinates}. {cost}\n{guidance}\n",
+                    kind.name()
                 ));
             }
             if let Some((name, guidance)) = utility_member_preview(member) {
@@ -494,6 +520,8 @@ impl Session {
             Some(BasicStructuralMember::StoneColumn) => "Stone column",
             Some(BasicStructuralMember::WallX) => "East-west timber wall",
             Some(BasicStructuralMember::WallZ) => "North-south timber wall",
+            Some(BasicStructuralMember::SpanX) => "East-west terrain span",
+            Some(BasicStructuralMember::SpanZ) => "North-south terrain span",
             _ => "Structural",
         };
         Ok(format!(
@@ -528,6 +556,8 @@ fn utility_member_preview(
         | BasicStructuralMember::Panel
         | BasicStructuralMember::StoneColumn
         | BasicStructuralMember::WallX
-        | BasicStructuralMember::WallZ => None,
+        | BasicStructuralMember::WallZ
+        | BasicStructuralMember::SpanX
+        | BasicStructuralMember::SpanZ => None,
     }
 }

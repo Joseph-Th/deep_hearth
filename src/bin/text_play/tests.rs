@@ -1890,6 +1890,91 @@ fn prepare_timber_panel_materials(session: &mut Session) {
 }
 
 #[test]
+fn ordinary_terrain_span_bridges_a_natural_depression_and_recovers_boards() {
+    use deep_hearth::content::BasicStructuralMember;
+    use deep_hearth::matter::calculate_matter_accounting;
+    let mut session = Session::new(80705).unwrap();
+    prepare_timber_panel_materials(&mut session);
+    for command in ["w 20", "wait 10", "w 20", "wait 10", "wait boundary"] {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"));
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(6, -1, 11)
+    );
+    let before = snapshot(&session);
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let (catalog, _) = session.command("plan-at").unwrap();
+    let ready = catalog
+        .lines()
+        .find_map(|line| {
+            let (command, status) = line.trim().split_once(" | ")?;
+            (command.ends_with(" 5 -2 11 span-x") && status == "ready")
+                .then_some(command.to_owned())
+        })
+        .unwrap_or_else(|| panic!("natural depression absent from catalog: {catalog}"));
+    let preview = ready.replacen("build-at", "plan-at", 1);
+    let report = session.command(&preview).unwrap().0;
+    assert!(
+        report.contains("Ready: timber terrain span east-west")
+            && report.contains("Requires 6500 g"),
+        "{report}"
+    );
+    assert!(
+        session
+            .command(&preview.replace("span-x", "span-z"))
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), before);
+    session.command(&ready).unwrap();
+    let pending = snapshot(&session);
+    session.state = serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+        .unwrap()
+        .into_state(&session.registries)
+        .unwrap();
+    assert_eq!(snapshot(&session), pending);
+    session.command("wait finish").unwrap();
+    let member = session
+        .state
+        .structures()
+        .elements()
+        .find(|member| member.terrain_span_kind() == Some(BasicStructuralMember::SpanX))
+        .unwrap();
+    let id = member.id();
+    assert_eq!(
+        member.lifecycle(),
+        deep_hearth::structural::StructuralLifecycle::Active
+    );
+    assert_eq!(member.embodied_mass().milligrams(), 6_500_000);
+    assert!(deep_hearth::logistics::project_player_standing_space(
+        &session.registries,
+        &session.state,
+        VoxelCoord::new(5, -1, 11)
+    ));
+    for command in ["w 20", "wait 10", "w 20", "wait 10", "wait boundary"] {
+        session.command(command).unwrap();
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(4, -1, 11)
+    );
+    session
+        .command(&format!("dismantle-member {}", id.value()))
+        .unwrap();
+    let receipt = session.command("wait finish").unwrap().0;
+    assert!(receipt.contains("Recovered 6500 g"), "{receipt}");
+    assert!(session.state.structures().get_element(id).is_none());
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn ordinary_wall_sections_stack_and_recover_exact_boards() {
     use deep_hearth::content::BasicStructuralMember;
     use deep_hearth::matter::calculate_matter_accounting;
