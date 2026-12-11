@@ -14,7 +14,10 @@ use crate::material::CommodityKey;
 use crate::registry::Registries;
 use crate::spatial::{HorizontalVelocity, VerticalVelocity, ViewDirection, VoxelCoord};
 
-use super::{BlockStateId, raycast_player_block};
+use super::{
+    BlockStateId, aim_player_at_voxel, nearby_two_step_cells, player_eye_voxel,
+    raycast_player_block,
+};
 
 pub(super) const BACKFILL_BATCH: Mass = Mass::from_milligrams(1_000_000);
 
@@ -36,6 +39,10 @@ pub enum TerrainBackfillError {
     IntactTerrain,
     InvalidSource,
     AmbiguousSource,
+    SourceNotLocal,
+    MountedSource,
+    InvalidMass,
+    ExceedsDeficit,
     RevisionExhausted,
 }
 
@@ -50,6 +57,10 @@ impl std::fmt::Display for TerrainBackfillError {
             Self::IntactTerrain => "This terrain cell is already at full mass.",
             Self::InvalidSource => "The carried fragment stack is unavailable or has changed.",
             Self::AmbiguousSource => "More than one carried fragment cohort matches; store the other cohorts first.",
+            Self::SourceNotLocal => "Backfill supply must be carried or at your current location.",
+            Self::MountedSource => "Withdraw material from mounted storage before backfilling.",
+            Self::InvalidMass => "Choose a positive backfill mass no greater than 1000 g and available in the selected stack.",
+            Self::ExceedsDeficit => "Requested mass exceeds the terrain's missing mass.",
             Self::RevisionExhausted => "There is insufficient revision capacity to backfill terrain.",
         })
     }
@@ -60,6 +71,60 @@ impl std::error::Error for TerrainBackfillError {}
 pub(crate) fn is_backfill_material(commodity: CommodityKey) -> bool {
     commodity == CommodityKey::new(MATERIAL_SOIL, FORM_CHIP)
         || commodity == CommodityKey::new(MATERIAL_STONE, FORM_CHIP)
+}
+
+/// Resolve a retained exact repair target without silently redirecting to an intervening cell.
+pub fn aim_at_backfill_target(
+    registries: &Registries,
+    state: &AppState,
+    target: VoxelCoord,
+) -> Result<ViewDirection, TerrainBackfillError> {
+    let direction = aim_player_at_voxel(registries, state, target)
+        .map_err(|_| TerrainBackfillError::NoTerrainTarget)?;
+    if !raycast_player_block(registries, state, direction)
+        .ok()
+        .flatten()
+        .is_some_and(|hit| hit.voxel() == target)
+    {
+        return Err(TerrainBackfillError::NoTerrainTarget);
+    }
+    Ok(direction)
+}
+
+/// Discover only damaged soil and stone cells reached by a real eye ray.
+/// Local catalogs sample two-step cells around the player's feet and eye;
+/// direct pointing can reach other cells within the full authored reach.
+pub fn available_player_backfill_targets(
+    registries: &Registries,
+    state: &AppState,
+) -> Vec<(VoxelCoord, CommodityKey)> {
+    let Some(player) = state.player_observation_position() else {
+        return Vec::new();
+    };
+    let Some(eye) = player_eye_voxel(registries, state) else {
+        return Vec::new();
+    };
+    let candidates = nearby_two_step_cells(player)
+        .chain(nearby_two_step_cells(eye))
+        .collect::<std::collections::BTreeSet<_>>();
+    candidates
+        .into_iter()
+        .filter_map(|cell| {
+            let id = state.world().block_at(cell)?;
+            if !matches!(id, BLOCK_STATE_SOIL | BLOCK_STATE_STONE) {
+                return None;
+            }
+            let block = registries.world().block_for_state(id)?;
+            let remaining = state
+                .world()
+                .represented_mass_at(registries.world(), cell)?;
+            if remaining >= block.represented_mass() {
+                return None;
+            }
+            aim_at_backfill_target(registries, state, cell).ok()?;
+            Some((cell, block.excavation()?.fragmented_commodity()))
+        })
+        .collect()
 }
 
 struct BackfillPlan {
@@ -121,7 +186,7 @@ pub fn project_pointed_terrain_backfill(
     }
     Some(
         selected_stack(registries, state, commodity)
-            .and_then(|stack| validate(registries, state, &stack, direction))
+            .and_then(|stack| validate(registries, state, &stack, direction, None))
             .map(|plan| plan.outcome()),
     )
 }
@@ -133,7 +198,19 @@ pub(crate) fn backfill_selected_terrain(
     direction: ViewDirection,
 ) -> Result<TerrainBackfillOutcome, TerrainBackfillError> {
     let stack = selected_stack(registries, state, commodity)?;
-    backfill_terrain(registries, state, &stack, direction)
+    backfill_terrain_from_stack(registries, state, &stack, direction, None)
+}
+
+/// Inspect an explicitly selected carried or exact-local unmounted source.
+/// A missing amount chooses the largest admissible batch, not an unlimited transfer.
+pub fn project_terrain_backfill_from_stack(
+    registries: &Registries,
+    state: &AppState,
+    stack: &MaterialStackProjection,
+    direction: ViewDirection,
+    requested: Option<Mass>,
+) -> Result<TerrainBackfillOutcome, TerrainBackfillError> {
+    validate(registries, state, stack, direction, requested).map(|plan| plan.outcome())
 }
 
 fn validate(
@@ -141,6 +218,7 @@ fn validate(
     state: &AppState,
     stack: &MaterialStackProjection,
     direction: ViewDirection,
+    requested: Option<Mass>,
 ) -> Result<BackfillPlan, TerrainBackfillError> {
     use TerrainBackfillError as E;
     crate::player::validate_player_action(state).map_err(|_| E::PlayerUnavailable)?;
@@ -186,12 +264,28 @@ fn validate(
     if !state.can_spend_world_revisions(1) || !state.can_spend_inventory_revisions(1) {
         return Err(E::RevisionExhausted);
     }
-    let mass = deficit.min(BACKFILL_BATCH).min(stack.mass());
-    let carried = player.carried_stockpile();
+    let mass = match requested {
+        Some(mass) if mass.is_zero() || mass > BACKFILL_BATCH || mass > stack.mass() => {
+            return Err(E::InvalidMass);
+        }
+        Some(mass) if mass > deficit => return Err(E::ExceedsDeficit),
+        Some(mass) => mass,
+        None => deficit.min(BACKFILL_BATCH).min(stack.mass()),
+    };
+    let source = stack.stockpile();
+    crate::logistics::validate_player_stockpile_access(state, source)
+        .map_err(|_| E::SourceNotLocal)?;
+    if state
+        .inventory()
+        .get_stockpile(source)
+        .is_some_and(|pile| pile.supported_by().is_some())
+    {
+        return Err(E::MountedSource);
+    }
     let slices = stack
-        .selections_for_mass(state, carried, mass)
+        .selections_for_mass(state, source, mass)
         .map_err(|_| E::InvalidSource)?;
-    let selection = validate_explicit_consumption_selection(state.inventory(), carried, &slices)
+    let selection = validate_explicit_consumption_selection(state.inventory(), source, &slices)
         .map_err(|_| E::InvalidSource)?;
     let egress = validate_material_egress_from_selection(state.inventory(), selection)
         .map_err(|_| E::InvalidSource)?;
@@ -206,14 +300,15 @@ fn validate(
     })
 }
 
-/// Validate and commit in one control action, without retaining a stale plan.
-pub(crate) fn backfill_terrain(
+/// Validate and commit an exact stack transfer synchronously, without retaining a stale plan.
+pub fn backfill_terrain_from_stack(
     registries: &Registries,
     state: &mut AppState,
     stack: &MaterialStackProjection,
     direction: ViewDirection,
+    requested: Option<Mass>,
 ) -> Result<TerrainBackfillOutcome, TerrainBackfillError> {
-    let plan = validate(registries, state, stack, direction)?;
+    let plan = validate(registries, state, stack, direction, requested)?;
     let outcome = plan.outcome();
     let at = state.tick();
     let revision = state.world().revision();

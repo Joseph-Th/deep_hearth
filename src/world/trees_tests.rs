@@ -557,7 +557,7 @@ fn standing_tree_soil_damage_checkpoints_growth_and_felled_biomass() {
         })
         .expect("excavation recovered soil fragments");
     let receipt =
-        super::backfill::backfill_terrain(&registries, &mut repaired, &soil, aim).unwrap();
+        super::backfill_terrain_from_stack(&registries, &mut repaired, &soil, aim, None).unwrap();
     assert_eq!(receipt.target, floor);
     assert_eq!(receipt.added, amount);
     assert!(receipt.remaining_deficit.is_zero());
@@ -583,7 +583,7 @@ fn standing_tree_soil_damage_checkpoints_growth_and_felled_biomass() {
         .unwrap();
     assert_eq!(loaded, repaired);
     assert_eq!(
-        super::backfill::backfill_terrain(&registries, &mut repaired, &soil, aim),
+        super::backfill_terrain_from_stack(&registries, &mut repaired, &soil, aim, None),
         Err(super::TerrainBackfillError::IntactTerrain)
     );
     assert_eq!(loaded, repaired);

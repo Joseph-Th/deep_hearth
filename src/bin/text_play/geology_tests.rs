@@ -231,6 +231,68 @@ fn ordinary_terrain_backfill_replays_after_excavation() {
         .commodity_name(commodity)
         .unwrap();
     let index = carried_stack(&session, name);
+    let mut staged = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&session))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut staged, "ground");
+    run(&mut staged, &format!("stash 1 {index} 1000"));
+    let inventory = project_player_inventory(&staged.registries, &staged.state).unwrap();
+    let pile = &inventory.local_containers()[0];
+    let local = pile
+        .stacks()
+        .iter()
+        .position(|stack| stack.commodity() == commodity)
+        .unwrap()
+        + 1;
+    let choice = format!("1:{local}");
+    let before_staged = snapshot(&staged);
+    let cell = target.voxel();
+    let exact = format!("at {} {} {}", cell.x(), cell.y(), cell.z());
+    let preview = run(
+        &mut staged,
+        &format!("plan-backfill {choice} 300.001 {exact}"),
+    );
+    assert!(preview.contains("Ready to backfill 300.001 g"), "{preview}");
+    for mass in ["0", "1000.001"] {
+        assert!(
+            staged
+                .command(&format!("backfill {choice} {mass} down"))
+                .is_err()
+        );
+    }
+    assert!(
+        staged
+            .command(&format!(
+                "backfill {choice} 1 at {} {} {}",
+                cell.x(),
+                cell.y() - 1,
+                cell.z()
+            ))
+            .is_err()
+    );
+    assert_eq!(snapshot(&staged), before_staged);
+    let receipt = run(&mut staged, &format!("backfill {choice} 300.001 {exact}"));
+    assert!(receipt.contains("Backfilled 300.001 g"), "{receipt}");
+    let inventory = project_player_inventory(&staged.registries, &staged.state).unwrap();
+    assert_eq!(
+        inventory.local_containers()[0].stacks()[local - 1]
+            .mass()
+            .milligrams(),
+        699_999
+    );
+    let receipt = run(&mut staged, &format!("backfill {choice} max down"));
+    assert!(receipt.contains("Backfilled 699.999 g"), "{receipt}");
+    assert_eq!(
+        calculate_matter_accounting(&staged.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&staged.registries, &staged.state)
+        .unwrap();
     run(&mut session, &format!("select {index}"));
     let before = snapshot(&session);
     let preview = run(&mut session, "look down");

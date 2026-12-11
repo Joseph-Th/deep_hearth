@@ -987,6 +987,7 @@ impl Live {
                     | Menu::Gather
                     | Menu::Geology
                     | Menu::Provisions
+                    | Menu::Structures
             )
         {
             if let Some((row, kind)) = rows

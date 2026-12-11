@@ -629,7 +629,7 @@ impl Canvas {
                 Menu::Handbook => "UP/DOWN  ENTER DETAILS  / FIND  BKSP BACK/CLEAR".to_owned(),
                 Menu::Power => "ARROWS  ENTER ACT  X TARGET J  B SETTLE  / FIND".to_owned(),
                 Menu::Thermal => "ARROWS  ENTER ACT  X EXACT  B SETTLE  / FIND".to_owned(),
-                Menu::Gather | Menu::Geology => {
+                Menu::Gather | Menu::Geology | Menu::Structures => {
                     "ARROWS  ENTER ACT  X GRAMS  B SETTLE  / FIND".to_owned()
                 }
                 Menu::Recipes | Menu::PoweredCraft => {

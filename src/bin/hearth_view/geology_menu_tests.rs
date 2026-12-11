@@ -221,6 +221,14 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
     live.key(&mut scene, KeyCode::Enter);
     let ground = deep_hearth::logistics::player_open_ground_stockpile(&scene.state).unwrap();
     live.close_menu();
+    // Use a real acquired pick on the generated floor, then repair from
+    // staged fragments using the exact graphical quantity control.
+    let before_repair = snapshot(&scene);
+    exercise_terrain_backfill(&mut live, &mut scene, ground);
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&before_repair)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
     live.key(&mut scene, KeyCode::KeyM);
     live.key(&mut scene, KeyCode::KeyB);
     let index = menu_labels(&live, &scene)
@@ -460,4 +468,97 @@ fn graphical_geology_gathers_tools_surveys_mines_and_dresses_native_copper() {
         conserved
     );
     deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+fn exercise_terrain_backfill(
+    live: &mut Live,
+    scene: &mut Scene,
+    ground: deep_hearth::inventory::StockpileId,
+) {
+    let pick = scene
+        .state
+        .available_local_equipment()
+        .find(|record| {
+            record.definition() == deep_hearth::content::EQUIPMENT_STONE_PICK
+                && scene.state.logistics().is_equipment_carried(record.id())
+        })
+        .unwrap()
+        .id();
+    validate_set_active_selection(
+        &scene.registries,
+        &scene.state,
+        Some(PlayerActiveSelection::Equipment(pick)),
+    )
+    .unwrap()
+    .commit(&mut scene.state)
+    .unwrap();
+    let aim = ViewDirection::new(0, -1_000_000, 0).unwrap();
+    let target = deep_hearth::world::raycast_player_block(&scene.registries, &scene.state, aim)
+        .unwrap()
+        .unwrap();
+    let commodity = scene
+        .registries
+        .world()
+        .block_for_state(target.state())
+        .unwrap()
+        .excavation()
+        .unwrap()
+        .fragmented_commodity();
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    let start = deep_hearth::simulation::validate_pointed_terrain_excavation(
+        &scene.registries,
+        &scene.state,
+        aim,
+    )
+    .unwrap()
+    .unwrap();
+    let _ = start.commit(&mut scene.state).unwrap();
+    finish_work(scene);
+    let name = scene
+        .registries
+        .materials()
+        .commodity_name(commodity)
+        .unwrap()
+        .to_owned();
+    store_material(live, scene, &name);
+    let before = snapshot(scene);
+    live.key(scene, KeyCode::KeyN);
+    live.key(scene, KeyCode::KeyB);
+    let rows = live.craft_rows(scene, Menu::Structures);
+    let index = rows
+        .iter()
+        .position(|row| {
+            row.label.starts_with("Backfill ")
+                && row.label.contains(&format!("from #{}:", ground.value()))
+                && row.label.contains("g max")
+        })
+        .unwrap_or_else(|| panic!("Missing staged backfill: {:?}", menu_labels(live, scene)));
+    assert_eq!(snapshot(scene), before);
+    let stale = rows.into_iter().nth(index).unwrap();
+    for _ in 0..index {
+        live.key(scene, KeyCode::ArrowDown);
+    }
+    enter_exact_grams(live, scene, "1000.001");
+    assert!(live.notice.contains("Backspace edits"), "{}", live.notice);
+    assert_eq!(snapshot(scene), before);
+    live.key(scene, KeyCode::KeyX);
+    enter_exact_grams(live, scene, "50.001");
+    assert!(
+        live.notice.contains("Backfilled 50.001 g"),
+        "{}",
+        live.notice
+    );
+    let after = snapshot(scene);
+    assert!(
+        stale
+            .execute_exact_mass(scene, Mass::from_milligrams(1))
+            .is_err()
+    );
+    assert_eq!(snapshot(scene), after);
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+    live.close_menu();
 }

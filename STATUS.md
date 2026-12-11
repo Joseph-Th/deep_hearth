@@ -55,7 +55,7 @@ Owners may lack ordinary acquisition.
 | Energy and fluids | Finite energy/losses, shafts, conductors, campfire, drinking; exact local/downhill pouring forbids bare-hand fluid >353.15 K at touched ends. |
 | Storage | In-place enclosure and timed dismantling; equipment and empty energy-store recovery into local custody. |
 | Structures | Load/failure; framing/panels/rollers/conductors; mounting, safe support links, resumption and salvage in both clients. |
-| Block world | Excavatable soil and bedrock, mineral provinces, biome trees, rooted forage, springs, ruins; finite water. |
+| Block world | Excavation, partial backfill (pack/local), ores, trees, rooted forage, springs and ruins. |
 | Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, PNG capture, first-person controls, local survival/production menus, exact transfer entry, charge targets, shared JSON/gzip saves, graphical save browser. |
 
 ## Capability-only evaluation

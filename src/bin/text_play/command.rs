@@ -306,6 +306,66 @@ impl Session {
         }
     }
 
+    fn backfill_command(&mut self, args: &[&str], preview: bool) -> Result<String, String> {
+        let [choice, amount, aim @ ..] = args else {
+            return Err(
+                "usage: plan-backfill|backfill STACK|C:STACK GRAMS|max [direction|at X Y Z]"
+                    .to_owned(),
+            );
+        };
+        let stack = self.construction_stack(choice)?;
+        let requested = if *amount == "max" {
+            None
+        } else {
+            Some(super::quantity::parse_decimal_grams(
+                amount,
+                "backfill mass",
+            )?)
+        };
+        let direction = if let ["at", x, y, z] = aim {
+            deep_hearth::world::aim_at_backfill_target(
+                &self.registries,
+                &self.state,
+                parse_voxel(x, y, z)?,
+            )
+            .map_err(|error| error.to_string())?
+        } else {
+            self.parse_aim(aim)?
+        };
+        let receipt = if preview {
+            deep_hearth::world::project_terrain_backfill_from_stack(
+                &self.registries,
+                &self.state,
+                &stack,
+                direction,
+                requested,
+            )
+        } else {
+            deep_hearth::world::backfill_terrain_from_stack(
+                &self.registries,
+                &mut self.state,
+                &stack,
+                direction,
+                requested,
+            )
+        }
+        .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "{} {} g at ({},{},{}); {} g of missing terrain mass {}.\n",
+            if preview {
+                "Ready to backfill"
+            } else {
+                "Backfilled"
+            },
+            view::grams(receipt.added),
+            receipt.target.x(),
+            receipt.target.y(),
+            receipt.target.z(),
+            view::grams(receipt.remaining_deficit),
+            if preview { "would remain" } else { "remains" }
+        ))
+    }
+
     pub fn command(&mut self, line: &str) -> Result<(String, bool), String> {
         let tokens = line.split_ascii_whitespace().collect::<Vec<_>>();
         let Some(&verb) = tokens.first() else {
@@ -329,6 +389,7 @@ impl Session {
                 view::look(&self.registries, &self.state, aim)
             }
             "status" if args.is_empty() => view::status(&self.registries, &self.state),
+            "plan-backfill" | "backfill" => self.backfill_command(args, verb == "plan-backfill")?,
             "inventory" | "inv" if args.is_empty() => {
                 view::inventory(&self.registries, &self.state)?
             }

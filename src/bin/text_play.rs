@@ -51,6 +51,7 @@ fn usage() -> &'static str {
      n|s|e|w [ticks], trek DIRECTION [cells] [rugged] [steady|prospect|water|basin|forage|find NAME], climb DIRECTION, descend DIRECTION, sprint|sneak DIRECTION [ticks], crouch [ticks],\n\
      jump [direction] [ticks], center, wait [ticks|work|finish|boundary|until PHASE],\n\
      use [direction|at X Y Z], break [direction|at X Y Z],\n\
+     plan-backfill|backfill STACK|C:STACK GRAMS|max [direction|at X Y Z] (repair partially excavated terrain),\n\
      break [direction|at X Y Z] repeat COUNT (terrain only, up to 32 cuts),\n\
      shove|strike|prepare|release [direction], cancel, slot N, select N,\n\
      empty, drop, parley [haul|forage|provision], offer passage|haul|forage|provision,\n\

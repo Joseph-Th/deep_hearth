@@ -6,6 +6,7 @@ use deep_hearth::content::{
     BasicStructuralMember, FORM_LOG, MATERIAL_WOOD,
     STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER as HAND_SET,
 };
+use deep_hearth::core::quantity::Mass;
 use deep_hearth::inventory::{
     MaterialStackChoice, MaterialStackProjection, StockpileId, resolve_material_stack_choice,
 };
@@ -27,6 +28,10 @@ use deep_hearth::structural::{
     validate_start_player_structural_construction, validate_start_player_structural_dismantling,
     validate_start_player_structural_dismantling_to,
 };
+use deep_hearth::world::{
+    aim_at_backfill_target, available_player_backfill_targets, backfill_terrain_from_stack,
+    project_terrain_backfill_from_stack,
+};
 
 #[derive(Clone)]
 pub(super) enum MemberAction {
@@ -39,9 +44,25 @@ pub(super) enum MemberAction {
     Switch(StructuralElementId, bool),
     ShaftCoupling(StructuralElementId, bool),
     Build(MaterialStackChoice, VoxelCoord),
+    Backfill(MaterialStackChoice, VoxelCoord),
 }
 
 impl MemberAction {
+    pub(super) fn supports_exact_mass(&self) -> bool {
+        matches!(self, Self::Backfill(_, _))
+    }
+
+    pub(super) fn execute_exact_mass(
+        &self,
+        scene: &mut Scene,
+        mass: Mass,
+    ) -> Result<String, String> {
+        let Self::Backfill(choice, target) = self else {
+            return Err("Select a terrain backfill row".to_owned());
+        };
+        execute_backfill(scene, *choice, *target, Some(mass))
+    }
+
     pub(super) fn needs_boundary(&self) -> bool {
         !matches!(
             self,
@@ -51,6 +72,7 @@ impl MemberAction {
                 | Self::Gate(_, _)
                 | Self::Switch(_, _)
                 | Self::ShaftCoupling(_, _)
+                | Self::Backfill(_, _)
         )
     }
 
@@ -165,8 +187,28 @@ impl MemberAction {
                     position.z()
                 ))
             }
+            Self::Backfill(choice, target) => execute_backfill(scene, choice, target, None),
         }
     }
+}
+
+fn execute_backfill(
+    scene: &mut Scene,
+    choice: MaterialStackChoice,
+    target: VoxelCoord,
+    mass: Option<Mass>,
+) -> Result<String, String> {
+    let reg = &scene.registries;
+    let state = &mut scene.state;
+    let stack = resolve_material_stack_choice(reg, state, choice).map_err(|e| e.to_string())?;
+    let aim = aim_at_backfill_target(reg, state, target).map_err(|e| e.to_string())?;
+    let receipt =
+        backfill_terrain_from_stack(reg, state, &stack, aim, mass).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Backfilled {} g | {} g missing",
+        super::geology_menu::grams(receipt.added),
+        super::geology_menu::grams(receipt.remaining_deficit)
+    ))
 }
 
 fn placement_blocker(outcome: &SecondaryActionOutcome) -> String {
@@ -299,6 +341,7 @@ fn append_build_rows(scene: &Scene, player: VoxelCoord, rows: &mut Vec<CraftRow>
         candidates: player_member_placement_candidates(reg, state),
         footprint: project_player_overhead_cover_footprint(reg, state),
     };
+    let backfill_targets = available_player_backfill_targets(reg, state);
     for pile in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
         for (index, stack) in pile.stacks().iter().enumerate() {
             let source = if pile.stockpile() == inventory.carried().stockpile() {
@@ -307,6 +350,7 @@ fn append_build_rows(scene: &Scene, player: VoxelCoord, rows: &mut Vec<CraftRow>
                 format!("#{}:{}", pile.stockpile().value(), index + 1)
             };
             site.append_stack_rows(stack, &source, rows);
+            append_backfill_rows(scene, player, stack, &source, &backfill_targets, rows);
         }
     }
     rows.push(CraftRow {
@@ -321,6 +365,45 @@ fn append_build_rows(scene: &Scene, player: VoxelCoord, rows: &mut Vec<CraftRow>
         icon: Icon::Material(BasicStructuralMember::Post.commodity()),
         action: None,
     });
+}
+
+fn append_backfill_rows(
+    scene: &Scene,
+    player: VoxelCoord,
+    stack: &MaterialStackProjection,
+    source: &str,
+    targets: &[(VoxelCoord, CommodityKey)],
+    rows: &mut Vec<CraftRow>,
+) {
+    let reg = &scene.registries;
+    let state = &scene.state;
+    for &(target, commodity) in targets {
+        if commodity != stack.commodity() {
+            continue;
+        }
+        let result = aim_at_backfill_target(reg, state, target)
+            .and_then(|aim| project_terrain_backfill_from_stack(reg, state, stack, aim, None));
+        let status = match &result {
+            Ok(receipt) => format!(
+                "{} g max | {} g missing after",
+                super::geology_menu::grams(receipt.added),
+                super::geology_menu::grams(receipt.remaining_deficit)
+            ),
+            Err(error) => error.to_string(),
+        };
+        rows.push(CraftRow {
+            label: format!(
+                "Backfill E{:+} Y{:+} S{:+} from {source} | {status}",
+                target.x() - player.x(),
+                target.y() - player.y(),
+                target.z() - player.z(),
+            ),
+            icon: Icon::Material(commodity),
+            action: result
+                .ok()
+                .map(|_| Action::Member(MemberAction::Backfill(stack.choice(), target))),
+        });
+    }
 }
 
 fn row<T, E: std::fmt::Display>(

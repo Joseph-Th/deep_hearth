@@ -30,7 +30,9 @@ mod woodland_water;
 pub(crate) use sky::living_canopy_shade_at;
 
 pub use backfill::{
-    TerrainBackfillError, TerrainBackfillOutcome, project_pointed_terrain_backfill,
+    TerrainBackfillError, TerrainBackfillOutcome, aim_at_backfill_target,
+    available_player_backfill_targets, backfill_terrain_from_stack,
+    project_pointed_terrain_backfill, project_terrain_backfill_from_stack,
 };
 pub(crate) use backfill::{backfill_selected_terrain, is_backfill_material};
 
