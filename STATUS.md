@@ -22,7 +22,7 @@ Natural proof: bulk clay, 240 kJ buffer, 223.380 g cast iron, three concurrent o
 | Power | Crank, treadle, flywheels, buffers (960 kJ), isolatable shafts (50 W), switched copper (600 W), clutched converters/lifts, charge watches. |
 | Processing | Ore dressing, chip recycling, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, exact-target sensible heating, PbS+Fe, sealed tin/hematite reduction, graphite casts (80/320 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW), heat-store upgrades. |
 | Wilderness acquisition | Forage, theft, raid escorts, alarms, armed patrols, food-backed truces, paid hauling/foraging and renewable provision agreements; light/boxes deter theft. |
-| Natural starts | Seeded terrain, ores, 24–36 kg clay banks, trees, six wild foods; finite crop regrowth/transplants (including tubers), forecast/watch, wood decay. No supplies. One-seed survival/iron proof. |
+| Natural starts | Seeded terrain, ores, 24–36 kg clay banks, trees, six wild foods; annual seed planting, finite crop regrowth/transplants, forecast/watch, wood decay. No supplies. One-seed survival/iron proof. |
 | Structures | Timber posts/roofs/walls/spans/gates, 7.95 kg columns, 195 g rollers, 1.95 kg gears, 53.76 g conductors, 448 g channels; pack or local unmounted supplies. |
 
 ## Current integration frontier
@@ -84,7 +84,7 @@ Controlled setup, not ordinary acquisition.
 | Maintenance/structures | Broader maintenance-tool coverage, broader panels/shapes, cascade salvage, bending/shear/torsion/buckling, and terrain support. |
 | Power networks | Belts, variable gear ratios, voltage/protection, steam, vertical lines. |
 | Hydrology | General fluid networks, flowing surface/ground water, pressure pumps, irrigation, wastewater, sanitation, chemical blending/contamination. |
-| Ecology and society | Seed planting, dynamic soil nutrients and moisture, tree reproduction, agriculture, lethal combat, mobile armed pursuit, temple physiology, functional relics, surface-to-temple messengers, recruitment, settlements, trade, migration, breached enclosures and extended raids. |
+| Ecology and society | Dynamic soil nutrients and moisture, tree reproduction, broader agriculture, lethal combat, mobile armed pursuit, temple physiology, functional relics, surface-to-temple messengers, recruitment, settlements, trade, migration, breached enclosures and extended raids. |
 | Industrial acquisition | Scaling beyond ordinary copper-to-iron acquisition. |
 | General save storage adapters | Crash durability and cloud storage. |
 

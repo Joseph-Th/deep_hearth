@@ -1,6 +1,7 @@
 //! Finite loose matter in world space, actor-local observation, and direct player gathering.
 
 mod creation;
+mod cultivation;
 mod drop_projection;
 mod footing;
 mod gathering;
@@ -18,6 +19,13 @@ pub(crate) use creation::{
     SurfaceResourceCreationCommitError, SurfaceResourceCreationError, SurfaceResourceSpec,
     SurfaceResourceSpecError, ValidatedSurfaceResourceCreation, validate_create_surface_resources,
     validate_create_surface_resources_after_tree_felling_at, validate_create_surface_resources_at,
+};
+pub(crate) use cultivation::{
+    ANNUAL_DRY_CROP, ANNUAL_MAX_CROP, ANNUAL_RECOVERY_TICKS, is_annual_seed,
+};
+pub use cultivation::{
+    ANNUAL_SEED_MASS, AnnualPlantingError, AnnualPlantingOption, plant_annual_crop,
+    player_annual_planting_options,
 };
 pub use drop_projection::{PlayerWorldDropProjection, available_player_world_drops};
 pub(crate) use footing::{OBSTRUCTING_RESIDUE_COMPACT_DEPTH_UM, exposed_residue_compact_depth_um};

@@ -318,7 +318,14 @@ pub(super) fn validate_forage(
         || (!agreement.provisioned() && forage.ordered_at != agreement.accepted_at)
         || source.created_at() > forage.ordered_at
         || forage.before < forage.mass
-        || source.initial_mass() < forage.before
+        || source
+            .initial_mass()
+            .checked_add(source.annual_photosynthetic_input())
+            .is_none_or(|maximum| maximum < forage.before)
+        || (source.is_planted_annual()
+            && source
+                .perennial
+                .is_some_and(|plant| plant.ripened_at > forage.ordered_at))
         || !valid_source_baseline(source, forage)
         || registries.survival().get_food(source.commodity()).is_none()
         || colony.scavenged_drop.is_some()

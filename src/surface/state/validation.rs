@@ -88,8 +88,61 @@ fn validate_resource_identity_and_mass(
     if record.initial_mass().is_zero() {
         return Err(SurfaceResourceValidationError::ZeroInitialMass { resource: key });
     }
-    if record.remaining_mass() > record.initial_mass() {
+    if record.remaining_mass() > record.initial_mass() && !record.is_planted_annual() {
         return Err(SurfaceResourceValidationError::RemainingMassExceedsInitial { resource: key });
+    }
+    Ok(())
+}
+
+/// An annual plot has exactly one seed investment and one bounded growth settlement.
+fn validate_annual_budget(
+    key: SurfaceResourceId,
+    record: &SurfaceResourceRecord,
+    current: SimulationTick,
+    plant: super::PerennialForage,
+) -> Result<(), SurfaceResourceValidationError> {
+    use crate::surface::{ANNUAL_MAX_CROP, ANNUAL_RECOVERY_TICKS, ANNUAL_SEED_MASS};
+    let invalid = || SurfaceResourceValidationError::InvalidPerennialBudget { resource: key };
+    if record.kind() != super::SurfaceResourceKind::Opportunity
+        || record.initial_mass() != ANNUAL_SEED_MASS
+        || plant.original_fruit != ANNUAL_MAX_CROP
+        || record.composition().pure_material() != Some(record.commodity().material())
+        || !record.shrub_moves.is_empty()
+        || !record.organic_moves.is_empty()
+        || record.automatic_pickup_delay_started_at().is_some()
+    {
+        return Err(invalid());
+    }
+    if plant.assimilated.is_zero() {
+        if plant.root_reserve != ANNUAL_SEED_MASS
+            || !plant.harvested.is_zero()
+            || !record.remaining_mass().is_zero()
+            || plant.ripened_at != record.created_at()
+            || record.depleted_at() != Some(record.created_at())
+        {
+            return Err(invalid());
+        }
+    } else {
+        let produced = ANNUAL_SEED_MASS
+            .checked_add(plant.assimilated)
+            .ok_or_else(invalid)?;
+        if produced > ANNUAL_MAX_CROP
+            || !plant.root_reserve.is_zero()
+            || plant.harvested.checked_add(record.remaining_mass()) != Some(produced)
+            || plant.ripened_at > current
+            || plant
+                .ripened_at
+                .value()
+                .saturating_sub(record.created_at().value())
+                < ANNUAL_RECOVERY_TICKS
+            || !plant
+                .ripened_at
+                .value()
+                .is_multiple_of(crate::world::WEATHER_FRONT_TICKS)
+            || record.depleted_at().is_some_and(|at| at < plant.ripened_at)
+        {
+            return Err(invalid());
+        }
     }
     Ok(())
 }
@@ -101,6 +154,9 @@ fn validate_perennial_budget(
     current: SimulationTick,
 ) -> Result<(), SurfaceResourceValidationError> {
     if let Some(plant) = record.perennial {
+        if record.is_planted_annual() {
+            return validate_annual_budget(key, record, current, plant);
+        }
         let original = plant.original_fruit.milligrams();
         let expected_total = original.checked_add(original / 2);
         if record.kind() != super::SurfaceResourceKind::Opportunity
@@ -402,6 +458,57 @@ pub(in crate::surface) fn validate_surface_resource_physical_position(
     Ok(())
 }
 
+fn validate_rooted_origin(
+    registries: &Registries,
+    app: &AppState,
+    record: &SurfaceResourceRecord,
+    origin: VoxelCoord,
+    plant: super::PerennialForage,
+    seeded: &mut BTreeMap<(ChunkCoord, bool), SurfaceResourceId>,
+) -> Result<(), SurfaceResourceValidationError> {
+    let invalid = || SurfaceResourceValidationError::InvalidPerennialBudget {
+        resource: record.id(),
+    };
+    let profile = app.world().generation_profile().ok_or_else(invalid)?;
+    if record.is_planted_annual() {
+        let food = registries
+            .survival()
+            .get_food(record.commodity())
+            .ok_or_else(invalid)?;
+        if !food
+            .consumption_temperature()
+            .contains(record.temperature())
+            || record.ambient_age_parts_at_created_at()
+                >= u128::from(food.shelf_life().value())
+                    * crate::inventory::STORAGE_AGE_PARTS_PER_TICK
+        {
+            return Err(invalid());
+        }
+        return Ok(());
+    }
+    if !crate::world::seeded_perennial_matches(
+        profile,
+        origin,
+        record.commodity(),
+        plant.original_fruit,
+    ) {
+        return Err(invalid());
+    }
+    let chunk = ChunkCoord::containing(origin);
+    let understory = matches!(
+        record.commodity().material(),
+        crate::content::MATERIAL_EDIBLE_FUNGI | crate::content::MATERIAL_WILD_TUBERS
+    );
+    if let Some(previous) = seeded.insert((chunk, understory), record.id()) {
+        return Err(SurfaceResourceValidationError::DuplicateSeededPerennial {
+            resource: record.id(),
+            previous,
+            chunk,
+        });
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_loaded_surface_resources(
     registries: &Registries,
     app: &AppState,
@@ -458,30 +565,14 @@ pub(crate) fn validate_loaded_surface_resources(
                     resource: *key,
                 });
             }
-            if !world.generation_profile().is_some_and(|profile| {
-                crate::world::seeded_perennial_matches(
-                    profile,
-                    origin,
-                    record.commodity(),
-                    plant.original_fruit,
-                )
-            }) {
-                return Err(SurfaceResourceValidationError::InvalidPerennialBudget {
-                    resource: *key,
-                });
-            }
-            let chunk = ChunkCoord::containing(origin);
-            let understory = matches!(
-                record.commodity().material(),
-                crate::content::MATERIAL_EDIBLE_FUNGI | crate::content::MATERIAL_WILD_TUBERS
-            );
-            if let Some(previous) = perennial_by_chunk.insert((chunk, understory), *key) {
-                return Err(SurfaceResourceValidationError::DuplicateSeededPerennial {
-                    resource: *key,
-                    previous,
-                    chunk,
-                });
-            }
+            validate_rooted_origin(
+                registries,
+                app,
+                record,
+                origin,
+                plant,
+                &mut perennial_by_chunk,
+            )?;
         }
         validate_surface_resource_physical_position(registries, app, record, None)?;
     }

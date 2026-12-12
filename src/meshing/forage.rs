@@ -23,8 +23,8 @@ enum Plant {
     Shrub { fruit: Option<Point>, nut: bool },
     Tuber { ripe: bool },
     Fungi { ripe: bool },
-    Grain,
-    Legume,
+    Grain { ripe: bool },
+    Legume { ripe: bool },
 }
 
 fn appearance(resource: &SurfaceResourceRecord) -> Option<Plant> {
@@ -44,8 +44,8 @@ fn appearance(resource: &SurfaceResourceRecord) -> Option<Plant> {
         }),
         MATERIAL_WILD_TUBERS if living || available => Some(Plant::Tuber { ripe: available }),
         MATERIAL_EDIBLE_FUNGI if living || available => Some(Plant::Fungi { ripe: available }),
-        MATERIAL_GRAIN if available => Some(Plant::Grain),
-        MATERIAL_LEGUMES if available => Some(Plant::Legume),
+        MATERIAL_GRAIN if available || living => Some(Plant::Grain { ripe: available }),
+        MATERIAL_LEGUMES if available || living => Some(Plant::Legume { ripe: available }),
         _ => None,
     }
 }
@@ -287,8 +287,8 @@ fn emit_plant(
                 );
             }
         }
-        Plant::Grain => staple_patch(mesh, root, light, angle, false, wind),
-        Plant::Legume => staple_patch(mesh, root, light, angle, true, wind),
+        Plant::Grain { ripe } => staple_patch(mesh, root, light, angle, false, ripe, wind),
+        Plant::Legume { ripe } => staple_patch(mesh, root, light, angle, true, ripe, wind),
         Plant::Fungi { ripe } => {
             if !ripe {
                 mycelium(mesh, root, light, face);
@@ -334,6 +334,7 @@ fn staple_patch(
     light: f32,
     angle: f32,
     legume: bool,
+    ripe: bool,
     wind: Wind,
 ) {
     for i in 0..7 {
@@ -344,7 +345,7 @@ fn staple_patch(
             0.28 + (i % 3) as f32 * 0.07
         } else {
             0.48 + (i % 4) as f32 * 0.07
-        };
+        } * if ripe { 1.0 } else { 0.3 };
         let tip = offset(base, c * 0.07, height, s * 0.07);
         let stem_color = if legume {
             [0.20, 0.34, 0.09]
@@ -364,6 +365,9 @@ fn staple_patch(
                 light,
                 wind,
             );
+        }
+        if !ripe {
+            continue;
         }
         if legume {
             legume_pods(mesh, tip, a, light);

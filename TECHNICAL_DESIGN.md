@@ -279,6 +279,15 @@ actual floor is soil and its two-cell trunk is free. Natural shrubs, tubers and
 fungi also require soil; perennial regrowth and juvenile relocation inspect the
 remaining substrate. Exposed subsoil can support roots; bedrock, ore and built
 floors cannot. The whole-cell collision model is retained.
+Annual staple cultivation transfers 100 g of fresh pure raw grain or legumes
+from one exact carried cohort into dormant rooted custody on adjacent clear
+soil. After ten days, a viable spring, summer or autumn front can settle a
+single crop: 320 g baseline at full soil and light, up to 400 g with a finite
+basin-backed bonus, scaled by actual light and root-floor mass. Sites yielding
+no more than the seed investment remain dormant. The excess above seed mass
+is explicit atmospheric photosynthetic input; dry seeds remain harvestable
+with ordinary freshness clocks. Harvesting exhausts the plot; replanting
+requires another seed transfer. This is a lumped annual growth model.
 The world owner persists these
 sorted roots in one X/Z/Y-ordered spatial index (serialized as canonical arrays with
 duplicate-strict loading). Local skylight and canopy queries bound both horizontal
@@ -1456,7 +1465,7 @@ Sealed cassiterite reduction uses an exact half-mole charge: 75,354 mg pure crus
 finite geology deposit and is not automatically discoverable via survey evidence.
 
 The archive shell, motive-drive shell and external threshold use copper.
-The active built-in registry schema is 188; saves with another registry schema
+The active built-in registry schema is 189; saves with another registry schema
 are rejected before material mass and identity validation. No older content
 schema migration is available in this build. All seven devices are finite and inactive
 until an explicit operation exists.

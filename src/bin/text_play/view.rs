@@ -471,6 +471,8 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
             match shrub.commodity().material() {
                 deep_hearth::content::MATERIAL_EDIBLE_FUNGI => "colony",
                 deep_hearth::content::MATERIAL_WILD_TUBERS => "patch",
+                deep_hearth::content::MATERIAL_GRAIN | deep_hearth::content::MATERIAL_LEGUMES =>
+                    "seed plot",
                 _ => "shrub",
             },
             from.map_or_else(

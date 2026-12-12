@@ -175,11 +175,24 @@ fn transplant_verb(material: MaterialId) -> &'static str {
 pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String, String> {
     let player = standing_position(state)?;
     let mut out = String::from(
-        "Local garden (shrub, fungus or tuber FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height; wait crop SITE watches a recovering plot):\n",
+        "Local garden (plant STACK SITE; shrub, fungus or tuber FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height; wait crop SITE watches a recovering plot):\n",
     );
+    out.push_str("Plant 100 g of fresh carried grain or legumes into an adjacent clear soil plot. Choose its stack number from inventory. Annual crops need at least ten days and suitable growing conditions; save seed from the harvest to sow again.\n");
     let plots = player_shrub_plots(registries, state);
+    for option in deep_hearth::surface::player_annual_planting_options(registries, state) {
+        let name = view::name(registries, option.stack.commodity());
+        let status = option
+            .blocker
+            .map_or_else(|| "ready".to_owned(), |error| error.to_string());
+        let _ = writeln!(
+            out,
+            "  plant {} {} | 100 g {name} | {status}",
+            option.stack_index,
+            terrace_direction(player, option.position)
+        );
+    }
     if plots.is_empty() {
-        out.push_str("  No living shrub, tuber patch or fungal colony here or beside you. Find wild forage, gather the ripe crop, then stand on or beside the depleted site.\n");
+        out.push_str("  No living crop here or beside you. Gather wild seed to sow, or find a depleted shrub, tuber patch or fungal colony to move.\n");
     }
     for plot in plots {
         let name = registries
@@ -246,7 +259,7 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
         }
     }
     out.push_str("Seepage compares current soil-connected basin potential, not soil water content. Returning water to a connected natural basin can improve yield; inspect 'water' at the basin to pour from a jar.\n");
-    out.push_str("Moving a stripped shrub, harvested tuber patch or fungal colony retains its finite living biomass and restarts recovery. Tubers need at least one day; fungi can replenish from soil-connected exposed organic waste. No new biomass is created.\n");
+    out.push_str("Moving a stripped shrub, harvested tuber patch or fungal colony retains its finite living biomass and restarts recovery. Tubers need at least one day; fungi can replenish from soil-connected exposed organic waste. Transplanting creates no new biomass.\n");
     Ok(out)
 }
 
@@ -313,6 +326,35 @@ pub(super) fn wait_crop(session: &mut super::Session, site: &str) -> Result<Stri
         );
     }
     Ok(out)
+}
+
+pub(super) fn plant(
+    registries: &Registries,
+    state: &mut AppState,
+    stack: &str,
+    site: &str,
+) -> Result<String, String> {
+    let player = standing_position(state)?;
+    let destination = terrace_position(player, site)?;
+    let inventory = deep_hearth::logistics::project_player_inventory(registries, state)
+        .map_err(|e| e.to_string())?;
+    let index = stack
+        .parse::<usize>()
+        .ok()
+        .and_then(|index| index.checked_sub(1))
+        .ok_or("choose a carried seed stack number from inventory")?;
+    let stack = inventory
+        .carried()
+        .stacks()
+        .get(index)
+        .ok_or("no such carried stack")?;
+    let name = view::name(registries, stack.commodity());
+    deep_hearth::surface::plant_annual_crop(registries, state, stack, destination)
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Planted 100 g {name} at {site}.\n{}",
+        garden(registries, state)?
+    ))
 }
 
 pub(super) fn transplant_shrub(

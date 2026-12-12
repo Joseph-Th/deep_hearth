@@ -157,6 +157,14 @@ impl SurfaceResourceRecord {
         }
     }
 
+    pub(super) fn with_planted_annual(mut self) -> Self {
+        let plant = self.perennial.as_mut().expect("annual seed reserve");
+        plant.original_fruit = super::ANNUAL_MAX_CROP;
+        self.lifecycle = SurfaceResourceLifecycle::Depleted;
+        self.depleted_at = Some(self.created_at);
+        self
+    }
+
     /// Reconcile the first unpicked crop's completed senescence before a
     /// previously undiscovered seeded plant enters authoritative surface
     /// custody. This is the same matter transfer as a live vegetation front.
@@ -234,6 +242,19 @@ impl SurfaceResourceRecord {
     #[must_use]
     pub(crate) const fn automatic_pickup_delay_started_at(&self) -> Option<ControlTick> {
         self.automatic_pickup_delay_started_at
+    }
+
+    pub(crate) fn is_planted_annual(&self) -> bool {
+        self.perennial.is_some() && super::is_annual_seed(self.commodity())
+    }
+
+    /// Only atmospheric assimilation from annual plots belongs to the external mass ledger.
+    pub(crate) fn annual_photosynthetic_input(&self) -> Mass {
+        if self.is_planted_annual() {
+            self.perennial.expect("annual crop").assimilated
+        } else {
+            Mass::ZERO
+        }
     }
 
     pub(crate) const fn material_profile(&self) -> &MaterialLotProfile {

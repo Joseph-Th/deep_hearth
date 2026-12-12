@@ -159,6 +159,9 @@ fn ripening_site(
             matches!(season, Season::Spring | Season::Summer | Season::Autumn)
         }
         MATERIAL_BERRIES => matches!(season, Season::Spring | Season::Summer),
+        _ if source.is_planted_annual() => {
+            matches!(season, Season::Spring | Season::Summer | Season::Autumn)
+        }
         _ => false,
     };
     if source.lifecycle() != SurfaceResourceLifecycle::Depleted {
@@ -247,6 +250,9 @@ pub(crate) fn rooted_crop_recovery_at(
     commodity: crate::material::CommodityKey,
 ) -> u64 {
     let habitat = habitat_at(seed, position.x(), position.z());
+    if crate::surface::is_annual_seed(commodity) {
+        return crate::surface::ANNUAL_RECOVERY_TICKS;
+    }
     if commodity.material() == MATERIAL_WILD_TUBERS {
         // Rebuilding underground storage organs is slower than fruit ripening.
         return crate::content::DEFAULT_TICKS_PER_DAY;
@@ -424,7 +430,19 @@ fn water_backed_crop(
     let plant = source.perennial?;
     let (remaining_soil, full_soil) = root_floor_mass(registries, state, source.position())?;
     let crop = |moisture| {
-        let nominal = if source.commodity().material() == MATERIAL_EDIBLE_FUNGI {
+        let nominal = if source.is_planted_annual() {
+            let calendar = registries.core().calendar();
+            let open =
+                moisture_adjusted_crop(crate::surface::ANNUAL_DRY_CROP.milligrams(), moisture);
+            let (lit, _) = checked_mul_div_with_remainder(
+                u128::from(open),
+                daylight_exposure_after_canopy(calendar, shade),
+                daylight_exposure_after_canopy(calendar, 0),
+                0,
+            )
+            .expect("bounded annual crop");
+            Mass::from_milligrams(u64::try_from(lit).expect("bounded annual crop"))
+        } else if source.commodity().material() == MATERIAL_EDIBLE_FUNGI {
             ripened_fungal_crop(plant.root_reserve, plant.original_fruit, moisture, shade)
         } else {
             ripened_crop(
@@ -438,6 +456,11 @@ fn water_backed_crop(
         soil_scaled_crop(nominal, remaining_soil, full_soil)
     };
     let dry = crop(RootMoisture::NoBasin);
+    // A marginal site cannot replace its seed investment: keep the plot dormant
+    // without drawing optional irrigation water for a crop that cannot mature.
+    if source.is_planted_annual() && dry <= crate::surface::ANNUAL_SEED_MASS {
+        return None;
+    }
     let survey = survey.get_or_insert_with(|| RootMoistureSurvey::observe(state));
     let (moisture, basin) = survey.best_at(registries.world(), state.world(), source.position());
     let wanted = crop(moisture).checked_sub(dry)?;
@@ -487,6 +510,11 @@ pub(crate) fn apply_natural_forage_cycle(
         .filter_map(|source| {
             let mut plant = source.perennial?;
             if source.lifecycle() == SurfaceResourceLifecycle::Available {
+                // Dry annual seeds remain on the stalk, with ordinary food age,
+                // until harvested. They never create a second crop in place.
+                if source.is_planted_annual() {
+                    return None;
+                }
                 let being_gathered = state
                     .player_work()
                     .active()
@@ -521,7 +549,12 @@ pub(crate) fn apply_natural_forage_cycle(
             if batch.is_zero() {
                 return None;
             }
-            plant.root_reserve = plant.root_reserve.checked_sub(batch)?;
+            if source.is_planted_annual() {
+                plant.assimilated = batch.checked_sub(plant.root_reserve)?;
+                plant.root_reserve = Mass::ZERO;
+            } else {
+                plant.root_reserve = plant.root_reserve.checked_sub(batch)?;
+            }
             plant.ripened_at = at;
             Some((
                 source.id(),

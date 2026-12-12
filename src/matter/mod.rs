@@ -101,7 +101,7 @@ impl MatterAccounting {
         self.combusted
     }
 
-    /// External atmospheric/environmental mass synthesized into living and subsequently felled wood.
+    /// External atmospheric/environmental mass synthesized into wood and cultivated annual crops.
     /// This is a source flux, not another matter owner; it is deducted from conservation totals.
     #[must_use]
     pub const fn photosynthetic_input(self) -> AggregateMass {
@@ -169,10 +169,11 @@ impl Display for MatterAccountingError {
             Self::CombustedMassOverflow => {
                 formatter.write_str("combusted world matter exceeds aggregate mass range")
             }
-            Self::PhotosyntheticInputOverflow => formatter
-                .write_str("atmospheric wood assimilation exceeded the supported mass range"),
+            Self::PhotosyntheticInputOverflow => {
+                formatter.write_str("photosynthetic assimilation exceeded the supported mass range")
+            }
             Self::PhotosyntheticInputExceedsPhysicalMass => formatter
-                .write_str("atmospheric wood assimilation exceeds represented physical matter"),
+                .write_str("photosynthetic assimilation exceeds represented physical matter"),
             Self::TotalMassOverflow => {
                 formatter.write_str("total world matter exceeds aggregate mass range")
             }
@@ -368,6 +369,16 @@ pub fn calculate_matter_accounting(
     let photosynthetic_input = state
         .world()
         .assimilated_wood_at(state.tick())
+        .ok_or(MatterAccountingError::PhotosyntheticInputOverflow)?;
+    let annual_input = sum_masses(
+        state
+            .surface()
+            .resources()
+            .map(|resource| AggregateMass::from_mass(resource.annual_photosynthetic_input())),
+        MatterAccountingError::PhotosyntheticInputOverflow,
+    )?;
+    let photosynthetic_input = photosynthetic_input
+        .checked_add(annual_input)
         .ok_or(MatterAccountingError::PhotosyntheticInputOverflow)?;
     let physical_total = calculate_total_mass(&[
         geological,

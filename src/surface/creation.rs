@@ -116,6 +116,12 @@ impl SurfaceResourceSpec {
         self
     }
 
+    /// Existing dry seed becomes dormant rooted custody, not an exposed food parcel.
+    pub(super) fn with_annual_seed(mut self) -> Self {
+        self.perennial_reserve = self.mass;
+        self
+    }
+
     /// A seeded perennial discovered after its first unpicked crop expired must
     /// enter with fruit already returned to its finite underground reserve.
     /// This is the same senescence as a generated plant's first weather front,
@@ -452,6 +458,7 @@ fn validate_create_surface_resources_with_felling_at(
         );
         let record = match initial_senescence_at {
             Some(at) => record.with_elapsed_initial_senescence(at),
+            None if record.is_planted_annual() => record.with_planted_annual(),
             None => record,
         };
         validate_surface_resource_record(

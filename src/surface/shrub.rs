@@ -59,10 +59,14 @@ impl Error for ShrubTransplantError {}
 
 fn shrub(record: &SurfaceResourceRecord) -> bool {
     record.rooted_biomass_occupies_site()
-        && matches!(
-            record.commodity().material(),
-            MATERIAL_BERRIES | MATERIAL_WILD_NUTS | MATERIAL_EDIBLE_FUNGI | MATERIAL_WILD_TUBERS
-        )
+        && (record.is_planted_annual()
+            || matches!(
+                record.commodity().material(),
+                MATERIAL_BERRIES
+                    | MATERIAL_WILD_NUTS
+                    | MATERIAL_EDIBLE_FUNGI
+                    | MATERIAL_WILD_TUBERS
+            ))
 }
 
 fn at(state: &AppState, position: VoxelCoord) -> Option<&SurfaceResourceRecord> {
@@ -92,7 +96,7 @@ pub(super) fn is_local_shrub_step(from: VoxelCoord, to: VoxelCoord) -> bool {
     }
 }
 
-fn adjacent_sites(player: VoxelCoord) -> impl Iterator<Item = VoxelCoord> {
+pub(super) fn adjacent_sites(player: VoxelCoord) -> impl Iterator<Item = VoxelCoord> {
     FACES
         .into_iter()
         .filter_map(move |face| face.adjacent_voxel(player))
@@ -205,6 +209,9 @@ pub fn validate_transplant_shrub(
         return Err(ShrubTransplantError::OutOfReach);
     }
     let plant = at(state, from).ok_or(ShrubTransplantError::NoLivingShrub)?;
+    if plant.is_planted_annual() {
+        return Err(ShrubTransplantError::NoLivingShrub);
+    }
     if plant.lifecycle() != SurfaceResourceLifecycle::Depleted {
         return Err(ShrubTransplantError::HarvestFirst);
     }
@@ -262,6 +269,9 @@ pub fn player_shrub_options(registries: &Registries, state: &AppState) -> Vec<Pl
         let Some(plant) = at(state, from) else {
             continue;
         };
+        if plant.is_planted_annual() {
+            continue;
+        }
         for &to in &destinations {
             if !is_local_shrub_step(from, to) {
                 continue;

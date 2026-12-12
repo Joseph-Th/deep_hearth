@@ -274,6 +274,167 @@ fn wild_dry_staples_are_sparse_and_harvestable_without_refilling() {
                 .into_iter()
                 .all(|option| option.resource() != id)
         );
+        prove_annual_seed_loop(&registries, &mut state, material);
+    }
+}
+
+/// A harvested wild staple is a real seed source, not a fixture deposit.
+fn prove_annual_seed_loop(
+    registries: &crate::registry::Registries,
+    state: &mut AppState,
+    material: crate::material::MaterialId,
+) {
+    use crate::core::state::apply_clock_advance;
+    use crate::inventory::project_material_stacks;
+    use crate::surface::{
+        ANNUAL_MAX_CROP, ANNUAL_RECOVERY_TICKS, ANNUAL_SEED_MASS, plant_annual_crop,
+    };
+    use crate::world::{WEATHER_FRONT_TICKS, apply_natural_forage_cycle};
+
+    let origin = state.logistics().player().unwrap().position();
+    let pack = state.logistics().player().unwrap().carried_stockpile();
+    let key = CommodityKey::new(material, FORM_FOOD);
+    let total = calculate_matter_accounting(state).unwrap().total();
+    let destination = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        .into_iter()
+        .flat_map(|(dx, dz)| {
+            [-1, 0, 1]
+                .into_iter()
+                .map(move |dy| VoxelCoord::new(origin.x() + dx, origin.y() + dy, origin.z() + dz))
+        })
+        .find(|site| crate::world::rooted_transplant_destination_clear(registries, state, *site))
+        .expect("adjacent natural soil for seed planting");
+
+    for _ in 0..2 {
+        crate::logistics::relocate_player_for_test(state, origin);
+        let stack = project_material_stacks(registries, state, pack)
+            .unwrap()
+            .into_iter()
+            .find(|stack| stack.commodity() == key && stack.mass() >= ANNUAL_SEED_MASS)
+            .expect("saved viable crop seed");
+        let carried_before = state.inventory().get_stockpile(pack).unwrap().get_mass(key);
+        let before = state.clone();
+        assert!(
+            crate::surface::player_annual_planting_options(registries, state)
+                .iter()
+                .any(|option| option.position == destination
+                    && option.stack.commodity() == key
+                    && option.blocker.is_none())
+        );
+        assert_eq!(*state, before);
+        assert!(plant_annual_crop(registries, state, &stack, origin).is_err());
+        assert_eq!(*state, before);
+        let plot = plant_annual_crop(registries, state, &stack, destination).unwrap();
+        assert_eq!(
+            state.inventory().get_stockpile(pack).unwrap().get_mass(key),
+            carried_before.checked_sub(ANNUAL_SEED_MASS).unwrap()
+        );
+        assert_eq!(
+            state.surface().get(plot).unwrap().remaining_mass(),
+            Mass::ZERO
+        );
+        assert_eq!(
+            state.surface().get(plot).unwrap().perennial_root_mass(),
+            ANNUAL_SEED_MASS
+        );
+        assert_eq!(calculate_matter_accounting(state).unwrap().total(), total);
+        let before = state.clone();
+        assert!(plant_annual_crop(registries, state, &stack, destination).is_err());
+        assert_eq!(*state, before);
+        let saved = serde_json::to_vec(&SaveEnvelope::new(registries, state)).unwrap();
+        let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(registries)
+            .unwrap();
+        assert_eq!(*state, replay);
+        let earliest = state.tick().value() + ANNUAL_RECOVERY_TICKS;
+        let early = SimulationTick::new((earliest - 1) / WEATHER_FRONT_TICKS * WEATHER_FRONT_TICKS);
+        for branch in [&mut *state, &mut replay] {
+            apply_clock_advance(branch, early);
+            apply_natural_forage_cycle(registries, branch, early).unwrap();
+            assert_eq!(
+                branch.surface().get(plot).unwrap().remaining_mass(),
+                Mass::ZERO
+            );
+        }
+        for n in 1..=crate::content::DEFAULT_TICKS_PER_DAY / WEATHER_FRONT_TICKS * 7 {
+            let front = SimulationTick::new(early.value() + n * WEATHER_FRONT_TICKS);
+            for branch in [&mut *state, &mut replay] {
+                apply_clock_advance(branch, front);
+                apply_natural_forage_cycle(registries, branch, front).unwrap();
+            }
+            if !state
+                .surface()
+                .get(plot)
+                .unwrap()
+                .remaining_mass()
+                .is_zero()
+            {
+                break;
+            }
+        }
+        assert_eq!(*state, replay);
+        let record = state.surface().get(plot).unwrap();
+        let crop = record.remaining_mass();
+        assert!(
+            crop > ANNUAL_SEED_MASS && crop <= ANNUAL_MAX_CROP,
+            "annual yield {crop:?}"
+        );
+        assert_eq!(
+            record.annual_photosynthetic_input(),
+            crop.checked_sub(ANNUAL_SEED_MASS).unwrap()
+        );
+        assert_eq!(record.perennial_root_mass(), Mass::ZERO);
+        assert_eq!(calculate_matter_accounting(state).unwrap().total(), total);
+        assert_eq!(validate_loaded_state(registries, state), Ok(()));
+        let mut forged = serde_json::to_value(SaveEnvelope::new(registries, state)).unwrap();
+        forged["state"]["systems"]["surface"]["resources"][plot.value().to_string()]["perennial"]
+            ["assimilated"] = serde_json::json!(999_999_999);
+        assert!(
+            serde_json::from_value::<LoadedSaveEnvelope>(forged)
+                .unwrap()
+                .into_state(registries)
+                .is_err()
+        );
+
+        crate::logistics::relocate_player_for_test(state, destination);
+        let option = player_surface_gathering_options(registries, state)
+            .unwrap()
+            .into_iter()
+            .find(|option| option.resource() == plot)
+            .unwrap();
+        validate_start_player_surface_gathering_option(registries, state, option, crop)
+            .unwrap()
+            .commit(state)
+            .unwrap();
+        for _ in 0..400 {
+            if state.player_work().active().is_none() {
+                break;
+            }
+            let _ = advance_tick(registries, state).unwrap();
+        }
+        assert!(state.player_work().active().is_none());
+        assert_eq!(
+            state.surface().get(plot).unwrap().remaining_mass(),
+            Mass::ZERO
+        );
+        assert!(
+            !state
+                .surface()
+                .get(plot)
+                .unwrap()
+                .rooted_biomass_occupies_site()
+        );
+        assert_eq!(
+            state.inventory().get_stockpile(pack).unwrap().get_mass(key),
+            carried_before
+                .checked_sub(ANNUAL_SEED_MASS)
+                .unwrap()
+                .checked_add(crop)
+                .unwrap()
+        );
+        assert_eq!(calculate_matter_accounting(state).unwrap().total(), total);
+        assert_eq!(validate_loaded_state(registries, state), Ok(()));
     }
 }
 

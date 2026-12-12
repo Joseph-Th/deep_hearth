@@ -155,6 +155,7 @@ pub(super) fn validate_decomposition_history(
             return Err(invalid(source.id()));
         }
         if let Some(plant) = source.perennial
+            && !source.is_planted_annual()
             && plant.assimilated
                 != assimilation_totals
                     .get(&source.id())

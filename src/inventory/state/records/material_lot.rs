@@ -240,7 +240,7 @@ impl MaterialLotProvenance {
     }
 
     #[must_use]
-    pub(in crate::inventory) fn merged(self, other: Self) -> Self {
+    pub(crate) fn merged(self, other: Self) -> Self {
         Self {
             earliest_created_at: self.earliest_created_at.min(other.earliest_created_at),
             latest_created_at: self.latest_created_at.max(other.latest_created_at),

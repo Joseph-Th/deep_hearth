@@ -188,13 +188,14 @@ pub fn available_visible_dormant_shrub_landmarks(
         .filter(|resource| {
             resource.lifecycle() == SurfaceResourceLifecycle::Depleted
                 && resource.rooted_biomass_occupies_site()
-                && matches!(
-                    resource.commodity().material(),
-                    MATERIAL_BERRIES
-                        | MATERIAL_WILD_NUTS
-                        | MATERIAL_EDIBLE_FUNGI
-                        | MATERIAL_WILD_TUBERS
-                )
+                && (resource.is_planted_annual()
+                    || matches!(
+                        resource.commodity().material(),
+                        MATERIAL_BERRIES
+                            | MATERIAL_WILD_NUTS
+                            | MATERIAL_EDIBLE_FUNGI
+                            | MATERIAL_WILD_TUBERS
+                    ))
                 && (if resource.position() == from {
                     true
                 } else if from.x().abs_diff(resource.position().x())

@@ -117,6 +117,7 @@ enum Action {
     CancelGathering(u64),
     Storage(StorageAction),
     Shrub(PlayerShrubOption),
+    PlantAnnual(MaterialStackProjection, deep_hearth::spatial::VoxelCoord),
     WatchCrop(
         deep_hearth::surface::SurfaceResourceId,
         deep_hearth::spatial::VoxelCoord,
@@ -965,6 +966,14 @@ impl CraftRow {
             Action::Member(action) => return action.clone().execute(scene),
             Action::WatchCrop(..) => {
                 return Err("Arm a crop watch through live controls".to_owned());
+            }
+            Action::PlantAnnual(stack, position) => {
+                let stack = stack
+                    .refreshed(reg, state)
+                    .map_err(|error| error.to_string())?;
+                deep_hearth::surface::plant_annual_crop(reg, state, &stack, *position)
+                    .map_err(|error| error.to_string())?;
+                return Ok("Planted 100 g seed; crop needs at least ten days".to_owned());
             }
             Action::Shrub(option) => {
                 validate_player_shrub_option(reg, state, *option)
