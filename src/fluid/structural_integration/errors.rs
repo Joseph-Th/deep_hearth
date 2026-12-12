@@ -156,7 +156,7 @@ impl Display for FluidSupportError {
             ),
             Self::PortableWaterJar { store } => write!(
                 formatter,
-                "portable ceramic water jar {} cannot be mounted as a structural fluid store",
+                "portable water jar {} cannot be mounted as a structural fluid store",
                 store.value()
             ),
             Self::NaturalPoolIsNotAVessel { store } => write!(

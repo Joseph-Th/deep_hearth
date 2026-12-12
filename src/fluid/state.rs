@@ -77,7 +77,7 @@ pub struct FluidStoreRecord {
 }
 
 impl FluidStoreRecord {
-    /// The ceramic body is embodied in fluid custody, not in the water volume.
+    /// The vessel body is embodied in fluid custody, not in the water volume.
     pub fn jar_body(&self) -> Option<&[ConsumedMaterialTrace]> {
         self.jar_body.as_deref()
     }
@@ -87,14 +87,29 @@ impl FluidStoreRecord {
         self.jar_body.is_some()
     }
 
+    /// The embodied material identifies the vessel without duplicating custody.
+    pub fn is_stone_water_jar(&self) -> bool {
+        self.jar_body()
+            .and_then(|body| body.first())
+            .is_some_and(|trace| {
+                trace.profile().commodity() == super::water_jar::STONE_WATER_JAR_BODY
+            })
+    }
+
+    pub fn jar_body_mass(&self) -> Option<Mass> {
+        crate::inventory::checked_consumed_material_mass(self.jar_body()?)
+    }
+
+    pub fn jar_reserved_mass(&self) -> Option<Mass> {
+        self.jar_body_mass()?
+            .checked_add(Mass::from_milligrams(self.capacity().microliters()))
+    }
+
     /// Actual carried jar load. Water has exactly one mg per microliter in this model.
     #[must_use]
     pub fn jar_loaded_mass(&self) -> Option<Mass> {
-        self.is_water_jar().then(|| {
-            super::WATER_JAR_BODY_MASS
-                .checked_add(Mass::from_milligrams(self.stored_volume().microliters()))
-                .expect("bounded jar load")
-        })
+        self.jar_body_mass()?
+            .checked_add(Mass::from_milligrams(self.stored_volume().microliters()))
     }
 
     #[must_use]
@@ -389,7 +404,7 @@ impl FluidState {
             && self.rainwater_received_ul == 0
     }
 
-    /// Remove a prevalidated empty ceramic jar, retaining the monotonic ID cursor.
+    /// Remove a prevalidated empty water jar, retaining the monotonic ID cursor.
     pub(super) fn remove_empty_jar(&mut self, store: FluidStoreId, next_revision: u64) {
         assert_eq!(self.revision.checked_add(1), Some(next_revision));
         let record = self.records.remove(&store).expect("validated jar exists");

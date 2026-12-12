@@ -16,6 +16,7 @@ pub enum PlacedAssetKind {
     EnergyStore(EnergyStoreDefinitionId),
     OpenGround,
     WaterJar,
+    StoneWaterJar,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +39,7 @@ fn observable(
             && super::targeting::player_can_see_distant_cell(registries, state, position))
 }
 
-/// Find co-located and physically visible placed equipment, storage, ceramic jars and energy infrastructure.
+/// Find co-located and physically visible placed equipment, storage, water jars and energy infrastructure.
 /// Remote campfires have a separate flame-state projection; do not list them twice.
 /// A bare, empty ground designation cannot be seen from another cell.
 /// The carried pack, carried tools and carried jar are absent from stationary indexes.
@@ -108,7 +109,11 @@ pub fn available_placed_assets(registries: &Registries, state: &AppState) -> Vec
             (record.is_water_jar() && observable(registries, state, from, position)).then_some(
                 PlacedAsset {
                     position,
-                    kind: PlacedAssetKind::WaterJar,
+                    kind: if record.is_stone_water_jar() {
+                        PlacedAssetKind::StoneWaterJar
+                    } else {
+                        PlacedAssetKind::WaterJar
+                    },
                 },
             )
         });

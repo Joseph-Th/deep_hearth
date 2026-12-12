@@ -93,7 +93,7 @@ pub fn drink_options(registries: &Registries, state: &AppState) -> String {
         super::water_sight_report(registries, state, &mut output);
         output.push_str("Stand at a visible source and inspect 'drink' again, or search with 'trek DIRECTION CELLS [rugged] water'.\n");
         output.push_str(super::KNOWN_DESTINATION_GUIDANCE);
-        output.push_str("For potential recharge sites rather than standing water, use 'trek DIRECTION CELLS [rugged] basin'; dry basins do not guarantee water.\nFor portable water and rain collection under open sky, inspect 'water' or 'jar' for ceramic jar construction and local collection choices.\n");
+        output.push_str("For potential recharge sites rather than standing water, use 'trek DIRECTION CELLS [rugged] basin'; dry basins do not guarantee water.\nFor portable water and rain collection under open sky, inspect 'water' or 'jar' for stone or ceramic jar construction and local collection choices.\n");
         output
     });
     output.push_str(&natural_spring_report(registries, state));

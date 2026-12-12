@@ -11,6 +11,7 @@ mod ceramic_mold_tests;
 #[path = "ceramic_tests.rs"]
 mod ceramic_tests;
 mod crafted_parts;
+pub(crate) use crafted_parts::STONE_PROVISIONS_CROCK_BODY_MASS;
 mod crafting;
 mod energy;
 mod equipment;
@@ -288,7 +289,7 @@ const DEFAULT_DAYS_PER_MONTH: u16 = 30;
 const DEFAULT_MONTHS_PER_YEAR: u16 = 12;
 pub(crate) const DEFAULT_SEASON_TICKS: u64 =
     DEFAULT_TICKS_PER_DAY * DEFAULT_DAYS_PER_MONTH as u64 * (DEFAULT_MONTHS_PER_YEAR as u64 / 4);
-const REGISTRY_SCHEMA_VERSION: RegistrySchemaVersion = RegistrySchemaVersion::new(191);
+const REGISTRY_SCHEMA_VERSION: RegistrySchemaVersion = RegistrySchemaVersion::new(192);
 
 fn build_core_definitions() -> CoreDefinitions {
     CoreDefinitions::new(

@@ -169,17 +169,23 @@ fn validate_water_jar_body(
     state: &FluidState,
     record: &FluidStoreRecord,
 ) -> Result<(), FluidValidationError> {
-    use crate::fluid::water_jar::{WATER_JAR_BODY, WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY};
+    use crate::fluid::water_jar::{WATER_JAR_CAPACITY, jar_body_mass};
     let body = record.jar_body().expect("jar body");
+    let Some(key) = body.first().map(|trace| trace.profile().commodity()) else {
+        return Err(FluidValidationError::InvalidWaterJar { store: record.id() });
+    };
+    let Some(expected_mass) = jar_body_mass(key) else {
+        return Err(FluidValidationError::InvalidWaterJar { store: record.id() });
+    };
     if state.is_natural_spring(record.id())
         || record.supported_by().is_some()
         || record.capacity() != WATER_JAR_CAPACITY
-        || crate::inventory::checked_consumed_material_mass(body) != Some(WATER_JAR_BODY_MASS)
+        || crate::inventory::checked_consumed_material_mass(body) != Some(expected_mass)
         || body.iter().any(|trace| {
             trace
                 .validate_hand_assembly_state(materials, record.created_at())
                 .ok()
-                != Some(WATER_JAR_BODY)
+                != Some(key)
         })
         || record.contents().is_some_and(|contents| {
             contents.fluid() != FLUID_WATER

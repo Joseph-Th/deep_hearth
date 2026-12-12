@@ -16,7 +16,7 @@ Natural proof: bulk clay, 240 kJ buffer, 223.380 g cast iron, three concurrent o
 | Area | Reachable capability |
 | --- | --- |
 | Survival and labor | Spring start, 360-day year; metabolism, hydration, diet, spoilage, exact meals/drinks, timed work/sleep, daylight watches, beds (3x/4x recovery, wetness limits insulation), fatigue, dampness, rain/snow, cover. |
-| Materials and inventory | Conserved lots, reservations, preservation, staging, quarry sorting. Cache (75 kg, 4x), rack (150 kg), bay (250 kg), ore bin (300 kg), vessels (80/320 g), jar (1 L), rain/snow recharge, terrace pours/scoops, gated channels, lifts, basin irrigation and receiver watches. |
+| Materials and inventory | Conserved lots, reservations, preservation, staging, quarry sorting. Cache (75 kg, 4x), rack (150 kg), bay (250 kg), ore bin (300 kg), vessels (80/320 g), stone/ceramic jars (1 L), rain/snow, terrace pours/scoops, channels, lifts, irrigation and watches. |
 | Prospecting and mining | 1–4-cell-wide surveys, local mining/dressing of weathered copper (10%), local storage. Visible mineral faces. Reserves private. |
 | Crafting and equipment | Winter staples: nuts/grain 90%, legumes 85% (180 days), tubers 80% (90 days); 100/500 g fresh batches, routed organic waste, flint/copper tools, kiln, molds, saw/drill/lathe service tools. |
 | Power | Crank, treadle, flywheels, buffers (960 kJ), isolatable shafts (50 W), switched copper (600 W), clutched converters/lifts, charge watches. |

@@ -149,11 +149,16 @@ fn validate_persisted_player_admission(
                 .ok_or(LoadError::PlayerCarriedCapacityOverflow {
                     stockpile: stockpile.id(),
                 })?;
-            let reserved_jar = if state.logistics().carried_water_jar().is_some() {
-                crate::fluid::WATER_JAR_RESERVED_MASS
-            } else {
-                Mass::ZERO
-            };
+            let reserved_jar = state
+                .logistics()
+                .carried_water_jar()
+                .map_or(Mass::ZERO, |id| {
+                    state
+                        .fluid()
+                        .get_store(id)
+                        .and_then(|store| store.jar_reserved_mass())
+                        .expect("generic validation proved carried water jar")
+                });
             let actual_capacity = stockpile
                 .capacity()
                 .checked_add(equipment_mass)

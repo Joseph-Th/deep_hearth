@@ -2,13 +2,16 @@
 use super::{Action, CraftRow, StorageAction};
 use crate::icons::Icon;
 use crate::scene::Scene;
-use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
+use deep_hearth::content::{
+    FORM_FIRED_CROCK, FORM_STONE_CROCK_BODY, MATERIAL_CLAY, MATERIAL_STONE,
+};
 use deep_hearth::core::quantity::Volume;
 use deep_hearth::fluid::{
     FluidContents, FluidStoreId, FluidStoreRecord, FluidTransferError, IncomingWaterFeed,
-    PlayerFluidRoute, PlayerFluidTransferRoute, WATER_JAR_BODY_MASS, WaterJarAction, WaterJarError,
-    player_fluid_transfer_routes, player_gravity_channel_feeds, player_incoming_water_feeds,
-    player_water_collection_status, rain_collection_aperture_per_tick, validate_water_jar_action,
+    PlayerFluidRoute, PlayerFluidTransferRoute, STONE_WATER_JAR_BODY_MASS, WATER_JAR_BODY_MASS,
+    WaterJarAction, WaterJarError, player_fluid_transfer_routes, player_gravity_channel_feeds,
+    player_incoming_water_feeds, player_water_collection_status, rain_collection_aperture_per_tick,
+    validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -97,7 +100,10 @@ impl WaterAction {
                     .commit(state)
                     .map_err(|e| e.to_string())?;
                 let verb = match request {
-                    WaterJarAction::Create | WaterJarAction::CreateFrom(_) => "Created",
+                    WaterJarAction::Create
+                    | WaterJarAction::CreateFrom(_)
+                    | WaterJarAction::CreateStone
+                    | WaterJarAction::CreateStoneFrom(_) => "Created",
                     WaterJarAction::Pickup(_) => "Took",
                     WaterJarAction::Drop => "Placed",
                     WaterJarAction::CollectRain(_) => "Enabled rain collection on",
@@ -153,9 +159,17 @@ fn is_local_basin(scene: &Scene, store: &FluidStoreRecord) -> bool {
 
 fn name(scene: &Scene, store: &FluidStoreRecord) -> String {
     let kind = if scene.state.logistics().carried_water_jar() == Some(store.id()) {
-        "Carried jar"
+        if store.is_stone_water_jar() {
+            "Carried stone jar"
+        } else {
+            "Carried jar"
+        }
     } else if store.is_water_jar() {
-        "Ground jar"
+        if store.is_stone_water_jar() {
+            "Ground stone jar"
+        } else {
+            "Ground jar"
+        }
     } else if is_local_basin(scene, store) {
         "Spring basin"
     } else {
@@ -172,6 +186,11 @@ fn handling_row(scene: &Scene, label: String, request: WaterJarAction) -> CraftR
             "{} / {} fired crock body | I recipe book, K kiln",
             super::grams(*available),
             super::grams(WATER_JAR_BODY_MASS),
+        ),
+        Err(WaterJarError::MissingStoneBody { available }) => format!(
+            "{} / {} stone crock body | I recipe book",
+            super::grams(*available),
+            super::grams(STONE_WATER_JAR_BODY_MASS)
         ),
         Err(error) => error.to_string(),
     };
@@ -193,10 +212,27 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         "Create 1 L ceramic jar".to_owned(),
         WaterJarAction::Create,
     ));
+    rows.push(handling_row(
+        scene,
+        "Create 1 L stone jar".to_owned(),
+        WaterJarAction::CreateStone,
+    ));
+    let stone_body = CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY);
     let inventory = project_player_inventory(&scene.registries, state).ok();
     let containers = inventory.as_ref().map_or(&[][..], |p| p.local_containers());
     for container in containers {
         let source = container.stockpile();
+        if state
+            .inventory()
+            .get_stockpile(source)
+            .is_some_and(|record| record.get_mass(stone_body) >= STONE_WATER_JAR_BODY_MASS)
+        {
+            rows.push(handling_row(
+                scene,
+                format!("Create 1 L stone jar from #{}", source.value()),
+                WaterJarAction::CreateStoneFrom(source),
+            ));
+        }
         if state
             .inventory()
             .get_stockpile(source)

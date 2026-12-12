@@ -223,7 +223,7 @@ impl Display for FluidTransferError {
             ),
             Self::WaterJarRequiresWater { store, found } => write!(
                 formatter,
-                "ceramic water jar {} cannot contain fluid definition {}",
+                "water jar {} cannot contain fluid definition {}",
                 store.value(),
                 found.value()
             ),

@@ -11,6 +11,151 @@ use deep_hearth::logistics::assess_player_carrying;
 use deep_hearth::matter::calculate_matter_accounting;
 
 #[test]
+fn natural_stone_water_jar_precedes_ceramic_workshop() {
+    use deep_hearth::fluid::STONE_WATER_JAR_BODY_MASS;
+    use deep_hearth::world::HabitatKind;
+    let mut session =
+        Session::new_natural_in_habitat(1837596006, Some(HabitatKind::DampGrove)).unwrap();
+    for command in [
+        "trek via s 4 w 6 rugged",
+        "gather 1 max",
+        "wait finish",
+        "craft 29",
+        "wait finish",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let pack = session
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    let capacity = session
+        .state
+        .inventory()
+        .get_stockpile(pack)
+        .unwrap()
+        .capacity();
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    assert!(session.command("jar create").is_err());
+    assert_eq!(snapshot(&session), before);
+    assert!(
+        primitive_command(&mut session, "jar create stone")
+            .contains("Created empty stone water jar")
+    );
+    assert!(primitive_command(&mut session, "look").contains("Placed stone water jar here"));
+    let jar = session
+        .state
+        .available_local_fluid_stores()
+        .find(|s| s.is_stone_water_jar())
+        .unwrap()
+        .id();
+    let reserved = STONE_WATER_JAR_BODY_MASS
+        .checked_add(Mass::from_milligrams(1_000_000))
+        .unwrap();
+    assert!(
+        primitive_command(&mut session, "jar take 1").contains("3400 g full-load pack reservation")
+    );
+    assert_eq!(
+        assess_player_carrying(&session.state).unwrap().water_jar(),
+        STONE_WATER_JAR_BODY_MASS
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .capacity(),
+        capacity.checked_sub(reserved).unwrap()
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    primitive_command(&mut session, "trek via e 11 s 9 rugged");
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(-212, -9, -246)
+    );
+    let local = session
+        .state
+        .available_local_fluid_stores()
+        .collect::<Vec<_>>();
+    let basin_index = local.iter().position(|s| !s.is_water_jar()).unwrap() + 1;
+    let jar_index = local.iter().position(|s| s.id() == jar).unwrap() + 1;
+    let water = calculate_fluid_volume_accounting(&session.state).unwrap();
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let mut copy = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&session))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let fill = format!("pour {basin_index} {jar_index} fill");
+    for branch in [&mut session, &mut copy] {
+        assert!(primitive_command(branch, &fill).contains("Poured 1000 mL"));
+        assert_eq!(
+            assess_player_carrying(&branch.state).unwrap().water_jar(),
+            reserved
+        );
+        assert_eq!(
+            calculate_fluid_volume_accounting(&branch.state).unwrap(),
+            water
+        );
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            matter
+        );
+        assert!(
+            primitive_command(branch, "inventory")
+                .contains("Carried stone water jar: 1000 / 1000 mL")
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+        primitive_command(branch, "jar drop");
+        assert_eq!(
+            branch
+                .state
+                .inventory()
+                .get_stockpile(pack)
+                .unwrap()
+                .capacity(),
+            capacity
+        );
+        let local = branch
+            .state
+            .available_local_fluid_stores()
+            .collect::<Vec<_>>();
+        let basin_index = local.iter().position(|s| !s.is_water_jar()).unwrap() + 1;
+        let jar_index = local.iter().position(|s| s.id() == jar).unwrap() + 1;
+        let before = snapshot(branch);
+        assert!(branch.command(&format!("jar recover {jar_index}")).is_err());
+        assert_eq!(snapshot(branch), before);
+        primitive_command(branch, &format!("pour {jar_index} {basin_index} fill"));
+        assert!(
+            primitive_command(branch, &format!("jar recover {jar_index}"))
+                .contains("Recovered 2400 g carved stone provisions crock body")
+        );
+        assert_eq!(
+            calculate_fluid_volume_accounting(&branch.state).unwrap(),
+            water
+        );
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            matter
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+    assert_eq!(snapshot(&session), snapshot(&copy));
+}
+
+#[test]
 fn dry_scrub_expedition_discovers_a_finite_spring_and_watches_recharge() {
     use deep_hearth::world::HabitatKind;
     let mut session = Session::new_natural_in_habitat(24318, Some(HabitatKind::DryScrub)).unwrap();

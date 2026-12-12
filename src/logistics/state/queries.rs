@@ -14,7 +14,7 @@ use super::{
 };
 
 impl LogisticsState {
-    /// A single carried ceramic jar follows the player, not a stationary voxel.
+    /// A single carried water jar follows the player, not a stationary voxel.
     #[must_use]
     pub const fn carried_water_jar(&self) -> Option<FluidStoreId> {
         self.carried_water_jar

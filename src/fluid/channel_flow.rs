@@ -1,7 +1,7 @@
 //! Passive gravity delivery between real stationary water stores.
 //!
 //! An intact channel and two physically placed, unmounted endpoints are the
-//! authorization. Natural spring basins and ceramic jars can supply or receive.
+//! authorization. Natural spring basins and water jars can supply or receive.
 //! Every step is finite, conservative, and computed from current custody.
 //! No autonomous pipe contents or inferred remotely placed endpoints exist.
 

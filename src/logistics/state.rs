@@ -545,11 +545,16 @@ pub fn assess_player_carrying(state: &AppState) -> Option<PlayerCarryingAssessme
                 .and_then(|store| store.jar_loaded_mass())
                 .expect("validated carried water jar")
         });
-    let reserved_jar = if state.logistics().carried_water_jar().is_some() {
-        crate::fluid::WATER_JAR_RESERVED_MASS
-    } else {
-        Mass::ZERO
-    };
+    let reserved_jar = state
+        .logistics()
+        .carried_water_jar()
+        .map_or(Mass::ZERO, |id| {
+            state
+                .fluid()
+                .get_store(id)
+                .and_then(|store| store.jar_reserved_mass())
+                .expect("validated carried water jar")
+        });
     let capacity = stockpile
         .capacity()
         .checked_add(equipment)
