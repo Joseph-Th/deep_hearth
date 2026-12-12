@@ -1055,7 +1055,20 @@ fn graphical_thermal_menu_exposes_blocked_chemical_charges() {
         .find(|row| row.label.contains("Smelt iron: 53.229g"))
         .unwrap();
     assert!(blocked.label.contains("missing charge pair"));
+    assert!(blocked.exact_quantity().is_none());
+    assert!(blocked.execute_exact_quantity(&mut scene, 2).is_err());
     assert!(blocked.execute(&mut scene).is_err());
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.label.contains("X queue") || row.label.starts_with("Order:"))
+    );
+    assert!(
+        !rows
+            .iter()
+            .any(|row| row.label.starts_with("Resume reaction order")
+                || row.label.starts_with("Cancel future reaction charges"))
+    );
     assert_eq!(snapshot(&scene), before);
     for label in [
         "Smelt iron: need sealed oxide furnace",
@@ -1065,6 +1078,175 @@ fn graphical_thermal_menu_exposes_blocked_chemical_charges() {
     ] {
         assert!(rows.iter().any(|row| row.label == label), "{label}");
     }
+}
+
+#[test]
+#[ignore = "cross-adapter replay requires DEEP_HEARTH_REACTION_SAVE with a player-built iron reduction route, at least two exact charges of feed, an empty exhaust receiver and power for exactly one charge"]
+fn graphical_reaction_order_replays_real_foundry_checkpoint() {
+    use deep_hearth::content::PROCESS_REDUCE_HEMATITE;
+    use deep_hearth::ore_processing::chemical_reaction_energy;
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use deep_hearth::simulation::advance_neutral_control_span;
+    use std::num::NonZeroU64;
+
+    let path =
+        std::env::var_os("DEEP_HEARTH_REACTION_SAVE").expect("provide a validated foundry save");
+    let mut scene = Scene::generate(&Options {
+        play: true,
+        load: Some(path.into()),
+        radius: 1,
+        ..Options::default()
+    })
+    .unwrap();
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::KeyK);
+    live.key(&mut scene, KeyCode::KeyB);
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let initial = snapshot(&scene);
+    let matter = calculate_matter_accounting(&scene.state).unwrap().total();
+    let rows = live.craft_rows(&scene, Menu::Thermal);
+    let index = rows
+        .iter()
+        .position(|row| {
+            row.label.starts_with("Smelt crushed hematite ")
+                && row.label.contains("X queue 1-")
+                && !row.label.contains("X queue 1-1 |")
+                && row.label.ends_with("ready")
+        })
+        .expect("ready stationary iron order");
+    let store_label = rows[index]
+        .label
+        .split_whitespace()
+        .find(|token| token.starts_with('H'))
+        .unwrap()
+        .to_owned();
+    assert!(matches!(
+        rows[index].exact_quantity(),
+        Some(crafting::ExactQuantity::Batches)
+    ));
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::KeyX);
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_REACTION_SCREENSHOT") {
+        capture_heating_entry(&scene, &live, std::path::Path::new(&path));
+    }
+    enter_heat_number(&mut live, &mut scene, "33");
+    assert!(live.menu_open(), "{}", live.notice);
+    assert_eq!(snapshot(&scene), initial);
+    for _ in 0..2 {
+        live.key(&mut scene, KeyCode::Backspace);
+    }
+    enter_heat_number(&mut live, &mut scene, "2");
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("Queued 2 charges"), "{}", live.notice);
+    let pending = snapshot(&scene);
+    assert_eq!(
+        scene
+            .state
+            .production()
+            .reaction_order()
+            .unwrap()
+            .completed(),
+        0
+    );
+    finish_thermal(&mut scene);
+    let blocked = snapshot(&scene);
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    finish_thermal(&mut scene);
+    assert_eq!(snapshot(&scene), blocked);
+    let order = scene.state.production().reaction_order().unwrap();
+    assert_eq!(order.completed(), 1);
+    assert_eq!(order.active_job(), None);
+    let rows = crafting::rows(&scene, Menu::Thermal);
+    assert!(rows[0].label.contains("1/2 charges | awaiting resume"));
+    let resume = rows
+        .iter()
+        .find(|row| row.label.starts_with("Resume reaction order"))
+        .unwrap();
+    assert!(resume.label.contains("energy store"), "{}", resume.label);
+    assert!(resume.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), blocked);
+
+    // Restore charge via the same exact graphical power entry used in play.
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyP);
+    live.key(&mut scene, KeyCode::KeyB);
+    let fill = format!("Fill {store_label} using");
+    let index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| row.starts_with(&fill))
+        .unwrap();
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    let energy = chemical_reaction_energy(&scene.registries, PROCESS_REDUCE_HEMATITE).unwrap();
+    let joules = energy.nanojoules() / 1_000_000_000;
+    assert_eq!(energy.nanojoules() % 1_000_000_000, 0);
+    live.key(&mut scene, KeyCode::KeyX);
+    enter_heat_number(&mut live, &mut scene, &joules.to_string());
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(scene.state.player_work().active().is_some());
+    for _ in 0..2_000 {
+        if scene.state.player_work().active().is_none() {
+            break;
+        }
+        let _ = advance_neutral_control_span(
+            &scene.registries,
+            &mut scene.state,
+            NonZeroU64::new(72).unwrap(),
+        )
+        .unwrap();
+    }
+    assert!(scene.state.player_work().active().is_none());
+    assert_eq!(
+        scene
+            .state
+            .production()
+            .reaction_order()
+            .unwrap()
+            .completed(),
+        1
+    );
+    select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+        row == "Resume reaction order | ready"
+    });
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(
+        live.notice.contains("Resumed reaction order"),
+        "{}",
+        live.notice
+    );
+    finish_thermal(&mut scene);
+    assert!(
+        scene
+            .state
+            .production()
+            .reaction_order()
+            .unwrap()
+            .is_finished()
+    );
+    let rows = crafting::rows(&scene, Menu::Thermal);
+    assert!(rows[0].label.contains("2/2 charges | complete"));
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_REACTION_COMPLETE_SCREENSHOT") {
+        live.close_menu();
+        live.key(&mut scene, KeyCode::KeyK);
+        capture_heating_entry(&scene, &live, std::path::Path::new(&path));
+    }
+    select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+        row == "Clear completed reaction order"
+    });
+    assert!(scene.state.production().reaction_order().is_none());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
 }
 
 #[test]

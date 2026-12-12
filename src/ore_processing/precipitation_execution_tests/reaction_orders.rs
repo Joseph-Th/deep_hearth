@@ -6,8 +6,9 @@ use crate::content::{
 };
 use crate::energy::validate_upgrade_energy_store;
 use crate::production::{
-    ProductionValidationError, ReactionOrderError, cancel_reaction_order, resume_reaction_order,
-    start_reaction_order,
+    ProductionValidationError, ReactionOrderError, cancel_reaction_order,
+    reaction_order_feed_limit, resume_reaction_order, start_reaction_order,
+    validate_resume_reaction_order,
 };
 
 fn order_workshop() -> Workshop {
@@ -72,6 +73,23 @@ fn assign(w: &mut Workshop) -> crate::production::ProductionJobId {
         residue_destination: w.exhaust,
     };
     let before = w.state.clone();
+    assert_eq!(reaction_order_feed_limit(&w.reg, &w.state, request), 3);
+    assert_eq!(
+        validate_resume_reaction_order(&w.reg, &w.state),
+        Err(ReactionOrderError::NoOrder)
+    );
+    let carried = w.state.logistics().player().unwrap().carried_stockpile();
+    assert_eq!(
+        reaction_order_feed_limit(
+            &w.reg,
+            &w.state,
+            PlayerReactionRequest {
+                primary_destination: carried,
+                ..request
+            }
+        ),
+        0
+    );
     for count in [0, 33] {
         assert_eq!(
             start_reaction_order(&w.reg, &mut w.state, request, count),
@@ -85,6 +103,11 @@ fn assign(w: &mut Workshop) -> crate::production::ProductionJobId {
     assert_eq!(w.state, before);
     let first = start_reaction_order(&w.reg, &mut w.state, request, 3).unwrap();
     let after = w.state.clone();
+    assert_eq!(reaction_order_feed_limit(&w.reg, &w.state, request), 0);
+    assert_eq!(
+        validate_resume_reaction_order(&w.reg, &w.state),
+        Err(ReactionOrderError::Running)
+    );
     assert_eq!(
         start_reaction_order(&w.reg, &mut w.state, request, 3),
         Err(ReactionOrderError::AlreadyAssigned)
@@ -177,7 +200,9 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
     assert_eq!(order.active_job(), None);
     assert!(!order.is_finished());
     let blocked = w.state.clone();
+    let preview = validate_resume_reaction_order(&w.reg, &w.state).unwrap_err();
     let error = resume_reaction_order(&w.reg, &mut w.state).unwrap_err();
+    assert_eq!(preview, error);
     assert!(error.to_string().contains("capacity"), "{error}");
     assert_eq!(w.state, blocked);
     let gas = project_material_stacks(&w.reg, &w.state, w.exhaust).unwrap();
@@ -223,9 +248,16 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
         "stale intent is valid but cannot admit work"
     );
 
+    let ready = w.state.clone();
+    assert_eq!(validate_resume_reaction_order(&w.reg, &w.state), Ok(()));
+    assert_eq!(w.state, ready);
     let third = resume_reaction_order(&w.reg, &mut w.state).unwrap();
     finish_banked_job_with_replay(&mut w, third);
     assert!(w.state.production().reaction_order().unwrap().is_finished());
+    assert_eq!(
+        validate_resume_reaction_order(&w.reg, &w.state),
+        Err(ReactionOrderError::Finished)
+    );
     assert_eq!(
         w.state.energy().get_store(w.store).unwrap().stored(),
         Energy::ZERO

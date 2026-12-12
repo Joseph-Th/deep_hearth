@@ -42,6 +42,7 @@ Menus: arrows select, Enter act, B settle to a work boundary, Escape close.\n\
 Local menus: / searches visible labels, Enter confirms, Backspace clears, PageUp/PageDown and Home/End navigate.\n\
 L provisions: Y on food sets an exact meal portion; Home then Enter serves the draft, Delete clears; X takes one exact portion.\n\
 Storage: enable rain or connect a ground jar, select Watch jar (X for exact mL target), click to resume and hold V.\n\
+K thermal: Enter starts one smelt charge; X on eligible Smelt rows queues an exact count. Resume or cancel the assigned order at the top.\n\
 Power/thermal: select Watch H... empty for passive discharge or Watch #... cool for hot solids on open ground; click to resume and hold V.\n\
 I opens the read-only recipe book; / searches, Enter confirms, Backspace clears, PageUp/PageDown scroll.\n\
 F1 opens the material handbook; / filters names, Enter opens the selected entry, Backspace returns to the list.\n\

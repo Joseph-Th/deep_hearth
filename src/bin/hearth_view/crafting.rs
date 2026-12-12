@@ -773,6 +773,9 @@ impl CraftRow {
             Some(Action::Thermal(action)) if action.supports_exact_mass() => {
                 Some(ExactQuantity::Grams)
             }
+            Some(Action::Thermal(action)) if action.supports_queue() => {
+                Some(ExactQuantity::Batches)
+            }
             Some(Action::PoweredOre(_)) => Some(ExactQuantity::Grams),
             Some(Action::Provision(action)) => action.exact_quantity(),
             Some(Action::Gather(..) | Action::Ore(_)) => Some(ExactQuantity::Grams),
@@ -809,6 +812,9 @@ impl CraftRow {
                 ),
             (Some(Action::Power(action)), Some(ExactQuantity::TargetJoules)) => {
                 action.execute_target_charge(scene, Energy::from_nanojoules(value))
+            }
+            (Some(Action::Thermal(action)), Some(ExactQuantity::Batches)) => {
+                action.execute_queue(scene, value)
             }
             (Some(Action::Manual(order)), Some(ExactQuantity::Batches)) => {
                 let batches = u64::try_from(value)

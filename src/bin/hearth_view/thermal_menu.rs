@@ -16,7 +16,7 @@ use deep_hearth::inventory::{
 };
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::production::{
-    ProcessId, ProductionOccupancyRelease, project_player_local_production_jobs,
+    ProcessId, ProductionOccupancyRelease, ReactionOrder, project_player_local_production_jobs,
 };
 use deep_hearth::thermal::{
     PlayerThermalBatchError, PlayerThermalRecipe, player_thermal_batch_choices,
@@ -32,6 +32,8 @@ mod sensible_heat_menu;
 
 pub(super) enum ThermalAction {
     Smelt(Box<smelting_menu::SmeltAction>),
+    ResumeReaction(Box<ReactionOrder>),
+    CancelReaction(Box<ReactionOrder>),
     SensibleHeat(Box<sensible_heat_menu::Order>),
     Build(EnergyStoreDefinitionId, StockpileId),
     WatchCooling(StockpileId),
@@ -59,6 +61,17 @@ impl CraftRow {
 }
 
 impl ThermalAction {
+    pub(super) fn supports_queue(&self) -> bool {
+        matches!(self, Self::Smelt(action) if action.supports_queue())
+    }
+
+    pub(super) fn execute_queue(&self, scene: &mut Scene, count: u128) -> Result<String, String> {
+        match self {
+            Self::Smelt(action) => action.execute_queue(scene, count),
+            _ => Err("Select a reaction charge route".to_owned()),
+        }
+    }
+
     pub(super) fn supports_exact_mass(&self) -> bool {
         matches!(self, Self::Fuel { .. } | Self::Batch { .. })
             || matches!(self, Self::SensibleHeat(order) if !order.needs_target())
@@ -106,7 +119,7 @@ impl ThermalAction {
     pub(super) fn needs_boundary(&self) -> bool {
         matches!(
             self,
-            Self::Batch { .. } | Self::Smelt(_) | Self::SensibleHeat(_)
+            Self::Batch { .. } | Self::Smelt(_) | Self::SensibleHeat(_) | Self::ResumeReaction(_)
         )
     }
     pub(super) fn keeps_menu_open(&self) -> bool {
@@ -118,6 +131,8 @@ impl ThermalAction {
         match self {
             Self::WatchCooling(_) => Err("Arm a cooling watch through live controls".to_owned()),
             Self::Smelt(action) => action.execute(scene),
+            Self::ResumeReaction(order) => smelting_menu::control_order(scene, order, true),
+            Self::CancelReaction(order) => smelting_menu::control_order(scene, order, false),
             Self::SensibleHeat(_) => Err("Enter temperature and mass first".to_owned()),
             Self::Build(id, source) => {
                 let store = validate_assemble_energy_store(reg, state, *id, *source)
@@ -730,6 +745,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
         return Vec::new();
     };
     let mut rows = Vec::new();
+    smelting_menu::order_rows(scene, &mut rows);
     schedule_rows(scene, &mut rows);
     ambient_cooling_rows(scene, &inventory, &mut rows);
     local_rows(scene, &inventory, &mut rows);

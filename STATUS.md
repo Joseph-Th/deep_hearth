@@ -50,7 +50,7 @@ Owners may lack acquisition.
 | --- | --- |
 | Core | Persisted 20 Hz `ControlTick` + exact 72:1 `SimulationTick`; slow-step only when no control-rate consequence can occur. |
 | Persistence | Trusted load rebuilds derived indexes, validates state; adapters own byte storage. |
-| Production | Conserved timed work/routed outputs; local crushing/separation/screening in both clients, metal remelt/cast, iron upkeep. PbS+Fe -> lead/FeS matte; SnO2/Fe2O3 -> tin/iron bloom + CO. Text repeat/queued reaction charges, persisted progress and exact local resumption; finite 240 g exhaust bank. |
+| Production | Conserved timed work/routed outputs; local crushing/separation/screening in both clients, metal remelt/cast, iron upkeep. PbS+Fe -> lead/FeS matte; SnO2/Fe2O3 -> tin/iron bloom + CO. Queued reactions in both clients, exact local resumption; finite 240 g exhaust bank. |
 | Crafting | Exact-lot crafting, assembly, service and upgrades from pack or local storage; iron head finishing. |
 | Logistics | 20 Hz collision, rain/snow traction, load exertion, fall injury, inventory/hotbar, pointed gear pickup/placement, buffered actions. |
 | Loose surface matter | Finite gathering/drops; emergency fresh forage can spend vitality. Pickup respects capacity, heat, delay and work; timber loads deliberately. Deep residue obstructs storage footing. |

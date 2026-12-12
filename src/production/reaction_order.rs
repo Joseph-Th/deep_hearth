@@ -19,7 +19,7 @@ use crate::registry::Registries;
 
 use super::{
     ProcessCompletion, ProcessId, ProcessOutputStreamId, ProductionJobId,
-    ProductionValidationError, StartProcessCommitError,
+    ProductionValidationError, StartProcessCommitError, ValidatedStartProcess,
 };
 
 const MAX_REACTION_CHARGES: u8 = 32;
@@ -80,14 +80,7 @@ impl ReactionOrder {
     }
 
     fn local_route(&self, state: &AppState) -> bool {
-        let Some(player) = state.logistics().player() else {
-            return false;
-        };
-        [self.source, self.primary, self.residue]
-            .into_iter()
-            .all(|pile| {
-                state.logistics().stationary_stockpile_position(pile) == Some(player.position())
-            })
+        local_stationary_route(state, [self.source, self.primary, self.residue])
     }
 
     fn unstarted(&self) -> u8 {
@@ -137,6 +130,52 @@ impl Display for ReactionOrderError {
 
 impl Error for ReactionOrderError {}
 
+fn local_stationary_route(state: &AppState, piles: [StockpileId; 3]) -> bool {
+    let Some(player) = state.logistics().player() else {
+        return false;
+    };
+    piles.into_iter().all(|pile| {
+        state.logistics().stationary_stockpile_position(pile) == Some(player.position())
+    })
+}
+
+/// Upper bound from selected feed and assignment eligibility only. A nonzero
+/// count is not authorization: the first and every later charge must still
+/// pass ordinary reaction admission against current power, wear and capacity.
+pub fn reaction_order_feed_limit(
+    registries: &Registries,
+    state: &AppState,
+    request: PlayerReactionRequest<'_>,
+) -> u8 {
+    if state
+        .production()
+        .reaction_order()
+        .is_some_and(|order| !order.is_finished())
+        || request.ore.stockpile() != request.reductant.stockpile()
+        || !local_stationary_route(
+            state,
+            [
+                request.ore.stockpile(),
+                request.primary_destination,
+                request.residue_destination,
+            ],
+        )
+    {
+        return 0;
+    }
+    let Some(definition) = registries
+        .ore_processing()
+        .get_chemical_reaction(request.process)
+    else {
+        return 0;
+    };
+    let charge = definition.charge();
+    let ore = request.ore.mass().milligrams() / charge.ore_mass.milligrams();
+    let reductant = request.reductant.mass().milligrams() / charge.reductant_mass.milligrams();
+    u8::try_from(ore.min(reductant).min(u64::from(MAX_REACTION_CHARGES)))
+        .expect("bounded order count fits u8")
+}
+
 fn required_mass(per_charge: Mass, count: u8) -> Option<Mass> {
     per_charge
         .milligrams()
@@ -144,14 +183,35 @@ fn required_mass(per_charge: Mass, count: u8) -> Option<Mass> {
         .map(Mass::from_milligrams)
 }
 
-/// Admit one real charge and retain only its expected exact feed remainder.
-fn admit_next(
+struct PreparedCharge {
+    start: ValidatedStartProcess,
+    feed: Option<[RetainedMaterialStack; 2]>,
+}
+
+impl PreparedCharge {
+    fn commit(
+        self,
+        state: &mut AppState,
+        order: &mut ReactionOrder,
+    ) -> Result<ProductionJobId, ReactionOrderError> {
+        let id = self
+            .start
+            .commit(state)
+            .map_err(ReactionOrderError::Commit)?;
+        order.active = Some(id);
+        order.feed = self.feed;
+        Ok(id)
+    }
+}
+
+/// Decide one real charge and retain only its expected exact feed remainder.
+fn prepare_next(
     registries: &Registries,
-    state: &mut AppState,
-    order: &mut ReactionOrder,
+    state: &AppState,
+    order: &ReactionOrder,
     ore: &MaterialStackProjection,
     reductant: &MaterialStackProjection,
-) -> Result<ProductionJobId, ReactionOrderError> {
+) -> Result<PreparedCharge, ReactionOrderError> {
     use ReactionOrderError as E;
     if !order.local_route(state) {
         return Err(E::LocalStationaryRouteRequired);
@@ -186,10 +246,7 @@ fn admit_next(
     } else {
         None
     };
-    let id = start.commit(state).map_err(E::Commit)?;
-    order.active = Some(id);
-    order.feed = feed;
-    Ok(id)
+    Ok(PreparedCharge { start, feed })
 }
 
 /// Assign a bounded order, starting its first charge through the ordinary
@@ -223,29 +280,18 @@ pub fn start_reaction_order(
         active: None,
         feed: None,
     };
-    let id = admit_next(
-        registries,
-        state,
-        &mut order,
-        request.ore,
-        request.reductant,
-    )?;
+    let id = prepare_next(registries, state, &order, request.ore, request.reductant)?
+        .commit(state, &mut order)?;
     state.production_state_mut().reaction_order = Some(order);
     Ok(id)
 }
 
-/// Reobserve only the originally authorized remaining feed. New or merged
-/// cohorts require cancel and reassignment, not a name-based substitution.
-pub fn resume_reaction_order(
+fn prepare_resume(
     registries: &Registries,
-    state: &mut AppState,
-) -> Result<ProductionJobId, ReactionOrderError> {
+    state: &AppState,
+    order: &ReactionOrder,
+) -> Result<PreparedCharge, ReactionOrderError> {
     use ReactionOrderError as E;
-    let mut order = state
-        .production()
-        .reaction_order()
-        .ok_or(E::NoOrder)?
-        .clone();
     if order.is_finished() {
         return Err(E::Finished);
     }
@@ -261,7 +307,33 @@ pub fn resume_reaction_order(
         .expect("waiting order retains exact feed");
     let ore = ore.reobserve(registries, state).map_err(E::Stack)?;
     let reductant = reductant.reobserve(registries, state).map_err(E::Stack)?;
-    let id = admit_next(registries, state, &mut order, &ore, &reductant)?;
+    prepare_next(registries, state, order, &ore, &reductant)
+}
+
+/// Read-only current resumption blocker for both adapters. Rechecked on action.
+pub fn validate_resume_reaction_order(
+    registries: &Registries,
+    state: &AppState,
+) -> Result<(), ReactionOrderError> {
+    let order = state
+        .production()
+        .reaction_order()
+        .ok_or(ReactionOrderError::NoOrder)?;
+    prepare_resume(registries, state, order).map(|_| ())
+}
+
+/// Reobserve only the originally authorized remaining feed. New or merged
+/// cohorts require cancel and reassignment, not a name-based substitution.
+pub fn resume_reaction_order(
+    registries: &Registries,
+    state: &mut AppState,
+) -> Result<ProductionJobId, ReactionOrderError> {
+    let mut order = state
+        .production()
+        .reaction_order()
+        .ok_or(ReactionOrderError::NoOrder)?
+        .clone();
+    let id = prepare_resume(registries, state, &order)?.commit(state, &mut order)?;
     state.production_state_mut().reaction_order = Some(order);
     Ok(id)
 }
