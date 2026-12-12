@@ -194,7 +194,92 @@ fn local_fill_does_not_round_unrepresentable_equilibrium() {
         FluidTransferError::UnrepresentableEquilibriumTemperature { .. }
     ));
     assert_eq!(actual, exact);
+    assert_eq!(
+        suggest_exact_local_pour(
+            &test.registries,
+            &test.state,
+            test.source,
+            test.destination,
+            Volume::from_microliters(876_544)
+        ),
+        None
+    );
     assert_eq!(test.state, before);
+}
+
+#[test]
+fn exact_pour_suggestion_preserves_heat_and_does_not_commit() {
+    let mut test = fixture(Some((
+        Volume::from_microliters(10),
+        Temperature::from_millikelvin(303_150),
+    )));
+    let before = test.state.clone();
+    let requested = Volume::from_microliters(9);
+    assert!(matches!(
+        validate_transfer_fluid_between_local_stores(
+            &test.registries,
+            &test.state,
+            test.source,
+            test.destination,
+            requested
+        ),
+        Err(FluidTransferError::UnrepresentableEquilibriumTemperature { .. })
+    ));
+    let suggested = suggest_exact_local_pour(
+        &test.registries,
+        &test.state,
+        test.source,
+        test.destination,
+        requested,
+    )
+    .unwrap();
+    assert_eq!(suggested, Volume::from_microliters(6));
+    assert_eq!(test.state, before);
+    let total = calculate_fluid_volume_accounting(&test.state).unwrap();
+    let _ = validate_transfer_fluid_between_local_stores(
+        &test.registries,
+        &test.state,
+        test.source,
+        test.destination,
+        suggested,
+    )
+    .unwrap()
+    .commit(&mut test.state)
+    .unwrap();
+    let destination = test
+        .state
+        .fluid()
+        .get_store(test.destination)
+        .unwrap()
+        .contents()
+        .unwrap();
+    assert_eq!(destination.volume(), Volume::from_microliters(16));
+    assert_eq!(
+        destination.temperature(),
+        Temperature::from_millikelvin(299_400)
+    );
+    assert_eq!(
+        calculate_fluid_volume_accounting(&test.state).unwrap(),
+        total
+    );
+    assert_eq!(validate_loaded_state(&test.registries, &test.state), Ok(()));
+    let remote = fixture_at(
+        Some((
+            Volume::from_microliters(10),
+            Temperature::from_millikelvin(303_150),
+        )),
+        VoxelCoord::new(1, 0, 0),
+    );
+    assert_eq!(
+        suggest_exact_local_pour(
+            &remote.registries,
+            &remote.state,
+            remote.source,
+            remote.destination,
+            requested
+        ),
+        None
+    );
 }
 
 #[test]

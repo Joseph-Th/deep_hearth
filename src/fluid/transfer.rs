@@ -233,6 +233,52 @@ pub fn validate_fill_fluid_between_local_stores(
     )
 }
 
+/// Suggest a smaller exact local pour after a temperature-representation rejection.
+/// Search at most one litre below the requested volume, without changing state.
+/// The candidate still passes complete transfer admission; this is not a
+/// general capacity optimizer or a substitute for an explicitly chosen amount.
+pub fn suggest_exact_local_pour(
+    registries: &Registries,
+    state: &AppState,
+    source: FluidStoreId,
+    destination: FluidStoreId,
+    requested: Volume,
+) -> Option<Volume> {
+    let incoming = state.fluid().get_store(source)?.contents()?;
+    let existing = state.fluid().get_store(destination)?.contents()?;
+    let maximum = requested.min(fill_volume(incoming, state.fluid().get_store(destination)?).ok()?);
+    let upper = maximum.microliters();
+    let lower = upper.saturating_sub(1_000_000).max(1);
+    let resident = u128::from(existing.volume().microliters());
+    let difference = incoming
+        .temperature()
+        .millikelvin()
+        .abs_diff(existing.temperature().millikelvin());
+    let product = resident * u128::from(difference);
+    // The weighted mean equals incoming temperature plus/minus
+    // resident * temperature_difference / combined_volume.
+    let candidate = if product == 0 {
+        upper
+    } else {
+        let first_offset = product.div_ceil(resident + u128::from(upper));
+        let last_offset = product / (resident + u128::from(lower));
+        // Search whichever interval is shorter. Normal water temperatures
+        // differ by far fewer millikelvin than a jar contains microlitres.
+        if last_offset.saturating_sub(first_offset) < u128::from(upper.saturating_sub(lower)) {
+            let offset = (first_offset..=last_offset).find(|&offset| product % offset == 0)?;
+            u64::try_from(product / offset - resident).ok()?
+        } else {
+            (lower..=upper)
+                .rev()
+                .find(|&moved| product % (resident + u128::from(moved)) == 0)?
+        }
+    };
+    let volume = Volume::from_microliters(candidate);
+    validate_transfer_fluid_between_local_stores(registries, state, source, destination, volume)
+        .ok()
+        .map(|proof| proof.volume())
+}
+
 fn fill_volume(
     source: FluidContents,
     destination: &super::FluidStoreRecord,

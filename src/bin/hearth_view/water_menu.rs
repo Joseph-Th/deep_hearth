@@ -5,8 +5,8 @@ use crate::scene::Scene;
 use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
 use deep_hearth::core::quantity::Volume;
 use deep_hearth::fluid::{
-    FluidContents, FluidStoreId, FluidStoreRecord, IncomingWaterFeed, PlayerFluidRoute,
-    PlayerFluidTransferRoute, WATER_JAR_BODY_MASS, WaterJarAction, WaterJarError,
+    FluidContents, FluidStoreId, FluidStoreRecord, FluidTransferError, IncomingWaterFeed,
+    PlayerFluidRoute, PlayerFluidTransferRoute, WATER_JAR_BODY_MASS, WaterJarAction, WaterJarError,
     player_fluid_transfer_routes, player_gravity_channel_feeds, player_incoming_water_feeds,
     player_water_collection_status, rain_collection_aperture_per_tick, validate_water_jar_action,
 };
@@ -493,10 +493,24 @@ fn pour_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             continue;
         }
         let plan = route.validate(&scene.registries, state, None);
-        let status = plan.as_ref().map_or_else(
+        let mut status = plan.as_ref().map_or_else(
             |e| e.to_string(),
             |plan| format!("{} mL | ready", ml(plan.volume())),
         );
+        if route.route() == PlayerFluidTransferRoute::SameVoxel
+            && let Err(FluidTransferError::UnrepresentableEquilibriumTemperature {
+                combined_volume,
+                ..
+            }) = &plan
+        {
+            let requested = combined_volume
+                .checked_sub(dest.stored_volume())
+                .expect("validated combined volume");
+            match deep_hearth::fluid::suggest_exact_local_pour(&scene.registries, state, source.id(), dest.id(), requested) {
+                Some(volume) => status = format!("Fill needs heat rounding | X: exact {} mL", ml(volume)),
+                None => status = "Fill needs heat rounding | no exact alternative found; empty destination or reassess".to_owned(),
+            }
+        }
         let target = if scoop {
             let Some(p) = state.logistics().fluid_store_position(source.id()) else {
                 continue;

@@ -43,7 +43,7 @@ pub use structural_integration::{
 pub use transfer::{
     FluidTransferCommitError, FluidTransferError, FluidTransferOutcome, PlayerFluidRoute,
     PlayerFluidTransferOption, PlayerFluidTransferRoute, ValidatedFluidTransfer,
-    player_fluid_transfer_options, player_fluid_transfer_routes,
+    player_fluid_transfer_options, player_fluid_transfer_routes, suggest_exact_local_pour,
     validate_fill_fluid_between_local_stores, validate_gravity_feed_fluid_to_lower_store,
     validate_player_fluid_transfer_option, validate_transfer_fluid_between_local_stores,
 };

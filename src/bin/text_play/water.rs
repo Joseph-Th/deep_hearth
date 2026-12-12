@@ -4,9 +4,9 @@ use std::fmt::Write as _;
 
 use deep_hearth::content::{FORM_FIRED_CROCK, MATERIAL_CLAY};
 use deep_hearth::fluid::{
-    FluidStoreRecord, IncomingWaterFeed, PlayerFluidRoute, PlayerFluidTransferRoute,
-    WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY, WATER_JAR_RESERVED_MASS, WaterJarAction,
-    WaterJarError, player_fluid_transfer_routes, player_gravity_channel_feeds,
+    FluidStoreRecord, FluidTransferError, IncomingWaterFeed, PlayerFluidRoute,
+    PlayerFluidTransferRoute, WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY, WATER_JAR_RESERVED_MASS,
+    WaterJarAction, WaterJarError, player_fluid_transfer_routes, player_gravity_channel_feeds,
     player_incoming_water_feeds, rain_collection_aperture_per_tick,
     validate_fill_fluid_between_local_stores, validate_transfer_fluid_between_local_stores,
     validate_water_jar_action,
@@ -750,7 +750,7 @@ pub(super) fn pour(
         let volume = parse_decimal_ml(args[2], "pour volume")?;
         validate_transfer_fluid_between_local_stores(registries, state, source, destination, volume)
     }
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| local_pour_blocker(registries, state, &local, args, e))?;
     let volume = validated.volume();
     let _ = validated.commit(state).map_err(|e| e.to_string())?;
     Ok(format!(
@@ -758,4 +758,56 @@ pub(super) fn pour(
         view::milliliters(volume),
         catalog(registries, state)
     ))
+}
+
+fn local_pour_blocker(
+    registries: &Registries,
+    state: &AppState,
+    local: &[&FluidStoreRecord],
+    args: &[&str],
+    error: FluidTransferError,
+) -> String {
+    let mut message = error.to_string();
+    let FluidTransferError::UnrepresentableEquilibriumTemperature {
+        combined_volume, ..
+    } = error
+    else {
+        return message;
+    };
+    let from = parse_index(args[0], local.len()).expect("resolved source");
+    let to = parse_index(args[1], local.len()).expect("resolved destination");
+    let source = local[from - 1];
+    let destination = local[to - 1];
+    let requested = combined_volume
+        .checked_sub(destination.stored_volume())
+        .expect("validated combined volume");
+    if let Some(volume) = deep_hearth::fluid::suggest_exact_local_pour(
+        registries,
+        state,
+        source.id(),
+        destination.id(),
+        requested,
+    ) {
+        let _ = write!(
+            message,
+            ". Exact alternative: 'pour {from} {to} {}' (smaller quantity; no heat rounding)",
+            view::milliliters(volume)
+        );
+    } else {
+        message.push_str(". No admitted exact alternative found within one litre of the requested amount. Empty the receiving vessel through ordinary use, or inspect water again after temperatures change");
+        if let Some(volume) = deep_hearth::fluid::suggest_exact_local_pour(
+            registries,
+            state,
+            destination.id(),
+            source.id(),
+            destination.stored_volume(),
+        ) {
+            let _ = write!(
+                message,
+                "; reverse transfer is possible: 'pour {to} {from} {}' (moves water in the opposite direction)",
+                view::milliliters(volume)
+            );
+        }
+    }
+    message
 }
