@@ -209,10 +209,16 @@ fn append_stack_rows(
     rows: &mut Vec<CraftRow>,
 ) {
     let ore = scene.registries.ore_processing();
-    for recipe in ore
-        .manual_comminution_definitions()
-        .filter(|d| d.input_form() == stack.commodity().form())
-    {
+    for recipe in ore.manual_comminution_definitions().filter(|d| {
+        d.input_form() == stack.commodity().form()
+            && scene
+                .registries
+                .materials()
+                .has_commodity(deep_hearth::material::CommodityKey::new(
+                    stack.commodity().material(),
+                    d.output_form(),
+                ))
+    }) {
         append_choices(
             scene,
             stack,

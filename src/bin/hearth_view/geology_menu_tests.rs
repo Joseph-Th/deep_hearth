@@ -65,6 +65,80 @@ fn select(live: &mut Live, scene: &mut Scene, predicate: impl Fn(&str) -> bool) 
 }
 
 #[test]
+fn graphical_mineral_chip_recovery_uses_real_gathered_residue() {
+    use deep_hearth::content::{FORM_CHIP, FORM_CRUSHED, MATERIAL_STONE, MATERIAL_WOOD};
+    use deep_hearth::logistics::project_player_inventory;
+    let mut scene = opening_scene("chip-recovery");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    work(&mut live, &mut scene, KeyCode::KeyH, "stone");
+    work(&mut live, &mut scene, KeyCode::KeyF, "knap stone tool");
+    walk_cell(&mut scene, -1_000_000, 0);
+    walk_cell(&mut scene, 0, 1_000_000);
+    work(&mut live, &mut scene, KeyCode::KeyH, "timber log");
+    work(&mut live, &mut scene, KeyCode::KeyF, "shape wood handle");
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let pack = inventory.carried().stockpile();
+    let stone = CommodityKey::new(MATERIAL_STONE, FORM_CHIP);
+    let wood = CommodityKey::new(MATERIAL_WOOD, FORM_CHIP);
+    let index = |key| {
+        inventory
+            .carried()
+            .stacks()
+            .iter()
+            .position(|stack| stack.commodity() == key)
+            .unwrap()
+            + 1
+    };
+    let stone_label = format!("Dress P{} 100g crush mineral chips", index(stone));
+    let wood_label = format!("Dress P{} ", index(wood));
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyM);
+    let labels = menu_labels(&live, &scene);
+    assert!(
+        labels
+            .iter()
+            .any(|row| row.starts_with(&stone_label) && row.ends_with("ready")),
+        "{labels:?}"
+    );
+    assert!(
+        !labels
+            .iter()
+            .any(|row| row.starts_with(&wood_label) && row.contains("crush mineral chips"))
+    );
+    assert_eq!(snapshot(&scene), before);
+    live.close_menu();
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    let mass = |scene: &Scene, key| {
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(key)
+    };
+    let raw = mass(&scene, stone);
+    let wood_before = mass(&scene, wood);
+    work(&mut live, &mut scene, KeyCode::KeyM, &stone_label);
+    assert_eq!(
+        mass(&scene, stone),
+        raw.checked_sub(Mass::from_milligrams(100_000)).unwrap()
+    );
+    assert_eq!(mass(&scene, wood), wood_before);
+    assert_eq!(
+        mass(&scene, CommodityKey::new(MATERIAL_STONE, FORM_CRUSHED)),
+        Mass::from_milligrams(100_000)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn graphical_geology_regional_survey_preserves_local_mining_authority() {
     use deep_hearth::content::PROSPECTING_REGIONAL_RECONNAISSANCE;
     use deep_hearth::labor::PlayerWork;

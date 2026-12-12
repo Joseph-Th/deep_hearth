@@ -1356,7 +1356,7 @@ mold (67) also reach 1,950 K but handle at most 80 g with nominal 300 W heat
 transfer each. The graphite refractory liquid vessel (15) holds at most 80 g
 at up to 1,950 K; all three embody shaped graphite refractory blocks and prepared
 construction parts. Manual process 117 shapes 500 g of pure graphite ore into
-400 g consolidated refractory stock and 100 g chips. The ordinary arc crucibles, stone molds and original
+400 g consolidated refractory stock and 100 g chips. Process 118 recovers refractory blocks as chips; manual comminution 125 reduces up to 100 g of chips with a registered same-material crushed form to a 2–10 mm envelope, without changing mass, composition or temperature. Cobbing equipment increases throughput and incurs condition wear. Pure graphite chips thus supply the crushed graphite reductant; mixed material is not purified. The handbook lists only registered form pairs. The ordinary arc crucibles, stone molds and original
 refractory liquid vessel retain the 1,450 K limit, so they cannot handle
 molten iron. The graphite tier abstracts protected refractory operation:
 oxidation, carbon pickup and liner heat distribution are not modeled.

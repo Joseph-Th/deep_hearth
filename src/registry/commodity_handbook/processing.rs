@@ -48,40 +48,32 @@ pub(super) fn collect_ore_processing_relationships(
             });
         }
     }
-    for definition in registries.ore_processing().manual_comminution_definitions() {
-        if commodity.form() == definition.input_form() {
-            uses.push(CommodityUse::OreProcessing {
-                process: definition.process(),
-            });
+    let ore = registries.ore_processing();
+    let form_pairs = ore
+        .manual_comminution_definitions()
+        .map(|d| (d.process(), d.input_form(), d.output_form()))
+        .chain(
+            ore.comminution_definitions()
+                .map(|d| (d.process(), d.input_form(), d.output_form())),
+        )
+        .chain(
+            ore.screening_definitions()
+                .map(|d| (d.process(), d.input_form(), d.output_form())),
+        );
+    for (process, input, output) in form_pairs {
+        if commodity.form() == input
+            && registries
+                .materials()
+                .has_commodity(CommodityKey::new(commodity.material(), output))
+        {
+            uses.push(CommodityUse::OreProcessing { process });
         }
-        if commodity.form() == definition.output_form() {
-            sources.push(CommoditySource::OreProcessing {
-                process: definition.process(),
-            });
-        }
-    }
-    for definition in registries.ore_processing().comminution_definitions() {
-        if commodity.form() == definition.input_form() {
-            uses.push(CommodityUse::OreProcessing {
-                process: definition.process(),
-            });
-        }
-        if commodity.form() == definition.output_form() {
-            sources.push(CommoditySource::OreProcessing {
-                process: definition.process(),
-            });
-        }
-    }
-    for definition in registries.ore_processing().screening_definitions() {
-        if commodity.form() == definition.input_form() {
-            uses.push(CommodityUse::OreProcessing {
-                process: definition.process(),
-            });
-        }
-        if commodity.form() == definition.output_form() {
-            sources.push(CommoditySource::OreProcessing {
-                process: definition.process(),
-            });
+        if commodity.form() == output
+            && registries
+                .materials()
+                .has_commodity(CommodityKey::new(commodity.material(), input))
+        {
+            sources.push(CommoditySource::OreProcessing { process });
         }
     }
 }

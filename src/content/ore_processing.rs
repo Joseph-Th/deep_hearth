@@ -25,18 +25,19 @@ use super::capabilities::{
     CAPABILITY_SULFIDE_PRECIPITATION_FLOW, CAPABILITY_THERMAL_BATCH,
 };
 use super::materials::{
-    FORM_CONCENTRATE, FORM_CRUSHED, FORM_EXHAUSTED_TAILINGS, FORM_NATIVE_METAL, FORM_ORE,
-    FORM_TAILINGS, MATERIAL_CASSITERITE, MATERIAL_COPPER, MATERIAL_GALENA, MATERIAL_HEMATITE,
-    MATERIAL_MAGNETITE,
+    FORM_CHIP, FORM_CONCENTRATE, FORM_CRUSHED, FORM_EXHAUSTED_TAILINGS, FORM_NATIVE_METAL,
+    FORM_ORE, FORM_TAILINGS, MATERIAL_CASSITERITE, MATERIAL_COPPER, MATERIAL_GALENA,
+    MATERIAL_HEMATITE, MATERIAL_MAGNETITE,
 };
 use super::processes::{
     PROCESS_CLEAN_GALENA_CONCENTRATE, PROCESS_CLEAN_HEMATITE_CONCENTRATE,
     PROCESS_CLEAN_NATIVE_COPPER_CONCENTRATE, PROCESS_CONCENTRATE_CASSITERITE,
     PROCESS_CONCENTRATE_COPPER, PROCESS_CRUSH_ORE, PROCESS_FINE_GRIND_SCREEN_OVERSIZE,
-    PROCESS_GRIND_CRUSHED_ORE, PROCESS_HAND_BREAK_ORE, PROCESS_HAND_GRIND_CRUSHED_ORE,
-    PROCESS_HAND_PICK_CASSITERITE, PROCESS_HAND_PICK_GALENA, PROCESS_HAND_PICK_HEMATITE,
-    PROCESS_HAND_SORT_NATIVE_COPPER, PROCESS_MAGNETIC_CONCENTRATE_MAGNETITE,
-    PROCESS_PRECIPITATE_LEAD_FROM_GALENA, PROCESS_REDUCE_CASSITERITE, PROCESS_REDUCE_HEMATITE,
+    PROCESS_GRIND_CRUSHED_ORE, PROCESS_HAND_BREAK_ORE, PROCESS_HAND_CRUSH_MINERAL_CHIPS,
+    PROCESS_HAND_GRIND_CRUSHED_ORE, PROCESS_HAND_PICK_CASSITERITE, PROCESS_HAND_PICK_GALENA,
+    PROCESS_HAND_PICK_HEMATITE, PROCESS_HAND_SORT_NATIVE_COPPER,
+    PROCESS_MAGNETIC_CONCENTRATE_MAGNETITE, PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
+    PROCESS_REDUCE_CASSITERITE, PROCESS_REDUCE_HEMATITE,
     PROCESS_REGRIND_CASSITERITE_PICKING_TAILINGS, PROCESS_REGRIND_COPPER_TAILINGS,
     PROCESS_REGRIND_GALENA_PICKING_TAILINGS, PROCESS_REGRIND_HEMATITE_PICKING_TAILINGS,
     PROCESS_SCAVENGE_CASSITERITE_TAILINGS, PROCESS_SCAVENGE_COPPER_TAILINGS,
@@ -388,6 +389,26 @@ pub(crate) fn build_ore_processing_registry() -> OreProcessingRegistry {
             ManualComminutionProcessDefinition::new(
                 PROCESS_HAND_BREAK_ORE,
                 FORM_ORE,
+                FORM_CRUSHED,
+                hand_sortable_particle_size,
+                ManualOreProcessProfile::new(
+                    MassFlow::from_milligrams_per_second(250),
+                    Mass::from_milligrams(100_000),
+                    SurvivalExertion::new(
+                        Energy::from_nanojoules(1_000_000_000_000),
+                        Volume::from_microliters(250),
+                    ),
+                )
+                .with_equipment_profile(ManualOreEquipmentProfile::new(
+                    CAPABILITY_COBBING_FLOW,
+                    750,
+                )),
+            ),
+            // Recover suitable mineral offcuts through the same mass- and
+            // composition-preserving particulate transformation as ore.
+            ManualComminutionProcessDefinition::new(
+                PROCESS_HAND_CRUSH_MINERAL_CHIPS,
+                FORM_CHIP,
                 FORM_CRUSHED,
                 hand_sortable_particle_size,
                 ManualOreProcessProfile::new(

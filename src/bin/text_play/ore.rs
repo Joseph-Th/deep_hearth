@@ -37,9 +37,18 @@ fn append_candidate_stacks(
     (input_form, target): (FormId, Option<MaterialId>),
 ) {
     let tools = available_tools(registries, state, inventory, profile);
+    let comminution = registries.ore_processing().get_manual_comminution(process);
     for (index, stack) in super::storage::stacks(inventory) {
         if stack.commodity().form() != input_form
             || target.is_some_and(|material| stack.composition().parts_per_million(material) == 0)
+            || comminution.is_some_and(|d| {
+                !registries
+                    .materials()
+                    .has_commodity(deep_hearth::material::CommodityKey::new(
+                        stack.commodity().material(),
+                        d.output_form(),
+                    ))
+            })
         {
             continue;
         }

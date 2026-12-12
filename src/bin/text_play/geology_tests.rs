@@ -339,6 +339,157 @@ fn natural_copper_progression_unlocks_quartz_excavation_and_conserves_matter() {
 }
 
 #[test]
+fn natural_graphite_acquisition_supplies_refractory_stock_and_recycles_chips() {
+    use deep_hearth::content::{FORM_BLOCK, FORM_CHIP, FORM_CRUSHED, FORM_ORE, MATERIAL_GRAPHITE};
+    use deep_hearth::core::quantity::{Length, Mass};
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::registry::{CommoditySource, CommodityUse};
+
+    let mut session = Session::new_natural(32).unwrap();
+    assert!(
+        session
+            .opening()
+            .contains("Visible mineral face: graphite ore")
+    );
+    let view = project_player_inventory(&session.registries, &session.state).unwrap();
+    assert!(view.carried().stacks().is_empty());
+    assert!(view.equipment().is_empty());
+    for command in [
+        "trek n 7 rugged steady",
+        "trek e 1 rugged steady",
+        "begin gather 1 2000",
+        "wait finish",
+        "craft 7 2",
+        "wait finish",
+        "trek e 7 rugged steady",
+        "trek s 2 rugged steady",
+        "begin gather 1 2000",
+        "wait finish",
+        "craft 8 2",
+        "wait finish",
+        "assemble 6",
+        "take 1",
+        "equip 1",
+        "trek n 2 rugged steady",
+        "trek w 12 rugged steady",
+    ] {
+        run(&mut session, command);
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        deep_hearth::spatial::VoxelCoord::new(-264, -13, 137)
+    );
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    assert!(
+        run(&mut session, "break at -264 -13 136 repeat 5")
+            .contains("Excavation repeat: 5 batches completed.")
+    );
+    let pack = project_player_inventory(&session.registries, &session.state)
+        .unwrap()
+        .carried()
+        .stockpile();
+    let ore = CommodityKey::new(MATERIAL_GRAPHITE, FORM_ORE);
+    let block = CommodityKey::new(MATERIAL_GRAPHITE, FORM_BLOCK);
+    let chips = CommodityKey::new(MATERIAL_GRAPHITE, FORM_CHIP);
+    let crushed = CommodityKey::new(MATERIAL_GRAPHITE, FORM_CRUSHED);
+    let mass = |session: &Session, commodity| {
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(commodity)
+    };
+    assert_eq!(mass(&session, ore), Mass::from_milligrams(1_000_000));
+    run(&mut session, "begin craft 117 2");
+    finish_work(&mut session);
+    assert_eq!(mass(&session, ore), Mass::ZERO);
+    assert_eq!(mass(&session, block), Mass::from_milligrams(800_000));
+    assert_eq!(mass(&session, chips), Mass::from_milligrams(200_000));
+    run(&mut session, "begin craft 118");
+    finish_work(&mut session);
+    assert_eq!(mass(&session, block), Mass::from_milligrams(400_000));
+    assert_eq!(mass(&session, chips), Mass::from_milligrams(600_000));
+    let before = snapshot(&session);
+    let handbook = run(&mut session, "materials graphite chips");
+    assert!(
+        handbook.contains("hand crush mineral chips (125)"),
+        "{handbook}"
+    );
+    let wood = run(&mut session, "materials wood chips");
+    assert!(!wood.contains("hand crush mineral chips"), "{wood}");
+    let report = run(&mut session, "ore");
+    let index = carried_stack(&session, "graphite chips");
+    assert!(
+        report.contains(&format!("dress 125 {index} 100")),
+        "{report}"
+    );
+    assert_eq!(snapshot(&session), before);
+    let wood_index = carried_stack(&session, "wood chips");
+    assert!(
+        session
+            .command(&format!("dress 125 {wood_index} 100"))
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, &format!("begin dress 125 {index} 100"));
+    let pending = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(finish_work(&mut session), finish_work(&mut replay));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    let index = carried_stack(&session, "graphite chips");
+    run(&mut session, &format!("dress 125 {index} 100"));
+    finish_work(&mut session);
+    assert_eq!(mass(&session, chips), Mass::from_milligrams(400_000));
+    assert_eq!(mass(&session, crushed), Mass::from_milligrams(200_000));
+    let stacks = project_player_inventory(&session.registries, &session.state).unwrap();
+    let product = stacks
+        .carried()
+        .stacks()
+        .iter()
+        .find(|s| s.commodity() == crushed)
+        .unwrap();
+    assert_eq!(
+        product.composition().parts_per_million(MATERIAL_GRAPHITE),
+        1_000_000
+    );
+    assert_eq!(
+        product.particle_size().unwrap().minimum_diameter(),
+        Length::from_micrometers(2_000)
+    );
+    assert_eq!(
+        product.particle_size().unwrap().maximum_diameter(),
+        Length::from_micrometers(10_000)
+    );
+    let entry = session
+        .registries
+        .commodity_handbook_entry(crushed)
+        .unwrap();
+    assert!(entry.sources().iter().any(|source| matches!(source, CommoditySource::OreProcessing { process } if *process == deep_hearth::content::PROCESS_HAND_CRUSH_MINERAL_CHIPS)));
+    for reaction in [
+        deep_hearth::content::PROCESS_REDUCE_CASSITERITE,
+        deep_hearth::content::PROCESS_REDUCE_HEMATITE,
+    ] {
+        assert!(entry.uses().iter().any(
+            |usage| matches!(usage, CommodityUse::OreProcessing { process } if *process == reaction)
+        ));
+    }
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn repeated_terrain_excavation_matches_authorized_batches_and_conserves_matter() {
     use deep_hearth::simulation::validate_pointed_terrain_excavation;
     use deep_hearth::spatial::ViewDirection;

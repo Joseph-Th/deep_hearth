@@ -126,13 +126,46 @@ fn workshop(kind: ChemicalReactionKind) -> Workshop {
         }
     }
     deposit_feed(&reg, &mut state, feed, charge.ore, charge.ore_mass);
-    deposit_feed(
+    // Supply raw refractory offcuts, not a ready chemical reductant.
+    // Both oxide chains must obtain the exact particulate charge through
+    // ordinary hand processing before assembly and reduction.
+    let chips = CommodityKey::new(charge.reductant.material(), crate::content::FORM_CHIP);
+    deposit_lot_for_test(
         &reg,
         &mut state,
         feed,
-        charge.reductant,
+        chips,
         charge.reductant_mass,
-    );
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let stack = project_material_stacks(&reg, &state, feed)
+        .unwrap()
+        .into_iter()
+        .find(|stack| stack.commodity() == chips)
+        .unwrap();
+    let resolved = crate::ore_processing::resolve_manual_comminution_from_stack(
+        &reg,
+        &state,
+        crate::content::PROCESS_HAND_CRUSH_MINERAL_CHIPS,
+        &stack,
+        charge.reductant_mass,
+        None,
+    )
+    .unwrap();
+    let before = calculate_matter_accounting(&state).unwrap().total();
+    let duration = resolved.duration();
+    crate::ore_processing::validate_start_manual_comminution(&reg, &state, &resolved, feed, feed)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    for _ in 0..duration.value() {
+        let _ = advance_tick(&reg, &mut state).unwrap();
+    }
+    let stockpile = state.inventory().get_stockpile(feed).unwrap();
+    assert_eq!(stockpile.get_mass(chips), Mass::ZERO);
+    assert_eq!(stockpile.get_mass(charge.reductant), charge.reductant_mass);
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), before);
     if kind == ChemicalReactionKind::HematiteReduction {
         let lead_charge = ChemicalReactionKind::LeadPrecipitation.charge();
         deposit_feed(

@@ -255,6 +255,142 @@ fn assemble_stone_cobbing_hammer(fixture: &mut ManualComminutionFixture) -> Equi
 }
 
 #[test]
+fn mineral_chip_recovery_conserves_mixed_feed_and_routes_into_dedicated_ore_storage() {
+    use crate::content::{
+        FORM_CHIP, MATERIAL_GRAPHITE, PROCESS_HAND_CRUSH_MINERAL_CHIPS, STORAGE_STONE_ORE_BIN,
+    };
+    use crate::inventory::validate_build_storage_enclosure;
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let site = VoxelCoord::new(0, 0, 0);
+    let source =
+        add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(20_000_000)).unwrap();
+    let bin = add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(300_000_000)).unwrap();
+    for pile in [source, bin] {
+        validate_place_ground_stockpile(&state, pile, site)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+    }
+    validate_admit_player(&registries, &state, site)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    for part in registries
+        .storage()
+        .get(STORAGE_STONE_ORE_BIN)
+        .unwrap()
+        .assembly_profile()
+        .inputs()
+    {
+        deposit_lot_for_test(
+            &registries,
+            &mut state,
+            source,
+            part.commodity(),
+            part.mass(),
+            INPUT_TEMPERATURE,
+        )
+        .unwrap();
+    }
+    validate_build_storage_enclosure(&registries, &state, STORAGE_STONE_ORE_BIN, bin, source)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let mass = Mass::from_milligrams(100_000);
+    let composition = MaterialComposition::new(vec![
+        CompositionComponent::new(MATERIAL_GRAPHITE, 800_000),
+        CompositionComponent::new(MATERIAL_STONE, 200_000),
+    ])
+    .unwrap();
+    let chip = CommodityKey::new(MATERIAL_GRAPHITE, FORM_CHIP);
+    let product = CommodityKey::new(MATERIAL_GRAPHITE, FORM_CRUSHED);
+    let graphite = deposit_composed_lot_for_test(
+        &registries,
+        &mut state,
+        source,
+        chip,
+        mass,
+        INPUT_TEMPERATURE,
+        composition.clone(),
+    )
+    .unwrap();
+    let wood = deposit_lot_for_test(
+        &registries,
+        &mut state,
+        source,
+        CommodityKey::new(MATERIAL_WOOD, FORM_CHIP),
+        mass,
+        INPUT_TEMPERATURE,
+    )
+    .unwrap();
+    let conserved = calculate_matter_accounting(&state).unwrap().total();
+    let before = state.clone();
+    let selection = [MaterialLotSelection::new(wood, mass)];
+    let invalid = resolve_manual_comminution_process(
+        &registries,
+        &state,
+        ManualComminutionRequest::new(PROCESS_HAND_CRUSH_MINERAL_CHIPS, source, &selection),
+    );
+    if let Ok(resolved) = invalid {
+        assert!(
+            validate_start_manual_comminution(&registries, &state, &resolved, source, source)
+                .is_err()
+        );
+    }
+    assert_eq!(state, before);
+    let selection = [MaterialLotSelection::new(graphite, mass)];
+    let resolved = resolve_manual_comminution_process(
+        &registries,
+        &state,
+        ManualComminutionRequest::new(PROCESS_HAND_CRUSH_MINERAL_CHIPS, source, &selection),
+    )
+    .unwrap();
+    let output = &resolved.process_resolution().outputs()[0];
+    assert_eq!(output.commodity(), product);
+    assert_eq!(output.mass(), mass);
+    assert_eq!(output.temperature(), INPUT_TEMPERATURE);
+    assert_eq!(output.composition(), &composition);
+    let size = output.particle_size().unwrap();
+    assert_eq!(size.minimum_diameter(), Length::from_micrometers(2_000));
+    assert_eq!(size.maximum_diameter(), Length::from_micrometers(10_000));
+    let duration = resolved.duration();
+    let _job = validate_start_manual_comminution(&registries, &state, &resolved, source, bin)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    for _ in 0..10 {
+        let _ = advance_tick(&registries, &mut state).unwrap();
+    }
+    let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(state, replay);
+    for branch in [&mut state, &mut replay] {
+        for _ in 10..duration.value() {
+            let _ = advance_tick(&registries, branch).unwrap();
+        }
+        assert!(branch.player_work().active().is_none());
+        let output = branch
+            .inventory()
+            .get_lot(branch.inventory().lot_ids(bin).next().unwrap())
+            .unwrap();
+        assert_eq!(output.commodity(), product);
+        assert_eq!(output.mass(), mass);
+        assert_eq!(output.composition(), &composition);
+        assert_eq!(output.particle_size(), Some(size));
+        assert_eq!(
+            calculate_matter_accounting(branch).unwrap().total(),
+            conserved
+        );
+        validate_persistable_state(&registries, branch).unwrap();
+    }
+    assert_eq!(state, replay);
+}
+
+#[test]
 fn mortar_grinding_bridges_coarse_hand_broken_ore_to_liberated_fines_without_changing_composition()
 {
     let registries = build_registries();
