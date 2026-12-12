@@ -25,8 +25,9 @@ pub(crate) use cultivation::{
     fertility_scaled_crop, is_annual_seed,
 };
 pub use cultivation::{
-    ANNUAL_SEED_MASS, AnnualPlantingError, AnnualPlantingOption, plant_annual_crop,
-    player_annual_planting_options,
+    ANNUAL_SEED_MASS, AnnualPlantingError, AnnualPlantingOption, AnnualRecoveryOption,
+    plant_annual_crop, player_annual_planting_options, player_annual_recovery_options,
+    recover_annual_seed,
 };
 pub use drop_projection::{PlayerWorldDropProjection, available_player_world_drops};
 pub(crate) use footing::{OBSTRUCTING_RESIDUE_COMPACT_DEPTH_UM, exposed_residue_compact_depth_um};

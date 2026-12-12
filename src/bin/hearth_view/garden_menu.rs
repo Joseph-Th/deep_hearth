@@ -127,6 +127,29 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     };
     let mut result = Vec::new();
     for option in
+        deep_hearth::surface::player_annual_recovery_options(&scene.registries, &scene.state)
+    {
+        let name = scene
+            .registries
+            .materials()
+            .commodity_name(option.commodity)
+            .unwrap_or("seed");
+        let status = option
+            .blocker
+            .map_or_else(|| "ready".to_owned(), |error| error.to_string());
+        result.push(CraftRow {
+            label: format!(
+                "Recover 100 g {name} at {} | {status}",
+                direction(player, option.position)
+            ),
+            icon: Icon::Material(option.commodity),
+            action: option
+                .blocker
+                .is_none()
+                .then_some(Action::RecoverAnnual(option.resource)),
+        });
+    }
+    for option in
         deep_hearth::surface::player_annual_planting_options(&scene.registries, &scene.state)
     {
         let name = scene

@@ -864,6 +864,34 @@ impl SurfaceResourceState {
         }
     }
 
+    /// Close a dormant annual after its original seed parcel returns to inventory.
+    pub(super) fn apply_annual_seed_recovery(
+        &mut self,
+        id: SurfaceResourceId,
+        at: SimulationTick,
+        next_revision: u64,
+    ) {
+        let record = self.resources.get(&id).expect("validated dormant annual");
+        let mut plant = record.perennial.expect("validated annual reserve");
+        assert!(
+            record.is_planted_annual()
+                && plant.root_reserve == super::ANNUAL_SEED_MASS
+                && plant.assimilated.is_zero()
+        );
+        plant.root_reserve = Mass::ZERO;
+        plant.harvested = super::ANNUAL_SEED_MASS;
+        self.apply_perennial_cycle(
+            vec![(
+                id,
+                plant,
+                Mass::ZERO,
+                SurfaceResourceLifecycle::Depleted,
+                Some(at),
+            )],
+            next_revision,
+        );
+    }
+
     /// Conserved field senescence and fruit ripening under one surface revision.
     pub(crate) fn apply_perennial_cycle(
         &mut self,

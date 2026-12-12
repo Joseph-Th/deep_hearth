@@ -278,6 +278,84 @@ fn wild_dry_staples_are_sparse_and_harvestable_without_refilling() {
     }
 }
 
+/// A cancelled sowing returns the seed at its actual age and releases the plot.
+fn prove_seed_recovery(
+    registries: &crate::registry::Registries,
+    state: &AppState,
+    plot: crate::surface::SurfaceResourceId,
+    expected_fertility: u32,
+) {
+    use crate::core::state::apply_clock_advance;
+    use crate::inventory::{STORAGE_AGE_PARTS_PER_TICK, project_material_stacks};
+    use crate::surface::{ANNUAL_SEED_MASS, player_annual_recovery_options, recover_annual_seed};
+    let mut branch = state.clone();
+    let source = branch.surface().get(plot).unwrap();
+    let position = source.position();
+    let commodity = source.commodity();
+    let original_age = source.ambient_age_parts_at_created_at();
+    let pack = branch.logistics().player().unwrap().carried_stockpile();
+    let before_mass = branch
+        .inventory()
+        .get_stockpile(pack)
+        .unwrap()
+        .get_mass(commodity);
+    let total = calculate_matter_accounting(&branch).unwrap().total();
+    let now = SimulationTick::new(branch.tick().value() + 10);
+    apply_clock_advance(&mut branch, now);
+    let before = branch.clone();
+    assert!(
+        player_annual_recovery_options(registries, &branch)
+            .iter()
+            .any(|option| option.resource == plot && option.blocker.is_none())
+    );
+    assert_eq!(branch, before);
+    let saved = serde_json::to_vec(&SaveEnvelope::new(registries, &branch)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(registries)
+        .unwrap();
+    for current in [&mut branch, &mut replay] {
+        recover_annual_seed(registries, current, plot).unwrap();
+        assert_eq!(
+            current
+                .inventory()
+                .get_stockpile(pack)
+                .unwrap()
+                .get_mass(commodity),
+            before_mass.checked_add(ANNUAL_SEED_MASS).unwrap()
+        );
+        let source = current.surface().get(plot).unwrap();
+        assert!(!source.rooted_biomass_occupies_site());
+        assert!(source.annual_photosynthetic_input().is_zero());
+        assert_eq!(calculate_matter_accounting(current).unwrap().total(), total);
+        let cleared = current.clone();
+        assert!(recover_annual_seed(registries, current, plot).is_err());
+        assert_eq!(*current, cleared);
+        assert_eq!(validate_loaded_state(registries, current), Ok(()));
+        let stack = project_material_stacks(registries, current, pack)
+            .unwrap()
+            .into_iter()
+            .find(|stack| {
+                stack.commodity() == commodity
+                    && stack.ambient_storage_age_parts()
+                        == original_age + 10 * STORAGE_AGE_PARTS_PER_TICK
+                    && stack.mass() >= ANNUAL_SEED_MASS
+            })
+            .expect("original seed age preserved");
+        assert!(
+            crate::surface::player_annual_planting_options(registries, current)
+                .iter()
+                .any(|option| option.position == position
+                    && option.fertility_ppm == expected_fertility
+                    && option.blocker.is_none())
+        );
+        crate::surface::plant_annual_crop(registries, current, &stack, position).unwrap();
+        assert_eq!(calculate_matter_accounting(current).unwrap().total(), total);
+        assert_eq!(validate_loaded_state(registries, current), Ok(()));
+    }
+    assert_eq!(branch, replay);
+}
+
 /// A harvested wild staple is a real seed source, not a fixture deposit.
 fn prove_annual_seed_loop(
     registries: &crate::registry::Registries,
@@ -345,6 +423,7 @@ fn prove_annual_seed_loop(
             ANNUAL_SEED_MASS
         );
         assert_eq!(calculate_matter_accounting(state).unwrap().total(), total);
+        prove_seed_recovery(registries, state, plot, expected_fertility);
         let before = state.clone();
         assert!(plant_annual_crop(registries, state, &stack, destination).is_err());
         assert_eq!(*state, before);

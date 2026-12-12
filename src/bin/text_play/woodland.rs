@@ -175,10 +175,21 @@ fn transplant_verb(material: MaterialId) -> &'static str {
 pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String, String> {
     let player = standing_position(state)?;
     let mut out = String::from(
-        "Local garden (plant STACK SITE; shrub, fungus or tuber FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height; wait crop SITE watches a recovering plot):\n",
+        "Local garden (plant STACK SITE; recover-seed SITE; shrub, fungus or tuber FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height; wait crop SITE watches a recovering plot):\n",
     );
     out.push_str("Plant 100 g of fresh carried grain or legumes into an adjacent clear soil plot. Choose its stack number from inventory. Annual crops need at least ten days and suitable growing conditions; save seed from the harvest to sow again.\n");
     let plots = player_shrub_plots(registries, state);
+    for option in deep_hearth::surface::player_annual_recovery_options(registries, state) {
+        let name = view::name(registries, option.commodity);
+        let status = option
+            .blocker
+            .map_or_else(|| "ready".to_owned(), |error| error.to_string());
+        let _ = writeln!(
+            out,
+            "  recover-seed {} | 100 g {name} | {status}",
+            terrace_direction(player, option.position)
+        );
+    }
     for option in deep_hearth::surface::player_annual_planting_options(registries, state) {
         let name = view::name(registries, option.stack.commodity());
         let status = option
@@ -327,6 +338,29 @@ pub(super) fn wait_crop(session: &mut super::Session, site: &str) -> Result<Stri
         );
     }
     Ok(out)
+}
+
+pub(super) fn recover_seed(
+    registries: &Registries,
+    state: &mut AppState,
+    site: &str,
+) -> Result<String, String> {
+    let player = standing_position(state)?;
+    let position = if site == "here" {
+        player
+    } else {
+        terrace_position(player, site)?
+    };
+    let option = deep_hearth::surface::player_annual_recovery_options(registries, state)
+        .into_iter()
+        .find(|option| option.position == position)
+        .ok_or("no dormant annual seed at that local plot")?;
+    deep_hearth::surface::recover_annual_seed(registries, state, option.resource)
+        .map_err(|error| error.to_string())?;
+    Ok(format!(
+        "Recovered 100 g of original seed at {site}; plot cleared.\n{}",
+        garden(registries, state)?
+    ))
 }
 
 pub(super) fn plant(

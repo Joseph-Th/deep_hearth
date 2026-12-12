@@ -453,6 +453,9 @@ impl Session {
             "plant" if args.len() == 2 => {
                 woodland::plant(&self.registries, &mut self.state, args[0], args[1])?
             }
+            "recover-seed" if args.len() == 1 => {
+                woodland::recover_seed(&self.registries, &mut self.state, args[0])?
+            }
             "shrub" | "fungus" | "tuber" if args.len() == 2 => woodland::transplant_shrub(
                 &self.registries,
                 &mut self.state,

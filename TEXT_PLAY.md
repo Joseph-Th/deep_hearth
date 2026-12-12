@@ -3,9 +3,9 @@
 **Role:** Headless player interface and agent-operated gameplay review.
 
 For annual staples, gather wild grain or legumes and keep at least 100 g of fresh raw seed. Inspect `garden` for available planting sites and exact carried stacks. `plant STACK SITE` commits seed from the listed stack to an adjacent garden destination (cardinal direction, optional +/-1 elevation). After at least ten days, a viable seasonal weather front can mature it, with yield scaled by soil, light and finite basin moisture. Harvest the resulting crop, then reserve seed to replant. The capped atmospheric input is explicitly accounted; no crop repeats without replanting.
-
-
 The garden planting rows show fertility. Consecutive grain crops spend 25 percentage points of productivity; legumes spend 12.5. Fertility bottoms out at 40%. Empty plots recover over fallow time (100 percentage points per 30 days, capped at 100%), so alternate crops or rest a plot before sowing again. The yield forecast uses the fertility at sowing.
+
+Use `recover-seed SITE` on a dormant annual listed in `garden` to return its original 100 g to the pack and clear the plot. The seed continues to age while buried; recovering and replanting it cannot refresh food. The entire parcel must fit in the pack. No harvest fertility cost is charged.
 
 Harvested wild tubers retain a finite living crown. Inspect `garden` and use `tuber here n` (or another listed source and destination) to move a depleted patch into clear rootable soil. It needs at least one represented day after harvest or relocation, and viable spring, summer or autumn weather, daylight and soil, before a smaller crop can ripen. `wait crop SITE` watches local recovery in one-hour bounded intervals. Each harvest consumes the finite crown reserve; this is garden stewardship, not unlimited farming or seed propagation.
 

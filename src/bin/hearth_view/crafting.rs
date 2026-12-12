@@ -118,6 +118,7 @@ enum Action {
     Storage(StorageAction),
     Shrub(PlayerShrubOption),
     PlantAnnual(MaterialStackProjection, deep_hearth::spatial::VoxelCoord),
+    RecoverAnnual(deep_hearth::surface::SurfaceResourceId),
     WatchCrop(
         deep_hearth::surface::SurfaceResourceId,
         deep_hearth::spatial::VoxelCoord,
@@ -974,6 +975,11 @@ impl CraftRow {
                 deep_hearth::surface::plant_annual_crop(reg, state, &stack, *position)
                     .map_err(|error| error.to_string())?;
                 return Ok("Planted 100 g seed; crop needs at least ten days".to_owned());
+            }
+            Action::RecoverAnnual(resource) => {
+                deep_hearth::surface::recover_annual_seed(reg, state, *resource)
+                    .map_err(|error| error.to_string())?;
+                return Ok("Recovered 100 g original seed; plot cleared".to_owned());
             }
             Action::Shrub(option) => {
                 validate_player_shrub_option(reg, state, *option)

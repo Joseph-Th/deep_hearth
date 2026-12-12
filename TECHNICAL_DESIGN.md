@@ -288,6 +288,11 @@ no more than the seed investment remain dormant. The excess above seed mass
 is explicit atmospheric photosynthetic input; dry seeds remain harvestable
 with ordinary freshness clocks. Harvesting exhausts the plot; replanting
 requires another seed transfer. This is a lumped annual growth model.
+Before maturation, a local seed recovery transfers the entire original 100 g
+back to the pack with its original profile, provenance and accumulated ambient
+age. The closed plot retains a zero-assimilation history and spends no harvest
+fertility; fallow recovery resumes at clearing. A mature annual must be gathered
+normally. Recovery requires fixed footing and enough capacity for the full seed.
 Annual soil fertility is a dimensionless productivity index derived from ordered
 completed annual harvests at the same cell, not a mineral-mass owner. A grain
 harvest reduces it by 25 percentage points and a legume harvest by 12.5, down
@@ -1474,7 +1479,7 @@ Sealed cassiterite reduction uses an exact half-mole charge: 75,354 mg pure crus
 finite geology deposit and is not automatically discoverable via survey evidence.
 
 The archive shell, motive-drive shell and external threshold use copper.
-The active built-in registry schema is 190; saves with another registry schema
+The active built-in registry schema is 191; saves with another registry schema
 are rejected before material mass and identity validation. No older content
 schema migration is available in this build. All seven devices are finite and inactive
 until an explicit operation exists.

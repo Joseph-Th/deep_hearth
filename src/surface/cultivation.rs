@@ -5,9 +5,10 @@ use crate::core::quantity::Mass;
 use crate::core::state::AppState;
 use crate::core::time::SimulationTick;
 use crate::inventory::{
-    MaterialStackProjection, ValidatedMaterialEgress, apply_material_egress,
+    MaterialIngressEntry, MaterialStackProjection, MaterialStorageHistory, ValidatedMaterialEgress,
+    ValidatedMaterialIngress, apply_material_egress, apply_material_ingress,
     project_material_stacks, validate_explicit_consumption_selection,
-    validate_material_egress_from_selection,
+    validate_material_egress_from_selection, validate_material_ingress,
 };
 use crate::material::CommodityKey;
 use crate::registry::Registries;
@@ -64,10 +65,13 @@ pub(crate) fn annual_fertility_at(
         let plant = record.perennial?;
         let elapsed = record.created_at().value().checked_sub(cleared.value())?;
         let harvested = record.depleted_at()?;
-        if plant.assimilated.is_zero() || harvested < plant.ripened_at || harvested > at {
+        if record.rooted_biomass_occupies_site() || harvested < plant.ripened_at || harvested > at {
             return None;
         }
-        ppm = harvest_fertility(recover_fertility(ppm, elapsed), record.commodity());
+        ppm = recover_fertility(ppm, elapsed);
+        if !plant.assimilated.is_zero() {
+            ppm = harvest_fertility(ppm, record.commodity());
+        }
         cleared = harvested;
     }
     Some(recover_fertility(
@@ -111,6 +115,8 @@ pub enum AnnualPlantingError {
     InvalidSeed,
     SourceNotCarried,
     InsufficientSeed,
+    NoDormantSeed,
+    SeedRecoveryCapacity,
     StaleSeed,
     CapacityExhausted,
 }
@@ -130,6 +136,8 @@ impl std::fmt::Display for AnnualPlantingError {
             }
             Self::SourceNotCarried => "carry the selected seed stack before planting",
             Self::InsufficientSeed => "one plot needs 100 g of seed",
+            Self::NoDormantSeed => "no dormant annual seed at the selected local plot",
+            Self::SeedRecoveryCapacity => "the pack cannot receive all 100 g of seed",
             Self::StaleSeed => "the selected seed stack changed; inspect inventory again",
             Self::CapacityExhausted => {
                 "inventory or surface custody cannot reserve another mutation"
@@ -157,12 +165,7 @@ pub fn plant_annual_crop(
     Ok(id)
 }
 
-fn plan_annual_crop(
-    registries: &Registries,
-    state: &AppState,
-    stack: &MaterialStackProjection,
-    destination: VoxelCoord,
-) -> Result<(ValidatedMaterialEgress, ValidatedSurfaceResourceCreation), AnnualPlantingError> {
+fn ready_gardener(registries: &Registries, state: &AppState) -> Result<(), AnnualPlantingError> {
     use AnnualPlantingError as E;
     crate::player::validate_player_action(state).map_err(|_| E::PlayerUnavailable)?;
     if state.player_work().active().is_some()
@@ -181,6 +184,18 @@ fn plan_annual_crop(
     if state.world().generation_profile().is_none() {
         return Err(E::NoNaturalWorld);
     }
+    Ok(())
+}
+
+fn plan_annual_crop(
+    registries: &Registries,
+    state: &AppState,
+    stack: &MaterialStackProjection,
+    destination: VoxelCoord,
+) -> Result<(ValidatedMaterialEgress, ValidatedSurfaceResourceCreation), AnnualPlantingError> {
+    use AnnualPlantingError as E;
+    ready_gardener(registries, state)?;
+    let player = state.logistics().player().ok_or(E::PlayerUnavailable)?;
     let from = player.position();
     if from
         .x()
@@ -248,6 +263,111 @@ fn plan_annual_crop(
     let egress = validate_material_egress_from_selection(state.inventory(), selection)
         .map_err(|_| E::StaleSeed)?;
     Ok((egress, creation))
+}
+
+/// Recover a still-dormant annual's exact seed parcel without renewing its food age.
+pub fn recover_annual_seed(
+    registries: &Registries,
+    state: &mut AppState,
+    id: SurfaceResourceId,
+) -> Result<(), AnnualPlantingError> {
+    let ingress = plan_seed_recovery(registries, state, id)?;
+    let at = state.tick();
+    let next_revision = state
+        .surface()
+        .revision()
+        .checked_add(1)
+        .ok_or(AnnualPlantingError::CapacityExhausted)?;
+    apply_material_ingress(state.inventory_state_mut(), ingress);
+    state
+        .surface_state_mut()
+        .apply_annual_seed_recovery(id, at, next_revision);
+    Ok(())
+}
+
+fn plan_seed_recovery(
+    registries: &Registries,
+    state: &AppState,
+    id: SurfaceResourceId,
+) -> Result<ValidatedMaterialIngress, AnnualPlantingError> {
+    use AnnualPlantingError as E;
+    ready_gardener(registries, state)?;
+    let player = state.logistics().player().ok_or(E::PlayerUnavailable)?;
+    let source = state
+        .surface()
+        .get(id)
+        .filter(|source| {
+            source.is_planted_annual()
+                && source.perennial_root_mass() == ANNUAL_SEED_MASS
+                && source.remaining_mass().is_zero()
+        })
+        .ok_or(E::NoDormantSeed)?;
+    if source.position() != player.position()
+        && !super::shrub::adjacent_sites(player.position()).any(|site| site == source.position())
+    {
+        return Err(E::NoDormantSeed);
+    }
+    if !state.can_spend_inventory_revisions(1) || !state.can_spend_surface_revisions(1) {
+        return Err(E::CapacityExhausted);
+    }
+    let history = MaterialStorageHistory::with_ambient_age_parts(
+        source.ambient_age_parts_at_created_at(),
+        source.created_at(),
+    )
+    .rebase(
+        state.tick(),
+        crate::inventory::AMBIENT_PRESERVATION_MULTIPLIER_PPM,
+    )
+    .ok_or(E::CapacityExhausted)?;
+    let entry = MaterialIngressEntry::from_surface_parcel(
+        ANNUAL_SEED_MASS,
+        source.material_profile().clone(),
+        source.material_provenance(),
+        history,
+    );
+    let ingress = validate_material_ingress(
+        registries,
+        state.inventory(),
+        player.carried_stockpile(),
+        [entry],
+        state.tick(),
+    )
+    .map_err(|_| E::SeedRecoveryCapacity)?;
+    if !state.has_material_lot_id_headroom_from(ingress.next_lot_id(), 0) {
+        return Err(E::CapacityExhausted);
+    }
+    Ok(ingress)
+}
+
+pub struct AnnualRecoveryOption {
+    pub resource: SurfaceResourceId,
+    pub position: VoxelCoord,
+    pub commodity: CommodityKey,
+    pub blocker: Option<AnnualPlantingError>,
+}
+
+pub fn player_annual_recovery_options(
+    registries: &Registries,
+    state: &AppState,
+) -> Vec<AnnualRecoveryOption> {
+    let Some(player) = state.logistics().player() else {
+        return Vec::new();
+    };
+    std::iter::once(player.position())
+        .chain(super::shrub::adjacent_sites(player.position()))
+        .flat_map(|site| state.surface().perennial_resources_at(site))
+        .filter(|source| {
+            source.is_planted_annual()
+                && source.perennial_root_mass() == ANNUAL_SEED_MASS
+                && source.remaining_mass().is_zero()
+        })
+        .map(|source| AnnualRecoveryOption {
+            resource: source.id(),
+            position: source.position(),
+            commodity: source.commodity(),
+            blocker: plan_seed_recovery(registries, state, source.id()).err(),
+        })
+        .collect()
 }
 
 /// Read-only local sowing rows use the same admission and exact carried cohort as execution.

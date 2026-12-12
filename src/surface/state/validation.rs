@@ -114,11 +114,17 @@ fn validate_annual_budget(
         return Err(invalid());
     }
     if plant.assimilated.is_zero() {
-        if plant.root_reserve != ANNUAL_SEED_MASS
-            || !plant.harvested.is_zero()
+        let dormant = plant.root_reserve == ANNUAL_SEED_MASS
+            && plant.harvested.is_zero()
+            && record.depleted_at() == Some(record.created_at());
+        let recovered = plant.root_reserve.is_zero()
+            && plant.harvested == ANNUAL_SEED_MASS
+            && record
+                .depleted_at()
+                .is_some_and(|at| at >= record.created_at());
+        if !(dormant || recovered)
             || !record.remaining_mass().is_zero()
             || plant.ripened_at != record.created_at()
-            || record.depleted_at() != Some(record.created_at())
         {
             return Err(invalid());
         }
