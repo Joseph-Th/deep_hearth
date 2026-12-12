@@ -145,6 +145,79 @@ fn active_maintenance_rejects_second_service_as_equipment_occupancy() {
 }
 
 #[test]
+fn voluntary_maintenance_stop_keeps_paid_material_and_partial_recovery() {
+    let registries = registries_with_service_duration(TickSpan::new(6));
+    let mut state = AppState::new();
+    initialize_service_player(&registries, &mut state);
+    let equipment =
+        add_equipment(&registries, &mut state, TEST_DEFINITION, condition(500_000)).unwrap();
+    let source = add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(20)).unwrap();
+    let spent = add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(20)).unwrap();
+    add_material(&registries, &mut state, source, Mass::from_milligrams(20));
+    let resolution = resolve_equipment_maintenance(
+        &registries,
+        &state,
+        EquipmentMaintenanceRequest::new(equipment, source, spent),
+    )
+    .unwrap();
+    let start = validate_equipment_maintenance(&registries, &state, resolution)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let active = state.player_work().active().unwrap();
+    let duration = start
+        .completes_at()
+        .checked_duration_since(state.tick())
+        .unwrap();
+    let inventory = state.inventory().clone();
+    for elapsed in [0, 1] {
+        let mut branch = state.clone();
+        for _ in 0..elapsed {
+            let _ = advance_tick(&registries, &mut branch).unwrap();
+        }
+        let clock = branch.control_tick();
+        assert_eq!(
+            crate::labor::cancel_player_work(&registries, &mut branch),
+            Ok(active)
+        );
+        assert_eq!(branch.control_tick(), clock);
+        assert!(branch.player_work().active().is_none());
+        assert_eq!(branch.inventory(), &inventory);
+        let expected = calculate_condition_after_partial_recovery(
+            start.condition_before(),
+            start.target_condition(),
+            TickSpan::new(elapsed),
+            duration,
+        );
+        assert_eq!(
+            branch
+                .equipment()
+                .get_equipment(equipment)
+                .unwrap()
+                .condition(),
+            expected
+        );
+        assert_eq!(validate_loaded_state(&registries, &branch), Ok(()));
+        while branch.tick() <= start.completes_at() {
+            assert!(
+                advance_tick(&registries, &mut branch)
+                    .unwrap()
+                    .equipment_maintenance()
+                    .is_none()
+            );
+        }
+        assert_eq!(
+            branch
+                .equipment()
+                .get_equipment(equipment)
+                .unwrap()
+                .condition(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn fatal_tick_interrupts_maintenance_with_committed_material_and_completed_recovery_preserved() {
     let registries = registries_with_service_duration(TickSpan::new(6));
     let mut state = AppState::new();

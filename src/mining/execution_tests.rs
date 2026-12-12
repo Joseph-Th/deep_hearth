@@ -349,6 +349,84 @@ fn make_next_tick_fatal(registries: &Registries, state: &mut AppState) {
 }
 
 #[test]
+fn voluntary_mining_stop_releases_output_and_preserves_deposit() {
+    let (registries, mut state, deposit, destination, pick) = ordinary_unstarted_mining_fixture();
+    let remaining = state
+        .geology()
+        .get_deposit(deposit)
+        .unwrap()
+        .remaining_mass();
+    let condition = state.equipment().get_equipment(pick).unwrap().condition();
+    let wear = registries
+        .mining()
+        .get_method(MINING_METHOD_HAND_PICK)
+        .unwrap()
+        .condition_wear_ppm_per_active_tick();
+    let job = validate_known_mining(
+        &registries,
+        &state,
+        MINING_METHOD_HAND_PICK,
+        deposit,
+        destination,
+        pick,
+        Mass::from_milligrams(100_000),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let active = state.player_work().active().unwrap();
+    assert!(state.mining().get_job(job).unwrap().completes_at().value() > state.tick().value() + 1);
+    for elapsed in [0, 1] {
+        let mut branch = state.clone();
+        for _ in 0..elapsed {
+            let _ = advance_tick(&registries, &mut branch).unwrap();
+        }
+        let clock = branch.control_tick();
+        assert_eq!(
+            crate::labor::cancel_player_work(&registries, &mut branch),
+            Ok(active)
+        );
+        assert_eq!(branch.control_tick(), clock);
+        assert!(branch.player_work().active().is_none());
+        assert!(branch.mining().get_job(job).is_none());
+        assert_eq!(
+            branch
+                .geology()
+                .get_deposit(deposit)
+                .unwrap()
+                .remaining_mass(),
+            remaining
+        );
+        assert_eq!(
+            branch
+                .inventory()
+                .get_stockpile(destination)
+                .unwrap()
+                .reserved_inbound(),
+            Mass::ZERO
+        );
+        assert_eq!(
+            branch.equipment().get_equipment(pick).unwrap().condition(),
+            calculate_condition_after_active_ticks(wear, condition, TickSpan::new(elapsed))
+        );
+        assert_eq!(validate_loaded_state(&registries, &branch), Ok(()));
+        let _ = validate_known_mining(
+            &registries,
+            &branch,
+            MINING_METHOD_HAND_PICK,
+            deposit,
+            destination,
+            pick,
+            Mass::from_milligrams(100_000),
+        )
+        .unwrap()
+        .commit(&mut branch)
+        .unwrap();
+        assert_eq!(validate_loaded_state(&registries, &branch), Ok(()));
+    }
+}
+
+#[test]
 fn fatal_tick_cancels_unfinished_mining_without_extraction_but_with_elapsed_tool_wear() {
     let registries = build_registries();
     let mut state = AppState::new();

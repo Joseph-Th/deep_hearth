@@ -546,6 +546,64 @@ fn make_next_tick_fatal(registries: &Registries, state: &mut AppState) {
 }
 
 #[test]
+fn voluntary_prospecting_stop_retains_instrument_wear_without_evidence() {
+    let registries = build_registries();
+    let mut state = AppState::new();
+    initialize_player_survival(&registries, &mut state).unwrap();
+    let region = one_voxel(42);
+    insert_copper(&registries, &mut state, region);
+    let hammer = assemble_sampling_hammer(&registries, &mut state);
+    let request = FieldProspectingRequest::new_with_equipment(
+        PROSPECTING_DETAILED_FIELD_SURVEY,
+        region,
+        MATERIAL_COPPER,
+        hammer,
+    );
+    let start = validate_start_field_prospecting(&registries, &state, request).unwrap();
+    let work = start.work();
+    start.commit(&mut state).unwrap();
+    let trace = work.equipment_trace().unwrap();
+    let wear = registries
+        .labor()
+        .get_prospecting(PROSPECTING_DETAILED_FIELD_SURVEY)
+        .unwrap()
+        .equipment()
+        .unwrap()
+        .condition_wear_ppm_per_active_tick(trace.definition())
+        .unwrap();
+    let active = state.player_work().active().unwrap();
+    let knowledge = state.geological_knowledge().clone();
+    for elapsed in [0, 1] {
+        let mut branch = state.clone();
+        for _ in 0..elapsed {
+            let _ = advance_tick(&registries, &mut branch).unwrap();
+        }
+        let clock = branch.control_tick();
+        assert_eq!(
+            crate::labor::cancel_player_work(&registries, &mut branch),
+            Ok(active)
+        );
+        assert_eq!(branch.control_tick(), clock);
+        assert_eq!(branch.geological_knowledge(), &knowledge);
+        assert_eq!(
+            branch
+                .equipment()
+                .get_equipment(hammer)
+                .unwrap()
+                .condition(),
+            calculate_condition_after_active_ticks(wear, trace.condition(), TickSpan::new(elapsed))
+        );
+        assert!(branch.player_work().active().is_none());
+        assert_eq!(validate_loaded_state(&registries, &branch), Ok(()));
+        let _ = validate_start_field_prospecting(&registries, &branch, request)
+            .unwrap()
+            .commit(&mut branch)
+            .unwrap();
+        assert_eq!(validate_loaded_state(&registries, &branch), Ok(()));
+    }
+}
+
+#[test]
 fn fatal_tick_interrupts_unfinished_equipment_prospecting_without_evidence_but_with_elapsed_wear() {
     let registries = build_registries();
     let mut state = AppState::new();

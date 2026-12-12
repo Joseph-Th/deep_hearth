@@ -310,7 +310,7 @@ pub(crate) fn decide_block_excavation_cancellation(
     state: &AppState,
     projected_inventory: &InventoryState,
     work: BlockExcavationWork,
-    next_tick: SimulationTick,
+    interrupted_at: ControlTick,
 ) -> Result<BlockExcavationCancellationPlan, BlockExcavationTickError> {
     let reservation_release = match work.output().carried_stockpile() {
         Some(stockpile) => Some(
@@ -323,11 +323,9 @@ pub(crate) fn decide_block_excavation_cancellation(
         ),
         None => None,
     };
-    let next_control = ControlTick::from_simulation_tick(next_tick)
-        .unwrap_or_else(|| unreachable!("fatal slow tick must have a control boundary"));
-    let elapsed_control_ticks = next_control
+    let elapsed_control_ticks = interrupted_at
         .checked_steps_since(work.started_at())
-        .unwrap_or_else(|| panic!("fatal tick cannot precede excavation start"));
+        .expect("interruption cannot precede excavation start");
     let method = registries
         .mining()
         .get_method(work.method())

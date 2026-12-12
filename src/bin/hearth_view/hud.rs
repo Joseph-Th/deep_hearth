@@ -59,6 +59,7 @@ pub struct Hud {
     highlight: Option<deep_hearth::meshing::SurfaceMesh>,
     work: Option<Work>,
     work_heat_warning: Option<String>,
+    work_can_cancel: bool,
     accelerated_work: bool,
     completion: Option<String>,
     melee: Option<String>,
@@ -163,6 +164,11 @@ impl Hud {
             highlight,
             work,
             work_heat_warning,
+            work_can_cancel: scene
+                .state
+                .player_work()
+                .active()
+                .is_some_and(deep_hearth::labor::player_work_can_cancel),
             accelerated_work: live.accelerated_work(),
             completion: live.completion(scene).map(str::to_owned),
             melee: feedback::melee_status(scene),
@@ -823,11 +829,10 @@ impl Canvas {
         if let Some(work) = &hud.work {
             let w = 236.0;
             let top = y + 51.0;
-            let height = if hud.work_heat_warning.is_some() {
-                58.0
-            } else {
-                42.0
-            };
+            let extra = 16.0
+                * (u8::from(hud.work_heat_warning.is_some()) + u8::from(hud.work_can_cancel))
+                    as f32;
+            let height = 42.0 + extra;
             self.panel(x - w * 0.5, top, w, height);
             let text = format!(
                 "{} {}%",
@@ -860,17 +865,29 @@ impl Canvas {
                 7.0,
                 if work.suspended { MUTED } else { GOLD },
             );
+            let mut detail_top = top + 39.0;
             if let Some(warning) = &hud.work_heat_warning {
                 self.text(
                     x - w * 0.5 + 10.0,
-                    top + 39.0,
+                    detail_top,
                     1.3,
                     warning,
                     [0.94, 0.60, 0.28, 1.0],
                     27,
                 );
-                speed_top += 16.0;
+                detail_top += 16.0;
             }
+            if hud.work_can_cancel {
+                self.text(
+                    x - w * 0.5 + 10.0,
+                    detail_top,
+                    1.3,
+                    "DEL STOP WORK",
+                    MUTED,
+                    27,
+                );
+            }
+            speed_top += extra;
         }
         if hud.accelerated_work {
             self.panel(x - 132.0, speed_top, 264.0, 26.0);

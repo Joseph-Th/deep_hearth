@@ -122,7 +122,7 @@ pub(super) fn decide_player_death_effects(
                 state,
                 projected_inventory,
                 work,
-                next_tick,
+                next_control,
             )
             .map(PlayerDeathEffectPlan::BlockExcavation)
             .map(Some)

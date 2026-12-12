@@ -421,6 +421,7 @@ impl Session {
             }
             "parley" | "offer" | "end" | "request" => self.passage_command(verb, args)?,
             "gather" => self.gather(args)?,
+            "cancel-work" if args.is_empty() => self.cancel_work()?,
             "cancel-gather" if args.is_empty() => {
                 let work = deep_hearth::surface::cancel_player_surface_gathering(&mut self.state)
                     .map_err(|error| error.to_string())?;
@@ -703,6 +704,35 @@ impl Session {
             _ => return Err(format!("unknown command or arguments: {line}; type help")),
         };
         Ok((output, true))
+    }
+
+    fn cancel_work(&mut self) -> Result<String, String> {
+        let label = self
+            .state
+            .player_work()
+            .active()
+            .map(|work| super::activity::label(&self.registries, &self.state, work));
+        let stopped = deep_hearth::labor::cancel_player_work(&self.registries, &mut self.state)
+            .map_err(|error| error.to_string())?;
+        let detail = match stopped {
+            deep_hearth::labor::PlayerWork::StructuralConstruction { work } => format!(
+                " Member #{} remains planned; use 'finish-member {}' to resume construction.",
+                work.element().value(),
+                work.element().value()
+            ),
+            deep_hearth::labor::PlayerWork::ManualPower { .. } => {
+                " No generation output credited.".to_owned()
+            }
+            deep_hearth::labor::PlayerWork::EquipmentMaintenance { .. } => {
+                " Paid service materials and partial recovery retained.".to_owned()
+            }
+            _ => String::new(),
+        };
+        Ok(format!(
+            "Stopped {}. Elapsed work costs retained.{detail}\n{}",
+            label.expect("successful stop had active work"),
+            view::status(&self.registries, &self.state)
+        ))
     }
 
     fn save_command(&self, args: &[&str]) -> Result<String, String> {

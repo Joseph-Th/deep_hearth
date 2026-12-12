@@ -131,6 +131,8 @@ pub fn remaining_duration(registries: &Registries, state: &AppState, work: Playe
             };
             let cancel = if matches!(work, PlayerWork::SurfaceGathering { .. }) {
                 " Use 'cancel-gather' to abandon unfinished gathering."
+            } else if deep_hearth::labor::player_work_can_cancel(work) {
+                " Use 'cancel-work' to stop now."
             } else {
                 ""
             };

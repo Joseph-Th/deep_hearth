@@ -340,6 +340,64 @@ fn graphical_field_sightings_guide_local_acquisition_without_remote_access() {
 }
 
 #[test]
+fn graphical_delete_stops_personal_work_without_mutating_committed_crafting() {
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+
+    let mut scene = opening_scene("stop-work-key");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    choose(&mut live, &mut scene, KeyCode::KeyH, "stone | 1000 g");
+    step(&mut scene, 0, 0);
+    let before = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_STOP_WORK_SCREENSHOT") {
+        let camera = Camera {
+            position: Vec3::from_array(scene.spawn_eye()),
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        scene.refresh_live().unwrap();
+        geology_menu_tests::capture_structural_scene(
+            &scene,
+            &live,
+            &camera,
+            std::path::Path::new(&path),
+        );
+    }
+    let _ = deep_hearth::labor::cancel_player_work(&scene.registries, &mut replay).unwrap();
+    live.key(&mut scene, KeyCode::Delete);
+    assert!(live.notice.contains("Stopped gathering"), "{}", live.notice);
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    assert_eq!(
+        snapshot(&scene),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
+    );
+    assert!(!live.accelerated_work());
+    let idle = snapshot(&scene);
+    live.key(&mut scene, KeyCode::Delete);
+    assert_eq!(snapshot(&scene), idle);
+    choose(&mut live, &mut scene, KeyCode::KeyH, "stone | 1000 g");
+    finish_work(&mut scene);
+    choose(&mut live, &mut scene, KeyCode::KeyF, "knap stone tool");
+    let crafting = snapshot(&scene);
+    live.key(&mut scene, KeyCode::Delete);
+    assert!(
+        live.notice.contains("inputs already belong"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(snapshot(&scene), crafting);
+    finish_work(&mut scene);
+}
+
+#[test]
 fn graphical_gathering_cancel_releases_capacity_and_rejects_stale_choice() {
     use deep_hearth::core::quantity::Mass;
     use deep_hearth::matter::calculate_matter_accounting;

@@ -327,6 +327,59 @@ fn make_next_tick_fatal(registries: &Registries, state: &mut AppState) {
 }
 
 #[test]
+fn voluntary_storage_dismantling_stop_preserves_enclosure_and_releases_capacity() {
+    let (registries, mut state, target, construction, recovery, _food) = fixture();
+    let _ = validate_build_storage_enclosure(
+        &registries,
+        &state,
+        STORAGE_TIMBER_PROVISIONS_CHEST,
+        target,
+        construction,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let start = validate_start_storage_enclosure_dismantling(&registries, &state, target, recovery)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let active = state.player_work().active().unwrap();
+    let enclosure = state
+        .inventory()
+        .get_stockpile(target)
+        .unwrap()
+        .enclosure()
+        .unwrap()
+        .clone();
+    assert!(start.completes_at().value() > state.tick().value() + 1);
+    let _ = advance_tick(&registries, &mut state).unwrap();
+    let clock = state.control_tick();
+    assert_eq!(
+        crate::labor::cancel_player_work(&registries, &mut state),
+        Ok(active)
+    );
+    assert_eq!(state.control_tick(), clock);
+    assert_eq!(
+        state.inventory().get_stockpile(target).unwrap().enclosure(),
+        Some(&enclosure)
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(recovery)
+            .unwrap()
+            .reserved_inbound(),
+        Mass::ZERO
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    let _ = validate_start_storage_enclosure_dismantling(&registries, &state, target, recovery)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
 fn fatal_tick_cancels_unfinished_dismantling_and_releases_recovery_capacity() {
     let (registries, mut state, target, construction, recovery, _food) = fixture();
     validate_build_storage_enclosure(

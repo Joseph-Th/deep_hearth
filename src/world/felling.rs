@@ -247,10 +247,10 @@ impl TreeFellingWearPlan {
 pub(crate) fn decide_tree_felling_wear(
     state: &AppState,
     next_tick: SimulationTick,
-    player_dead_after_tick: bool,
+    interrupted: bool,
 ) -> Option<TreeFellingWearPlan> {
     let work = state.player_work().active()?.tree_felling()?;
-    if work.completes_at() != next_tick && !player_dead_after_tick {
+    if work.completes_at() != next_tick && !interrupted {
         return None;
     }
     let elapsed = next_tick

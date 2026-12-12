@@ -1,6 +1,7 @@
 //! Exclusive ownership of the local player's attention across labor and direct consumption.
 
 mod attention;
+mod cancellation;
 mod definitions;
 mod lifecycle;
 mod power_execution;
@@ -13,6 +14,7 @@ mod validation;
 mod work;
 mod work_resources;
 
+pub use cancellation::{PlayerWorkCancellationError, cancel_player_work, player_work_can_cancel};
 pub use definitions::{
     LaborRegistry, ManualPowerDefinition, ManualPowerMethodId, ProspectingDefinition,
     ProspectingEquipmentProfile, ProspectingMethodId, ProspectingSpatialResolution,

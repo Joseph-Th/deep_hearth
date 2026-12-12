@@ -428,6 +428,67 @@ fn make_next_tick_fatal(registries: &Registries, state: &mut AppState) {
 }
 
 #[test]
+fn voluntary_power_stop_retains_wear_but_credits_no_charge() {
+    let registries = build_registries();
+    let mut state = AppState::new();
+    initialize_player_survival(&registries, &mut state).unwrap();
+    let crank = assemble_crank_fixture(&registries, &mut state, EQUIPMENT_STONE_HAND_CRANK, false);
+    let drive = add_energy_store(&registries, &mut state, ENERGY_MECHANICAL_LARGE_DRIVE).unwrap();
+    let request = ManualPowerRequest::new(
+        MANUAL_POWER_HAND_CRANK,
+        crank,
+        drive,
+        Energy::from_nanojoules(300_000_000_000),
+    );
+    let work = validate_start_manual_power(&registries, &state, request)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let active = state.player_work().active().unwrap();
+    let condition = state.equipment().get_equipment(crank).unwrap().condition();
+    let wear = registries
+        .labor()
+        .get_manual_power(MANUAL_POWER_HAND_CRANK)
+        .unwrap()
+        .condition_wear_ppm_per_active_tick();
+    for elapsed in [0, 1] {
+        let mut branch = state.clone();
+        advance_exact(&registries, &mut branch, elapsed);
+        let clock = branch.control_tick();
+        let physiology = branch.survival().clone();
+        assert_eq!(
+            crate::labor::cancel_player_work(&registries, &mut branch),
+            Ok(active)
+        );
+        assert_eq!(branch.control_tick(), clock);
+        assert_eq!(branch.survival(), &physiology);
+        assert!(branch.player_work().active().is_none());
+        assert_eq!(
+            branch.energy().get_store(drive).unwrap().stored(),
+            Energy::ZERO
+        );
+        assert_eq!(
+            branch.equipment().get_equipment(crank).unwrap().condition(),
+            calculate_condition_after_active_ticks(wear, condition, TickSpan::new(elapsed))
+        );
+        assert_eq!(validate_loaded_state(&registries, &branch), Ok(()));
+        while branch.tick() <= work.completes_at() {
+            assert!(
+                advance_tick(&registries, &mut branch)
+                    .unwrap()
+                    .manual_power()
+                    .is_none()
+            );
+        }
+        assert_eq!(
+            branch.energy().get_store(drive).unwrap().stored(),
+            Energy::ZERO
+        );
+        let _ = validate_start_manual_power(&registries, &branch, request).unwrap();
+    }
+}
+
+#[test]
 fn fatal_tick_interrupts_unfinished_manual_power_without_energy_but_with_elapsed_wear() {
     let registries = build_registries();
     let mut state = AppState::new();

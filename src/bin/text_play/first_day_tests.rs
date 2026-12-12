@@ -10,6 +10,173 @@ fn run(session: &mut Session, command: &str) -> String {
 }
 
 #[test]
+fn natural_work_stop_preserves_tree_and_resumable_construction() {
+    use deep_hearth::labor::PlayerWork;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::structural::StructuralLifecycle;
+
+    let mut session = Session::new_natural(6_778_354_106_851_074_104).unwrap();
+    for command in [
+        "trek w 3 rugged steady",
+        "trek n 1 rugged steady",
+        "gather 1 2000",
+        "wait finish",
+        "build-fire",
+        "trek s 8 rugged steady",
+        "trek e 2 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "craft 8",
+    ] {
+        run(&mut session, command);
+    }
+    let committed = snapshot(&session);
+    assert!(
+        session
+            .command("cancel-work")
+            .unwrap_err()
+            .contains("inputs already belong")
+    );
+    assert_eq!(snapshot(&session), committed);
+    for command in [
+        "wait finish",
+        "trek w 2 rugged steady",
+        "trek n 8 rugged steady",
+        "feed-fire 1 2",
+        "begin craft 7",
+        "wait finish",
+        "assemble 23",
+        "take 1",
+        "equip 1",
+        "trek s 8 rugged steady",
+        "trek e 3 rugged steady",
+        "break at 325 -13 -13",
+    ] {
+        run(&mut session, command);
+    }
+    let Some(PlayerWork::TreeFelling { work }) = session.state.player_work().active() else {
+        panic!("expected tree felling")
+    };
+    run(&mut session, "wait 144");
+    let tree = *session.state.world().tree_at(work.root()).unwrap();
+    let wear_before = session
+        .state
+        .equipment()
+        .get_equipment(work.equipment())
+        .unwrap()
+        .condition();
+    let clock = session.state.control_tick();
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let saved = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let receipt = run(&mut session, "cancel-work");
+    assert!(receipt.contains("Stopped Felling a tree"), "{receipt}");
+    assert_eq!(run(&mut replay, "cancel-work"), receipt);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(session.state.control_tick(), clock);
+    assert_eq!(session.state.world().tree_at(work.root()), Some(&tree));
+    assert!(
+        session
+            .state
+            .equipment()
+            .get_equipment(work.equipment())
+            .unwrap()
+            .condition()
+            < wear_before
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+    for command in [
+        "break at 325 -13 -13",
+        "wait finish",
+        "trek e 1 rugged steady",
+        "gather 1 max repeat 3",
+        "build-at 1 326 -13 -13",
+    ] {
+        run(&mut session, command);
+    }
+    let Some(PlayerWork::StructuralConstruction { work }) = session.state.player_work().active()
+    else {
+        panic!("expected construction")
+    };
+    let element = work.element();
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let report = run(&mut session, "cancel-work");
+    assert!(report.contains("remains planned"), "{report}");
+    assert_eq!(
+        session
+            .state
+            .structures()
+            .get_element(element)
+            .unwrap()
+            .lifecycle(),
+        StructuralLifecycle::Planned
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    run(&mut session, "wait boundary");
+    run(&mut session, &format!("finish-member {}", element.value()));
+    run(&mut session, "wait finish");
+    assert_eq!(
+        session
+            .state
+            .structures()
+            .get_element(element)
+            .unwrap()
+            .lifecycle(),
+        StructuralLifecycle::Active
+    );
+    let dismantle = format!("dismantle-member {}", element.value());
+    run(&mut session, &dismantle);
+    let Some(PlayerWork::StructuralDismantling { work }) = session.state.player_work().active()
+    else {
+        panic!("expected dismantling")
+    };
+    let before = session
+        .state
+        .structures()
+        .get_element(element)
+        .unwrap()
+        .clone();
+    run(&mut session, "cancel-work");
+    assert_eq!(
+        session.state.structures().get_element(element),
+        Some(&before)
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(work.recovery_destination())
+            .unwrap()
+            .reserved_inbound(),
+        deep_hearth::core::quantity::Mass::ZERO
+    );
+    run(&mut session, &dismantle);
+    run(&mut session, "wait finish");
+    assert!(session.state.structures().get_element(element).is_none());
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_first_session_builds_provisioned_camp_and_restores_wake_debt() {
     use deep_hearth::core::quantity::{Energy, Mass};
     use deep_hearth::labor::{SleepSurface, local_sleep_surface};

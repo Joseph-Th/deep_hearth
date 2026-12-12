@@ -926,6 +926,7 @@ impl Live {
             return;
         }
         match code {
+            KeyCode::Delete if !self.menu_open() => self.cancel_work(scene),
             KeyCode::KeyE => self.toggle_menu(Menu::Inventory),
             KeyCode::KeyF => self.toggle_menu(Menu::Recipes),
             KeyCode::KeyI => self.toggle_menu(Menu::Catalog),
@@ -970,6 +971,34 @@ impl Live {
             _ if self.menu == Some(Menu::Inventory) => self.inventory_key(scene, code),
             _ if self.menu_open() => self.craft_key(scene, code),
             _ => {}
+        }
+    }
+
+    fn cancel_work(&mut self, scene: &mut Scene) {
+        let label = crate::feedback::work(scene).map(|work| work.label);
+        match deep_hearth::labor::cancel_player_work(&scene.registries, &mut scene.state) {
+            Ok(stopped) => {
+                self.release();
+                self.work_speed_interrupted = true;
+                self.refresh = true;
+                self.notice = match stopped {
+                    PlayerWork::StructuralConstruction { work } => format!(
+                        "Member #{} remains planned; N to finish",
+                        work.element().value()
+                    ),
+                    PlayerWork::ManualPower { .. } => {
+                        "Stopped generating; no charge credited".to_owned()
+                    }
+                    PlayerWork::EquipmentMaintenance { .. } => {
+                        "Stopped service; paid parts and earned recovery retained".to_owned()
+                    }
+                    _ => format!(
+                        "Stopped {}; elapsed costs retained",
+                        label.unwrap_or("work").to_ascii_lowercase()
+                    ),
+                };
+            }
+            Err(error) => self.notice = error.to_string(),
         }
     }
 

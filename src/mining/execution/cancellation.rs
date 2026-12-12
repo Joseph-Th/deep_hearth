@@ -54,10 +54,6 @@ pub(crate) fn decide_mining_cancellation(
     let elapsed = interrupted_at
         .checked_duration_since(record.started_at())
         .unwrap_or_else(|| panic!("runtime invariant broken: mining interruption precedes start"));
-    assert!(
-        elapsed.value() != 0,
-        "mining interruption must settle at least one active tick"
-    );
     let method = registries
         .mining()
         .get_method(record.method())
