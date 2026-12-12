@@ -1,5 +1,6 @@
 //! Authored commodity relationships, without inspecting or predicting undiscovered world state.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use deep_hearth::Registries;
@@ -128,6 +129,65 @@ fn process_label(registries: &Registries, id: ProcessId) -> String {
         SensibleHeating | SensibleCooling | Melting | Casting => format!("thermal find {name}"),
     };
     format!("{name} ({}) | inspect '{guide}'", id.value())
+}
+
+/// Cross-reference specialist operations from the recipe search, using the
+/// same authored relationships and action routing as the material handbook.
+pub(super) fn append_processing_search_matches(
+    registries: &Registries,
+    query: &str,
+    output: &mut String,
+) {
+    let mut processes: BTreeSet<_> = registries
+        .production()
+        .definitions()
+        .filter(|definition| definition.name().to_ascii_lowercase().contains(query))
+        .map(|definition| definition.id())
+        .collect();
+    for commodity in registries.materials().commodities().filter(|&commodity| {
+        registries
+            .materials()
+            .commodity_name(commodity)
+            .is_some_and(|name| name.to_ascii_lowercase().contains(query))
+    }) {
+        let entry = registries
+            .commodity_handbook_entry(commodity)
+            .expect("authored commodity");
+        processes.extend(entry.sources().iter().filter_map(|source| match *source {
+            CommoditySource::ManualCraft { process, .. }
+            | CommoditySource::OreProcessing { process }
+            | CommoditySource::ThermalPhaseChange { process }
+            | CommoditySource::ThermalConditioning { process } => Some(process),
+            _ => None,
+        }));
+        processes.extend(entry.uses().iter().filter_map(|usage| match *usage {
+            CommodityUse::ManualCraft { process, .. }
+            | CommodityUse::OreProcessing { process }
+            | CommodityUse::ThermalPhaseChange { process }
+            | CommodityUse::ThermalConditioning { process } => Some(process),
+            _ => None,
+        }));
+    }
+    let powered = processes
+        .iter()
+        .flat_map(|&process| registries.crafting().powered_variants(process))
+        .map(|variant| variant.process())
+        .collect::<Vec<_>>();
+    processes.extend(powered);
+    for process in processes {
+        if registries
+            .process_topology(process)
+            .is_some_and(|topology| {
+                topology.execution_family() != ProcessExecutionFamily::ManualCraft
+            })
+        {
+            let _ = writeln!(
+                output,
+                "Matching specialist processing: {}",
+                process_label(registries, process)
+            );
+        }
+    }
 }
 
 fn crafting_label(

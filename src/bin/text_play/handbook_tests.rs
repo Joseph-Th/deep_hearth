@@ -63,6 +63,51 @@ fn handbook_search_is_player_accessible_and_does_not_reveal_world_state() {
 }
 
 #[test]
+fn recipe_search_routes_specialist_processing_without_granting_resources() {
+    let mut session = Session::new(24318).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&session);
+    for (query, route) in [
+        ("COPPER ORE", "hand break ore (15) | inspect 'ore'"),
+        (
+            "native copper",
+            "hand sort native copper from crushed ore (13) | inspect 'ore'",
+        ),
+        ("hand break ore", "hand break ore (15) | inspect 'ore'"),
+        (
+            "clay crock",
+            "fire dry clay greenware in a fueled kiln (102) | inspect 'thermal find fire dry clay greenware in a fueled kiln'",
+        ),
+        (
+            "native copper",
+            "power-hammer native copper reinforcement (42) | inspect 'workshop find power-hammer native copper reinforcement'",
+        ),
+        (
+            "graphite chips",
+            "hand crush mineral chips (125) | inspect 'ore'",
+        ),
+    ] {
+        let report = session.command(&format!("recipes find {query}")).unwrap().0;
+        assert!(report.contains(route), "{query}: {report}");
+        assert_eq!(report.matches(route).count(), 1, "{report}");
+    }
+    let report = session.command("recipes find wood chips").unwrap().0;
+    assert!(!report.contains("hand crush mineral chips"), "{report}");
+    let report = session.command("recipes find nonexistent").unwrap().0;
+    assert!(
+        !report.contains("Matching specialist processing"),
+        "{report}"
+    );
+    assert_eq!(snapshot(&session), before);
+}
+
+#[test]
 fn recipe_search_connects_storage_and_energy_construction_to_material_sources() {
     let mut session = Session::new(24318).unwrap();
     let snapshot = |session: &Session| {

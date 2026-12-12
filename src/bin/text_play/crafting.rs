@@ -492,6 +492,7 @@ pub fn catalog(
     if let Some(query) = &query {
         super::equipment::append_assembly_search_matches(registries, query, &mut out);
         super::infrastructure::append_build_search_matches(registries, query, &mut out);
+        super::handbook::append_processing_search_matches(registries, query, &mut out);
     }
     Ok(out)
 }
