@@ -157,6 +157,11 @@ pub(super) fn natural_spring_report(registries: &Registries, state: &AppState) -
         surface,
         registries.survival().physiology().hydration_loss_per_tick(),
     );
+    if state.logistics().player().is_some_and(|player| {
+        !deep_hearth::world::has_open_sky(registries, state, player.position())
+    }) {
+        report.push_str("Covered basin: weather-driven recharge is blocked. Retained snow can thaw; connected water can still enter. Inspect 'water'.\n");
+    }
     if let Some(snow) =
         deep_hearth::world::assess_player_local_snowpack(state).filter(|snow| !snow.is_zero())
     {

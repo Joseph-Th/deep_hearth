@@ -126,7 +126,9 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
         );
     }
     for (index, record) in state.available_local_fluid_stores().enumerate() {
-        let natural_basin = is_local_basin(registries, state, record);
+        let collection =
+            deep_hearth::fluid::player_water_collection_status(registries, state, record.id());
+        let natural_basin = collection.is_some_and(|status| status.natural_basin);
         let contents = record.contents().map_or_else(
             || "empty".to_owned(),
             |c| {
@@ -151,15 +153,9 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
         if record.is_water_jar() {
             append_rain_status(registries, state, &mut output, index + 1, record);
             append_incoming_feeds(registries, state, &mut output, index + 1, record);
-        } else if natural_basin {
+        } else if let Some(status) = collection.filter(|status| status.natural_basin) {
             append_incoming_feeds(registries, state, &mut output, index + 1, record);
-            if record.stored_volume() < record.capacity() {
-                let _ = writeln!(
-                    output,
-                    "     wait collect {} ML|fill | watch natural recharge for at most an hour; no guaranteed inflow.",
-                    index + 1
-                );
-            }
+            append_spring_status(&mut output, index + 1, status);
         }
         if record.is_water_jar() && carried != Some(record.id()) {
             for (verb, request) in [
@@ -193,6 +189,34 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
     append_scoop_routes(registries, state, &mut output);
     output.push_str("Use 'fill' to pour up to available source and receiving capacity; ordinary temperature and load constraints still apply. Pour indices use this water catalog; drink indices use the drink catalog. Refresh after moving or changing custody.\n");
     output
+}
+
+fn append_spring_status(
+    output: &mut String,
+    index: usize,
+    status: deep_hearth::fluid::PlayerWaterCollectionStatus,
+) {
+    use deep_hearth::fluid::SpringRecharge;
+    let exposure = match status.natural_recharge {
+        Some(SpringRecharge::OpenSky) => {
+            "Open sky: weather can recharge the basin; no guaranteed inflow."
+        }
+        Some(SpringRecharge::CoveredWithSnow) => {
+            "Covered basin: weather recharge blocked; retained snow may thaw."
+        }
+        _ => "Covered basin: weather recharge blocked; no retained snow.",
+    };
+    let _ = writeln!(output, "     {exposure}");
+    if status.stored < status.capacity {
+        if status.can_watch() {
+            let _ = writeln!(
+                output,
+                "     wait collect {index} ML|fill | watch natural recharge or connected supply for at most an hour; no guaranteed inflow."
+            );
+        } else {
+            output.push_str("     Collection watch unavailable: reopen the sky above the basin or connect a water supply.\n");
+        }
+    }
 }
 
 fn append_channel_gates(registries: &Registries, state: &AppState, output: &mut String) {
@@ -463,6 +487,9 @@ pub(super) fn wait_collect(
         return Ok(format!("{label} already meets the target.\n"));
     }
     if !status.can_watch() {
+        if status.natural_basin {
+            return Err("Covered spring has no retained snow or feasible connected supply; reopen its sky or connect water.".to_owned());
+        }
         return Err(
             "jar needs enabled rain collection under open sky or a feasible connected water supply"
                 .to_owned(),

@@ -111,7 +111,7 @@ pub(crate) use spring_identity::seeded_spring_matches;
 pub use spring_sight::{
     VisibleWaterSource, assess_player_local_natural_spring, assess_player_local_snowpack,
     available_visible_dry_spring_basins, available_visible_generated_water,
-    available_visible_water_landmarks,
+    available_visible_water_landmarks, player_panel_would_cover_spring,
 };
 pub(crate) use state::reseat_temple_drive_scrap;
 #[cfg(test)]

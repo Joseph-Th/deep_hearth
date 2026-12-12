@@ -562,6 +562,13 @@ impl Session {
                     PlayerPanelCoverRelation::EntireFootprint => report.push_str("Shelter preview: this panel is above the entire current standing footprint and is positioned to provide overhead cover when completed. It does not block wind from the sides.\n"),
                 }
             }
+            append_spring_cover_warning(
+                &mut report,
+                member,
+                &self.registries,
+                &self.state,
+                position,
+            );
             return Ok(report);
         }
         validated
@@ -585,6 +592,20 @@ impl Session {
             "{kind} construction started at {coordinates}.\n{}",
             view::status(&self.registries, &self.state)
         ))
+    }
+}
+
+fn append_spring_cover_warning(
+    report: &mut String,
+    member: Option<BasicStructuralMember>,
+    registries: &deep_hearth::Registries,
+    state: &deep_hearth::AppState,
+    position: VoxelCoord,
+) {
+    if member == Some(BasicStructuralMember::Panel)
+        && deep_hearth::world::player_panel_would_cover_spring(registries, state, position)
+    {
+        report.push_str("Water warning: this panel will block weather-driven spring recharge. Build shelter beside the basin to keep its sky open.\n");
     }
 }
 

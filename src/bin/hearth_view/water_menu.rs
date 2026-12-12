@@ -299,15 +299,25 @@ fn collection_rows(scene: &Scene, rows: &mut Vec<CraftRow>, jar: FluidStoreId) {
         return;
     };
     if status.natural_basin {
+        use deep_hearth::fluid::SpringRecharge;
         rows.push(CraftRow {
-            label: "Natural recharge varies; no guaranteed inflow".to_owned(),
+            label: match status.natural_recharge {
+                Some(SpringRecharge::OpenSky) => {
+                    "Open sky: natural recharge varies; no guaranteed inflow"
+                }
+                Some(SpringRecharge::CoveredWithSnow) => "Covered spring: retained snow may thaw",
+                _ => "Covered spring: weather recharge blocked",
+            }
+            .to_owned(),
             icon: icon(),
             action: None,
         });
         let readiness = if status.stored >= status.capacity {
             "already full"
-        } else {
+        } else if status.can_watch() {
             "ready"
+        } else {
+            "open sky or connect supply"
         };
         rows.push(CraftRow {
             label: format!(

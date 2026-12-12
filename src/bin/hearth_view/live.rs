@@ -1219,6 +1219,11 @@ impl Live {
             return Err("Water store already meets target".to_owned());
         }
         if !status.can_watch() {
+            if status.natural_basin {
+                return Err(
+                    "Covered spring needs open sky, retained snow or connected supply".to_owned(),
+                );
+            }
             return Err("Jar needs rain collection or connected supply".to_owned());
         }
         self.arm_local_watch(scene, WatchTarget::Water { store, target })

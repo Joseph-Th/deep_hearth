@@ -10,6 +10,92 @@ fn run(session: &mut Session, command: &str) -> String {
 }
 
 #[test]
+fn natural_camp_roof_warns_and_blocks_impossible_spring_watch() {
+    use deep_hearth::world::HabitatKind;
+    let mut session =
+        Session::new_natural_in_habitat(628_247_914_525_350_579, Some(HabitatKind::DryScrub))
+            .unwrap();
+    for command in [
+        "trek n 16 rugged find stone",
+        "trek w 1 rugged steady",
+        "trek n 10 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "trek n 2 rugged steady",
+        "trek e 1 rugged steady",
+        "drink 1",
+        "wait finish",
+        "trek n 12 rugged steady",
+        "trek w 5 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "trek e 5 rugged steady",
+        "trek s 12 rugged steady",
+        "build-fire",
+        "feed-fire 1 1 1000",
+        "begin craft 7",
+        "wait finish",
+        "begin craft 8",
+        "wait finish",
+        "assemble 23",
+        "take 1",
+        "equip 1",
+        "break at 181 -1 227",
+        "wait finish",
+        "trek w 1 rugged steady",
+        "gather 1 max repeat 3",
+        "trek e 1 rugged steady",
+        "begin build-at 1 182 -1 226",
+        "wait finish",
+        "build-at 1 182 0 226",
+        "wait finish",
+        "build-at 1 182 1 226",
+        "wait finish",
+        "trek w 1 rugged steady",
+        "gather 1 5000",
+        "wait finish",
+        "trek e 1 rugged steady",
+        "begin craft 14 9 with 1",
+        "wait finish",
+    ] {
+        run(&mut session, command);
+    }
+    let before = snapshot(&session);
+    assert!(run(&mut session, "water").contains("watch natural recharge"));
+    assert!(
+        run(&mut session, "plan-at 5 182 1 227")
+            .contains("will block weather-driven spring recharge")
+    );
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "build-at 5 182 1 227");
+    run(&mut session, "wait finish");
+    let before = snapshot(&session);
+    let water = run(&mut session, "water");
+    assert!(
+        water.contains("Covered basin: weather recharge blocked"),
+        "{water}"
+    );
+    assert!(!water.contains("wait collect 1 ML|fill | watch"), "{water}");
+    assert!(run(&mut session, "drink").contains("weather-driven recharge is blocked"));
+    assert!(
+        session
+            .command("wait collect 1 fill")
+            .unwrap_err()
+            .contains("Covered spring")
+    );
+    assert_eq!(
+        snapshot(&session),
+        before,
+        "impossible watches must not spend time or resources"
+    );
+    run(&mut session, "dismantle-member 4");
+    run(&mut session, "wait finish");
+    assert!(run(&mut session, "water").contains("watch natural recharge"));
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_work_stop_preserves_tree_and_resumable_construction() {
     use deep_hearth::labor::PlayerWork;
     use deep_hearth::matter::calculate_matter_accounting;

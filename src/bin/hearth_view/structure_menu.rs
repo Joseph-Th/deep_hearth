@@ -409,6 +409,13 @@ impl MemberBuildSite<'_> {
         if member != BasicStructuralMember::Panel {
             return "ready";
         }
+        if deep_hearth::world::player_panel_would_cover_spring(
+            &self.scene.registries,
+            &self.scene.state,
+            position,
+        ) {
+            return "ready | blocks spring recharge";
+        }
         match self.footprint.map(|body| body.panel_relation(position)) {
             Some(PlayerPanelCoverRelation::EntireFootprint) => "ready | roof here on completion",
             Some(PlayerPanelCoverRelation::Partial) => "ready | partial roof - center body",

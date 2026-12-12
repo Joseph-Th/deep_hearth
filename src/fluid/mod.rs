@@ -27,7 +27,7 @@ pub use pump::{WaterLiftFlow, WaterLiftStatus, player_water_lift_status};
 pub(crate) use pump::{apply_water_lift_pumps, idle_pump_drives};
 pub use rain_collection::rain_collection_aperture_per_tick;
 pub use receiving::{
-    IncomingWaterFeed, PlayerWaterCollectionStatus, player_incoming_water_feeds,
+    IncomingWaterFeed, PlayerWaterCollectionStatus, SpringRecharge, player_incoming_water_feeds,
     player_water_collection_status,
 };
 

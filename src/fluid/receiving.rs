@@ -18,14 +18,27 @@ pub struct PlayerWaterCollectionStatus {
     pub exposed_rain: bool,
     pub connected: bool,
     pub natural_basin: bool,
+    /// Current natural recharge paths, independent of connected infrastructure.
+    pub natural_recharge: Option<SpringRecharge>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpringRecharge {
+    OpenSky,
+    CoveredWithSnow,
+    Covered,
 }
 
 impl PlayerWaterCollectionStatus {
     #[must_use]
-    /// A basin can be watched for natural recharge even without a current
-    /// inflow. This does not disclose subsurface water or promise replenishment.
+    /// Open sky or retained snow permits a future natural inflow even when
+    /// none is occurring now. Neither promises replenishment.
     pub fn can_watch(self) -> bool {
-        self.natural_basin || self.exposed_rain || self.connected
+        matches!(
+            self.natural_recharge,
+            Some(SpringRecharge::OpenSky | SpringRecharge::CoveredWithSnow)
+        ) || self.exposed_rain
+            || self.connected
     }
 }
 
@@ -45,14 +58,29 @@ pub fn player_water_collection_status(
     {
         return None;
     }
+    let open_sky = (natural_basin || state.fluid().collects_rain(store))
+        && crate::world::has_open_sky(registries, state, position);
+    let natural_recharge = natural_basin.then(|| {
+        if open_sky {
+            SpringRecharge::OpenSky
+        } else if state
+            .fluid()
+            .spring_soil
+            .get(&store)
+            .is_some_and(|soil| !soil.snowpack.is_zero())
+        {
+            SpringRecharge::CoveredWithSnow
+        } else {
+            SpringRecharge::Covered
+        }
+    });
     Some(PlayerWaterCollectionStatus {
         stored: record.stored_volume(),
         capacity: record.capacity(),
-        exposed_rain: record.is_water_jar()
-            && state.fluid().collects_rain(store)
-            && crate::world::has_open_sky(registries, state, position),
+        exposed_rain: record.is_water_jar() && state.fluid().collects_rain(store) && open_sky,
         connected: !player_incoming_water_feeds(registries, state, store).is_empty(),
         natural_basin,
+        natural_recharge,
     })
 }
 

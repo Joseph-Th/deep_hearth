@@ -47,6 +47,26 @@ pub fn assess_player_local_snowpack(state: &AppState) -> Option<Volume> {
     state.fluid().spring_soil.get(&id).map(|soil| soil.snowpack)
 }
 
+/// Whether a full-cell panel would close the open sky above the player's
+/// local basin. Does not authorize construction.
+#[must_use]
+pub fn player_panel_would_cover_spring(
+    registries: &Registries,
+    state: &AppState,
+    panel: VoxelCoord,
+) -> bool {
+    let Some(basin) = local_spring_id(state) else {
+        return false;
+    };
+    let Some(position) = state.logistics().fluid_store_position(basin) else {
+        return false;
+    };
+    panel.x() == position.x()
+        && panel.z() == position.z()
+        && panel.y() >= position.y()
+        && super::has_open_sky(registries, state, position)
+}
+
 fn local_spring_id(state: &AppState) -> Option<FluidStoreId> {
     let player = state.logistics().player()?;
     if state
