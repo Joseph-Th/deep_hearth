@@ -4,6 +4,7 @@
 //! source. Pre-tick availability and post-tick revalidation prohibit borrowing
 //! work from completing jobs or using a port twice in passive transport.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::content::{EQUIPMENT_SHAFT_DYNAMO, EQUIPMENT_SHAFT_MOTOR};
@@ -248,16 +249,28 @@ fn plan(
     let free_here = |id: &EnergyStoreId| {
         !used.contains(id) && state.logistics().energy_store_position(*id) == Some(position)
     };
+    // A full small flywheel can regain a little headroom from passive loss
+    // every tick. First-fit routing would refill that loss forever and starve
+    // a larger empty bank. Prefer the greatest feasible whole-energy delivery.
+    let mut best: Option<ConversionFlow> = None;
+    let rank = |flow: ConversionFlow| {
+        (
+            flow.delivered,
+            Reverse(flow.source),
+            Reverse(flow.destination),
+        )
+    };
     for &source in ports.sources.iter().filter(|id| free_here(id)) {
         for &destination in ports.destinations.iter().filter(|id| free_here(id)) {
             if let Some(flow) =
                 plan_pair(registries, state, machine, ports.kind, source, destination)
+                && best.is_none_or(|current| rank(flow) > rank(current))
             {
-                return Some(flow);
+                best = Some(flow);
             }
         }
     }
-    None
+    best
 }
 
 fn status(

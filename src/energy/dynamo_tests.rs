@@ -425,6 +425,118 @@ fn motor_respects_receiver_input_limit_and_opposed_converter_interlock() {
 }
 
 #[test]
+fn motor_charges_larger_bank_instead_of_refilling_small_flywheel_loss() {
+    use crate::content::{
+        ENERGY_COPPER_BANDED_STONE_FLYWHEEL_DRIVE, ENERGY_TIMBER_FRAME_FLYWHEEL_BANK,
+    };
+
+    let (registries, mut state) = converter_world();
+    let initial = Energy::from_nanojoules(5_000_000_000_000);
+    let small_definition = registries
+        .energy()
+        .get_store(ENERGY_COPPER_BANDED_STONE_FLYWHEEL_DRIVE)
+        .unwrap();
+    let small_capacity = small_definition.capacity();
+    let small_loss = integrate_power_or_saturate(
+        small_definition.passive_dissipation_power(),
+        TickSpan::new(1),
+        registries.core().physical_tick_duration(),
+    );
+    let source = add_energy_store_with_initial_for_fixture(
+        &registries,
+        &mut state,
+        ENERGY_ELECTRICAL_BUFFER,
+        initial,
+    )
+    .unwrap();
+    place_energy_store_for_fixture(&mut state, source, SITE);
+    let pack = validate_admit_player(&registries, &state, SITE)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    let assemble = |state: &mut AppState, definition| {
+        for input in registries
+            .energy()
+            .get_store(definition)
+            .unwrap()
+            .assembly_profile()
+            .unwrap()
+            .inputs()
+        {
+            deposit_lot_for_test(
+                &registries,
+                state,
+                pack,
+                input.commodity(),
+                input.mass(),
+                crate::core::quantity::Temperature::from_millikelvin(293_150),
+            )
+            .unwrap();
+        }
+        super::super::validate_assemble_energy_store(&registries, state, definition, pack)
+            .unwrap()
+            .commit(state)
+            .unwrap()
+    };
+    let small = assemble(&mut state, ENERGY_COPPER_BANDED_STONE_FLYWHEEL_DRIVE);
+    let motor = build_converter(&registries, &mut state, pack, EQUIPMENT_SHAFT_MOTOR);
+    for _ in 0..2 {
+        assert_eq!(next_flows(&registries, &mut state)[0].destination, small);
+    }
+    assert_eq!(
+        state.energy().get_store(small).unwrap().stored(),
+        small_capacity
+    );
+    let bank = assemble(&mut state, ENERGY_TIMBER_FRAME_FLYWHEEL_BANK);
+    let other_bank = assemble(&mut state, ENERGY_TIMBER_FRAME_FLYWHEEL_BANK);
+    let initial = state.energy().get_store(source).unwrap().stored();
+    let expected = ConversionFlow {
+        machine: motor,
+        kind: ConversionKind::Motor,
+        source,
+        destination: bank,
+        drawn: Energy::from_nanojoules(675_000_000_000),
+        delivered: Energy::from_nanojoules(540_000_000_000),
+    };
+    let before = state.clone();
+    assert_eq!(
+        player_conversion_status(&registries, &state)[0].flow,
+        Some(expected)
+    );
+    assert_eq!(state, before);
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(next_flows(&registries, &mut state), vec![expected]);
+    assert_eq!(next_flows(&registries, &mut replay), vec![expected]);
+    assert_eq!(state, replay);
+    assert_eq!(
+        state.energy().get_store(small).unwrap().stored(),
+        small_capacity.checked_sub(small_loss).unwrap()
+    );
+    assert_eq!(
+        state.energy().get_store(bank).unwrap().stored(),
+        expected.delivered
+    );
+    assert_eq!(
+        state.energy().get_store(other_bank).unwrap().stored(),
+        Energy::ZERO
+    );
+    assert_eq!(
+        state.energy().get_store(source).unwrap().stored(),
+        initial.checked_sub(expected.drawn).unwrap()
+    );
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        calculate_matter_accounting(&before).unwrap().total()
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
 fn motor_and_dynamo_round_trip_cannot_amplify_work() {
     for draw in 0..1000 {
         let Some((_, mechanical)) = bounded_conversion(ConversionKind::Motor, draw, u128::MAX)
