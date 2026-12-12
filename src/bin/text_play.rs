@@ -34,7 +34,7 @@ fn usage() -> &'static str {
      gather N [decimal grams|max] repeat COUNT (up to 32 batches; stops at interruptions), gather N max to CONTAINER (local staging), cancel-gather (abandon unfinished gathering), cancel-work (stop interruptible personal work), sleep [MINUTES], wake,\n\
      eat, eat STACK|C:STACK|NAME [grams], meal STACK GRAMS [STACK GRAMS ...], drink [SOURCE [ML]], water, jar create [from CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N, wait collect N ML|fill, pour SOURCE DEST ML|fill, pour-down ROUTE ML|fill, scoop ROUTE ML|fill, grove, transplant FROM TO (n/s/e/w optionally +1/-1), garden, wait crop SITE, shrub|fungus FROM TO (source here/n/s/e/w; cardinal directions optionally +1/-1),\n\
      materials NAME, recipes [all|find NAME], craft PROCESS_ID [batches] [from STACK|C:STACK] [with TOOL | at STATION] [waste CONTAINER], resume-work JOB_ID (after wait boundary),\n\
-     begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine|crush|separate|screen|smelt ... (align to next work boundary),\n\
+     begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine|crush|separate|screen|smelt|service ... (align to next work boundary),\n\
      begin eat STACK|C:STACK|NAME GRAMS, begin meal STACK GRAMS [STACK GRAMS ...], begin drink SOURCE ML (align exact intake),\n\
      surveys [width], prospect MATERIAL METHOD [width] [with TOOL | at STATION], knowledge [width],\n\
      mine, mine MATERIAL GRAMS with TOOL [using METHOD] [to CONTAINER] [repeat COUNT], ore, dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [repeat COUNT],\n\

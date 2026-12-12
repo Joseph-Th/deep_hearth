@@ -1100,6 +1100,25 @@ fn resource_mass_history_keeps_the_tightest_earlier_physical_bound() {
     );
 }
 
+fn assert_aligned_service(session: &mut Session, command: &str) -> String {
+    run(session, "wait 1");
+    let mut manual = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(session))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut manual, "wait boundary");
+    let expected = run(&mut manual, command);
+    let actual = run(session, &format!("begin {command}"));
+    assert!(actual.contains("Begin: advanced"), "{actual}");
+    assert!(actual.ends_with(&expected), "{actual}");
+    assert_eq!(snapshot(session), snapshot(&manual));
+    actual
+}
+
 #[test]
 fn mined_copper_ore_can_be_broken_and_sorted_into_finite_native_metal() {
     let mut session = equipped_for_copper_survey_and_mining();
@@ -1285,6 +1304,10 @@ fn mined_copper_ore_can_be_broken_and_sorted_into_finite_native_metal() {
     let catalog = run(&mut session, "gear");
     assert!(catalog.contains("service carried 2"), "{catalog}");
     assert!(catalog.contains("800 g knapped stone tool"), "{catalog}");
+    assert!(
+        catalog.contains("Replacement sources: 'materials knapped stone tool'"),
+        "{catalog}"
+    );
     assert!(session.command("service carried 2").is_err());
     assert_eq!(snapshot(&session), before);
 
@@ -1343,7 +1366,7 @@ fn mined_copper_ore_can_be_broken_and_sorted_into_finite_native_metal() {
     assert!(stationary.command("service local 1").is_err());
     assert!(stationary.command("service local 1 from 2").is_err());
     assert_eq!(snapshot(&stationary), stored);
-    run(&mut stationary, "service local 1 from 1");
+    assert_aligned_service(&mut stationary, "service local 1 from 1");
     let admitted = snapshot(&stationary);
     stationary.state = serde_json::from_slice::<LoadedSaveEnvelope>(&admitted)
         .unwrap()
@@ -1367,7 +1390,7 @@ fn mined_copper_ore_can_be_broken_and_sorted_into_finite_native_metal() {
         conserved
     );
 
-    let service = run(&mut session, "service carried 2");
+    let service = assert_aligned_service(&mut session, "service carried 2");
     assert!(service.contains("Started maintenance"), "{service}");
     assert_eq!(
         session

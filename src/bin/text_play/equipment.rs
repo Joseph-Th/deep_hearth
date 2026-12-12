@@ -2,7 +2,7 @@
 
 mod lifecycle;
 
-pub(super) use lifecycle::{service, upgrade};
+pub(super) use lifecycle::{ServiceOrder, upgrade};
 
 use std::fmt::Write as _;
 

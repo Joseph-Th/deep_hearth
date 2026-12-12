@@ -99,7 +99,7 @@ pub(super) fn catalog(
 ) -> Result<(), String> {
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     output.push_str(
-        "Equipment maintenance (service carried N / service local N [from CONTAINER]):\n",
+        "Equipment maintenance (service carried N / service local N [from CONTAINER]; prefix 'begin' to align to a work boundary):\n",
     );
     maintenance_catalog(
         registries,
@@ -181,6 +181,12 @@ fn maintenance_catalog(
             view::grams(option.required_replacement_mass()),
             activity::gathering_duration(option.duration().value()),
         );
+        if !option.replacement_ready() {
+            let _ = writeln!(
+                output,
+                "     Replacement sources: 'materials {replacement}'"
+            );
+        }
     }
     Ok(())
 }
@@ -275,22 +281,48 @@ fn carried_upgrade_guidance(registries: &Registries, state: &AppState, output: &
     }
 }
 
-pub(in crate::text_play) fn service(
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::text_play) struct ServiceOrder {
+    equipment: EquipmentId,
+    source: StockpileId,
+}
+
+impl ServiceOrder {
+    pub(in crate::text_play) fn resolve(
+        registries: &Registries,
+        state: &AppState,
+        args: &[&str],
+    ) -> Result<Self, String> {
+        if !matches!(args, [_, _] | [_, _, "from", _]) {
+            return Err("usage: service carried|local N [from CONTAINER]".to_owned());
+        }
+        let index = crate::text_play::command::parse_index(args[1], usize::MAX)? - 1;
+        let equipment = match args[0] {
+            "carried" => state.logistics().carried_equipment().nth(index),
+            "local" => local_stationary(state).get(index).copied(),
+            _ => return Err("service requires carried or local equipment".to_owned()),
+        }
+        .ok_or("no equipment at that index")?;
+        let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+        let source = storage::destination(&inventory, args.get(3).copied().unwrap_or("pack"))?;
+        Ok(Self { equipment, source })
+    }
+
+    pub(in crate::text_play) fn start(
+        self,
+        registries: &Registries,
+        state: &mut AppState,
+    ) -> Result<String, String> {
+        start_service(registries, state, self.equipment, self.source)
+    }
+}
+
+fn start_service(
     registries: &Registries,
     state: &mut AppState,
-    custody: &str,
-    index: usize,
-    source: Option<&str>,
+    equipment: EquipmentId,
+    source: StockpileId,
 ) -> Result<String, String> {
-    let index = index.checked_sub(1).ok_or("indices begin at 1")?;
-    let equipment = match custody {
-        "carried" => state.logistics().carried_equipment().nth(index),
-        "local" => local_stationary(state).get(index).copied(),
-        _ => return Err("service requires carried or local equipment".to_owned()),
-    }
-    .ok_or("no equipment at that index")?;
-    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
-    let source = storage::destination(&inventory, source.unwrap_or("pack"))?;
     let validated =
         validate_start_player_equipment_maintenance_from(registries, state, equipment, source)
             .map_err(|error| service_blocker(registries, error))?;

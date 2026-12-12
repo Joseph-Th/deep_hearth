@@ -542,14 +542,8 @@ impl Session {
                 Some(target),
             )?,
             "service" if matches!(args, [_, _] | [_, _, "from", _]) => {
-                let index = parse_index(args[1], usize::MAX)?;
-                let report = equipment::service(
-                    &self.registries,
-                    &mut self.state,
-                    args[0],
-                    index,
-                    args.get(3).copied(),
-                )?;
+                let report = equipment::ServiceOrder::resolve(&self.registries, &self.state, args)?
+                    .start(&self.registries, &mut self.state)?;
                 report + &view::status(&self.registries, &self.state)
             }
             "upgrade" if matches!(args, [_, _] | [_, _, "from", _]) => {
@@ -805,6 +799,7 @@ impl Session {
                     | "separate"
                     | "screen"
                     | "smelt"
+                    | "service"
                     | "eat"
                     | "meal"
                     | "drink"
@@ -879,7 +874,7 @@ impl Session {
     }
 }
 
-const BEGIN_USAGE: &str = "usage: begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine|crush|separate|screen|smelt|eat|meal|drink ... (intake requires exact portions)";
+const BEGIN_USAGE: &str = "usage: begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine|crush|separate|screen|smelt|service|eat|meal|drink ... (intake requires exact portions)";
 
 enum AlignedStart {
     Started(String),
@@ -900,6 +895,7 @@ enum AlignedOrder {
     Machine(workshop::MachineOrder<deep_hearth::inventory::MaterialStackProjection>),
     PoweredOre(powered_ore::PoweredOreOrder),
     Smelt(smelting::SmeltOrder),
+    Service(equipment::ServiceOrder),
     Intake(ExactIntakeOrder),
 }
 
@@ -928,6 +924,9 @@ impl AlignedOrder {
                 powered_ore::resolve_order(registries, state, args, operation).map(Self::PoweredOre)
             }
             "smelt" => smelting::resolve_order(registries, state, args).map(Self::Smelt),
+            "service" => {
+                equipment::ServiceOrder::resolve(registries, state, args).map(Self::Service)
+            }
             "eat" | "meal" | "drink" => {
                 ExactIntakeOrder::resolve(session, verb, args).map(Self::Intake)
             }
@@ -1023,6 +1022,18 @@ impl AlignedOrder {
                     ));
                 };
                 output
+            }
+            Self::Service(order) => {
+                if equipment::ServiceOrder::resolve(&session.registries, &session.state, &args[1..])
+                    .ok()
+                    != Some(order)
+                {
+                    return Ok(AlignedStart::Interrupted(
+                        "Begin interrupted: the selected maintenance equipment or source changed during boundary alignment; requested work was not started. Inspect gear again.\n",
+                    ));
+                }
+                order.start(&session.registries, &mut session.state)?
+                    + &view::status(&session.registries, &session.state)
             }
         };
         Ok(AlignedStart::Started(output))
