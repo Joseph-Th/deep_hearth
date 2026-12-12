@@ -11,7 +11,7 @@ use deep_hearth::ore_processing::{
     validate_start_player_powered_ore_option_routed,
 };
 use deep_hearth::production::{
-    LocalOrderError, PoweredOreOrder, ProductionOccupancyRelease, StartPlayerProcessError,
+    LocalOrderError, ProductionOccupancyRelease, SingleFeedOrder, StartPlayerProcessError,
     StartProcessError, ValidatedStartProcess, cancel_powered_ore_order,
     powered_ore_order_feed_limit, project_player_local_production_jobs, resume_powered_ore_order,
     start_powered_ore_order, validate_resume_powered_ore_order,
@@ -110,7 +110,7 @@ fn order_status(error: &LocalOrderError) -> String {
 
 pub(super) fn control_order(
     scene: &mut Scene,
-    expected: &PoweredOreOrder,
+    expected: &SingleFeedOrder,
     resume: bool,
 ) -> Result<String, String> {
     if scene.state.production().powered_ore_order() != Some(expected) {

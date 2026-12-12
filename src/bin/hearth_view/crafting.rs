@@ -129,7 +129,7 @@ enum Action {
     Power(PowerAction),
     PoweredOre(powered_ore_menu::Order),
     PoweredOreQueue(Box<powered_ore_menu::Queue>),
-    ControlOreOrder(Box<deep_hearth::production::PoweredOreOrder>, bool),
+    ControlOreOrder(Box<deep_hearth::production::SingleFeedOrder>, bool),
     PoweredCraft(powered_craft_menu::Order),
     Member(structure_menu::MemberAction),
 }
@@ -766,6 +766,7 @@ impl CraftRow {
     pub fn select_order_mass(&mut self, scene: &Scene, value: u128) -> Result<String, String> {
         match &mut self.action {
             Some(Action::PoweredOreQueue(queue)) => queue.select_mass(scene, value),
+            Some(Action::Thermal(action)) => action.select_order_mass(scene, value),
             _ => Err("Select a queued ore route".to_owned()),
         }
     }
@@ -783,6 +784,9 @@ impl CraftRow {
             }
             Some(Action::Thermal(action)) if action.supports_exact_mass() => {
                 Some(ExactQuantity::Grams)
+            }
+            Some(Action::Thermal(action)) if action.needs_order_mass() => {
+                Some(ExactQuantity::OrderBatchGrams)
             }
             Some(Action::Thermal(action)) if action.supports_queue() => {
                 Some(ExactQuantity::Batches)

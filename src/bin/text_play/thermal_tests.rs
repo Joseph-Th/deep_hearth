@@ -123,6 +123,53 @@ fn primitive_command(session: &mut Session, command: &str) -> String {
 }
 
 #[test]
+fn queued_firing_reuses_exact_local_greenware_across_saved_batches() {
+    let mut session = workshop();
+    let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
+    let fired = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
+    let wood = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    primitive_command(&mut session, "ground");
+    let index = stack_index(&session, green);
+    primitive_command(&mut session, &format!("stash 1 {index} 1600"));
+    let index = stack_index(&session, wood);
+    primitive_command(&mut session, &format!("feed-heat 1 {index} 1000"));
+    primitive_command(&mut session, "wait boundary");
+    let before = snapshot(&session);
+    let error = session
+        .command("heat 102 1:1 1 1 800 to 1 queue 3")
+        .unwrap_err();
+    assert!(error.contains("selected feed"), "{error}");
+    assert_eq!(snapshot(&session), before);
+    let notice = primitive_command(&mut session, "heat 102 1:1 1 1 800 to 1 queue 2");
+    assert!(notice.contains("Queued 2 thermal batches"), "{notice}");
+    let pending = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    finish_primitive_work(&mut session);
+    finish_primitive_work(&mut replay);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert!(primitive_command(&mut session, "thermal-order").contains("2/2 complete"));
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let mass: u64 = inventory.local_containers()[0]
+        .stacks()
+        .iter()
+        .filter(|s| s.commodity() == fired)
+        .map(|s| s.mass().milligrams())
+        .sum();
+    assert_eq!(mass, 1_600_000);
+    assert!(
+        primitive_command(&mut session, "thermal-order cancel").contains("Cleared thermal order")
+    );
+    assert!(session.state.production().thermal_order().is_none());
+}
+
+#[test]
 fn thermal_store_upgrade_uses_displayed_heat_index_and_canonical_blocker() {
     let mut session = Session::new(24318).unwrap();
     for command in [

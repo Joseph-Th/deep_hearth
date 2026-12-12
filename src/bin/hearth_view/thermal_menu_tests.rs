@@ -1250,6 +1250,93 @@ fn graphical_reaction_order_replays_real_foundry_checkpoint() {
 }
 
 #[test]
+#[ignore = "requires DEEP_HEARTH_ORE_SAVE with stationary hematite ore, powered crusher and stationary output capacity for 300 g"]
+fn graphical_ore_order_replays_real_crushing_checkpoint() {
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    let path =
+        std::env::var_os("DEEP_HEARTH_ORE_SAVE").expect("provide a validated crushing checkpoint");
+    let mut scene = Scene::generate(&Options {
+        play: true,
+        load: Some(path.into()),
+        radius: 1,
+        ..Options::default()
+    })
+    .unwrap();
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::KeyO);
+    live.key(&mut scene, KeyCode::KeyB);
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let before = snapshot(&scene);
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    let rows = live.craft_rows(&scene, Menu::PoweredOre);
+    let index = rows
+        .iter()
+        .position(|row| {
+            row.label.starts_with("Queue: C")
+                && row.label.contains("700g 700J")
+                && row.label.contains("crush ore (hematite ore)")
+                && row.label.split_whitespace().nth(1).is_some_and(|route| {
+                    let (from, to) = route.split_once('>').unwrap();
+                    from.split(':').next() != Some(to)
+                })
+        })
+        .expect("ready stationary crushing route");
+    assert!(matches!(
+        rows[index].exact_quantity(),
+        Some(crafting::ExactQuantity::OrderBatchGrams)
+    ));
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    live.key(&mut scene, KeyCode::KeyX);
+    enter_heat_number(&mut live, &mut scene, "0");
+    assert!(live.notice.contains("Backspace edits"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::Backspace);
+    enter_heat_number(&mut live, &mut scene, "100");
+    assert!(live.notice.contains("enter count 1-7"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before);
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_ORE_SCREENSHOT") {
+        capture_heating_entry(&scene, &live, std::path::Path::new(&path));
+    }
+    enter_heat_number(&mut live, &mut scene, "8");
+    assert!(live.notice.contains("selected feed"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before);
+    live.key(&mut scene, KeyCode::Backspace);
+    enter_heat_number(&mut live, &mut scene, "3");
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("Queued 3 x 100g"), "{}", live.notice);
+    let inflight = snapshot(&scene);
+    finish_thermal(&mut scene);
+    let complete = snapshot(&scene);
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&inflight)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    finish_thermal(&mut scene);
+    assert_eq!(snapshot(&scene), complete);
+    let order = scene.state.production().powered_ore_order().unwrap();
+    assert!(order.is_finished());
+    assert_eq!(order.completed(), 3);
+    live.key(&mut scene, KeyCode::KeyO);
+    assert!(menu_labels(&live, &scene)[0].contains("3/3 x 100g"));
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_ORE_COMPLETE_SCREENSHOT") {
+        capture_heating_entry(&scene, &live, std::path::Path::new(&path));
+    }
+    select(&mut live, &mut scene, KeyCode::KeyO, |row| {
+        row == "Clear ore order (keeps admitted batch)"
+    });
+    assert!(scene.state.production().powered_ore_order().is_none());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn graphical_ambient_cooling_watch_makes_fired_ground_ware_hand_safe() {
     use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
     use deep_hearth::inventory::project_player_ambient_solid_cooling;
@@ -1562,6 +1649,94 @@ fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
         calculate_matter_accounting(&scene.state).unwrap().total(),
         conserved
     );
+    // Reuse the ordinary acquisition and actual local transfer for the queue
+    // branch. Neither the test nor the menu awards extra kiln feed or heat.
+    scene.state = serde_json::from_slice::<deep_hearth::persistence::LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    let inventory =
+        deep_hearth::logistics::project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let green = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .find(|stack| stack.commodity() == CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK))
+        .unwrap();
+    deep_hearth::logistics::validate_drop_stack_to_ground(
+        &scene.registries,
+        &scene.state,
+        ground,
+        green,
+        green.mass(),
+    )
+    .unwrap()
+    .commit(&mut scene.state)
+    .unwrap();
+    live.close_menu();
+    live.key(&mut scene, KeyCode::KeyK);
+    live.key(&mut scene, KeyCode::KeyB);
+    let queue_index = menu_labels(&live, &scene)
+        .iter()
+        .position(|row| row.starts_with("Queue: Fire #") && row.contains(&ground_tag))
+        .expect("stationary kiln route");
+    for _ in 0..queue_index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    let before_queue = snapshot(&scene);
+    enter_exact_grams(&mut live, &mut scene, "800");
+    assert!(live.notice.contains("enter count 1-2"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before_queue);
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_THERMAL_QUEUE_SCREENSHOT") {
+        capture_heating_entry(&scene, &live, std::path::Path::new(&path));
+    }
+    enter_heat_number(&mut live, &mut scene, "3");
+    assert!(live.notice.contains("selected feed"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before_queue);
+    live.key(&mut scene, KeyCode::Backspace);
+    enter_heat_number(&mut live, &mut scene, "2");
+    assert!(!live.menu_open(), "{}", live.notice);
+    let queued = snapshot(&scene);
+    finish_thermal(&mut scene);
+    let queued_complete = snapshot(&scene);
+    scene.state = serde_json::from_slice::<deep_hearth::persistence::LoadedSaveEnvelope>(&queued)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    finish_thermal(&mut scene);
+    assert_eq!(snapshot(&scene), queued_complete);
+    assert!(
+        scene
+            .state
+            .production()
+            .thermal_order()
+            .unwrap()
+            .is_finished()
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK)),
+        Mass::from_milligrams(1_600_000)
+    );
+    live.key(&mut scene, KeyCode::KeyK);
+    assert!(menu_labels(&live, &scene)[0].contains("2/2 x 800g"));
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_THERMAL_COMPLETE_SCREENSHOT") {
+        capture_heating_entry(&scene, &live, std::path::Path::new(&path));
+    }
+    select(&mut live, &mut scene, KeyCode::KeyK, |row| {
+        row == "Clear thermal order (keeps admitted batch)"
+    });
+    assert!(scene.state.production().thermal_order().is_none());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+
+    // Keep the original single-batch regression as an independent path.
     scene.state = serde_json::from_slice::<deep_hearth::persistence::LoadedSaveEnvelope>(&before)
         .unwrap()
         .into_state(&scene.registries)

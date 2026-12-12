@@ -228,9 +228,14 @@ fn append_thermal_rows(reg: &Registries, query: &str, rows: &mut Vec<CraftRow>) 
             ),
             icon,
         ));
-        if recipe.output_phase == MaterialPhase::Liquid {
+        let vessel = match recipe.output_phase {
+            MaterialPhase::Liquid => Some("liquid vessel"),
+            MaterialPhase::Gas => Some("sealed gas vessel"),
+            MaterialPhase::Solid => None,
+        };
+        if let Some(vessel) = vessel {
             group.push(info(
-                "  Requires compatible liquid vessel | T storage".to_owned(),
+                format!("  Requires compatible {vessel} | T storage"),
                 icon,
             ));
         }

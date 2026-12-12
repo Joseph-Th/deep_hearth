@@ -20,6 +20,7 @@ mod display;
 pub enum ProductionValidationError {
     InvalidReactionOrder,
     InvalidPoweredOreOrder,
+    InvalidThermalOrder,
     ZeroNextJobId,
     ZeroJobId,
     NextIdNotAfterExisting {

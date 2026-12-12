@@ -20,7 +20,7 @@ use crate::registry::Registries;
 
 use super::{
     ProcessCompletion, ProductionJobId, ProductionState, ProductionValidationError,
-    powered_ore_order::PoweredOreOrder, reaction_order::ReactionOrder,
+    reaction_order::ReactionOrder, single_feed_order::SingleFeedOrder,
 };
 
 pub(super) const MAX_ORDER_BATCHES: u8 = 32;
@@ -29,7 +29,8 @@ pub(super) const MAX_ORDER_BATCHES: u8 = 32;
 #[serde(tag = "kind", content = "order", deny_unknown_fields)]
 pub(super) enum LocalProductionOrder {
     Reaction(ReactionOrder),
-    PoweredOre(PoweredOreOrder),
+    PoweredOre(SingleFeedOrder),
+    Thermal(SingleFeedOrder),
 }
 
 impl ProductionState {
@@ -40,9 +41,16 @@ impl ProductionState {
         }
     }
 
-    pub fn powered_ore_order(&self) -> Option<&PoweredOreOrder> {
+    pub fn powered_ore_order(&self) -> Option<&SingleFeedOrder> {
         match self.local_order.as_ref()? {
             LocalProductionOrder::PoweredOre(order) => Some(order),
+            _ => None,
+        }
+    }
+
+    pub fn thermal_order(&self) -> Option<&SingleFeedOrder> {
+        match self.local_order.as_ref()? {
+            LocalProductionOrder::Thermal(order) => Some(order),
             _ => None,
         }
     }
@@ -60,14 +68,14 @@ impl LocalProductionOrder {
     fn progress(&self) -> &OrderProgress {
         match self {
             Self::Reaction(order) => &order.progress,
-            Self::PoweredOre(order) => &order.progress,
+            Self::PoweredOre(order) | Self::Thermal(order) => &order.progress,
         }
     }
 
     fn progress_mut(&mut self) -> &mut OrderProgress {
         match self {
             Self::Reaction(order) => &mut order.progress,
-            Self::PoweredOre(order) => &mut order.progress,
+            Self::PoweredOre(order) | Self::Thermal(order) => &mut order.progress,
         }
     }
 }
@@ -183,6 +191,9 @@ pub(crate) fn continue_local_production_order(
         LocalProductionOrder::PoweredOre(_) => {
             let _ = super::resume_powered_ore_order(registries, state);
         }
+        LocalProductionOrder::Thermal(_) => {
+            let _ = super::resume_thermal_order(registries, state);
+        }
     }
 }
 
@@ -196,6 +207,9 @@ pub(crate) fn validate_loaded_local_order(
         }
         Some(LocalProductionOrder::PoweredOre(order)) => {
             super::powered_ore_order::validate_loaded_powered_ore_order(registries, state, order)
+        }
+        Some(LocalProductionOrder::Thermal(order)) => {
+            super::thermal_order::validate_loaded_thermal_order(registries, state, order)
         }
         None => Ok(()),
     }
@@ -214,6 +228,7 @@ pub enum LocalOrderError {
     Stack(MaterialStackProjectionError),
     Reaction(PlayerReactionError),
     Ore(crate::ore_processing::PlayerPoweredOreOptionError),
+    Thermal(crate::thermal::PlayerThermalBatchError),
     Commit(StartProcessCommitError),
 }
 
@@ -231,6 +246,7 @@ impl Display for LocalOrderError {
             Self::Stack(error) => Display::fmt(error, f),
             Self::Reaction(error) => Display::fmt(error, f),
             Self::Ore(error) => Display::fmt(error, f),
+            Self::Thermal(error) => Display::fmt(error, f),
             Self::Commit(error) => Display::fmt(error, f),
         }
     }

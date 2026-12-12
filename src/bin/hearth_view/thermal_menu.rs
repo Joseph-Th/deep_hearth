@@ -16,7 +16,8 @@ use deep_hearth::inventory::{
 };
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::production::{
-    ProcessId, ProductionOccupancyRelease, ReactionOrder, project_player_local_production_jobs,
+    ProcessId, ProductionOccupancyRelease, ReactionOrder, SingleFeedOrder,
+    project_player_local_production_jobs,
 };
 use deep_hearth::thermal::{
     PlayerThermalBatchError, PlayerThermalRecipe, player_thermal_batch_choices,
@@ -30,11 +31,16 @@ mod smelting_menu;
 #[path = "sensible_heat_menu.rs"]
 mod sensible_heat_menu;
 
+#[path = "thermal_order_menu.rs"]
+mod thermal_order_menu;
+
 pub(super) enum ThermalAction {
     Smelt(Box<smelting_menu::SmeltAction>),
     ResumeReaction(Box<ReactionOrder>),
     CancelReaction(Box<ReactionOrder>),
     SensibleHeat(Box<sensible_heat_menu::Order>),
+    Queue(Box<thermal_order_menu::Queue>),
+    ControlOrder(Box<SingleFeedOrder>, bool),
     Build(EnergyStoreDefinitionId, StockpileId),
     WatchCooling(StockpileId),
     Fuel {
@@ -63,11 +69,28 @@ impl CraftRow {
 impl ThermalAction {
     pub(super) fn supports_queue(&self) -> bool {
         matches!(self, Self::Smelt(action) if action.supports_queue())
+            || matches!(self, Self::Queue(queue) if queue.has_mass())
+    }
+
+    pub(super) fn needs_order_mass(&self) -> bool {
+        matches!(self, Self::Queue(queue) if !queue.has_mass())
+    }
+
+    pub(super) fn select_order_mass(
+        &mut self,
+        scene: &Scene,
+        value: u128,
+    ) -> Result<String, String> {
+        match self {
+            Self::Queue(queue) => queue.select_mass(scene, value),
+            _ => Err("Select a queued thermal route".to_owned()),
+        }
     }
 
     pub(super) fn execute_queue(&self, scene: &mut Scene, count: u128) -> Result<String, String> {
         match self {
             Self::Smelt(action) => action.execute_queue(scene, count),
+            Self::Queue(queue) => queue.execute(scene, count),
             _ => Err("Select a reaction charge route".to_owned()),
         }
     }
@@ -119,7 +142,12 @@ impl ThermalAction {
     pub(super) fn needs_boundary(&self) -> bool {
         matches!(
             self,
-            Self::Batch { .. } | Self::Smelt(_) | Self::SensibleHeat(_) | Self::ResumeReaction(_)
+            Self::Batch { .. }
+                | Self::Smelt(_)
+                | Self::SensibleHeat(_)
+                | Self::ResumeReaction(_)
+                | Self::Queue(_)
+                | Self::ControlOrder(_, true)
         )
     }
     pub(super) fn keeps_menu_open(&self) -> bool {
@@ -134,6 +162,10 @@ impl ThermalAction {
             Self::ResumeReaction(order) => smelting_menu::control_order(scene, order, true),
             Self::CancelReaction(order) => smelting_menu::control_order(scene, order, false),
             Self::SensibleHeat(_) => Err("Enter temperature and mass first".to_owned()),
+            Self::Queue(_) => Err("X enters batch grams and count".to_owned()),
+            Self::ControlOrder(order, resume) => {
+                thermal_order_menu::control_order(scene, order, *resume)
+            }
             Self::Build(id, source) => {
                 let store = validate_assemble_energy_store(reg, state, *id, *source)
                     .map_err(|e| e.to_string())?
@@ -558,7 +590,14 @@ fn recipe_rows(
     let verb = verb(scene, recipe);
     if destinations.is_empty() {
         rows.push(CraftRow {
-            label: format!("{verb} {from}: needs local liquid vessel (T STORAGE)"),
+            label: format!(
+                "{verb} {from}: needs local {} (T STORAGE)",
+                match recipe.output_phase {
+                    deep_hearth::material::MaterialPhase::Liquid => "liquid vessel",
+                    deep_hearth::material::MaterialPhase::Gas => "sealed gas vessel",
+                    deep_hearth::material::MaterialPhase::Solid => "solid storage",
+                }
+            ),
             icon,
             action: None,
         });
@@ -572,14 +611,16 @@ fn recipe_rows(
                 .admission
                 .as_ref()
                 .map_or_else(batch_status, |_| "ready".to_owned());
+            let label = format!(
+                "{verb} {from} {} > {} E{} H{} | {status}",
+                grams(choice.mass),
+                destination_label(scene, pack, destination),
+                choice.equipment.value(),
+                choice.energy.value()
+            );
+            let ready = choice.admission.is_ok();
             rows.push(CraftRow {
-                label: format!(
-                    "{verb} {from} {} > {} E{} H{} | {status}",
-                    grams(choice.mass),
-                    destination_label(scene, pack, destination),
-                    choice.equipment.value(),
-                    choice.energy.value()
-                ),
+                label: label.clone(),
                 icon,
                 action: choice.admission.ok().map(|_| {
                     Action::Thermal(ThermalAction::Batch {
@@ -592,6 +633,22 @@ fn recipe_rows(
                     })
                 }),
             });
+            if ready {
+                let queue = thermal_order_menu::Queue::new(
+                    recipe.process,
+                    stack.clone(),
+                    choice.equipment,
+                    choice.energy,
+                    destination,
+                );
+                if queue.eligible(scene) {
+                    rows.push(CraftRow {
+                        label: format!("Queue: {label} | X grams then count"),
+                        icon,
+                        action: Some(Action::Thermal(ThermalAction::Queue(Box::new(queue)))),
+                    });
+                }
+            }
         }
     }
     if !found {
@@ -746,6 +803,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     };
     let mut rows = Vec::new();
     smelting_menu::order_rows(scene, &mut rows);
+    thermal_order_menu::rows(scene, &mut rows);
     schedule_rows(scene, &mut rows);
     ambient_cooling_rows(scene, &inventory, &mut rows);
     local_rows(scene, &inventory, &mut rows);

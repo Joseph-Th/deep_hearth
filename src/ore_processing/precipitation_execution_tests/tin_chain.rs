@@ -495,21 +495,63 @@ fn repeated_hematite_charges_retain_exact_cohorts_and_stop_at_finite_exhaust_cap
         );
     }
     assert_eq!(w.state, before);
-    let start = validate_start_player_thermal_batch_from_stack(
-        &w.reg,
-        &w.state,
-        cooling,
+    // Exact stationary gas custody permits two cooling batches without
+    // hand transfer, venting, or reserving the future batch's sink headroom.
+    use crate::production::{
+        LocalOrderError, ThermalOrderRequest, cancel_thermal_order, start_thermal_order,
+        thermal_order_feed_limit, validate_resume_thermal_order,
+    };
+    let cooling_request = ThermalOrderRequest {
+        process: cooling,
         stack,
-        mass,
-        w.furnace,
-        w.cooling_bed,
-        bank,
-    )
-    .unwrap();
-    let released = start.planned_job().released_energy().unwrap().energy();
-    assert!(released > Energy::ZERO);
-    let job = start.commit(&mut w.state).unwrap();
+        mass: charge.residue_mass,
+        equipment: w.furnace,
+        energy: w.cooling_bed,
+        destination: bank,
+    };
+    assert_eq!(thermal_order_feed_limit(&w.state, cooling_request), 2);
+    assert_eq!(
+        start_thermal_order(&w.reg, &mut w.state, cooling_request, 3),
+        Err(LocalOrderError::InsufficientSelectedFeed)
+    );
+    assert_eq!(w.state, before);
+    let job = start_thermal_order(&w.reg, &mut w.state, cooling_request, 2).unwrap();
+    let active = w.state.production().get_job(job).unwrap();
+    assert!(active.released_energy().unwrap().energy() > Energy::ZERO);
+    assert_eq!(
+        active.released_energy().unwrap().destination(),
+        w.cooling_bed
+    );
+    assert_eq!(
+        validate_resume_thermal_order(&w.reg, &w.state),
+        Err(LocalOrderError::Running)
+    );
+    let snapshot = serde_json::to_value(SaveEnvelope::new(&w.reg, &w.state)).unwrap();
+    for (key, value) in [
+        ("batch_mass", serde_json::json!(0)),
+        ("energy_store", serde_json::json!(999999)),
+        ("secondary", serde_json::json!(1)),
+    ] {
+        let mut invalid = snapshot.clone();
+        invalid["state"]["systems"]["production"]["local_order"]["order"][key] = value;
+        assert!(
+            serde_json::from_value::<LoadedSaveEnvelope>(invalid)
+                .unwrap()
+                .into_state(&w.reg)
+                .is_err()
+        );
+    }
     finish_banked_job_with_replay(&mut w, job);
+    let order = w.state.production().thermal_order().unwrap();
+    assert_eq!(order.completed(), 1);
+    let next = order.active_job().expect("second cooling admission");
+    finish_banked_job_with_replay(&mut w, next);
+    assert!(w.state.production().thermal_order().unwrap().is_finished());
+    assert_eq!(
+        validate_resume_thermal_order(&w.reg, &w.state),
+        Err(LocalOrderError::Finished)
+    );
+    assert!(cancel_thermal_order(&mut w.state));
     assert_eq!(
         w.state
             .inventory()

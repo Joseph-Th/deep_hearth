@@ -9,10 +9,12 @@ mod production_execution;
 mod reaction_order;
 mod resolution;
 mod resource_contract;
+mod single_feed_order;
 mod site;
 mod state;
 #[cfg(test)]
 mod test_support;
+mod thermal_order;
 
 pub use definitions::{ProcessDefinition, ProcessId, ProductionRegistry};
 pub use local_order::LocalOrderError;
@@ -23,8 +25,8 @@ pub use player_pause::{
 };
 pub use player_view::{PlayerProductionJobProjection, project_player_local_production_jobs};
 pub use powered_ore_order::{
-    PoweredOreOrder, cancel_powered_ore_order, powered_ore_order_feed_limit,
-    resume_powered_ore_order, start_powered_ore_order, validate_resume_powered_ore_order,
+    cancel_powered_ore_order, powered_ore_order_feed_limit, resume_powered_ore_order,
+    start_powered_ore_order, validate_resume_powered_ore_order,
 };
 pub use production_execution::{
     ProcessCompletion, ProcessOutputLanding, ProcessOutputRoute, ProcessParcelLanding,
@@ -40,6 +42,7 @@ pub use resolution::{
     ProcessInputError, ProcessOutputStream, ProcessOutputStreamId, ProcessResolution,
     ProcessResolutionError,
 };
+pub use single_feed_order::SingleFeedOrder;
 pub use site::ProductionSiteEndpoint;
 pub(crate) use site::{
     player_retained_production_anchor, retained_player_anchor, validate_process_start_site,
@@ -48,6 +51,10 @@ pub(crate) use site::{
 pub use state::{
     ProductionJobId, ProductionJobRecord, ProductionOccupancyRelease, ProductionOutputStream,
     ProductionState, ProductionSuspension, ProductionSuspensionReason, ProductionValidationError,
+};
+pub use thermal_order::{
+    ThermalOrderRequest, cancel_thermal_order, resume_thermal_order, start_thermal_order,
+    thermal_order_feed_limit, validate_resume_thermal_order,
 };
 
 pub(crate) use production_execution::{

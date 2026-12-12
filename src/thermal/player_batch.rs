@@ -43,7 +43,7 @@ impl PlayerThermalTarget {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum PlayerThermalBatchError {
     PlayerNotAdmitted,
     PlayerDead,

@@ -11,7 +11,10 @@ use deep_hearth::energy::{
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::material::MaterialPhase;
-use deep_hearth::production::{ProcessId, StartPlayerProcessError, StartProcessError};
+use deep_hearth::production::{
+    LocalOrderError, ProcessId, StartPlayerProcessError, StartProcessError, ThermalOrderRequest,
+    cancel_thermal_order, resume_thermal_order, start_thermal_order, validate_resume_thermal_order,
+};
 use deep_hearth::thermal::{
     CastingResolutionError, MeltingResolutionError, PlayerThermalBatchError,
     PlayerThermalBatchPreview, PlayerThermalRecipe, PlayerThermalTarget, SensibleCoolingBatchError,
@@ -103,21 +106,24 @@ fn append_heat_build_catalog(
     }
 }
 
-fn describe_liquid_destination(
+fn describe_vessel_destination(
     registries: &Registries,
     state: &AppState,
     recipe: &PlayerThermalRecipe,
     destinations: &[StockpileId],
     out: &mut String,
 ) {
-    if recipe.output_phase != MaterialPhase::Liquid
-        || destinations.iter().any(|id| {
-            state
-                .inventory()
-                .get_stockpile(*id)
-                .is_some_and(|pile| pile.storage_profile().maximum_temperature() >= recipe.target)
-        })
-    {
+    let vessel = match recipe.output_phase {
+        MaterialPhase::Liquid => "liquid vessel",
+        MaterialPhase::Gas => "sealed gas vessel",
+        MaterialPhase::Solid => return,
+    };
+    if destinations.iter().any(|id| {
+        state
+            .inventory()
+            .get_stockpile(*id)
+            .is_some_and(|pile| pile.storage_profile().maximum_temperature() >= recipe.target)
+    }) {
         return;
     }
     let choices = registries
@@ -125,7 +131,7 @@ fn describe_liquid_destination(
         .definitions()
         .filter(|definition| {
             let profile = definition.storage_profile();
-            profile.can_store_phase(MaterialPhase::Liquid)
+            profile.can_store_phase(recipe.output_phase)
                 && profile.maximum_temperature() >= recipe.target
         })
         .map(|definition| {
@@ -141,12 +147,12 @@ fn describe_liquid_destination(
     if choices.is_empty() {
         let _ = writeln!(
             out,
-            "     Needs a local liquid vessel rated at least {rating} C: no authored player construction route."
+            "     Needs a local {vessel} rated at least {rating} C: no authored player construction route."
         );
     } else {
         let _ = writeln!(
             out,
-            "     Needs a local liquid vessel rated at least {rating} C: {choices}."
+            "     Needs a local {vessel} rated at least {rating} C: {choices}."
         );
     }
 }
@@ -308,7 +314,7 @@ pub(super) fn catalog(
     if local_stores.is_empty() {
         out.push_str("  (none)\n");
     }
-    out.push_str("Firing, cooling, melting and casting (heat PROCESS STACK|C:STACK|auto STATION STORE [at K] [grams] [to CONTAINER]; stations use 'gear' indices, containers use 'storage' indices):\nUse 'auto' instead of a stack number only when exactly one local or carried stack matches the recipe. Refresh numbered choices after fueling or other inventory changes.\n");
+    out.push_str("Firing, cooling, melting and casting (heat PROCESS STACK|C:STACK|auto STATION STORE [at K] [grams] [to CONTAINER] [queue COUNT]; stations use 'gear' indices, containers use 'storage' indices):\nUse 'auto' instead of a stack number only when exactly one local or carried stack matches the recipe. Refresh numbered choices after fueling or other inventory changes.\n");
     let mut matching_recipes =
         append_generic_heating(registries, state, filter.as_deref(), &mut out);
     for recipe in player_thermal_recipes(registries) {
@@ -353,7 +359,7 @@ pub(super) fn catalog(
         if has_feed || query.is_some() {
             super::infrastructure::describe_missing(registries, state, process, &mut out);
             describe_capacity_upgrades(registries, state, process, &mut out);
-            describe_liquid_destination(registries, state, &recipe, &destinations, &mut out);
+            describe_vessel_destination(registries, state, &recipe, &destinations, &mut out);
         }
         for (index, stack) in stacks {
             let _ = writeln!(
@@ -800,6 +806,7 @@ pub(super) struct ThermalOrder {
     station: deep_hearth::equipment::EquipmentId,
     store: EnergyStoreId,
     destination: StockpileId,
+    queued: Option<u8>,
 }
 
 fn thermal_target<'a>(
@@ -842,6 +849,13 @@ pub(super) fn resolve_thermal_order(
     state: &AppState,
     args: &[&str],
 ) -> Result<ThermalOrder, String> {
+    let (args, queued) = match args {
+        [operands @ .., "queue", count] => (
+            operands,
+            Some(u8::try_from(super::command::parse_repeat_count(count)?).expect("bounded count")),
+        ),
+        _ => (args, None),
+    };
     if !(4..=9).contains(&args.len()) {
         return Err(
             "usage: heat PROCESS STACK|C:STACK|auto STATION STORE [at K] [grams] [to CONTAINER]"
@@ -856,6 +870,12 @@ pub(super) fn resolve_thermal_order(
             .ok_or("use a process ID from thermal")?,
     );
     let (target, route) = thermal_target(registries, process, &args[4..])?;
+    if queued.is_some() && matches!(target, PlayerThermalTarget::SensibleHeating { .. }) {
+        return Err(
+            "Thermal orders require an authored firing, cooling, melting or casting process"
+                .to_owned(),
+        );
+    }
     if matches!(target, PlayerThermalTarget::SensibleHeating { .. }) && args[1] == "auto" {
         return Err("Sensible heating requires a numbered stack, not auto".to_owned());
     }
@@ -873,6 +893,7 @@ pub(super) fn resolve_thermal_order(
         station,
         store,
         destination,
+        queued,
     })
 }
 
@@ -899,8 +920,33 @@ impl ThermalOrder {
             station,
             store,
             destination,
+            queued,
         } = self;
         let process = target.process();
+        if let Some(count) = queued {
+            let request = ThermalOrderRequest {
+                process,
+                stack: &stack,
+                mass,
+                equipment: station,
+                energy: store,
+                destination,
+            };
+            let job =
+                start_thermal_order(registries, state, request, count).map_err(
+                    |error| match error {
+                        LocalOrderError::Thermal(error) => {
+                            batch_blocker(registries, state, store, error)
+                        }
+                        other => other.to_string(),
+                    },
+                )?;
+            return Ok(format!(
+                "Queued {count} thermal batches; started job {}.\n{}",
+                job.value(),
+                order_status(registries, state)
+            ));
+        }
         let job = validate_start_player_thermal_target_from_stack(
             registries,
             state,
@@ -948,6 +994,54 @@ impl ThermalOrder {
             });
         }
         Ok(report)
+    }
+}
+
+pub(super) fn order_status(registries: &Registries, state: &AppState) -> String {
+    let Some(order) = state.production().thermal_order() else {
+        return "No thermal order.\n".to_owned();
+    };
+    let name = registries
+        .production()
+        .get_process(order.process())
+        .expect("authored process")
+        .name();
+    let status = if order.is_finished() {
+        "complete".to_owned()
+    } else if let Some(job) = order.active_job() {
+        format!("active job {}", job.value())
+    } else if !state.control_tick().is_simulation_boundary() {
+        "awaiting resume; wait boundary".to_owned()
+    } else {
+        match validate_resume_thermal_order(registries, state) {
+            Ok(()) => "ready; thermal-order resume".to_owned(),
+            Err(error) => format!("blocked: {error}"),
+        }
+    };
+    format!(
+        "Thermal order: {name}, {} g per batch; {}/{} complete; {status}.\n",
+        view::grams(order.batch_mass()),
+        order.completed(),
+        order.total()
+    )
+}
+
+pub(super) fn control(session: &mut super::Session, args: &[&str]) -> Result<String, String> {
+    match args {
+        [] => Ok(order_status(&session.registries, &session.state)),
+        ["resume"] => {
+            let job = resume_thermal_order(&session.registries, &mut session.state)
+                .map_err(|error| error.to_string())?;
+            Ok(format!(
+                "Resumed thermal order; started job {}.\n",
+                job.value()
+            ))
+        }
+        ["cancel"] if cancel_thermal_order(&mut session.state) => {
+            Ok("Cleared thermal order; admitted work retained.\n".to_owned())
+        }
+        ["cancel"] => Err("No thermal order.".to_owned()),
+        _ => Err("usage: thermal-order [resume|cancel]".to_owned()),
     }
 }
 
