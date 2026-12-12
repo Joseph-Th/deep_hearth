@@ -11,6 +11,8 @@ Progression:
 
 Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> cast parts`.
 
+Natural campaign proof: bulk clay, 240 kJ buffer, sealed hematite reduction, bloom cooling, graphite remelt/cast (37.230 g iron); switched 15 kJ receiver. Not sustained throughput.
+
 | Area | Reachable capability |
 | --- | --- |
 | Survival and labor | Spring start; 360-day year. Metabolism, hydration, diet, spoilage, exact meals/drinks, timed work/sleep, daylight watches, beds (3x/4x recovery, dampness-limited insulation), fatigue, dampness, rendered rain/snow, cover. |
@@ -20,7 +22,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Power | Crank, treadle, flywheels, buffers (960 kJ), isolatable shafts (50 W), switched copper (600 W), clutched converters/lifts, charge watches. |
 | Processing | Ore dressing, chip recycling, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, exact-target sensible heating, PbS+Fe, sealed tin/hematite reduction, graphite casts (80/320 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW), heat-store upgrades. |
 | Opening wilderness acquisition | Forage, theft, raid escorts, alarms, armed patrols, food-backed truces, paid hauling/foraging and renewable provision agreements; light/boxes deter theft. |
-| Natural starts | Seeded terrain/soil, ores, trees, six wild foods; transplants, crop forecast/watch, wood decay. No starter supplies. One-seed camp/rest/thirst recovery. |
+| Natural starts | Seeded terrain/soil, ores, finite 24–36 kg damp-grove clay banks, trees, six wild foods; transplants, crop forecast/watch, wood decay. No starter supplies. One-seed survival/iron proof. |
 | Structures | Timber posts/roofs/walls/spans/gates, 7.95 kg columns, 195 g rollers, 1.95 kg gears, 53.76 g conductors, 448 g channels; pack or local unmounted supplies. |
 
 ## Current integration frontier
@@ -29,7 +31,7 @@ Missing ordinary edges:
 
 | Implemented side | Missing ordinary edge |
 | --- | --- |
-| Settlement batch foundry | Full industrial foundry and power. |
+| Settlement batch foundry | Sustained throughput and scaled power. |
 | First-person play + local menus | Other industrial controls, residency and remote discovery. |
 | Structural physics | Broader panels/joints, falling debris, support physics. |
 | Player equipment service/recovery | Broader service-tool coverage and remote service transport. |
@@ -48,19 +50,19 @@ Owners may lack ordinary acquisition.
 | --- | --- |
 | Core | Persisted 20 Hz `ControlTick` + exact 72:1 `SimulationTick`; slow-step only when no control-rate consequence can occur. |
 | Persistence | Trusted load rebuilds derived indexes, validates state; adapters own byte storage. |
-| Production | Conserved timed work, routed outputs, both clients' local crushing/separation/screening choices, metal remelting/casting and iron upkeep. PbS+Fe yields lead and FeS matte; SnO2/Fe2O3 reduction yields tin/iron bloom and CO. |
+| Production | Conserved timed work/routed outputs; local crushing/separation/screening in both clients, metal remelt/cast, iron upkeep. PbS+Fe -> lead/FeS matte; SnO2/Fe2O3 -> tin/iron bloom + CO. |
 | Crafting | Exact-lot crafting, assembly, service and upgrades from pack or local storage; iron head finishing. |
-| Logistics | 20 Hz body collision, rain/snow traction, carrying/load exertion, falling injury, inventory, hotbar, pointed gear pickup/placement, buffered actions. |
+| Logistics | 20 Hz collision, rain/snow traction, load exertion, fall injury, inventory/hotbar, pointed gear pickup/placement, buffered actions. |
 | Loose surface matter | Finite gathering/drops; emergency fresh forage can spend vitality. Pickup respects capacity, heat, delay and work; timber loads deliberately. Deep residue obstructs storage footing. |
-| Energy and fluids | Finite energy/losses, shafts, conductors, campfire, drinking; exact local/downhill pouring forbids bare-hand fluid >353.15 K at touched ends. |
+| Energy and fluids | Finite energy/losses, shafts, conductors, fire, drinking; exact local/downhill pouring rejects touched fluid >353.15 K. |
 | Storage | In-place enclosure and timed dismantling; equipment and empty energy-store recovery into local custody. |
-| Structures | Load/failure; framing/roofs/walls/rollers/conductors; mounting, safe support links, resumption and salvage in both clients. |
+| Structures | Load/failure, framing/roofs/walls/rollers/conductors, mounting, safe links, resume/salvage in both clients. |
 | Block world | Excavation, partial backfill, upright/wall collision, ores, trees, forage, springs, ruins. |
-| Spatial and presentation | Checked coordinates, bounded drawable window with retained landscape meshes, baked assets, world models, lights/smoke, PNG capture, first-person controls, local survival/production menus, exact transfer entry, charge targets, shared JSON/gzip saves, graphical save browser. |
+| Spatial and presentation | Checked coordinates, bounded retained landscape meshes, baked assets/models, lights/smoke, PNG capture, first-person controls, survival/production menus, exact transfers/charge targets, JSON/gzip saves and save browser. |
 
 ## Capability-only evaluation
 
-Canonical execution after controlled setup, not ordinary acquisition.
+Controlled setup, not ordinary acquisition.
 
 | Surface | Evaluated capability |
 | --- | --- |
@@ -83,8 +85,8 @@ Canonical execution after controlled setup, not ordinary acquisition.
 | Power networks | Belts, variable gear ratios, voltage/protection, steam, vertical lines. |
 | Hydrology | General fluid networks, flowing surface/ground water, pressure pumps, irrigation, wastewater, sanitation, chemical blending/contamination. |
 | Ecology and society | Seed planting, dynamic soil nutrients and moisture, tree reproduction, agriculture, lethal combat, mobile armed pursuit, temple physiology, functional relics, surface-to-temple messengers, recruitment, settlements, trade, migration, breached enclosures and extended raids. |
-| Industrial acquisition | Ordinary acquisition for industrial machinery, industrial energy systems, and supporting infrastructure. |
+| Industrial acquisition | Scaling beyond ordinary copper-to-iron acquisition. |
 | General save storage adapters | Crash durability and cloud storage. |
 
-Implemented: authoritative owner, canonical path, persistence, invariants and executable proof.
+Implemented: owner, canonical path, persistence, invariants, executable proof.
 Ordinary reachability also requires normal acquisition.

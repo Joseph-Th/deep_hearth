@@ -29,7 +29,7 @@ Prefer a smaller connected graph over a larger disconnected catalog. A feature t
 no new owner interaction, decision surface, or recovery path has low priority unless it is required to close a
 specific vertical slice.
 
-Current integration frontier. Implemented slices and their limits are owned by [`STATUS.md`](STATUS.md) and [`TECHNICAL_DESIGN.md`](TECHNICAL_DESIGN.md); this section keeps only what remains. The open gaps are natural material discovery, source hauling, transport infrastructure, advanced power networks and renderer coverage. [Combat and Kobold Cooperation](COMBAT_DESIGN.md) owns the combat sequence: first real nonlethal contact, then material-backed melee and defense, physical injury, ranged ammunition and supply, and only then voluntary allied roles and industrial formations; recruitment must not be a virtual army-unlock detached from den food and existing residents. Next connect a surface witness/messenger across actual opened and walkable passages to one existing temple district; follow partial housing service with actual powered machinery and finite maintenance logistics. Larger formations still need their own supply and physical coordination.
+Current integration frontier. Implemented slices and their limits are owned by [`STATUS.md`](STATUS.md) and [`TECHNICAL_DESIGN.md`](TECHNICAL_DESIGN.md); this section keeps only what remains. The open gaps are broader natural material discovery, source hauling, repeatable industrial throughput, transport infrastructure, autonomous processing, advanced power networks and renderer coverage. Use the demonstrated ordinary iron route as a scaling target: recurring ore and reductant supply, finite exhaust receiver turnover, sustained electrical replenishment, maintained machinery, and recoverable batch handoff. Do not add larger recipes in place of closing those loops. [Combat and Kobold Cooperation](COMBAT_DESIGN.md) owns the combat sequence: first real nonlethal contact, then material-backed melee and defense, physical injury, ranged ammunition and supply, and only then voluntary allied roles and industrial formations; recruitment must not be a virtual army-unlock detached from den food and existing residents. Next connect a surface witness/messenger across actual opened and walkable passages to one existing temple district; follow partial housing service with actual powered machinery and finite maintenance logistics. Larger formations still need their own supply and physical coordination.
 
 Reopening a chamber or carrying an ancient part cannot produce unlimited
 replacement weapons or troops. Every slice should make a player upgrade
@@ -160,7 +160,10 @@ failure, inspection, and recovery rather than generic store-to-store mutation.
 
 Workers, animals, schedules, and automation should consume the same observable tasks, production legality, world
 movement, and physical costs as direct player action. Delegation should change who supplies attention and how
-work is organized, not create a second simulation path.
+work is organized, not create a second simulation path. Start with a bounded repeatable production order
+that resolves and admits each batch through the existing production owner, retains observable progress,
+and stops or waits on real input, output, maintenance, power, or occupancy constraints. Persist the order
+and its continuation without introducing a second owner of the physical stocks.
 
 Completion criterion: a solved manual loop can be assigned, observed, interrupted, recovered, and audited while
 preserving the same owner transitions as direct execution.
