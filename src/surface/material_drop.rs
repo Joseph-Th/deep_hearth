@@ -7,8 +7,10 @@ use crate::core::quantity::Mass;
 use crate::core::state::AppState;
 use crate::core::time::ControlTick;
 use crate::inventory::{
-    ConsumptionSelectionError, MaterialEgressError, ValidatedMaterialEgress, apply_material_egress,
-    validate_consumption_selection, validate_material_egress_from_selection,
+    ConsumptionSelection, ConsumptionSelectionError, ExplicitConsumptionSelectionError,
+    MaterialEgressError, MaterialStackProjection, MaterialStackProjectionError, StockpileId,
+    ValidatedMaterialEgress, apply_material_egress, validate_consumption_selection,
+    validate_explicit_consumption_selection, validate_material_egress_from_selection,
 };
 use crate::logistics::player_stationary_placement_supported;
 use crate::material::{CommodityKey, MaterialInputSpec};
@@ -35,6 +37,8 @@ pub enum PlayerMaterialDropError {
     PlayerAirborne,
     PreparedStrikeActive,
     NoCarriedMaterial { commodity: CommodityKey },
+    Stack(MaterialStackProjectionError),
+    Selection(ExplicitConsumptionSelectionError),
     InventoryRevisionExhausted,
     SurfaceRevisionExhausted,
     SurfaceResourceIdExhausted,
@@ -64,6 +68,8 @@ impl Display for PlayerMaterialDropError {
                 commodity.material().value(),
                 commodity.form().value()
             ),
+            Self::Stack(error) => error.fmt(formatter),
+            Self::Selection(error) => error.fmt(formatter),
             Self::InventoryRevisionExhausted => {
                 formatter.write_str("inventory revision space is exhausted for material drop")
             }
@@ -91,6 +97,8 @@ impl Error for PlayerMaterialDropError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::SurfacePlacement(error) => Some(error),
+            Self::Stack(error) => Some(error),
+            Self::Selection(error) => Some(error),
             Self::PlayerNotAdmitted
             | Self::PlayerDead
             | Self::PlayerBusy
@@ -367,10 +375,82 @@ impl ValidatedPlayerMaterialDrop {
     }
 }
 
+/// The quick-access gesture deliberately drops all carried lots of the selected commodity.
 pub fn validate_drop_player_material(
     registries: &Registries,
     state: &AppState,
     commodity: CommodityKey,
+) -> Result<ValidatedPlayerMaterialDrop, PlayerMaterialDropError> {
+    validate_drop(registries, state, DropRequest::Commodity(commodity))
+}
+
+/// Leave an exact portion of one visible carried stack as loose surface parcels.
+/// This retains the same physical profiles, provenance, exposure and pickup delay
+/// as the quick-access gesture without discarding other material or age cohorts.
+pub fn validate_drop_player_stack(
+    registries: &Registries,
+    state: &AppState,
+    stack: &MaterialStackProjection,
+    mass: Mass,
+) -> Result<ValidatedPlayerMaterialDrop, PlayerMaterialDropError> {
+    validate_drop(registries, state, DropRequest::Stack(stack, mass))
+}
+
+enum DropRequest<'a> {
+    Commodity(CommodityKey),
+    Stack(&'a MaterialStackProjection, Mass),
+}
+
+impl DropRequest<'_> {
+    fn select(
+        self,
+        state: &AppState,
+        source: StockpileId,
+    ) -> Result<(CommodityKey, ConsumptionSelection), PlayerMaterialDropError> {
+        use PlayerMaterialDropError as E;
+        match self {
+            Self::Commodity(commodity) => {
+                let dropped_mass = state
+                    .inventory()
+                    .get_stockpile(source)
+                    .expect("admitted player carried stockpile exists")
+                    .get_mass(commodity);
+                if dropped_mass.is_zero() {
+                    return Err(E::NoCarriedMaterial { commodity });
+                }
+                let selection = validate_consumption_selection(
+                    state.inventory(),
+                    source,
+                    &[MaterialInputSpec::new(commodity, dropped_mass)],
+                )
+                .map_err(|error| match error {
+                    ConsumptionSelectionError::MassOverflow { .. } => E::MaterialMassOverflow,
+                    ConsumptionSelectionError::UnknownStockpile { .. }
+                    | ConsumptionSelectionError::InsufficientMass { .. } => {
+                        unreachable!(
+                            "carried commodity total was read from the same inventory snapshot"
+                        )
+                    }
+                })?;
+                Ok((commodity, selection))
+            }
+            Self::Stack(stack, mass) => {
+                let slices = stack
+                    .selections_for_mass(state, source, mass)
+                    .map_err(E::Stack)?;
+                let selection =
+                    validate_explicit_consumption_selection(state.inventory(), source, &slices)
+                        .map_err(E::Selection)?;
+                Ok((stack.commodity(), selection))
+            }
+        }
+    }
+}
+
+fn validate_drop(
+    registries: &Registries,
+    state: &AppState,
+    request: DropRequest<'_>,
 ) -> Result<ValidatedPlayerMaterialDrop, PlayerMaterialDropError> {
     let player_action = validate_player_action(state).map_err(|error| match error {
         PlayerActionValidationError::PlayerNotAdmitted => {
@@ -401,30 +481,14 @@ pub fn validate_drop_player_material(
         .inventory()
         .get_stockpile(source)
         .unwrap_or_else(|| unreachable!("admitted player carried stockpile exists"));
-    let dropped_mass = source_record.get_mass(commodity);
-    if dropped_mass.is_zero() {
-        return Err(PlayerMaterialDropError::NoCarriedMaterial { commodity });
-    }
+    let (commodity, selection) = request.select(state, source)?;
+    let dropped_mass = selection.total_consumed();
     if !state.can_spend_inventory_revisions(1) {
         return Err(PlayerMaterialDropError::InventoryRevisionExhausted);
     }
     if !state.can_spend_surface_revisions(1) {
         return Err(PlayerMaterialDropError::SurfaceRevisionExhausted);
     }
-    let selection = validate_consumption_selection(
-        state.inventory(),
-        source,
-        &[MaterialInputSpec::new(commodity, dropped_mass)],
-    )
-    .map_err(|error| match error {
-        ConsumptionSelectionError::MassOverflow { .. } => {
-            PlayerMaterialDropError::MaterialMassOverflow
-        }
-        ConsumptionSelectionError::UnknownStockpile { .. }
-        | ConsumptionSelectionError::InsufficientMass { .. } => {
-            unreachable!("carried commodity total was read from the same inventory snapshot")
-        }
-    })?;
     let lot_selections = selection.lot_selections().collect::<Vec<_>>();
     let resource_count = u32::try_from(lot_selections.len())
         .map_err(|_| PlayerMaterialDropError::SurfaceResourceIdExhausted)?;

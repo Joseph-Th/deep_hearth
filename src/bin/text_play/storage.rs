@@ -91,6 +91,39 @@ pub(super) fn destination(
     Ok(local[parse_index(choice, local.len())? - 1].stockpile())
 }
 
+/// Drop one selected carried cohort, without changing the hotbar or advancing time.
+pub(super) fn drop_loose(
+    registries: &Registries,
+    state: &mut AppState,
+    choice: &str,
+    amount: &str,
+) -> Result<String, String> {
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let stacks = inventory.carried().stacks();
+    let stack = &stacks[parse_index(choice, stacks.len())? - 1];
+    let mass = if amount == "max" {
+        stack.mass()
+    } else {
+        parse_decimal_grams(amount, "loose drop mass")?
+    };
+    let outcome = deep_hearth::surface::validate_drop_player_stack(registries, state, stack, mass)
+        .map_err(|e| e.to_string())?
+        .commit(state)
+        .map_err(|e| e.to_string())?;
+    let position = outcome.position();
+    Ok(format!(
+        "Dropped {} g {} at ({},{},{}). Automatic pickup delayed for 2 seconds; step away to leave it.\n",
+        view::grams(outcome.dropped_mass()),
+        registries
+            .materials()
+            .commodity_name(outcome.commodity())
+            .unwrap_or("material"),
+        position.x(),
+        position.y(),
+        position.z()
+    ))
+}
+
 /// Designate finite open ground storage for solid material, including hot kiln ware.
 pub(super) fn ground(registries: &Registries, state: &mut AppState) -> Result<String, String> {
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;

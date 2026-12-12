@@ -40,7 +40,7 @@ pub(crate) use ground_stockpile_raid::{
 };
 pub use material_drop::{
     PlayerMaterialDropCommitError, PlayerMaterialDropError, PlayerMaterialDropOutcome,
-    ValidatedPlayerMaterialDrop, validate_drop_player_material,
+    ValidatedPlayerMaterialDrop, validate_drop_player_material, validate_drop_player_stack,
 };
 pub use observation::{
     AdjacentSurfaceResource, SurfaceResourceLandmark, available_adjacent_surface_resources,

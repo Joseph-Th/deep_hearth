@@ -19,7 +19,8 @@ use deep_hearth::logistics::{
 
 use deep_hearth::surface::{
     PlayerSurfaceGatheringOption, assess_affordable_player_gathering_mass,
-    player_surface_gathering_options, validate_start_player_surface_gathering_option,
+    player_surface_gathering_options, validate_drop_player_stack,
+    validate_start_player_surface_gathering_option,
 };
 
 #[path = "water_menu.rs"]
@@ -35,6 +36,7 @@ pub(super) enum StorageAction {
         source: StockpileId,
     },
     DesignateGround,
+    DropLoose(MaterialStackProjection),
     Gather {
         option: PlayerSurfaceGatheringOption,
         mass: Mass,
@@ -99,7 +101,10 @@ impl StorageAction {
     }
 
     pub(super) fn supports_exact_mass(&self) -> bool {
-        matches!(self, Self::Move { .. } | Self::Gather { .. })
+        matches!(
+            self,
+            Self::Move { .. } | Self::Gather { .. } | Self::DropLoose(_)
+        )
     }
 
     pub(super) fn execute_exact_mass(
@@ -107,6 +112,9 @@ impl StorageAction {
         scene: &mut Scene,
         mass: Mass,
     ) -> Result<String, String> {
+        if let Self::DropLoose(stack) = self {
+            return drop_loose(scene, stack, mass);
+        }
         if let Self::Gather { option, .. } = self {
             return start_gathering(scene, *option, mass);
         }
@@ -154,6 +162,7 @@ impl StorageAction {
         match self {
             Self::Water(action) => action.execute(scene),
             Self::Gather { option, mass } => start_gathering(scene, *option, *mass),
+            Self::DropLoose(stack) => drop_loose(scene, stack, stack.mass()),
             Self::DesignateGround => {
                 if let Some(id) = player_open_ground_stockpile(state) {
                     return Ok(format!("Open ground #{} already available", id.value()));
@@ -296,6 +305,50 @@ fn move_row(
             stack: stack.clone(),
             destination,
         })),
+    }
+}
+
+fn drop_loose(
+    scene: &mut Scene,
+    stack: &MaterialStackProjection,
+    mass: Mass,
+) -> Result<String, String> {
+    let outcome = validate_drop_player_stack(&scene.registries, &scene.state, stack, mass)
+        .map_err(|e| e.to_string())?
+        .commit(&mut scene.state)
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "Dropped {} {} | step away before pickup",
+        grams(outcome.dropped_mass()),
+        material_name(scene, stack)
+    ))
+}
+
+fn loose_drop_rows(scene: &Scene, carried: &PlayerStockpileProjection, rows: &mut Vec<CraftRow>) {
+    for (index, stack) in carried.stacks().iter().enumerate() {
+        // A large stack might exceed the remaining surface identity budget;
+        // an exact smaller portion can still be legal.
+        let readiness = validate_drop_player_stack(
+            &scene.registries,
+            &scene.state,
+            stack,
+            Mass::from_milligrams(1),
+        );
+        let status = readiness
+            .as_ref()
+            .map_or_else(|e| e.to_string(), |_| "X grams / Enter all".to_owned());
+        rows.push(CraftRow {
+            label: format!(
+                "Drop loose P{} {} | {} | {status}",
+                index + 1,
+                material_name(scene, stack),
+                grams(stack.mass())
+            ),
+            icon: Icon::Material(stack.commodity()),
+            action: readiness
+                .ok()
+                .map(|_| Action::Storage(StorageAction::DropLoose(stack.clone()))),
+        });
     }
 }
 
@@ -464,6 +517,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let carried = inventory.carried();
     let mut rows = Vec::new();
     water_menu::rows(scene, &mut rows);
+    loose_drop_rows(scene, carried, &mut rows);
     for local in inventory.local_containers() {
         local_rows(
             scene,

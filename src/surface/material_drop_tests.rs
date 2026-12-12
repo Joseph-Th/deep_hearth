@@ -113,6 +113,103 @@ fn falling_player_cannot_freeze_a_loose_parcel_in_air_but_can_drop_after_landing
 }
 
 #[test]
+fn exact_drop_preserves_other_cohorts_and_rejects_stale_selection() {
+    use crate::inventory::project_material_stacks;
+    let registries = build_registries();
+    let mut state = AppState::new();
+    validate_generate_chunk(
+        &registries,
+        &state,
+        WorldGenerationSeed::new(41),
+        ChunkCoord::new(0, 0),
+        BLOCK_STATE_STONE,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let floor = (WORLD_MIN_Y..WORLD_MAX_Y_EXCLUSIVE)
+        .rev()
+        .find(|&y| {
+            state
+                .world()
+                .block_at(VoxelCoord::new(5, y, 5))
+                .is_some_and(crate::world::BlockStateId::is_natural_ground)
+        })
+        .unwrap();
+    let position = VoxelCoord::new(5, floor + 1, 5);
+    let carried = validate_admit_player(&registries, &state, position)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    let commodity = CommodityKey::new(MATERIAL_STONE, FORM_CHIP);
+    let cold = Temperature::from_millikelvin(293_150);
+    let warm = Temperature::from_millikelvin(303_150);
+    for temperature in [cold, warm] {
+        deposit_lot_for_test(
+            &registries,
+            &mut state,
+            carried,
+            commodity,
+            Mass::from_milligrams(500_000),
+            temperature,
+        )
+        .unwrap();
+    }
+    let stacks = project_material_stacks(&registries, &state, carried).unwrap();
+    assert_eq!(stacks.len(), 2);
+    let stack = stacks.iter().find(|s| s.temperature() == warm).unwrap();
+    let before = state.clone();
+    for mass in [Mass::ZERO, Mass::from_milligrams(500_001)] {
+        assert!(validate_drop_player_stack(&registries, &state, stack, mass).is_err());
+        assert_eq!(state, before);
+    }
+    let mass = Mass::from_milligrams(100_125);
+    let plan = validate_drop_player_stack(&registries, &state, stack, mass).unwrap();
+    let stale = validate_drop_player_stack(&registries, &state, stack, mass).unwrap();
+    assert_eq!(state, before);
+    let outcome = plan.commit(&mut state).unwrap();
+    assert_eq!(outcome.dropped_mass(), mass);
+    assert_eq!(outcome.position(), position);
+    assert_eq!(outcome.resources().len(), 1);
+    let parcel = state.surface().get(outcome.resources()[0]).unwrap();
+    assert_eq!(parcel.temperature(), warm);
+    assert_eq!(parcel.remaining_mass(), mass);
+    let remaining = project_material_stacks(&registries, &state, carried).unwrap();
+    assert_eq!(
+        remaining
+            .iter()
+            .find(|s| s.temperature() == cold)
+            .unwrap()
+            .mass(),
+        Mass::from_milligrams(500_000)
+    );
+    assert_eq!(
+        remaining
+            .iter()
+            .find(|s| s.temperature() == warm)
+            .unwrap()
+            .mass(),
+        Mass::from_milligrams(399_875)
+    );
+    let after = state.clone();
+    assert!(stale.commit(&mut state).is_err());
+    assert!(validate_drop_player_stack(&registries, &state, stack, mass).is_err());
+    assert_eq!(state, after);
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        calculate_matter_accounting(&before).unwrap().total()
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let replay = serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(state, replay);
+}
+
+#[test]
 fn world_boundary_is_collision_but_not_stationary_material_footing() {
     use crate::world::{BlockStateId, set_generated_block_for_test};
     let registries = build_registries();

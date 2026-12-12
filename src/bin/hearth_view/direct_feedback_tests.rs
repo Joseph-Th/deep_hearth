@@ -118,6 +118,65 @@ fn graphical_direct_feedback_guides_missing_tools_and_empty_drop() {
 }
 
 #[test]
+fn graphical_exact_loose_drop_retains_food_and_rejects_stale_rows() {
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::matter::calculate_matter_accounting;
+    let mut scene = opening_scene("exact-loose-drop");
+    let mut live = Live::default();
+    walk_cell(&mut scene, 1_000_000, 0);
+    choose(&mut live, &mut scene, KeyCode::KeyH, "berries | 500 g");
+    finish_work(&mut scene);
+    scene.refresh_live(true).unwrap();
+    let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyT);
+    let rows = live.craft_rows(&scene, Menu::Storage);
+    let index = rows
+        .iter()
+        .position(|row| row.label.starts_with("Drop loose P1 berries"))
+        .unwrap();
+    let stale = &rows[index];
+    assert_eq!(snapshot(&scene), before);
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    enter_exact_grams(&mut live, &mut scene, "500.001");
+    assert!(live.notice.contains("Backspace edits"), "{}", live.notice);
+    assert!(snapshot(&scene) == before, "invalid mass mutated state");
+    live.key(&mut scene, KeyCode::KeyX);
+    enter_exact_grams(&mut live, &mut scene, "20.125");
+    assert!(
+        live.notice.contains("Dropped 20.125 g berries"),
+        "{}",
+        live.notice
+    );
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    assert_eq!(
+        inventory.carried().stacks()[0].mass(),
+        Mass::from_milligrams(479_875)
+    );
+    let drops = deep_hearth::surface::available_player_world_drops(&scene.registries, &scene.state);
+    assert!(
+        drops
+            .into_iter()
+            .any(|drop| drop.mass() == Mass::from_milligrams(20_125)
+                && !drop.automatic_pickup_ready())
+    );
+    let after = snapshot(&scene);
+    assert!(
+        stale
+            .execute_exact_mass(&mut scene, Mass::from_milligrams(1))
+            .is_err()
+    );
+    assert!(snapshot(&scene) == after, "stale menu row mutated state");
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn graphical_direct_feedback_reports_actual_local_gather_and_drop() {
     let mut scene = opening_scene("direct-gather-feedback");
     let mut live = Live::default();

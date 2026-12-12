@@ -683,6 +683,9 @@ impl Session {
             "heat" if (4..=7).contains(&args.len()) => {
                 thermal::start(&self.registries, &mut self.state, args)?
             }
+            "drop" if let [stack, amount] = args => {
+                storage::drop_loose(&self.registries, &mut self.state, stack, amount)?
+            }
             "select" if args.len() == 1 => self.select(args[0])?,
             "empty" if args.is_empty() => self.set_selection(None)?,
             "respawn" if args.is_empty() => self.respawn()?,

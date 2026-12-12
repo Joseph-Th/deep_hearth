@@ -3202,6 +3202,66 @@ fn dropped_material_is_visibly_distinct_from_natural_supply_and_conserves_matter
 }
 
 #[test]
+fn exact_loose_drop_retains_food_and_replays_delayed_pickup() {
+    use deep_hearth::matter::calculate_matter_accounting;
+    let run = |session: &mut Session, command: &str| {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"))
+            .0
+    };
+    let mut session = Session::new(24318).unwrap();
+    for command in [
+        "trek e 1 steady",
+        "gather 1 500",
+        "wait finish",
+        "gather 1 500",
+        "wait finish",
+    ] {
+        run(&mut session, command);
+    }
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    for invalid in ["drop 1 0", "drop 1 1000.001", "drop 0 1", "drop 1:1 1"] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let tick = session.state.control_tick();
+    let report = run(&mut session, "drop 1 100.125");
+    assert!(report.contains("Dropped 100.125 g berries"), "{report}");
+    assert_eq!(session.state.control_tick(), tick);
+    assert!(run(&mut session, "inventory").contains("berries | 899.875 g"));
+    let look = run(&mut session, "look");
+    assert!(
+        look.contains("berries (loose drop) here at (9,2,8) | 100.125 g"),
+        "{look}"
+    );
+    assert!(look.contains("self-pickup delay active"));
+    let mut copy = Session {
+        registries: deep_hearth::build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&session))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for branch in [&mut session, &mut copy] {
+        let almost = run(branch, "wait 39");
+        assert!(!almost.contains("Picked up:"), "{almost}");
+        let picked = run(branch, "wait 1");
+        assert!(picked.contains("Picked up: 100.125 g berries"), "{picked}");
+        assert!(run(branch, "inventory").contains("berries | 1000 g"));
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            conserved
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+    assert_eq!(snapshot(&session), snapshot(&copy));
+}
+
+#[test]
 fn pickup_receipt_preserves_commodity_when_same_frame_drop_removes_its_lot() {
     use deep_hearth::matter::calculate_matter_accounting;
 
