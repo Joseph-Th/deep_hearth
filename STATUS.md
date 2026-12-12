@@ -17,7 +17,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Materials and inventory | Conserved lots, reservations, preservation, staging. Cache (75 kg, 4x), rack (150 kg), bay (250 kg, 1x), vessels (80/320 g), jar (1 L), rain/snow recharge, terrace pours/scoops, gated channels, lifts, basin irrigation and receiver watches. |
 | Prospecting and mining | 1–4-cell-wide surveys, local mining/dressing of weathered copper (10%), local storage. Visible mineral faces. Reserves private. |
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste); proportional 100 g batches also available. Fresh food only; routed waste, flint/copper tools, kiln, molds, saw/drill/lathe service tools. |
-| Power | Crank, treadle, flywheels, buffers (960 kJ), isolatable shafts (50 W), switched copper (600 W), clutched converters, charge watches. |
+| Power | Crank, treadle, flywheels, buffers (960 kJ), isolatable shafts (50 W), switched copper (600 W), clutched converters/lifts, charge watches. |
 | Processing | Ore dressing, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, exact-target sensible heating in both clients, PbS+Fe, sealed tin/hematite reduction, graphite casts (80/320 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW input), heat-store upgrades. |
 | Opening wilderness acquisition | Forage, theft, raid escorts, alarms, armed patrols, food-backed truces, paid hauling/foraging and renewable provision agreements; light/boxes deter theft. |
 | Natural starts | Seeded terrain/soil, ores, trees, six wild foods; transplants, crop forecast/watch, wood decay. No starter supplies. One-seed camp/rest/thirst recovery. |

@@ -305,23 +305,23 @@ fn motor_respects_receiver_input_limit_and_opposed_converter_interlock() {
         state.energy().get_store(destination).unwrap().stored(),
         Energy::ZERO
     );
-    use crate::equipment::{ConverterClutchError, validate_converter_clutch};
+    use crate::equipment::{MachineClutchError, validate_machine_clutch};
     let before = state.clone();
     let mut remote = state.clone();
     relocate_player_for_test(&mut remote, NEAR);
     assert!(matches!(
-        validate_converter_clutch(&registries, &remote, dynamo, true),
-        Err(ConverterClutchError::NotLocalConverter)
+        validate_machine_clutch(&registries, &remote, dynamo, true),
+        Err(MachineClutchError::NotLocalMachine)
     ));
-    let stale = validate_converter_clutch(&registries, &state, dynamo, true).unwrap();
-    validate_converter_clutch(&registries, &state, dynamo, true)
+    let stale = validate_machine_clutch(&registries, &state, dynamo, true).unwrap();
+    validate_machine_clutch(&registries, &state, dynamo, true)
         .unwrap()
         .commit(&mut state)
         .unwrap();
-    assert_eq!(stale.commit(&mut state), Err(ConverterClutchError::Stale));
+    assert_eq!(stale.commit(&mut state), Err(MachineClutchError::Stale));
     assert!(matches!(
-        validate_converter_clutch(&registries, &state, dynamo, true),
-        Err(ConverterClutchError::Unchanged)
+        validate_machine_clutch(&registries, &state, dynamo, true),
+        Err(MachineClutchError::Unchanged)
     ));
     assert_eq!(state.energy(), before.energy());
     assert_eq!(
@@ -338,7 +338,7 @@ fn motor_respects_receiver_input_limit_and_opposed_converter_interlock() {
         calculate_matter_accounting(&before).unwrap().total()
     );
     let mut interlocked = state.clone();
-    validate_converter_clutch(&registries, &interlocked, dynamo, false)
+    validate_machine_clutch(&registries, &interlocked, dynamo, false)
         .unwrap()
         .commit(&mut interlocked)
         .unwrap();
@@ -349,7 +349,7 @@ fn motor_respects_receiver_input_limit_and_opposed_converter_interlock() {
     );
 
     let mut paused = state.clone();
-    validate_converter_clutch(&registries, &paused, motor, true)
+    validate_machine_clutch(&registries, &paused, motor, true)
         .unwrap()
         .commit(&mut paused)
         .unwrap();
@@ -391,7 +391,7 @@ fn motor_respects_receiver_input_limit_and_opposed_converter_interlock() {
             .equipment()
             .get_equipment(dynamo)
             .unwrap()
-            .converter_disengaged()
+            .clutch_disengaged()
     );
     assert_eq!(next_flows(&registries, &mut state), vec![expected]);
     assert_eq!(next_flows(&registries, &mut replay), vec![expected]);

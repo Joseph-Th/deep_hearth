@@ -538,7 +538,7 @@ fn validate_assembly_transaction(
             supported_by: None,
             created_at: state.tick(),
             last_maintenance_admission: None,
-            converter_disengaged: false,
+            clutch_disengaged: false,
         },
         next_equipment_id,
         expected_equipment_revision,

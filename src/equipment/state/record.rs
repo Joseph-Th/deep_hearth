@@ -106,7 +106,9 @@ pub struct EquipmentRecord {
     pub(in crate::equipment) created_at: SimulationTick,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
     pub(in crate::equipment) last_maintenance_admission: Option<EquipmentMaintenanceAdmission>,
-    pub(in crate::equipment) converter_disengaged: bool,
+    // Keep the existing serialized key so existing saves retain their clutch state.
+    #[serde(rename = "converter_disengaged")]
+    pub(in crate::equipment) clutch_disengaged: bool,
 }
 
 impl EquipmentRecord {
@@ -125,11 +127,11 @@ impl EquipmentRecord {
         self.condition
     }
 
-    /// The integral shaft-converter clutch is disengaged. Non-converters
-    /// always have this field false, enforced at trusted load.
+    /// The integral passive-machine clutch is disengaged. Equipment without
+    /// a clutch always has this field false, enforced at trusted load.
     #[must_use]
-    pub const fn converter_disengaged(&self) -> bool {
-        self.converter_disengaged
+    pub const fn clutch_disengaged(&self) -> bool {
+        self.clutch_disengaged
     }
 
     /// Returns conserved material mass currently owned by this equipment instance.

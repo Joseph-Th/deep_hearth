@@ -18,9 +18,9 @@ impl Display for EquipmentValidationError {
                 formatter.write_str("equipment next-id cursor must be nonzero")
             }
             Self::ZeroEquipmentId => formatter.write_str("equipment record id must be nonzero"),
-            Self::UnexpectedConverterClutch { equipment } => write!(
+            Self::UnexpectedMachineClutch { equipment } => write!(
                 formatter,
-                "equipment {} has a disengaged clutch but is not a shaft converter",
+                "equipment {} has a disengaged clutch but does not have an integral clutch",
                 equipment.value()
             ),
             Self::KeyIdMismatch { key, record } => write!(

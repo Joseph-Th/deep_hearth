@@ -434,6 +434,11 @@ fn lift_pump_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             icon: icon(),
             action: None,
         });
+        rows.push(crate::crafting::power_menu::clutch_row(
+            scene,
+            status.pump,
+            "water lift",
+        ));
     }
 }
 

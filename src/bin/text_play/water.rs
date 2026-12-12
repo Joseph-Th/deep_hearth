@@ -281,10 +281,8 @@ fn append_lift_pumps(registries: &Registries, state: &AppState, output: &mut Str
                 flow.drive.value()
             );
         }
-        let _ = writeln!(
-            output,
-            " | close downstream gate (if present) or move pump to stop; receiving jars can also be lifted"
-        );
+        let _ = writeln!(output);
+        super::power::append_clutch_control(registries, state, output, status.pump);
     }
 }
 

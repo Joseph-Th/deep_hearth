@@ -109,7 +109,7 @@ fn position(registries: &Registries, state: &AppState, machine: EquipmentId) -> 
     let record = state.equipment().get_equipment(machine)?;
     let position = state.logistics().stationary_equipment_position(machine)?;
     (ConversionKind::from_definition(record.definition()).is_some()
-        && !record.converter_disengaged()
+        && !record.clutch_disengaged()
         && record.supported_by().is_none()
         && record.condition() != Condition::FAILED
         && equipment_occupancy(state, machine).is_none()
@@ -132,7 +132,7 @@ fn direction_conflict(state: &AppState, position: VoxelCoord, kind: ConversionKi
             && state
                 .equipment()
                 .get_equipment(id)
-                .filter(|record| !record.converter_disengaged())
+                .filter(|record| !record.clutch_disengaged())
                 .and_then(|record| ConversionKind::from_definition(record.definition()))
                 .is_some_and(|other| other != kind)
     })
@@ -275,7 +275,7 @@ fn status(
     if state
         .equipment()
         .get_equipment(machine)
-        .is_some_and(|record| record.converter_disengaged())
+        .is_some_and(|record| record.clutch_disengaged())
     {
         result.readiness = "clutch disengaged";
         return result;

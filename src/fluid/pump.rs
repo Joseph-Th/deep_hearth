@@ -77,6 +77,7 @@ fn pump_position(
     (record.definition() == EQUIPMENT_COPPER_LIFT_PUMP
         && record.supported_by().is_none()
         && record.condition() != Condition::FAILED
+        && !record.clutch_disengaged()
         && equipment_occupancy(state, pump).is_none()
         && clear(registries, state, position)
         && clear(registries, state, above)
@@ -284,6 +285,14 @@ fn status(registries: &Registries, state: &AppState, pump: EquipmentId) -> Water
         flow: None,
         readiness: "place sound pump on clear fixed ground",
     };
+    if state
+        .equipment()
+        .get_equipment(pump)
+        .is_some_and(|record| record.clutch_disengaged())
+    {
+        status.readiness = "clutch disengaged";
+        return status;
+    }
     let Some(position) = pump_position(registries, state, pump) else {
         return status;
     };

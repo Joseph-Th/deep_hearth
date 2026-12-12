@@ -345,7 +345,7 @@ impl PowerAction {
                 Err("Arm an energy watch through live controls".to_owned())
             }
             Self::Clutch(machine, disengaged) => {
-                deep_hearth::equipment::validate_converter_clutch(
+                deep_hearth::equipment::validate_machine_clutch(
                     reg,
                     &scene.state,
                     machine,
@@ -355,7 +355,7 @@ impl PowerAction {
                 .commit(&mut scene.state)
                 .map_err(|error| error.to_string())?;
                 Ok(format!(
-                    "Converter #{} clutch {}",
+                    "Machine #{} clutch {}",
                     machine.value(),
                     if disengaged { "disengaged" } else { "engaged" }
                 ))
@@ -558,33 +558,36 @@ fn conversion_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             )),
             action: None,
         });
-        let record = scene
-            .state
-            .equipment()
-            .get_equipment(status.machine)
-            .expect("local converter");
-        let disengage = !record.converter_disengaged();
-        let plan = deep_hearth::equipment::validate_converter_clutch(
-            &scene.registries,
-            &scene.state,
-            status.machine,
-            disengage,
-        );
-        let readiness = plan
-            .as_ref()
-            .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
-        rows.push(CraftRow {
-            label: format!(
-                "{} {} #{} clutch | {readiness}",
-                if disengage { "Disengage" } else { "Engage" },
-                status.kind.label(),
-                status.machine.value()
-            ),
-            icon: Icon::Equipment(record.definition()),
-            action: plan
-                .ok()
-                .map(|_| Action::Power(PowerAction::Clutch(status.machine, disengage))),
-        });
+        rows.push(clutch_row(scene, status.machine, status.kind.label()));
+    }
+}
+
+pub(super) fn clutch_row(scene: &Scene, machine: EquipmentId, label: &str) -> CraftRow {
+    let record = scene
+        .state
+        .equipment()
+        .get_equipment(machine)
+        .expect("local machine");
+    let disengage = !record.clutch_disengaged();
+    let plan = deep_hearth::equipment::validate_machine_clutch(
+        &scene.registries,
+        &scene.state,
+        machine,
+        disengage,
+    );
+    let readiness = plan
+        .as_ref()
+        .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
+    CraftRow {
+        label: format!(
+            "{} {label} #{} clutch | {readiness}",
+            if disengage { "Disengage" } else { "Engage" },
+            machine.value()
+        ),
+        icon: Icon::Equipment(record.definition()),
+        action: plan
+            .ok()
+            .map(|_| Action::Power(PowerAction::Clutch(machine, disengage))),
     }
 }
 

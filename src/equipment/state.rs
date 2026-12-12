@@ -41,7 +41,7 @@ impl EquipmentState {
         }
     }
 
-    pub(super) fn apply_converter_clutch(
+    pub(super) fn apply_machine_clutch(
         &mut self,
         equipment: EquipmentId,
         disengaged: bool,
@@ -52,8 +52,8 @@ impl EquipmentState {
             .records
             .get_mut(&equipment)
             .expect("validated converter");
-        assert_ne!(record.converter_disengaged, disengaged);
-        record.converter_disengaged = disengaged;
+        assert_ne!(record.clutch_disengaged, disengaged);
+        record.clutch_disengaged = disengaged;
         self.revision = next_revision;
     }
 

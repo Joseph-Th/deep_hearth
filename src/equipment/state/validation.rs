@@ -76,10 +76,10 @@ fn validate_equipment_record(
             definition: record.definition,
         });
     };
-    if record.converter_disengaged
-        && !super::super::converter_clutch::is_shaft_converter(record.definition)
+    if record.clutch_disengaged
+        && !super::super::converter_clutch::has_machine_clutch(record.definition)
     {
-        return Err(EquipmentValidationError::UnexpectedConverterClutch {
+        return Err(EquipmentValidationError::UnexpectedMachineClutch {
             equipment: record.id,
         });
     }

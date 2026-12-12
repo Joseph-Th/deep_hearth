@@ -873,13 +873,13 @@ fn clutch(registries: &Registries, state: &mut AppState, args: &[&str]) -> Resul
         .parse::<u32>()
         .ok()
         .filter(|id| *id != 0)
-        .ok_or("converter ID must be a positive integer")?;
+        .ok_or("machine ID must be a positive integer")?;
     let disengaged = match *position {
         "engage" => false,
         "disengage" => true,
         _ => return Err("usage: power clutch ID engage|disengage".to_owned()),
     };
-    deep_hearth::equipment::validate_converter_clutch(
+    deep_hearth::equipment::validate_machine_clutch(
         registries,
         state,
         EquipmentId::new(id),
@@ -888,11 +888,43 @@ fn clutch(registries: &Registries, state: &mut AppState, args: &[&str]) -> Resul
     .map_err(|error| error.to_string())?
     .commit(state)
     .map_err(|error| error.to_string())?;
+    let pump = state
+        .equipment()
+        .get_equipment(EquipmentId::new(id))
+        .is_some_and(|record| {
+            record.definition() == deep_hearth::content::EQUIPMENT_COPPER_LIFT_PUMP
+        });
+    let (kind, report) = if pump {
+        ("Water lift pump", super::water::catalog(registries, state))
+    } else {
+        ("Converter", catalog(registries, state)?)
+    };
     Ok(format!(
-        "Converter #{id} clutch {}.\n{}",
+        "{kind} #{id} clutch {}.\n{report}",
         if disengaged { "disengaged" } else { "engaged" },
-        catalog(registries, state)?
     ))
+}
+
+pub(super) fn append_clutch_control(
+    registries: &Registries,
+    state: &AppState,
+    out: &mut String,
+    machine: EquipmentId,
+) {
+    let disengage = !state
+        .equipment()
+        .get_equipment(machine)
+        .expect("local machine")
+        .clutch_disengaged();
+    let readiness =
+        deep_hearth::equipment::validate_machine_clutch(registries, state, machine, disengage)
+            .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
+    let _ = writeln!(
+        out,
+        "     power clutch {} {} | {readiness}",
+        machine.value(),
+        if disengage { "disengage" } else { "engage" }
+    );
 }
 
 fn append_converters(registries: &Registries, state: &AppState, out: &mut String) {
@@ -916,24 +948,7 @@ fn append_converters(registries: &Registries, state: &AppState, out: &mut String
             );
         }
         let _ = writeln!(out);
-        let disengage = !state
-            .equipment()
-            .get_equipment(status.machine)
-            .expect("local converter")
-            .converter_disengaged();
-        let readiness = deep_hearth::equipment::validate_converter_clutch(
-            registries,
-            state,
-            status.machine,
-            disengage,
-        )
-        .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
-        let _ = writeln!(
-            out,
-            "     power clutch {} {} | {readiness}",
-            status.machine.value(),
-            if disengage { "disengage" } else { "engage" }
-        );
+        append_clutch_control(registries, state, out, status.machine);
     }
 }
 

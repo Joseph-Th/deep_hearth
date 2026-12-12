@@ -23,9 +23,7 @@ pub use construction_execution::{
     EquipmentAssemblyCommitError, EquipmentAssemblyError, ValidatedEquipmentAssembly,
     validate_assemble_equipment,
 };
-pub use converter_clutch::{
-    ConverterClutchError, ValidatedConverterClutch, validate_converter_clutch,
-};
+pub use converter_clutch::{MachineClutchError, ValidatedMachineClutch, validate_machine_clutch};
 pub use definitions::{
     CapabilityConditionCurve, CapabilityConditionPoint, EquipmentDefinition, EquipmentDefinitionId,
     EquipmentMaintenanceProfile, EquipmentRegistry, EquipmentUpgradeProfile, MeleeWeaponProfile,

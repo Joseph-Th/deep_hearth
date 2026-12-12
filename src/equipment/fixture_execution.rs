@@ -85,7 +85,7 @@ pub(crate) fn add_equipment(
         supported_by: None,
         created_at: state.tick(),
         last_maintenance_admission: None,
-        converter_disengaged: false,
+        clutch_disengaged: false,
     };
 
     let equipment_state = state.equipment_state_mut();

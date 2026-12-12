@@ -337,6 +337,100 @@ fn mechanical_lift_refills_natural_basin_with_exact_work_and_finite_water() {
 }
 
 #[test]
+fn water_lift_clutch_is_local_persisted_and_stops_work_without_moving_machinery() {
+    use crate::equipment::{MachineClutchError, validate_machine_clutch};
+    let LiftFixture {
+        registries,
+        mut state,
+        pump,
+        source,
+        destination,
+        drive,
+    } = lift_fixture(false);
+    let initial = state.clone();
+    let expected = player_water_lift_status(&registries, &state)[0]
+        .flow
+        .unwrap();
+    let mut remote = state.clone();
+    relocate_player_for_test(&mut remote, UPPER);
+    assert!(matches!(
+        validate_machine_clutch(&registries, &remote, pump, true),
+        Err(MachineClutchError::NotLocalMachine)
+    ));
+    let plan = validate_machine_clutch(&registries, &state, pump, true).unwrap();
+    let stale = validate_machine_clutch(&registries, &state, pump, true).unwrap();
+    assert_eq!(state, initial);
+    plan.commit(&mut state).unwrap();
+    assert_eq!(stale.commit(&mut state), Err(MachineClutchError::Stale));
+    assert!(matches!(
+        validate_machine_clutch(&registries, &state, pump, true),
+        Err(MachineClutchError::Unchanged)
+    ));
+    assert_eq!(state.fluid(), initial.fluid());
+    assert_eq!(state.energy(), initial.energy());
+    assert_eq!(state.logistics(), initial.logistics());
+    assert_eq!(state.control_tick(), initial.control_tick());
+    assert_eq!(
+        player_water_lift_status(&registries, &state)[0].readiness,
+        "clutch disengaged"
+    );
+    assert!(
+        player_water_lift_status(&registries, &state)[0]
+            .flow
+            .is_none()
+    );
+    let mut at_receiver = state.clone();
+    relocate_player_for_test(&mut at_receiver, UPPER);
+    assert!(player_incoming_water_feeds(&registries, &at_receiver, destination).is_empty());
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(
+        &serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap(),
+    )
+    .unwrap()
+    .into_state(&registries)
+    .unwrap();
+    assert_eq!(state, replay);
+    for branch in [&mut state, &mut replay] {
+        assert!(next_flow(&registries, branch).is_empty());
+        assert!(next_flow(&registries, branch).is_empty());
+        assert_eq!(
+            branch.fluid().get_store(source).unwrap(),
+            initial.fluid().get_store(source).unwrap()
+        );
+        assert_eq!(
+            branch.fluid().get_store(destination).unwrap(),
+            initial.fluid().get_store(destination).unwrap()
+        );
+        assert_eq!(
+            branch.energy().get_store(drive).unwrap().stored(),
+            initial.energy().get_store(drive).unwrap().stored()
+        );
+        assert_eq!(
+            branch.equipment().get_equipment(pump).unwrap().condition(),
+            initial.equipment().get_equipment(pump).unwrap().condition()
+        );
+        validate_machine_clutch(&registries, branch, pump, false)
+            .unwrap()
+            .commit(branch)
+            .unwrap();
+        assert_eq!(
+            player_water_lift_status(&registries, branch)[0].flow,
+            Some(expected)
+        );
+        assert_eq!(next_flow(&registries, branch), vec![expected]);
+        assert_eq!(
+            calculate_matter_accounting(branch).unwrap().total(),
+            calculate_matter_accounting(&initial).unwrap().total()
+        );
+        assert_eq!(
+            calculate_fluid_volume_accounting(branch).unwrap(),
+            calculate_fluid_volume_accounting(&initial).unwrap()
+        );
+        assert_eq!(validate_loaded_state(&registries, branch), Ok(()));
+    }
+    assert_eq!(state, replay);
+}
+
+#[test]
 fn built_mechanical_lift_moves_finite_water_and_spends_exact_work() {
     let LiftFixture {
         registries,
