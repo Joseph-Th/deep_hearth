@@ -450,12 +450,12 @@ impl Session {
             }
             "grove" if args.is_empty() => woodland::catalog(&self.registries, &self.state)?,
             "garden" if args.is_empty() => woodland::garden(&self.registries, &self.state)?,
-            "shrub" | "fungus" if args.len() == 2 => woodland::transplant_shrub(
+            "shrub" | "fungus" | "tuber" if args.len() == 2 => woodland::transplant_shrub(
                 &self.registries,
                 &mut self.state,
                 args[0],
                 args[1],
-                verb == "fungus",
+                verb,
             )?,
             "transplant" if args.len() == 2 => {
                 woodland::transplant(&self.registries, &mut self.state, args[0], args[1])?

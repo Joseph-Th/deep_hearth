@@ -971,12 +971,11 @@ impl CraftRow {
                     .map_err(|e| e.to_string())?
                     .commit(reg, state)
                     .map_err(|e| e.to_string())?;
-                let kind =
-                    if option.commodity.material() == deep_hearth::content::MATERIAL_EDIBLE_FUNGI {
-                        "fungal colony"
-                    } else {
-                        "shrub"
-                    };
+                let kind = match option.commodity.material() {
+                    deep_hearth::content::MATERIAL_EDIBLE_FUNGI => "fungal colony",
+                    deep_hearth::content::MATERIAL_WILD_TUBERS => "tuber patch",
+                    _ => "shrub",
+                };
                 return Ok(format!("Transplanted living {kind}; recovery restarts"));
             }
             Action::Sapling(option) => {

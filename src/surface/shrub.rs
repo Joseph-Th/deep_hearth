@@ -3,7 +3,9 @@
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
-use crate::content::{MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS};
+use crate::content::{
+    MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
+};
 use crate::core::state::AppState;
 use crate::core::time::{ControlTick, SimulationTick};
 use crate::material::CommodityKey;
@@ -45,7 +47,7 @@ impl Display for ShrubTransplantError {
             Self::PlayerMoving => "stop moving before transplanting",
             Self::NeedGround => "stand on fixed ground",
             Self::OutOfReach => "source must be here or beside you; destination must be beside you within one metre of your footing",
-            Self::NoLivingShrub => "no living berry or nut shrub or fungal colony at the local source",
+            Self::NoLivingShrub => "no living shrub, tuber patch or fungal colony at the local source",
             Self::HarvestFirst => "gather the remaining ripe crop before transplanting",
             Self::DestinationBlocked => "destination needs clear, unoccupied rootable soil",
             Self::RevisionExhausted => "surface owner cannot reserve another change",
@@ -59,7 +61,7 @@ fn shrub(record: &SurfaceResourceRecord) -> bool {
     record.rooted_biomass_occupies_site()
         && matches!(
             record.commodity().material(),
-            MATERIAL_BERRIES | MATERIAL_WILD_NUTS | MATERIAL_EDIBLE_FUNGI
+            MATERIAL_BERRIES | MATERIAL_WILD_NUTS | MATERIAL_EDIBLE_FUNGI | MATERIAL_WILD_TUBERS
         )
 }
 

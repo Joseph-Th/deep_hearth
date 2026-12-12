@@ -1,11 +1,13 @@
-//! Conserved seasonal regrowth of rooted shrubs and fungal colonies.
+//! Conserved seasonal regrowth of rooted shrubs, tuber patches and fungal colonies.
 //!
 //! Harvesting exhausts the current fruit; after a growing interval, an
 //! established root or mycelium converts some of its *existing* finite
 //! underground biomass into another fresh, locally gatherable crop. This is
 //! transfer, not a photosynthetic source or loot respawn.
 
-use crate::content::{MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS};
+use crate::content::{
+    MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
+};
 use crate::core::arithmetic::checked_mul_div_with_remainder;
 use crate::core::quantity::{Mass, Volume};
 use crate::core::state::AppState;
@@ -153,7 +155,9 @@ fn ripening_site(
     // spring/summer gate wrongly removed the main storable food in autumn.
     let season_allows = match source.commodity().material() {
         MATERIAL_EDIBLE_FUNGI => matches!(season, Season::Spring | Season::Autumn),
-        MATERIAL_WILD_NUTS => matches!(season, Season::Spring | Season::Summer | Season::Autumn),
+        MATERIAL_WILD_NUTS | MATERIAL_WILD_TUBERS => {
+            matches!(season, Season::Spring | Season::Summer | Season::Autumn)
+        }
         MATERIAL_BERRIES => matches!(season, Season::Spring | Season::Summer),
         _ => false,
     };
@@ -243,6 +247,10 @@ pub(crate) fn rooted_crop_recovery_at(
     commodity: crate::material::CommodityKey,
 ) -> u64 {
     let habitat = habitat_at(seed, position.x(), position.z());
+    if commodity.material() == MATERIAL_WILD_TUBERS {
+        // Rebuilding underground storage organs is slower than fruit ripening.
+        return crate::content::DEFAULT_TICKS_PER_DAY;
+    }
     if commodity.material() == MATERIAL_EDIBLE_FUNGI {
         match habitat {
             HabitatKind::DampGrove => 800,

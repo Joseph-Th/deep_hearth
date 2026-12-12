@@ -21,7 +21,7 @@ type Point = [f32; 3];
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Plant {
     Shrub { fruit: Option<Point>, nut: bool },
-    Tuber,
+    Tuber { ripe: bool },
     Fungi { ripe: bool },
     Grain,
     Legume,
@@ -42,7 +42,7 @@ fn appearance(resource: &SurfaceResourceRecord) -> Option<Plant> {
             fruit: available.then_some([0.37, 0.20, 0.055]),
             nut: true,
         }),
-        MATERIAL_WILD_TUBERS if available => Some(Plant::Tuber),
+        MATERIAL_WILD_TUBERS if living || available => Some(Plant::Tuber { ripe: available }),
         MATERIAL_EDIBLE_FUNGI if living || available => Some(Plant::Fungi { ripe: available }),
         MATERIAL_GRAIN if available => Some(Plant::Grain),
         MATERIAL_LEGUMES if available => Some(Plant::Legume),
@@ -260,26 +260,27 @@ fn emit_plant(
 ) {
     match plant {
         Plant::Shrub { fruit, nut } => shrub(mesh, root, light, angle, fruit, nut, wind),
-        Plant::Tuber => {
+        Plant::Tuber { ripe } => {
+            let scale = if ripe { 1.0 } else { 0.45 };
             stem(
                 mesh,
                 root,
-                offset(root, 0.0, 0.14, 0.0),
+                offset(root, 0.0, 0.14 * scale, 0.0),
                 0.025,
                 0.015,
                 [0.25, 0.095, 0.075],
                 light,
             );
-            for i in 0..7 {
+            for i in 0..if ripe { 7 } else { 3 } {
                 let a = angle + i as f32 * 2.399_963;
-                let crown = offset(root, 0.0, 0.075 + (i % 3) as f32 * 0.025, 0.0);
+                let crown = offset(root, 0.0, (0.075 + (i % 3) as f32 * 0.025) * scale, 0.0);
                 leaf(
                     mesh,
                     crown,
                     a,
-                    0.33 + (i % 3) as f32 * 0.035,
-                    0.09 + (i % 2) as f32 * 0.04,
-                    0.11,
+                    (0.33 + (i % 3) as f32 * 0.035) * scale,
+                    (0.09 + (i % 2) as f32 * 0.04) * scale,
+                    0.11 * scale,
                     [0.15, 0.31, 0.075],
                     light,
                     wind,

@@ -3,9 +3,8 @@
 //! Some otherwise bare districts support finite dry seed heads and pods.
 //! Dry scrub supports buried starchy tubers; damp groves support edible fungal
 //! fruiting bodies. Mixed woodland supports both in seed-varying patches.
-//! Digging tubers removes finite one-time plant matter. Fungal fruiting bodies
-//! instead have an explicitly owned finite mycelium reserve, so subsequent
-//! seasonal crops must draw down the same real organic material.
+//! Harvested tuber crowns and fungal colonies retain finite underground
+//! reserves, so subsequent crops draw down the same real organic matter.
 
 use crate::content::{
     BLOCK_STATE_STONE, FORM_FOOD, MATERIAL_EDIBLE_FUNGI, MATERIAL_GRAIN, MATERIAL_LEGUMES,
@@ -170,13 +169,18 @@ pub(super) fn seeded_staple_spec(
 
 /// Trusted-load validation checks the original seed and species without
 /// trusting harvest history, elapsed seasons, or changed physical occupancy.
-pub(crate) fn seeded_fungal_colony_matches(
+pub(crate) fn seeded_understory_perennial_matches(
     profile: WorldGenerationProfile,
     position: VoxelCoord,
     commodity: CommodityKey,
     original_fruit: Mass,
 ) -> bool {
-    if commodity != CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_FOOD) {
+    if commodity.form() != FORM_FOOD
+        || !matches!(
+            commodity.material(),
+            MATERIAL_EDIBLE_FUNGI | MATERIAL_WILD_TUBERS
+        )
+    {
         return false;
     }
     seeded_understory_candidates(profile, ChunkCoord::containing(position)).any(
@@ -196,6 +200,18 @@ pub(super) fn seeded_understory_spec(
     chunk: &WorldChunk,
     reserved: &[VoxelCoord],
 ) -> Option<SurfaceResourceSpec> {
+    if state
+        .surface()
+        .perennial_origins_in_chunk(chunk.coord())
+        .any(|source| {
+            matches!(
+                source.commodity().material(),
+                MATERIAL_EDIBLE_FUNGI | MATERIAL_WILD_TUBERS
+            )
+        })
+    {
+        return None;
+    }
     let tree = super::super::generated_tree(profile, chunk);
     for (position, commodity, mass) in seeded_understory_candidates(profile, chunk.coord()) {
         let floor = VoxelCoord::new(position.x(), position.y() - 1, position.z());
@@ -216,17 +232,14 @@ pub(super) fn seeded_understory_spec(
             MaterialComposition::pure(commodity.material()),
         )
         .expect("seeded edible understory has positive physical biomass");
-        if commodity.material() == MATERIAL_EDIBLE_FUNGI {
-            let spec = spec.with_perennial_reserve(Mass::from_milligrams(mass.milligrams() / 2));
-            let first_senescence =
-                SimulationTick::new(super::super::forage_cycle::FRUIT_SENESCENCE_TICKS);
-            return Some(if state.tick() >= first_senescence {
-                spec.with_elapsed_perennial_senescence(first_senescence)
-            } else {
-                spec
-            });
-        }
-        return Some(spec);
+        let spec = spec.with_perennial_reserve(Mass::from_milligrams(mass.milligrams() / 2));
+        let first_senescence =
+            SimulationTick::new(super::super::forage_cycle::FRUIT_SENESCENCE_TICKS);
+        return Some(if state.tick() >= first_senescence {
+            spec.with_elapsed_perennial_senescence(first_senescence)
+        } else {
+            spec
+        });
     }
     None
 }

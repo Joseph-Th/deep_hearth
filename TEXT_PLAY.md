@@ -2,6 +2,8 @@
 
 **Role:** Headless player interface and agent-operated gameplay review.
 
+Harvested wild tubers retain a finite living crown. Inspect `garden` and use `tuber here n` (or another listed source and destination) to move a depleted patch into clear rootable soil. It needs at least one represented day after harvest or relocation, and viable spring, summer or autumn weather, daylight and soil, before a smaller crop can ripen. `wait crop SITE` watches local recovery in one-hour bounded intervals. Each harvest consumes the finite crown reserve; this is garden stewardship, not unlimited farming or seed propagation.
+
 After loose stone is depleted, excavate accessible stone terrain with a pick and use `recipes find quarry` or `craft 127` to sort the fragments. Each 1250 g of pure stone chips yields 1000 g usable stone and 250 g scrap in 54 seconds of hand work. This is a fixed-yield abstraction of sorting ungraded fragments; no particle size selection is modeled. The recovered stone feeds ordinary construction and fabrication, while chips remain an alternative for backfill and tool knapping.
 
 With a full pack, excavated soil, stone chips, ores and salvage scrap left at your feet appear in `gather`. Designate local `ground` storage or use an existing local container, then use the listed `gather N max to CONTAINER` route. Timed batches load up to 5 kg in 72 seconds, limited by the source and storage capacity; composition, temperature and provenance survive. When pack space is available the ordinary automatic pickup still applies.

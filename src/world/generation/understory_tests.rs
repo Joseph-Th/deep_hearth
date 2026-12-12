@@ -58,12 +58,10 @@ fn biome_transition_does_not_discard_a_valid_understory_alternative() {
                     .find(|(candidate, _, _)| *candidate == position)
                     .expect("world generation selects only seeded sites");
                 let material = commodity.material();
-                if material == MATERIAL_EDIBLE_FUNGI {
-                    assert!(
-                        seeded_fungal_colony_matches(profile, position, commodity, mass),
-                        "generated mycelium must have a valid seed-bound trusted-load identity"
-                    );
-                }
+                assert!(
+                    seeded_understory_perennial_matches(profile, position, commodity, mass),
+                    "generated understory must have a valid seed-bound trusted-load identity"
+                );
                 recovered_species.insert(material);
                 if recovered_species.len() == 2 {
                     break 'seeds;
@@ -277,6 +275,158 @@ fn wild_dry_staples_are_sparse_and_harvestable_without_refilling() {
                 .all(|option| option.resource() != id)
         );
     }
+}
+
+fn tuber_world() -> (
+    crate::registry::Registries,
+    AppState,
+    crate::surface::SurfaceResourceId,
+) {
+    let registries = build_registries();
+    let key = CommodityKey::new(MATERIAL_WILD_TUBERS, FORM_FOOD);
+    for seed_value in 0..80 {
+        let seed = WorldGenerationSeed::new(seed_value);
+        let mut state = AppState::new();
+        validate_generate_chunk(
+            &registries,
+            &state,
+            seed,
+            ChunkCoord::new(0, 0),
+            BLOCK_STATE_STONE,
+        )
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+        let spawn = VoxelCoord::new(0, terrain_height(seed, 0, 0) + 1, 0);
+        validate_admit_player(&registries, &state, spawn)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        validate_generate_player_neighborhood(&registries, &state)
+            .unwrap()
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        let candidate = state
+            .surface()
+            .perennial_resources()
+            .find(|r| r.commodity() == key)
+            .map(|r| (r.id(), r.position()));
+        if let Some((id, position)) = candidate {
+            crate::logistics::relocate_player_for_test(&mut state, position);
+            if crate::surface::player_shrub_options(&registries, &state)
+                .iter()
+                .any(|option| {
+                    option.from == position
+                        && option.blocker
+                            == Some(crate::surface::ShrubTransplantError::HarvestFirst)
+                })
+            {
+                return (registries, state, id);
+            }
+        }
+    }
+    panic!("seeded wilderness should contain a tuber patch");
+}
+
+#[test]
+fn harvested_tuber_patch_transplants_and_regrows_from_finite_reserve() {
+    use crate::core::state::apply_clock_advance;
+    use crate::surface::{player_shrub_options, validate_player_shrub_option};
+    use crate::world::{
+        ForageGrowthBlocker, WEATHER_FRONT_TICKS, apply_natural_forage_cycle, assess_forage_growth,
+    };
+
+    let (registries, mut state, id) = tuber_world();
+    let original = state.surface().get(id).unwrap().remaining_mass();
+    let reserve = Mass::from_milligrams(original.milligrams() / 2);
+    let total = calculate_matter_accounting(&state).unwrap().total();
+    let origin = state.surface().get(id).unwrap().position();
+    for _ in 0..2 {
+        if state.surface().get(id).unwrap().remaining_mass().is_zero() {
+            break;
+        }
+        let option = player_surface_gathering_options(&registries, &state)
+            .unwrap()
+            .into_iter()
+            .find(|option| option.resource() == id)
+            .unwrap();
+        validate_start_player_surface_gathering_option(
+            &registries,
+            &state,
+            option,
+            option.maximum_mass_at(&state),
+        )
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+        while state.player_work().active().is_some() {
+            let _ = advance_tick(&registries, &mut state).unwrap();
+        }
+    }
+    assert_eq!(
+        state.surface().get(id).unwrap().remaining_mass(),
+        Mass::ZERO
+    );
+    assert_eq!(
+        state.surface().get(id).unwrap().perennial_root_mass(),
+        reserve
+    );
+    let option = player_shrub_options(&registries, &state)
+        .into_iter()
+        .find(|option| option.from == origin && option.blocker.is_none())
+        .expect("clear adjacent rootable garden");
+    validate_player_shrub_option(&registries, &state, option)
+        .unwrap()
+        .commit(&registries, &mut state)
+        .unwrap();
+    assert_eq!(state.surface().get(id).unwrap().position(), option.to);
+    assert!(matches!(
+        assess_forage_growth(&registries, &state, state.surface().get(id).unwrap()),
+        Err(ForageGrowthBlocker::Recovery { remaining_ticks })
+            if remaining_ticks == crate::content::DEFAULT_TICKS_PER_DAY
+    ));
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(state, replay);
+
+    let due = state.tick().value() + crate::content::DEFAULT_TICKS_PER_DAY;
+    let early = SimulationTick::new((due - 1) / WEATHER_FRONT_TICKS * WEATHER_FRONT_TICKS);
+    for branch in [&mut state, &mut replay] {
+        apply_clock_advance(branch, early);
+        apply_natural_forage_cycle(&registries, branch, early).unwrap();
+        assert_eq!(
+            branch.surface().get(id).unwrap().remaining_mass(),
+            Mass::ZERO
+        );
+    }
+    for n in 1..=crate::content::DEFAULT_TICKS_PER_DAY / WEATHER_FRONT_TICKS * 7 {
+        let front = SimulationTick::new(early.value() + n * WEATHER_FRONT_TICKS);
+        for branch in [&mut state, &mut replay] {
+            apply_clock_advance(branch, front);
+            apply_natural_forage_cycle(&registries, branch, front).unwrap();
+        }
+        if !state.surface().get(id).unwrap().remaining_mass().is_zero() {
+            break;
+        }
+    }
+    assert_eq!(state, replay);
+    let patch = state.surface().get(id).unwrap();
+    assert!(
+        patch.remaining_mass() > Mass::ZERO,
+        "viable spring regrowth"
+    );
+    assert_eq!(
+        patch
+            .remaining_mass()
+            .checked_add(patch.perennial_root_mass()),
+        Some(reserve)
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
 }
 
 #[test]

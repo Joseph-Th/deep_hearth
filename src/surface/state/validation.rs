@@ -110,6 +110,7 @@ fn validate_perennial_budget(
                 crate::content::MATERIAL_BERRIES
                     | crate::content::MATERIAL_WILD_NUTS
                     | crate::content::MATERIAL_EDIBLE_FUNGI
+                    | crate::content::MATERIAL_WILD_TUBERS
             )
             || record.created_at() != SimulationTick::ZERO
             || original == 0
@@ -163,6 +164,7 @@ fn validate_shrub_history(
         crate::content::MATERIAL_BERRIES
             | crate::content::MATERIAL_WILD_NUTS
             | crate::content::MATERIAL_EDIBLE_FUNGI
+            | crate::content::MATERIAL_WILD_TUBERS
     ) {
         return Err(invalid());
     }
@@ -469,8 +471,11 @@ pub(crate) fn validate_loaded_surface_resources(
                 });
             }
             let chunk = ChunkCoord::containing(origin);
-            let fungal = record.commodity().material() == crate::content::MATERIAL_EDIBLE_FUNGI;
-            if let Some(previous) = perennial_by_chunk.insert((chunk, fungal), *key) {
+            let understory = matches!(
+                record.commodity().material(),
+                crate::content::MATERIAL_EDIBLE_FUNGI | crate::content::MATERIAL_WILD_TUBERS
+            );
+            if let Some(previous) = perennial_by_chunk.insert((chunk, understory), *key) {
                 return Err(SurfaceResourceValidationError::DuplicateSeededPerennial {
                     resource: *key,
                     previous,

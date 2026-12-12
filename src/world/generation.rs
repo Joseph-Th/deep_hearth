@@ -59,8 +59,8 @@ use super::{BlockStateId, CHUNK_SIDE, ChunkCoord, WORLD_MIN_Y, WorldChunk, World
 
 const PLAYER_CHUNK_DEMAND_RADIUS: i64 = 1;
 
-/// Auditable perennial identity covers both rooted shrubs and finite
-/// fungus-bearing mycelia. Neither can be forged by editing a saved resource.
+/// Auditable perennial identity covers shrubs, tuber crowns and finite mycelia.
+/// None can be forged by editing a saved resource.
 pub(crate) fn seeded_perennial_matches(
     profile: WorldGenerationProfile,
     position: VoxelCoord,
@@ -68,7 +68,12 @@ pub(crate) fn seeded_perennial_matches(
     original_fruit: Mass,
 ) -> bool {
     forage::seeded_perennial_matches(profile, position, commodity, original_fruit)
-        || understory::seeded_fungal_colony_matches(profile, position, commodity, original_fruit)
+        || understory::seeded_understory_perennial_matches(
+            profile,
+            position,
+            commodity,
+            original_fruit,
+        )
 }
 
 /// Deterministic seed that identifies one generated terrain world.

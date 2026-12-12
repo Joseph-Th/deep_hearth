@@ -2,7 +2,8 @@
 
 use std::fmt::Write as _;
 
-use deep_hearth::content::MATERIAL_EDIBLE_FUNGI;
+use deep_hearth::content::{MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_TUBERS};
+use deep_hearth::material::MaterialId;
 use deep_hearth::spatial::{CubeFace, VoxelCoord};
 use deep_hearth::surface::{
     player_shrub_options, player_shrub_plot, player_shrub_plots, validate_transplant_shrub,
@@ -163,14 +164,22 @@ fn seepage_label(site: deep_hearth::world::ForageSiteConditions) -> String {
         .map_or_else(|| "no basin".to_owned(), |ppm| format!("{}%", ppm / 10_000))
 }
 
+fn transplant_verb(material: MaterialId) -> &'static str {
+    match material {
+        MATERIAL_EDIBLE_FUNGI => "fungus",
+        MATERIAL_WILD_TUBERS => "tuber",
+        _ => "shrub",
+    }
+}
+
 pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String, String> {
     let player = standing_position(state)?;
     let mut out = String::from(
-        "Local garden (shrub or fungus FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height; wait crop SITE watches a recovering plot):\n",
+        "Local garden (shrub, fungus or tuber FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height; wait crop SITE watches a recovering plot):\n",
     );
     let plots = player_shrub_plots(registries, state);
     if plots.is_empty() {
-        out.push_str("  No living berry or nut shrub or fungal colony here or beside you. Find wild forage, gather the ripe crop, then stand on or beside the depleted site.\n");
+        out.push_str("  No living shrub, tuber patch or fungal colony here or beside you. Find wild forage, gather the ripe crop, then stand on or beside the depleted site.\n");
     }
     for plot in plots {
         let name = registries
@@ -221,11 +230,7 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
         let _ = writeln!(
             out,
             "  {} {} {} | {name} | {status}",
-            if option.commodity.material() == MATERIAL_EDIBLE_FUNGI {
-                "fungus"
-            } else {
-                "shrub"
-            },
+            transplant_verb(option.commodity.material()),
             terrace_direction(player, option.from),
             terrace_direction(player, option.to)
         );
@@ -241,7 +246,7 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
         }
     }
     out.push_str("Seepage compares current soil-connected basin potential, not soil water content. Returning water to a connected natural basin can improve yield; inspect 'water' at the basin to pour from a jar.\n");
-    out.push_str("Moving a stripped shrub or harvested fungal colony retains its finite living biomass and restarts recovery. Fungi can replenish from soil-connected exposed organic waste. No new biomass is created.\n");
+    out.push_str("Moving a stripped shrub, harvested tuber patch or fungal colony retains its finite living biomass and restarts recovery. Tubers need at least one day; fungi can replenish from soil-connected exposed organic waste. No new biomass is created.\n");
     Ok(out)
 }
 
@@ -315,7 +320,7 @@ pub(super) fn transplant_shrub(
     state: &mut AppState,
     source: &str,
     destination: &str,
-    fungal: bool,
+    verb: &str,
 ) -> Result<String, String> {
     let player = standing_position(state)?;
     let from = if source == "here" {
@@ -326,17 +331,18 @@ pub(super) fn transplant_shrub(
     let to = terrace_position(player, destination)?;
     let plan = validate_transplant_shrub(registries, state, from, to)
         .map_err(|error| error.to_string())?;
-    if (plan.commodity().material() == MATERIAL_EDIBLE_FUNGI) != fungal {
+    if transplant_verb(plan.commodity().material()) != verb {
         return Err(
-            "Use the shrub or fungus command matching the source shown in garden.".to_owned(),
+            "Use the shrub, fungus or tuber command matching the source shown in garden."
+                .to_owned(),
         );
     }
     plan.commit(registries, state)
         .map_err(|error| error.to_string())?;
-    let kind = if fungal {
-        "harvested fungal colony"
-    } else {
-        "stripped shrub"
+    let kind = match verb {
+        "fungus" => "harvested fungal colony",
+        "tuber" => "harvested tuber patch",
+        _ => "stripped shrub",
     };
     Ok(format!(
         "Transplanted {kind} from {source} to {destination}. Living biomass is retained; recovery restarts.\n{}",

@@ -22,7 +22,7 @@ Natural proof: bulk clay, 240 kJ buffer, 223.380 g cast iron, three concurrent o
 | Power | Crank, treadle, flywheels, buffers (960 kJ), isolatable shafts (50 W), switched copper (600 W), clutched converters/lifts, charge watches. |
 | Processing | Ore dressing, chip recycling, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, exact-target sensible heating, PbS+Fe, sealed tin/hematite reduction, graphite casts (80/320 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW), heat-store upgrades. |
 | Wilderness acquisition | Forage, theft, raid escorts, alarms, armed patrols, food-backed truces, paid hauling/foraging and renewable provision agreements; light/boxes deter theft. |
-| Natural starts | Seeded terrain/soil, ores, finite 24–36 kg damp-grove clay banks, trees, six wild foods; transplants, crop forecast/watch, wood decay. No starter supplies. One-seed survival/iron proof. |
+| Natural starts | Seeded terrain, ores, 24–36 kg clay banks, trees, six wild foods; finite crop regrowth/transplants (including tubers), forecast/watch, wood decay. No supplies. One-seed survival/iron proof. |
 | Structures | Timber posts/roofs/walls/spans/gates, 7.95 kg columns, 195 g rollers, 1.95 kg gears, 53.76 g conductors, 448 g channels; pack or local unmounted supplies. |
 
 ## Current integration frontier

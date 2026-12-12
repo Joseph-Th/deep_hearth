@@ -4,7 +4,9 @@
 #[path = "observation_tests.rs"]
 mod tests;
 
-use crate::content::{MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS};
+use crate::content::{
+    MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
+};
 use crate::core::state::AppState;
 use crate::material::CommodityKey;
 use crate::spatial::{VoxelBounds, VoxelCoord};
@@ -188,7 +190,10 @@ pub fn available_visible_dormant_shrub_landmarks(
                 && resource.rooted_biomass_occupies_site()
                 && matches!(
                     resource.commodity().material(),
-                    MATERIAL_BERRIES | MATERIAL_WILD_NUTS | MATERIAL_EDIBLE_FUNGI
+                    MATERIAL_BERRIES
+                        | MATERIAL_WILD_NUTS
+                        | MATERIAL_EDIBLE_FUNGI
+                        | MATERIAL_WILD_TUBERS
                 )
                 && (if resource.position() == from {
                     true

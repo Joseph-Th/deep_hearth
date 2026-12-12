@@ -111,6 +111,52 @@ fn natural_fungal_colony_harvest_relocation_and_replay() {
 }
 
 #[test]
+fn natural_tuber_harvest_and_transplant_commands() {
+    use deep_hearth::world::HabitatKind;
+    let mut session = Session::new_natural_in_habitat(32, Some(HabitatKind::DryScrub)).unwrap();
+    run(&mut session, "trek via e 4 s 1 rugged");
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(75, 3, 59)
+    );
+    assert!(run(&mut session, "garden").contains("gather the remaining ripe crop"));
+    run(&mut session, "gather 1 max");
+    finish(&mut session);
+    let garden = run(&mut session, "garden");
+    let command = garden
+        .lines()
+        .filter_map(|line| line.trim().split_once(" | "))
+        .find(|(command, detail)| {
+            command.starts_with("tuber here ") && detail == &"wild tubers | ready"
+        })
+        .map(|(command, _)| command.to_owned())
+        .unwrap_or_else(|| panic!("no ready transplant: {garden}"));
+    let before = snapshot(&session);
+    assert!(
+        session
+            .command(&command.replacen("tuber", "shrub", 1))
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), before);
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let mut copy = replay(&session);
+    for branch in [&mut session, &mut copy] {
+        let receipt = run(branch, &command);
+        assert!(
+            receipt.contains("Transplanted harvested tuber patch"),
+            "{receipt}"
+        );
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            matter
+        );
+        assert!(run(branch, "look").contains("Dormant wild tubers patch"));
+    }
+    assert_eq!(snapshot(&session), snapshot(&copy));
+    assert_eq!(snapshot(&session), snapshot(&replay(&session)));
+}
+
+#[test]
 fn natural_crop_watch_interrupts_for_cold_and_preserves_selected_plot() {
     use deep_hearth::surface::player_shrub_plots;
     use deep_hearth::world::HabitatKind;

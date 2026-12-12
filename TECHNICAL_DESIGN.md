@@ -1456,7 +1456,7 @@ Sealed cassiterite reduction uses an exact half-mole charge: 75,354 mg pure crus
 finite geology deposit and is not automatically discoverable via survey evidence.
 
 The archive shell, motive-drive shell and external threshold use copper.
-The active built-in registry schema is 187; saves with another registry schema
+The active built-in registry schema is 188; saves with another registry schema
 are rejected before material mass and identity validation. No older content
 schema migration is available in this build. All seven devices are finite and inactive
 until an explicit operation exists.

@@ -37,7 +37,7 @@ pub const MATERIAL_LEAD: MaterialId = MaterialId::new(24);
 pub const MATERIAL_IRON_SULFIDE: MaterialId = MaterialId::new(25);
 /// Siliceous knappable nodules, distinct from undifferentiated construction stone.
 pub const MATERIAL_FLINT: MaterialId = MaterialId::new(26);
-/// Starchy wild underground storage organs, hand-dug and finite.
+/// Starchy wild underground storage organs, hand-dug from finite living crowns.
 pub const MATERIAL_WILD_TUBERS: MaterialId = MaterialId::new(27);
 /// Edible woodland fruiting bodies, separate from the rooted shrub crop.
 pub const MATERIAL_EDIBLE_FUNGI: MaterialId = MaterialId::new(28);
