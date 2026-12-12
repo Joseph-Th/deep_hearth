@@ -6,7 +6,7 @@ use crate::capability::{CapabilityId, CapabilityRegistry};
 use crate::core::quantity::Temperature;
 use crate::energy::EnergyCarrier;
 use crate::maintenance::assert_valid_condition_wear_ppm_per_tick;
-use crate::material::{CommodityKey, MaterialRegistry};
+use crate::material::{CommodityKey, MaterialPhase, MaterialRegistry};
 use crate::production::{ProcessId, ProductionRegistry};
 
 mod phase_change;
@@ -23,13 +23,14 @@ use validation::{
     validate_melting_form_references,
 };
 
-/// Exact solid cooling that releases sensible heat into a finite thermal sink.
+/// Exact phase-preserving cooling that releases sensible heat into a finite thermal sink.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SensibleCoolingProcessDefinition {
     process: ProcessId,
     commodity: CommodityKey,
     target_temperature: Temperature,
     profile: PhaseChangeProcessProfile,
+    phase: MaterialPhase,
 }
 
 impl SensibleCoolingProcessDefinition {
@@ -46,7 +47,18 @@ impl SensibleCoolingProcessDefinition {
             commodity,
             target_temperature,
             profile,
+            phase: MaterialPhase::Solid,
         }
+    }
+    /// Explicitly authored sealed gas cooling; ordinary cooling stays solid-only.
+    #[must_use]
+    pub const fn with_sealed_gas(mut self) -> Self {
+        self.phase = MaterialPhase::Gas;
+        self
+    }
+    #[must_use]
+    pub const fn phase(self) -> MaterialPhase {
+        self.phase
     }
     #[must_use]
     pub const fn process(self) -> ProcessId {

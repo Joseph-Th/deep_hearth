@@ -254,6 +254,23 @@ pub(super) fn storage(
             cylinder(&mut m, [0.0, 0.58, 0.0], [0.0, 0.68, 0.0], 0.11, clay);
             cylinder(&mut m, [0.0, 0.68, 0.0], [0.0, 0.72, 0.0], 0.13, copper);
         }
+        STORAGE_COOLED_EXHAUST_BANK => {
+            // A lower, wider sealed bank with a separate capped manifold.
+            cylinder(
+                &mut m,
+                [0.0, 0.05, 0.0],
+                [0.0, 0.48, 0.0],
+                0.43,
+                clay.tint(0.65),
+            );
+            for y in [0.10, 0.28, 0.42] {
+                cylinder(&mut m, [0.0, y, 0.0], [0.0, y + 0.035, 0.0], 0.44, copper);
+            }
+            for x in [-0.19, 0.19] {
+                cylinder(&mut m, [x, 0.48, 0.0], [x, 0.60, 0.0], 0.075, clay);
+                cylinder(&mut m, [x, 0.60, 0.0], [x, 0.64, 0.0], 0.095, copper);
+            }
+        }
         STORAGE_PRIMITIVE_FUELWOOD_RACK => rack(&mut m, wood, end),
         STORAGE_TIMBER_PROVISIONS_CHEST
         | STORAGE_DOUBLE_WALL_TIMBER_PROVISIONS_CHEST

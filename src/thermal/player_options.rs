@@ -118,7 +118,7 @@ pub fn player_thermal_recipes(registries: &Registries) -> Vec<PlayerThermalRecip
             inputs: vec![definition.commodity()],
             output: definition.commodity(),
             target: definition.target_temperature(),
-            output_phase: MaterialPhase::Solid,
+            output_phase: definition.phase(),
             require_hotter: true,
             firing: false,
         });

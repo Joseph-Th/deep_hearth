@@ -25,8 +25,8 @@ pub(super) fn validate_cooling_material_references(
         .expect("validated commodity has a form");
     assert_eq!(
         form.phase(),
-        MaterialPhase::Solid,
-        "sensible cooling is solid-only"
+        definition.phase(),
+        "sensible cooling must preserve its explicitly authored phase"
     );
     assert_eq!(
         form.particle_size_policy(),
@@ -41,7 +41,7 @@ pub(super) fn validate_cooling_material_references(
     )
     .unwrap_or_else(|error| {
         panic!(
-            "cooling process {} target is not a solid state: {error}",
+            "cooling process {} target is not a valid preserved phase: {error}",
             definition.process().value()
         )
     });

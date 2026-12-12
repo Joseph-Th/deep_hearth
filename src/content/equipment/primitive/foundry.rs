@@ -4,8 +4,8 @@ use crate::capability::CapabilityValue;
 use crate::content::capabilities::{
     CAPABILITY_COOLING_POWER, CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER, CAPABILITY_HEATING_POWER,
     CAPABILITY_KILN_COOLING_POWER, CAPABILITY_KILN_HEATING_POWER, CAPABILITY_OXIDE_REDUCTION_FLOW,
-    CAPABILITY_SULFIDE_PRECIPITATION_FLOW, CAPABILITY_THERMAL_BATCH,
-    CAPABILITY_THERMAL_MAX_TEMPERATURE, CAPABILITY_TREADLE_DYNAMO_OUTPUT,
+    CAPABILITY_SEALED_EXHAUST_COOLING_POWER, CAPABILITY_SULFIDE_PRECIPITATION_FLOW,
+    CAPABILITY_THERMAL_BATCH, CAPABILITY_THERMAL_MAX_TEMPERATURE, CAPABILITY_TREADLE_DYNAMO_OUTPUT,
     CAPABILITY_TREADLE_POWER_OUTPUT,
 };
 use crate::content::crafted_parts::{
@@ -516,6 +516,10 @@ pub(super) fn sealed_oxide_reduction_furnace() -> EquipmentDefinition {
                 CapabilityValue::MassFlow(
                     crate::core::quantity::MassFlow::from_milligrams_per_second(8_000),
                 ),
+            ),
+            (
+                CAPABILITY_SEALED_EXHAUST_COOLING_POWER,
+                CapabilityValue::Power(Power::from_microwatts(250_000_000)),
             ),
             (
                 CAPABILITY_THERMAL_MAX_TEMPERATURE,

@@ -52,6 +52,7 @@ pub(crate) const CAPABILITY_KILN_HEATING_POWER: CapabilityId = CapabilityId::new
 pub(crate) const CAPABILITY_KILN_COOLING_POWER: CapabilityId = CapabilityId::new(45);
 pub(crate) const CAPABILITY_FUELED_CRUCIBLE_HEATING_POWER: CapabilityId = CapabilityId::new(46);
 pub(crate) const CAPABILITY_OXIDE_REDUCTION_FLOW: CapabilityId = CapabilityId::new(47);
+pub(crate) const CAPABILITY_SEALED_EXHAUST_COOLING_POWER: CapabilityId = CapabilityId::new(48);
 
 fn higher_is_better(
     id: CapabilityId,
@@ -263,6 +264,11 @@ pub(crate) fn build_capability_registry() -> CapabilityRegistry {
             CAPABILITY_OXIDE_REDUCTION_FLOW,
             "sealed oxide reduction charge throughput",
             CapabilityValueKind::MassFlow,
+        ),
+        higher_is_better(
+            CAPABILITY_SEALED_EXHAUST_COOLING_POWER,
+            "sealed exhaust heat transfer power",
+            CapabilityValueKind::Power,
         ),
         higher_is_better(
             CAPABILITY_SULFIDE_PRECIPITATION_FLOW,

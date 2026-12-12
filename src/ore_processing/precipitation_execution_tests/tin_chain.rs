@@ -346,6 +346,28 @@ fn repeated_hematite_charges_retain_exact_cohorts_and_stop_at_finite_exhaust_cap
     let charge = kind.charge();
     let process = PROCESS_REDUCE_HEMATITE;
     let mut w = workshop_with_charges(kind, 3);
+    let bank_definition = crate::content::STORAGE_COOLED_EXHAUST_BANK;
+    let profile = w
+        .reg
+        .storage()
+        .get(bank_definition)
+        .unwrap()
+        .assembly_profile();
+    for input in profile.inputs() {
+        deposit_lot_for_test(
+            &w.reg,
+            &mut w.state,
+            w.parts,
+            input.commodity(),
+            input.mass(),
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    let bank = validate_place_player_storage_from(&w.reg, &w.state, bank_definition, w.parts)
+        .unwrap()
+        .commit(&mut w.state)
+        .unwrap();
     let energy = chemical_reaction_energy(&w.reg, process).unwrap();
     let total = calculate_matter_accounting(&w.state).unwrap().total();
     charge_electricity(&mut w, energy);
@@ -436,6 +458,125 @@ fn repeated_hematite_charges_retain_exact_cohorts_and_stop_at_finite_exhaust_cap
             .get_mass(charge.primary)
             .milligrams(),
         2 * charge.primary_mass.milligrams()
+    );
+    assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+
+    let gas = project_material_stacks(&w.reg, &w.state, w.exhaust).unwrap();
+    assert_eq!(gas.len(), 1);
+    let stack = &gas[0];
+    let mass = stack.mass();
+    assert_eq!(mass.milligrams(), 2 * charge.residue_mass.milligrams());
+    let cooling = crate::content::PROCESS_COOL_CAPTURED_EXHAUST;
+    assert!(validate_transfer_local_stack(&w.reg, &w.state, stack, bank, mass).is_err());
+    let recipe = crate::thermal::player_thermal_recipes(&w.reg)
+        .into_iter()
+        .find(|recipe| recipe.process == cooling)
+        .unwrap();
+    assert_eq!(recipe.output_phase, crate::material::MaterialPhase::Gas);
+    assert!(recipe.matches(stack));
+    let inventory = crate::logistics::project_player_inventory(&w.reg, &w.state).unwrap();
+    assert!(recipe.destinations(&w.state, &inventory).contains(&bank));
+    assert!(!recipe.destinations(&w.state, &inventory).contains(&w.parts));
+    for (equipment, destination) in [(w.cooling_mold, bank), (w.furnace, w.parts)] {
+        assert!(
+            validate_start_player_thermal_batch_from_stack(
+                &w.reg,
+                &w.state,
+                cooling,
+                stack,
+                mass,
+                equipment,
+                w.cooling_bed,
+                destination
+            )
+            .is_err()
+        );
+    }
+    assert_eq!(w.state, before);
+    let start = validate_start_player_thermal_batch_from_stack(
+        &w.reg,
+        &w.state,
+        cooling,
+        stack,
+        mass,
+        w.furnace,
+        w.cooling_bed,
+        bank,
+    )
+    .unwrap();
+    let released = start.planned_job().released_energy().unwrap().energy();
+    assert!(released > Energy::ZERO);
+    let job = start.commit(&mut w.state).unwrap();
+    finish_banked_job_with_replay(&mut w, job);
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(w.exhaust)
+            .unwrap()
+            .stored_mass(),
+        Mass::ZERO
+    );
+    let cooled = project_material_stacks(&w.reg, &w.state, bank).unwrap();
+    assert_eq!(cooled.len(), 1);
+    assert_eq!(cooled[0].mass(), mass);
+    assert_eq!(
+        cooled[0].temperature(),
+        Temperature::from_millikelvin(293_150)
+    );
+    assert!(validate_transfer_local_stack(&w.reg, &w.state, &cooled[0], w.parts, mass).is_err());
+    assert!(validate_start_storage_enclosure_dismantling(&w.reg, &w.state, bank, w.parts).is_err());
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        total
+    );
+    let feed = project_material_stacks(&w.reg, &w.state, w.feed).unwrap();
+    let ore = feed.iter().find(|s| s.commodity() == charge.ore).unwrap();
+    let reductant = feed
+        .iter()
+        .find(|s| s.commodity() == charge.reductant)
+        .unwrap();
+    assert_eq!(ore.mass(), charge.ore_mass);
+    assert_eq!(reductant.mass(), charge.reductant_mass);
+    let (_, start) = validate_start_player_reaction(
+        &w.reg,
+        &w.state,
+        PlayerReactionRequest {
+            ore: &ore,
+            reductant: &reductant,
+            ..request
+        },
+    )
+    .unwrap();
+    let job = start.commit(&mut w.state).unwrap();
+    finish_banked_job_with_replay(&mut w, job);
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(w.exhaust)
+            .unwrap()
+            .get_mass(charge.residue),
+        charge.residue_mass
+    );
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(bank)
+            .unwrap()
+            .get_mass(charge.residue),
+        mass
+    );
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(w.parts)
+            .unwrap()
+            .get_mass(charge.primary)
+            .milligrams(),
+        3 * charge.primary_mass.milligrams()
+    );
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        total
     );
     assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
 }

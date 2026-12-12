@@ -121,12 +121,12 @@ fn catalog(
         ChemicalReactionKind::HematiteReduction => (
             "Iron reduction",
             "crushed graphite",
-            "Build a sealed oxide reduction furnace (assemble 65), quad-rack electrical buffer (build-power 19), and sealed refractory exhaust receiver (place-store 14). Designate open ground for hot solid iron bloom. Cool using 'wait cool CONTAINER' or 'thermal find bloom'; cooled bloom supplies 'smelt lead'. Use 'thermal find remelt iron' for the graphite refractory furnace and vessel, then 'thermal find cast iron ingot' for the graphite mold.",
+            "Build a sealed oxide reduction furnace (assemble 65), quad-rack electrical buffer (build-power 19), and sealed refractory exhaust receiver (place-store 14). For receiver turnover build a cooled exhaust bank (place-store 19) and use 'thermal find exhaust'. Designate open ground for hot solid iron bloom. Cool using 'wait cool CONTAINER' or 'thermal find bloom'; cooled bloom supplies 'smelt lead'. Use 'thermal find remelt iron' for the graphite refractory furnace and vessel, then 'thermal find cast iron ingot' for the graphite mold.",
         ),
         ChemicalReactionKind::TinReduction => (
             "Tin reduction",
             "crushed graphite",
-            "Build a sealed oxide reduction furnace (assemble 65), quad-rack electrical buffer (build-power 19), refractory vessel (place-store 13), and sealed refractory exhaust receiver (place-store 14). The receiver must have enough remaining capacity; captured gas cannot be hand-transferred or vented. Cast via 'thermal find tin'.",
+            "Build a sealed oxide reduction furnace (assemble 65), quad-rack electrical buffer (build-power 19), refractory vessel (place-store 13), and sealed refractory exhaust receiver (place-store 14). The receiver must have enough remaining capacity; captured gas cannot be hand-transferred or vented. Build a cooled exhaust bank (place-store 19) and use 'thermal find exhaust' for sealed cooling into the bank. Cast via 'thermal find tin'.",
         ),
     };
     let mut out = format!(

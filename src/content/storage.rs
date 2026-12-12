@@ -47,6 +47,7 @@ pub const STORAGE_BANKED_GRAPHITE_REFRACTORY_VESSEL: StorageDefinitionId =
     StorageDefinitionId::new(17);
 /// Stone-lined dry ore and concentrate containment.
 pub const STORAGE_STONE_ORE_BIN: StorageDefinitionId = StorageDefinitionId::new(18);
+pub const STORAGE_COOLED_EXHAUST_BANK: StorageDefinitionId = StorageDefinitionId::new(19);
 const PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE: Temperature = Temperature::from_millikelvin(333_150);
 const STORAGE_DISMANTLE_MILLIGRAMS_PER_TICK: u64 = 100_000;
 
@@ -249,6 +250,24 @@ pub(crate) fn build_storage_registry() -> StorageRegistry {
             Mass::from_milligrams(60_000),
             StockpileStorageProfile::gas_only(Temperature::from_millikelvin(1_450_000))
                 .expect("exhaust containment"),
+            MaterialAssemblyProfile::new(vec![
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+                    Mass::from_milligrams(6_400_000),
+                ),
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                    Mass::from_milligrams(160_000),
+                ),
+            ]),
+        ),
+        // A finite cold exhaust bank, not an atmosphere or pressure simulation.
+        storage_definition(
+            STORAGE_COOLED_EXHAUST_BANK,
+            "sealed cooled exhaust bank",
+            Mass::from_milligrams(240_000),
+            StockpileStorageProfile::gas_only(Temperature::from_millikelvin(333_150))
+                .expect("cooled exhaust containment"),
             MaterialAssemblyProfile::new(vec![
                 MaterialInputSpec::pure(
                     CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
