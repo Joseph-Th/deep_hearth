@@ -672,6 +672,24 @@ fn graphical_garden_harvest_and_transplant_use_live_owner_actions() {
         .iter()
         .position(|row| row.label.starts_with("Move N > W") && row.label.ends_with("ready"))
         .expect("ready garden move");
+    assert!(
+        rows[index].label.contains("soil ") && rows[index].label.contains("seepage "),
+        "{}",
+        rows[index].label
+    );
+    let plot = player_shrub_plots(&scene.registries, &scene.state)
+        .into_iter()
+        .find(|plot| plot.position == origin)
+        .unwrap();
+    let forecast = plot
+        .forecast
+        .expect("opening nut shrub has a viable recovery forecast");
+    assert!(rows.iter().any(|row| row.label.contains(&format!(
+        "yield estimate ~{:.3} g | dry {:.3} g | water {:.3} ml",
+        forecast.total_crop.milligrams() as f64 / 1000.0,
+        forecast.dry_crop.milligrams() as f64 / 1000.0,
+        forecast.water_uptake.microliters() as f64 / 1000.0
+    ))));
     for _ in 0..index {
         live.key(&mut scene, KeyCode::ArrowDown);
     }

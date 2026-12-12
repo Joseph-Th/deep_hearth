@@ -487,12 +487,76 @@ fn ready_crop(registries: &Registries, state: &mut AppState, source: SurfaceReso
         })
         .unwrap();
     crate::core::state::apply_clock_advance(state, due);
+    let before = state.clone();
+    let forecast =
+        assess_forage_growth(registries, state, state.surface().get(source).unwrap()).unwrap();
+    assert_eq!(
+        forecast
+            .total_crop
+            .checked_sub(forecast.dry_crop)
+            .unwrap()
+            .milligrams(),
+        forecast.water_uptake.microliters()
+    );
+    assert_eq!(*state, before, "yield forecast is read-only");
     apply_natural_forage_cycle(registries, state, due).unwrap();
+    assert_eq!(
+        state.surface().get(source).unwrap().remaining_mass(),
+        forecast.total_crop
+    );
     assert_eq!(
         state.surface().get(source).unwrap().lifecycle(),
         SurfaceResourceLifecycle::Available
     );
     state.surface().get(source).unwrap().remaining_mass()
+}
+
+#[test]
+fn recovering_crop_forecast_preserves_the_recovery_gate_and_water() {
+    let (registries, mut state, source, _) = rooted_basin();
+    let seed = state.world().generation_profile().unwrap().seed();
+    let at = (1..50)
+        .map(|n| SimulationTick::new(n * FIELD_CHECK_TICKS))
+        .find(|&at| {
+            ripening_environment(
+                &registries,
+                &state,
+                state.surface().get(source).unwrap(),
+                seed,
+                at,
+            )
+            .is_ok()
+        })
+        .expect("a viable spring front");
+    apply_clock_advance(&mut state, at);
+    let crop = state.surface().get(source).unwrap().remaining_mass();
+    let revision = state.surface().revision() + 1;
+    state
+        .surface_state_mut()
+        .apply_gathering(source, crop, at, revision);
+    let plant = state.surface().get(source).unwrap();
+    let before = state.clone();
+    assert!(matches!(
+        assess_forage_growth(&registries, &state, plant),
+        Err(ForageGrowthBlocker::Recovery { .. })
+    ));
+    let forecast = assess_recovering_forage_yield(&registries, &state, plant).unwrap();
+    assert!(forecast.total_crop > Mass::ZERO);
+    assert_eq!(
+        forecast
+            .total_crop
+            .checked_sub(forecast.dry_crop)
+            .unwrap()
+            .milligrams(),
+        forecast.water_uptake.microliters()
+    );
+    assert_eq!(state, before);
+    apply_natural_forage_cycle(&registries, &mut state, at).unwrap();
+    assert_eq!(
+        state.surface().get(source).unwrap().lifecycle(),
+        SurfaceResourceLifecycle::Depleted
+    );
+    assert_eq!(state.fluid(), before.fluid());
 }
 
 #[test]
@@ -600,6 +664,19 @@ fn moving_actual_spring_water_to_a_container_reduces_neighboring_fruit_yield() {
         panic!("half-filled spring must retain its original natural basin identity");
     };
     assert!(fraction_ppm.abs_diff(full_ppm / 2) <= 1);
+
+    for (branch, expected) in [
+        (&watered, full_ppm),
+        (&drought, 0),
+        (&half_full, fraction_ppm),
+        (&refilled, full_ppm),
+    ] {
+        let before = branch.clone();
+        let sites = assess_forage_sites(&registries, branch, [plant]);
+        assert_eq!(sites[&plant].soil_ppm, 1_000_000);
+        assert_eq!(sites[&plant].seepage_ppm, Some(expected));
+        assert_eq!(*branch, before);
+    }
 
     let watered_crop = ready_crop(&registries, &mut watered, source);
     let drought_crop = ready_crop(&registries, &mut drought, source);

@@ -158,6 +158,11 @@ fn growth_label(blocker: Option<ForageGrowthBlocker>, fungal: bool) -> String {
     }
 }
 
+fn seepage_label(site: deep_hearth::world::ForageSiteConditions) -> String {
+    site.seepage_ppm
+        .map_or_else(|| "no basin".to_owned(), |ppm| format!("{}%", ppm / 10_000))
+}
+
 pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String, String> {
     let player = standing_position(state)?;
     let mut out = String::from(
@@ -195,6 +200,15 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
                 ""
             }
         );
+        if let Some(forecast) = plot.forecast {
+            let _ = writeln!(
+                out,
+                "    Isolated yield estimate after recovery at current conditions: {} g (dry {} g; {} ml temporary root-water uptake). Not reserved; weather and competing roots may change yield.",
+                view::grams(forecast.total_crop),
+                view::grams(forecast.dry_crop),
+                view::milliliters(forecast.water_uptake),
+            );
+        }
     }
     for option in player_shrub_options(registries, state) {
         let name = registries
@@ -215,7 +229,18 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
             terrace_direction(player, option.from),
             terrace_direction(player, option.to)
         );
+        if let Some((from, to)) = option.sites {
+            let _ = writeln!(
+                out,
+                "    soil {}% -> {}%; basin seepage {} -> {}",
+                from.soil_ppm / 10_000,
+                to.soil_ppm / 10_000,
+                seepage_label(from),
+                seepage_label(to)
+            );
+        }
     }
+    out.push_str("Seepage compares current soil-connected basin potential, not soil water content. Returning water to a connected natural basin can improve yield; inspect 'water' at the basin to pour from a jar.\n");
     out.push_str("Moving a stripped shrub or harvested fungal colony retains its finite living biomass and restarts recovery. Fungi can replenish from soil-connected exposed organic waste. No new biomass is created.\n");
     Ok(out)
 }

@@ -77,10 +77,11 @@ pub(crate) use footing::{
     tree_has_fixed_footing_claim, unsupported_loose_stockpile_position, validate_stockpile_landing,
 };
 pub use footing::{StockpileLandingConflict, StockpileLandingError};
-pub use forage_cycle::ForageGrowthBlocker;
+pub use forage_cycle::{ForageCropForecast, ForageGrowthBlocker, ForageSiteConditions};
 pub(crate) use forage_cycle::{
-    NaturalForageCycleError, apply_natural_forage_cycle, assess_forage_growth,
-    forage_cycle_deferred_for_surface_reservation, rooted_crop_recovery_at,
+    NaturalForageCycleError, apply_natural_forage_cycle, assess_forage_growth, assess_forage_sites,
+    assess_recovering_forage_yield, forage_cycle_deferred_for_surface_reservation,
+    rooted_crop_recovery_at,
 };
 pub use forage_scent::{
     ForageScent, ForageScentIntensity, ForageScentKind, assess_player_forage_scents,

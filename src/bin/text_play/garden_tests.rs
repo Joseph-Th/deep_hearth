@@ -252,7 +252,26 @@ fn gathered_shrub_moves_across_chunks_regrows_and_provides_winter_food() {
     }
     run(&mut session, "trek s 1 steady");
     let before = snapshot(&session);
-    assert!(run(&mut session, "garden").contains("shrub n w | wild nuts | ready"));
+    let garden = run(&mut session, "garden");
+    assert!(garden.contains("shrub n w | wild nuts | ready"));
+    assert!(garden.contains("basin seepage"), "{garden}");
+    let plot = deep_hearth::surface::player_shrub_plots(&session.registries, &session.state)
+        .into_iter()
+        .find(|plot| plot.position == VoxelCoord::new(19, 2, 7))
+        .unwrap();
+    let forecast = plot
+        .forecast
+        .expect("opening nut shrub has a viable recovery forecast");
+    assert!(
+        garden.contains(&format!(
+            "{} g (dry {} g; {} ml temporary root-water uptake)",
+            view::grams(forecast.total_crop),
+            view::grams(forecast.dry_crop),
+            view::milliliters(forecast.water_uptake)
+        )),
+        "{garden}"
+    );
+    assert_eq!(snapshot(&session), before);
     for invalid in ["shrub n s", "shrub n n", "shrub w n", "shrub n far"] {
         assert!(session.command(invalid).is_err(), "{invalid}");
         assert_eq!(before, snapshot(&session));

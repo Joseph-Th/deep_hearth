@@ -148,7 +148,6 @@ fn ripening_site(
     season: Season,
     at: SimulationTick,
 ) -> Result<u8, ForageGrowthBlocker> {
-    let fungal = source.commodity().material() == MATERIAL_EDIBLE_FUNGI;
     // Wild nuts retain their seeded spring availability and summer recovery,
     // but also ripen from their finite roots during autumn. The old shared
     // spring/summer gate wrongly removed the main storable food in autumn.
@@ -185,6 +184,18 @@ fn ripening_site(
             remaining_ticks: recovery - elapsed,
         });
     }
+    ripening_environment(registries, state, source, seed, at)
+}
+
+/// Environmental gates shared by actual ripening and conditional recovery forecasts.
+fn ripening_environment(
+    registries: &Registries,
+    state: &AppState,
+    source: &SurfaceResourceRecord,
+    seed: super::WorldGenerationSeed,
+    at: SimulationTick,
+) -> Result<u8, ForageGrowthBlocker> {
+    let fungal = source.commodity().material() == MATERIAL_EDIBLE_FUNGI;
     let temperature = weather_at(registries, seed.value(), source.position(), at)
         .ambient_temperature()
         .millikelvin();
@@ -243,11 +254,66 @@ pub(crate) fn rooted_crop_recovery_at(
     }
 }
 
+/// Isolated yield under present conditions, without reserving water or biomass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForageCropForecast {
+    pub dry_crop: Mass,
+    pub total_crop: Mass,
+    pub water_uptake: Volume,
+}
+
+/// Relative site conditions, not a measurement of hidden root reserves.
+/// Moisture is soil-path-attenuated natural basin saturation, not soil water content.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForageSiteConditions {
+    pub soil_ppm: u32,
+    pub seepage_ppm: Option<u32>,
+}
+
+pub(crate) fn assess_forage_sites(
+    registries: &Registries,
+    state: &AppState,
+    positions: impl IntoIterator<Item = crate::spatial::VoxelCoord>,
+) -> std::collections::BTreeMap<crate::spatial::VoxelCoord, ForageSiteConditions> {
+    let mut positions = positions.into_iter().peekable();
+    if positions.peek().is_none() {
+        return std::collections::BTreeMap::new();
+    }
+    let survey = RootMoistureSurvey::observe(state);
+    positions
+        .filter_map(|position| {
+            if !state.world().has_rootable_soil_floor(position) {
+                return None;
+            }
+            let (remaining, full) = root_floor_mass(registries, state, position)?;
+            let soil_ppm = u32::try_from(
+                (u128::from(remaining.min(full).milligrams()) * 1_000_000)
+                    .checked_div(u128::from(full.milligrams()))?,
+            )
+            .ok()?;
+            let seepage_ppm = match survey
+                .best_at(registries.world(), state.world(), position)
+                .0
+            {
+                RootMoisture::NoBasin => None,
+                RootMoisture::Basin { fraction_ppm } => Some(fraction_ppm),
+            };
+            Some((
+                position,
+                ForageSiteConditions {
+                    soil_ppm,
+                    seepage_ppm,
+                },
+            ))
+        })
+        .collect()
+}
+
 pub(crate) fn assess_forage_growth(
     registries: &Registries,
     state: &AppState,
     source: &SurfaceResourceRecord,
-) -> Result<(), ForageGrowthBlocker> {
+) -> Result<ForageCropForecast, ForageGrowthBlocker> {
     let profile = state
         .world()
         .generation_profile()
@@ -260,6 +326,36 @@ pub(crate) fn assess_forage_growth(
         registries.core().calendar().season_at(state.tick()),
         state.tick(),
     )?;
+    project_crop(registries, state, source, shade)
+}
+
+/// Estimate a recovering crop as if its remaining recovery elapsed with the
+/// present environmental conditions unchanged. Other gates remain in force.
+pub(crate) fn assess_recovering_forage_yield(
+    registries: &Registries,
+    state: &AppState,
+    source: &SurfaceResourceRecord,
+) -> Option<ForageCropForecast> {
+    let profile = state.world().generation_profile()?;
+    let seed = profile.seed();
+    let at = state.tick();
+    let season = registries.core().calendar().season_at(at);
+    if !matches!(
+        ripening_site(registries, state, source, seed, season, at),
+        Err(ForageGrowthBlocker::Recovery { .. })
+    ) {
+        return None;
+    }
+    let shade = ripening_environment(registries, state, source, seed, at).ok()?;
+    project_crop(registries, state, source, shade).ok()
+}
+
+fn project_crop(
+    registries: &Registries,
+    state: &AppState,
+    source: &SurfaceResourceRecord,
+    shade: u8,
+) -> Result<ForageCropForecast, ForageGrowthBlocker> {
     // A viable climate and root reserve are necessary, not sufficient.
     // Reuse the actual crop calculation with disposable water allocation;
     // no water or biomass is reserved by this isolated local projection.
@@ -271,11 +367,9 @@ pub(crate) fn assess_forage_growth(
         &mut None,
         &mut RootWaterAllocation::default(),
     )
-    .unwrap_or(Mass::ZERO);
-    if crop.is_zero() {
-        return Err(ForageGrowthBlocker::InsufficientYield);
-    }
-    Ok(())
+    .filter(|crop| !crop.total_crop.is_zero())
+    .ok_or(ForageGrowthBlocker::InsufficientYield)?;
+    Ok(crop)
 }
 
 /// Soil support is a continuous physical resource, not just a block label.
@@ -318,7 +412,7 @@ fn water_backed_crop(
     shade: u8,
     survey: &mut Option<RootMoistureSurvey>,
     allocation: &mut RootWaterAllocation,
-) -> Option<Mass> {
+) -> Option<ForageCropForecast> {
     let plant = source.perennial?;
     let (remaining_soil, full_soil) = root_floor_mass(registries, state, source.position())?;
     let crop = |moisture| {
@@ -339,16 +433,19 @@ fn water_backed_crop(
     let survey = survey.get_or_insert_with(|| RootMoistureSurvey::observe(state));
     let (moisture, basin) = survey.best_at(registries.world(), state.world(), source.position());
     let wanted = crop(moisture).checked_sub(dry)?;
-    let Some(basin) = basin else {
-        return Some(dry);
-    };
-    let Some((taken, fraction_ppm)) =
-        allocation.draw(state, basin, Volume::from_microliters(wanted.milligrams()))
-    else {
-        return Some(dry);
-    };
-    survey.record_draw(basin, fraction_ppm);
-    dry.checked_add(Mass::from_milligrams(taken.microliters()))
+    let taken = basin
+        .and_then(|basin| {
+            let (taken, fraction_ppm) =
+                allocation.draw(state, basin, Volume::from_microliters(wanted.milligrams()))?;
+            survey.record_draw(basin, fraction_ppm);
+            Some(taken)
+        })
+        .unwrap_or(Volume::ZERO);
+    Some(ForageCropForecast {
+        dry_crop: dry,
+        total_crop: dry.checked_add(Mass::from_milligrams(taken.microliters()))?,
+        water_uptake: taken,
+    })
 }
 
 pub(crate) fn apply_natural_forage_cycle(
@@ -411,7 +508,8 @@ pub(crate) fn apply_natural_forage_cycle(
                 shade,
                 &mut moisture,
                 &mut allocation,
-            )?;
+            )?
+            .total_crop;
             if batch.is_zero() {
                 return None;
             }

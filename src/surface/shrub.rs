@@ -230,6 +230,11 @@ pub struct PlayerShrubOption {
     pub to: VoxelCoord,
     pub commodity: CommodityKey,
     pub blocker: Option<ShrubTransplantError>,
+    /// Observed source and destination soil conditions, only for an admissible move.
+    pub sites: Option<(
+        crate::world::ForageSiteConditions,
+        crate::world::ForageSiteConditions,
+    )>,
 }
 
 pub fn player_shrub_options(registries: &Registries, state: &AppState) -> Vec<PlayerShrubOption> {
@@ -265,7 +270,25 @@ pub fn player_shrub_options(registries: &Registries, state: &AppState) -> Vec<Pl
                 to,
                 commodity: plant.commodity(),
                 blocker: validate_transplant_shrub(registries, state, from, to).err(),
+                sites: None,
             });
+        }
+    }
+    let sites = crate::world::assess_forage_sites(
+        registries,
+        state,
+        result
+            .iter()
+            .filter(|option| option.blocker.is_none())
+            .flat_map(|option| [option.from, option.to])
+            .collect::<std::collections::BTreeSet<_>>(),
+    );
+    for option in &mut result {
+        if option.blocker.is_none() {
+            option.sites = sites
+                .get(&option.from)
+                .zip(sites.get(&option.to))
+                .map(|(from, to)| (*from, *to));
         }
     }
     result
@@ -293,6 +316,8 @@ pub struct PlayerShrubPlot {
     pub commodity: CommodityKey,
     pub ripe: bool,
     pub growth: Option<crate::world::ForageGrowthBlocker>,
+    /// Current-conditions yield; the catalog also estimates recovering plots.
+    pub forecast: Option<crate::world::ForageCropForecast>,
     pub transplanted_at: Option<SimulationTick>,
 }
 
@@ -312,18 +337,30 @@ fn project_plot(
     registries: &Registries,
     state: &AppState,
     plant: &SurfaceResourceRecord,
+    catalog: bool,
 ) -> PlayerShrubPlot {
     let ripe = plant.lifecycle() == SurfaceResourceLifecycle::Available;
+    let assessment = (!ripe).then(|| crate::world::assess_forage_growth(registries, state, plant));
+    let growth = assessment.and_then(Result::err);
+    let forecast = assessment.and_then(Result::ok).or_else(|| {
+        if catalog
+            && matches!(
+                growth,
+                Some(crate::world::ForageGrowthBlocker::Recovery { .. })
+            )
+        {
+            crate::world::assess_recovering_forage_yield(registries, state, plant)
+        } else {
+            None
+        }
+    });
     PlayerShrubPlot {
         resource: plant.id(),
         position: plant.position(),
         commodity: plant.commodity(),
         ripe,
-        growth: if ripe {
-            None
-        } else {
-            crate::world::assess_forage_growth(registries, state, plant).err()
-        },
+        growth,
+        forecast,
         transplanted_at: plant.last_shrub_transplant_at(),
     }
 }
@@ -335,12 +372,13 @@ pub fn player_shrub_plots(registries: &Registries, state: &AppState) -> Vec<Play
     std::iter::once(player)
         .chain(adjacent_sites(player))
         .filter_map(|position| at(state, position))
-        .map(|plant| project_plot(registries, state, plant))
+        .map(|plant| project_plot(registries, state, plant, true))
         .collect()
 }
 
 /// Reobserve the same local living plant, never a replacement at its old site
-/// or the original plant after it has been moved elsewhere.
+/// or the original plant after it has been moved elsewhere. Frequent watch
+/// observations omit the catalog's conditional recovery yield estimate.
 pub fn player_shrub_plot(
     registries: &Registries,
     state: &AppState,
@@ -352,5 +390,5 @@ pub fn player_shrub_plot(
         return None;
     }
     let plant = at(state, position)?;
-    (plant.id() == resource).then(|| project_plot(registries, state, plant))
+    (plant.id() == resource).then(|| project_plot(registries, state, plant, false))
 }

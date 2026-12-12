@@ -116,6 +116,11 @@ impl CraftRow {
     }
 }
 
+fn seepage_label(site: deep_hearth::world::ForageSiteConditions) -> String {
+    site.seepage_ppm
+        .map_or_else(|| "none".to_owned(), |ppm| format!("{}%", ppm / 10_000))
+}
+
 pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let Some(player) = scene.state.logistics().player().map(|p| p.position()) else {
         return Vec::new();
@@ -148,6 +153,19 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             icon: Icon::Material(plot.commodity),
             action: None,
         });
+        if let Some(forecast) = plot.forecast {
+            result.push(CraftRow {
+                label: format!(
+                    "{} yield estimate ~{:.3} g | dry {:.3} g | water {:.3} ml",
+                    direction(player, plot.position),
+                    forecast.total_crop.milligrams() as f64 / 1000.0,
+                    forecast.dry_crop.milligrams() as f64 / 1000.0,
+                    forecast.water_uptake.microliters() as f64 / 1000.0
+                ),
+                icon: Icon::Material(plot.commodity),
+                action: None,
+            });
+        }
         if plot.can_watch() {
             let blocker = crate::live::local_watch_start_blocker(scene);
             result.push(CraftRow {
@@ -172,9 +190,16 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
         let status = option.blocker.map_or("ready", handling_status);
         result.push(CraftRow {
             label: format!(
-                "Move {} > {} | {name} | {status}",
+                "Move {} > {} | {name}{} | {status}",
                 direction(player, option.from),
-                direction(player, option.to)
+                direction(player, option.to),
+                option.sites.map_or_else(String::new, |(from, to)| format!(
+                    " | soil {}>{}% | seepage {}>{}",
+                    from.soil_ppm / 10_000,
+                    to.soil_ppm / 10_000,
+                    seepage_label(from),
+                    seepage_label(to),
+                ))
             ),
             icon: Icon::Material(option.commodity),
             action: option.blocker.is_none().then_some(Action::Shrub(option)),
