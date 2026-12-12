@@ -931,6 +931,7 @@ fn empty_acquisition_catalogs_reuse_visible_landmarks_without_remote_access() {
     assert!(gather.contains("No gatherable source at your current location."));
     assert!(gather.contains("berries 1 east at (9,2,8)"), "{gather}");
     assert!(gather.contains("trek DIRECTION CELLS [rugged] find NAME"));
+    assert!(gather.contains("trek DIRECTION CELLS [rugged] steady"));
     assert!(!gather.contains("Gather here (gather N"));
     assert!(drink.contains("No drinkable source at your current location."));
     assert!(
@@ -938,6 +939,7 @@ fn empty_acquisition_catalogs_reuse_visible_landmarks_without_remote_access() {
         "{drink}"
     );
     assert!(drink.contains("trek DIRECTION CELLS [rugged] water"));
+    assert!(drink.contains("trek DIRECTION CELLS [rugged] steady"));
     assert!(!drink.contains("mL available"), "{drink}");
     assert!(eat.contains("No carried or local stored food"), "{eat}");
     assert!(
@@ -952,6 +954,7 @@ fn empty_acquisition_catalogs_reuse_visible_landmarks_without_remote_access() {
         eat.contains("trek DIRECTION CELLS [rugged] forage"),
         "{eat}"
     );
+    assert!(eat.contains("trek DIRECTION CELLS [rugged] steady"));
     assert!(
         !eat.contains("timber log") && !eat.contains("g available"),
         "{eat}"
@@ -992,6 +995,7 @@ fn missing_campfire_construction_material_uses_visible_landmarks() {
         fire.contains("trek DIRECTION CELLS [rugged] find stone"),
         "{fire}"
     );
+    assert!(fire.contains("trek DIRECTION CELLS [rugged] steady"));
     assert!(
         !fire.contains("Visible campfire construction material: timber log"),
         "{fire}"

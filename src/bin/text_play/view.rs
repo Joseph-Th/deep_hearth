@@ -525,6 +525,8 @@ pub(super) fn campfire_fuel_sight_report(
     output.push_str("Stand at a visible fuel source and inspect 'gather', or search with 'trek DIRECTION CELLS [rugged] find timber log'. That search also recognizes mature standing trees; inspect 'gear find adze' for the felling tool and 'materials timber log' for acquisition routes. Return to the fire and refresh 'fire' before fueling.\n");
 }
 
+pub(super) const KNOWN_DESTINATION_GUIDANCE: &str = "For a known destination, use 'trek DIRECTION CELLS [rugged] steady' to continue past new discoveries; physical hazards and residents still interrupt. Recheck your position after each leg.\n";
+
 pub(super) fn campfire_sight_report(
     registries: &Registries,
     state: &AppState,

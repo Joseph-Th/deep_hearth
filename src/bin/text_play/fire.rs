@@ -339,12 +339,16 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             );
         }
     }
-    if !storage::stacks(&inventory).any(|(_, stack)| {
+    let missing_fuel = !storage::stacks(&inventory).any(|(_, stack)| {
         definition
             .combustion_profile_for(stack.commodity())
             .is_some()
-    }) {
+    });
+    if missing_fuel {
         view::campfire_fuel_sight_report(registries, state, definition, &mut output);
+    }
+    if count == 0 || missing_fuel {
+        output.push_str(view::KNOWN_DESTINATION_GUIDANCE);
     }
     Ok(output)
 }
