@@ -758,6 +758,14 @@ fn register_commodities(registry: &mut MaterialRegistry) {
             "exhausted slag tailings",
         ),
         (CommodityKey::new(MATERIAL_GRAIN, FORM_FOOD), "grain"),
+        (
+            CommodityKey::new(MATERIAL_GRAIN, FORM_WINTER_PROVISIONS),
+            "sorted winter grain",
+        ),
+        (
+            CommodityKey::new(MATERIAL_GRAIN, FORM_CHIP),
+            "grain chaff and rejects",
+        ),
         (CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD), "berries"),
         (CommodityKey::new(MATERIAL_MEAT, FORM_FOOD), "meat"),
         (
@@ -791,6 +799,14 @@ fn register_commodities(registry: &mut MaterialRegistry) {
         (
             CommodityKey::new(MATERIAL_LEGUMES, FORM_FOOD),
             "dry edible legumes",
+        ),
+        (
+            CommodityKey::new(MATERIAL_LEGUMES, FORM_WINTER_PROVISIONS),
+            "sorted winter legumes",
+        ),
+        (
+            CommodityKey::new(MATERIAL_LEGUMES, FORM_CHIP),
+            "rejected legume fragments",
         ),
         (CommodityKey::new(MATERIAL_STONE, FORM_LUMP), "stone"),
         (CommodityKey::new(MATERIAL_SOIL, FORM_BLOCK), "in-situ soil"),

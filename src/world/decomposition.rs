@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::content::{
     BLOCK_STATE_SOIL, FORM_BOARD, FORM_CHIP, FORM_LOG, FORM_SCRAP, MATERIAL_EDIBLE_FUNGI,
-    MATERIAL_HUMUS, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS, MATERIAL_WOOD,
+    MATERIAL_GRAIN, MATERIAL_HUMUS, MATERIAL_LEGUMES, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
+    MATERIAL_WOOD,
 };
 use crate::core::quantity::Mass;
 use crate::core::state::AppState;
@@ -70,7 +71,9 @@ pub(crate) fn is_decay_commodity(commodity: CommodityKey) -> bool {
             commodity.form(),
             FORM_LOG | FORM_BOARD | FORM_CHIP | FORM_SCRAP
         ),
-        MATERIAL_WILD_NUTS | MATERIAL_WILD_TUBERS => commodity.form() == FORM_CHIP,
+        MATERIAL_GRAIN | MATERIAL_LEGUMES | MATERIAL_WILD_NUTS | MATERIAL_WILD_TUBERS => {
+            commodity.form() == FORM_CHIP
+        }
         _ => false,
     }
 }
@@ -93,7 +96,7 @@ fn substrate_rate(source: &SurfaceResourceRecord) -> u64 {
     // woody chips still require breaking down their tougher structure.
     if matches!(
         source.commodity().material(),
-        MATERIAL_WILD_NUTS | MATERIAL_WILD_TUBERS
+        MATERIAL_GRAIN | MATERIAL_LEGUMES | MATERIAL_WILD_NUTS | MATERIAL_WILD_TUBERS
     ) {
         return 300;
     }

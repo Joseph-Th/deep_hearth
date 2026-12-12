@@ -39,6 +39,38 @@ fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_liv
             20_000,
             90,
         ),
+        (
+            PROCESS_SORT_GRAIN_FOR_WINTER,
+            MATERIAL_GRAIN,
+            500_000,
+            450_000,
+            50_000,
+            180,
+        ),
+        (
+            PROCESS_SORT_SMALL_GRAIN_PORTION,
+            MATERIAL_GRAIN,
+            100_000,
+            90_000,
+            10_000,
+            180,
+        ),
+        (
+            PROCESS_SORT_LEGUMES_FOR_WINTER,
+            MATERIAL_LEGUMES,
+            500_000,
+            425_000,
+            75_000,
+            180,
+        ),
+        (
+            PROCESS_SORT_SMALL_LEGUME_PORTION,
+            MATERIAL_LEGUMES,
+            100_000,
+            85_000,
+            15_000,
+            180,
+        ),
     ] {
         let recipe = registries.crafting().get_manual(process).unwrap();
         let raw = CommodityKey::new(material, FORM_FOOD);
@@ -72,6 +104,11 @@ fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_liv
         );
         assert!(winter.shelf_life() > fresh.shelf_life());
         assert_eq!(winter.dietary_energy(), fresh.dietary_energy());
+        assert_eq!(winter.category(), fresh.category());
+        assert_eq!(
+            winter.hydration_multiplier_ppm(),
+            fresh.hydration_multiplier_ppm()
+        );
     }
 }
 

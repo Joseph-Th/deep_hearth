@@ -760,6 +760,105 @@ fn graphical_mixed_meal_composes_exact_portions_without_mutating_until_served() 
 }
 
 #[test]
+fn graphical_natural_dry_staples_use_normal_gather_craft_and_meal_rows() {
+    use deep_hearth::content::{BLOCK_STATE_STONE, FORM_CHIP, MATERIAL_GRAIN, MATERIAL_LEGUMES};
+    use deep_hearth::player::validate_admit_player;
+    use deep_hearth::world::{ChunkCoord, WorldGenerationSeed, validate_generate_natural_chunk};
+    use deep_hearth::{AppState, build_registries};
+    for (seed, site, material, raw_name, recipe, preserved_name, retained, waste) in [
+        (
+            20,
+            deep_hearth::spatial::VoxelCoord::new(-4, 2, 311),
+            MATERIAL_GRAIN,
+            "grain",
+            "clean and sort grain for winter (small portion)",
+            "sorted winter grain",
+            90_000,
+            10_000,
+        ),
+        (
+            16,
+            deep_hearth::spatial::VoxelCoord::new(104, -8, 120),
+            MATERIAL_LEGUMES,
+            "dry edible legumes",
+            "sort dry legumes for winter (small portion)",
+            "sorted winter legumes",
+            85_000,
+            15_000,
+        ),
+    ] {
+        // Controlled admission on the real sites reached by the text-play
+        // expedition. The seed supplies the crop; no inventory is injected.
+        let registries = build_registries();
+        let mut state = AppState::new();
+        validate_generate_natural_chunk(
+            &registries,
+            &state,
+            WorldGenerationSeed::new(seed),
+            ChunkCoord::containing(site),
+            BLOCK_STATE_STONE,
+        )
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+        let pack = validate_admit_player(&registries, &state, site)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap()
+            .carried_stockpile();
+        let path = std::env::temp_dir().join(format!(
+            "deep-hearth-dry-staple-{seed}-{}.sav",
+            std::process::id()
+        ));
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap(),
+        )
+        .unwrap();
+        let scene = Scene::generate(&Options {
+            play: true,
+            load: Some(path.clone()),
+            radius: 1,
+            ..Options::default()
+        });
+        std::fs::remove_file(path).unwrap();
+        let mut scene = scene.unwrap();
+        let mut live = Live::default();
+        let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
+        work(&mut live, &mut scene, KeyCode::KeyH, raw_name);
+        let raw = CommodityKey::new(material, FORM_FOOD);
+        let prepared = CommodityKey::new(material, FORM_WINTER_PROVISIONS);
+        assert_eq!(mass_at(&scene, pack, raw), Mass::from_milligrams(100_000));
+        work(&mut live, &mut scene, KeyCode::KeyF, recipe);
+        assert_eq!(
+            mass_at(&scene, pack, prepared),
+            Mass::from_milligrams(retained)
+        );
+        assert_eq!(
+            mass_at(&scene, pack, CommodityKey::new(material, FORM_CHIP)),
+            Mass::from_milligrams(waste)
+        );
+        let before = snapshot(&scene);
+        live.key(&mut scene, KeyCode::KeyL);
+        assert!(
+            menu_labels(&live, &scene)
+                .iter()
+                .any(|row| row.contains(preserved_name) && row.contains("fresh"))
+        );
+        assert_eq!(snapshot(&scene), before);
+        live.close_menu();
+        work(&mut live, &mut scene, KeyCode::KeyL, preserved_name);
+        assert!(mass_at(&scene, pack, prepared) < Mass::from_milligrams(retained));
+        assert_eq!(
+            calculate_matter_accounting(&scene.state).unwrap().total(),
+            conserved
+        );
+        deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state)
+            .unwrap();
+    }
+}
+
+#[test]
 fn graphical_provisions_gathers_preserves_stores_eats_and_drinks() {
     let mut scene = opening_scene("provisions");
     let mut live = Live::default();

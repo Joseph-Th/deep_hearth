@@ -464,7 +464,7 @@ within six full-soil-equivalent path steps and three cells vertically. The
 shared resistance solver rejects rock, air, unknown terrain and depleted soil.
 Above-freezing, non-hot weather admits 250 g/month in damp groves, 125 g in
 mixed woodland and 62.5 g in dry scrub for logs before path attenuation.
-Boards have 1.5 times the log rate; wood chips and scrap have twice the log rate. Rejected nut fragments and tuber trimmings have three times the log rate; edible food and preserved provisions do not qualify.
+Boards have 1.5 times the log rate; wood chips and scrap have twice the log rate. Rejected nut fragments, tuber trimmings, grain chaff/rejects and rejected legume fragments have three times the log rate; edible food and preserved provisions do not qualify.
 The parcel must have remained in surface custody for at least 30 days and
 have a represented temperature of 0-37 C. A colony chooses
 the least-resistant reachable source, then lowest resource ID; earlier colony
@@ -473,7 +473,7 @@ one-eighth becomes living mycelium, bounded by the vacancy in the original
 colony biomass capacity. The remainder becomes a hand-gatherable organic
 humus parcel at the donor site. Healthy full colonies produce residue only;
 exhausted mycelia cannot resurrect. Digestion is not a reward tied to harvesting.
-Naturally fallen trees, felled logs and ordinary dropped logs, boards, wood chips, scrap, rejected nut fragments and tuber trimmings participate;
+Naturally fallen trees, felled logs and ordinary dropped logs, boards, wood chips, scrap and rejected nut, tuber, grain and legume preparation fragments participate;
 carried matter, stockpiles, assembled equipment and structures do not.
 A reserved gathering source or recipient is excluded. Two surface revisions
 and the exact residue IDs must fit after outstanding work reservations.

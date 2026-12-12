@@ -1,25 +1,50 @@
 //! Primitive winter staple preparation with explicit inedible material losses.
 
 use crate::content::materials::{
-    FORM_CHIP, FORM_FOOD, FORM_WINTER_PROVISIONS, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
+    FORM_CHIP, FORM_FOOD, FORM_WINTER_PROVISIONS, MATERIAL_GRAIN, MATERIAL_LEGUMES,
+    MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
 };
 use crate::content::processes::{
-    PROCESS_CURE_SMALL_TUBER_PORTION, PROCESS_CURE_WILD_TUBERS, PROCESS_SORT_SMALL_NUT_PORTION,
+    PROCESS_CURE_SMALL_TUBER_PORTION, PROCESS_CURE_WILD_TUBERS, PROCESS_SORT_GRAIN_FOR_WINTER,
+    PROCESS_SORT_LEGUMES_FOR_WINTER, PROCESS_SORT_SMALL_GRAIN_PORTION,
+    PROCESS_SORT_SMALL_LEGUME_PORTION, PROCESS_SORT_SMALL_NUT_PORTION,
     PROCESS_SORT_WILD_NUTS_FOR_WINTER,
 };
 use crate::core::quantity::{Energy, Mass, Volume};
 use crate::core::time::TickSpan;
 use crate::crafting::{ManualCraftDefinition, ManualCraftOutput};
-use crate::material::CommodityKey;
+use crate::material::{CommodityKey, MaterialId};
 use crate::production::ProcessId;
 use crate::survival::SurvivalExertion;
 
-pub(super) fn definitions() -> [ManualCraftDefinition; 4] {
+pub(super) fn definitions() -> [ManualCraftDefinition; 8] {
     [
         sort_nuts(PROCESS_SORT_WILD_NUTS_FOR_WINTER, 5),
         cure_tubers(PROCESS_CURE_WILD_TUBERS, 5),
         sort_nuts(PROCESS_SORT_SMALL_NUT_PORTION, 1),
         cure_tubers(PROCESS_CURE_SMALL_TUBER_PORTION, 1),
+        sort_staple(PROCESS_SORT_GRAIN_FOR_WINTER, MATERIAL_GRAIN, 5, 90_000, 60),
+        sort_staple(
+            PROCESS_SORT_SMALL_GRAIN_PORTION,
+            MATERIAL_GRAIN,
+            1,
+            90_000,
+            60,
+        ),
+        sort_staple(
+            PROCESS_SORT_LEGUMES_FOR_WINTER,
+            MATERIAL_LEGUMES,
+            5,
+            85_000,
+            72,
+        ),
+        sort_staple(
+            PROCESS_SORT_SMALL_LEGUME_PORTION,
+            MATERIAL_LEGUMES,
+            1,
+            85_000,
+            72,
+        ),
     ]
 }
 
@@ -47,6 +72,34 @@ fn sort_nuts(process: ProcessId, portions: u64) -> ManualCraftDefinition {
             ManualCraftOutput::new(
                 CommodityKey::new(MATERIAL_WILD_NUTS, FORM_CHIP),
                 Mass::from_milligrams(10_000 * portions),
+            ),
+        ],
+    )
+}
+
+/// Remove chaff, damaged kernels and unsound legumes from already dry stock.
+/// Only the retained edible mass receives the longer shelf life.
+fn sort_staple(
+    process: ProcessId,
+    material: MaterialId,
+    portions: u64,
+    edible_mg: u64,
+    ticks: u64,
+) -> ManualCraftDefinition {
+    ManualCraftDefinition::new(
+        process,
+        CommodityKey::new(material, FORM_FOOD),
+        Mass::from_milligrams(100_000 * portions),
+        TickSpan::new(ticks * portions),
+        preparation_exertion(),
+        vec![
+            ManualCraftOutput::new(
+                CommodityKey::new(material, FORM_WINTER_PROVISIONS),
+                Mass::from_milligrams(edible_mg * portions),
+            ),
+            ManualCraftOutput::new(
+                CommodityKey::new(material, FORM_CHIP),
+                Mass::from_milligrams((100_000 - edible_mg) * portions),
             ),
         ],
     )

@@ -139,7 +139,7 @@ fn physiology() -> PhysiologyDefinition {
     )
 }
 
-fn foods() -> [FoodDefinition; 9] {
+fn foods() -> [FoodDefinition; 11] {
     [
         FoodDefinition::new(
             CommodityKey::new(MATERIAL_GRAIN, FORM_FOOD),
@@ -147,6 +147,22 @@ fn foods() -> [FoodDefinition; 9] {
             MassSpecificEnergy::from_nanojoules_per_milligram(14_000_000_000),
             0,
             TickSpan::new(DEFAULT_TICKS_PER_DAY * 32),
+            direct_consumption_temperature(),
+        ),
+        FoodDefinition::new(
+            CommodityKey::new(MATERIAL_GRAIN, FORM_WINTER_PROVISIONS),
+            FoodCategory::Grain,
+            MassSpecificEnergy::from_nanojoules_per_milligram(14_000_000_000),
+            0,
+            TickSpan::new(DEFAULT_TICKS_PER_DAY * 180),
+            direct_consumption_temperature(),
+        ),
+        FoodDefinition::new(
+            CommodityKey::new(MATERIAL_LEGUMES, FORM_WINTER_PROVISIONS),
+            FoodCategory::Protein,
+            MassSpecificEnergy::from_nanojoules_per_milligram(8_000_000_000),
+            0,
+            TickSpan::new(DEFAULT_TICKS_PER_DAY * 180),
             direct_consumption_temperature(),
         ),
         FoodDefinition::new(

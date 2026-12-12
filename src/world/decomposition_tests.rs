@@ -471,9 +471,10 @@ fn dropped_boards_decay_and_moving_the_remaining_wood_preserves_the_historical_s
 }
 
 #[test]
-fn gathered_food_preparation_residue_funds_fungal_growth_and_humus() {
+fn food_preparation_residue_funds_fungal_growth_and_humus() {
     use crate::content::{
         FORM_FOOD, FORM_WINTER_PROVISIONS, PROCESS_CURE_SMALL_TUBER_PORTION,
+        PROCESS_SORT_SMALL_GRAIN_PORTION, PROCESS_SORT_SMALL_LEGUME_PORTION,
         PROCESS_SORT_SMALL_NUT_PORTION,
     };
     use crate::crafting::validate_start_player_manual_craft_from_stack;
@@ -489,28 +490,51 @@ fn gathered_food_preparation_residue_funds_fungal_growth_and_humus() {
             PROCESS_CURE_SMALL_TUBER_PORTION,
             20_000,
         ),
+        (MATERIAL_GRAIN, PROCESS_SORT_SMALL_GRAIN_PORTION, 10_000),
+        (MATERIAL_LEGUMES, PROCESS_SORT_SMALL_LEGUME_PORTION, 15_000),
     ] {
         let food = CommodityKey::new(material, FORM_FOOD);
+        // The original harvested nut/tuber branches use a local natural
+        // source. Sparse dry staples need not coexist with a viable colony
+        // in the same generated neighborhood; supply only the raw input in
+        // those controlled decomposition branches. Ordinary acquisition is
+        // independently exercised by natural text-play regressions.
+        let dry_staple = matches!(material, MATERIAL_GRAIN | MATERIAL_LEGUMES);
         let (registries, mut state, fungus, _) = seeded_colony_at(at, |state, _| {
-            state.surface().resources().any(|source| {
-                source.commodity() == food && source.remaining_mass().milligrams() >= 100_000
-            })
+            dry_staple
+                || state.surface().resources().any(|source| {
+                    source.commodity() == food && source.remaining_mass().milligrams() >= 100_000
+                })
         });
-        let source = state
-            .surface()
-            .resources()
-            .find(|source| {
-                source.commodity() == food && source.remaining_mass().milligrams() >= 100_000
-            })
-            .unwrap()
-            .id();
+        let carried = state.logistics().player().unwrap().carried_stockpile();
+        if dry_staple {
+            crate::inventory::deposit_lot_for_test(
+                &registries,
+                &mut state,
+                carried,
+                food,
+                Mass::from_milligrams(100_000),
+                crate::core::quantity::Temperature::from_millikelvin(293_150),
+            )
+            .unwrap();
+        }
         let before = calculate_matter_accounting(&state).unwrap().total();
-        harvest(
-            &registries,
-            &mut state,
-            source,
-            Mass::from_milligrams(100_000),
-        );
+        if !dry_staple {
+            let source = state
+                .surface()
+                .resources()
+                .find(|source| {
+                    source.commodity() == food && source.remaining_mass().milligrams() >= 100_000
+                })
+                .unwrap()
+                .id();
+            harvest(
+                &registries,
+                &mut state,
+                source,
+                Mass::from_milligrams(100_000),
+            );
+        }
         harvest(
             &registries,
             &mut state,

@@ -1,9 +1,11 @@
 //! Food-preservation admission, persisted freshness and conservation contracts.
 
 use crate::content::{
-    FORM_FOOD, FORM_WINTER_PROVISIONS, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
-    PROCESS_CURE_SMALL_TUBER_PORTION, PROCESS_CURE_WILD_TUBERS, PROCESS_SORT_SMALL_NUT_PORTION,
-    PROCESS_SORT_WILD_NUTS_FOR_WINTER, build_registries,
+    FORM_FOOD, FORM_WINTER_PROVISIONS, MATERIAL_GRAIN, MATERIAL_LEGUMES, MATERIAL_WILD_NUTS,
+    MATERIAL_WILD_TUBERS, PROCESS_CURE_SMALL_TUBER_PORTION, PROCESS_CURE_WILD_TUBERS,
+    PROCESS_SORT_GRAIN_FOR_WINTER, PROCESS_SORT_LEGUMES_FOR_WINTER,
+    PROCESS_SORT_SMALL_GRAIN_PORTION, PROCESS_SORT_SMALL_LEGUME_PORTION,
+    PROCESS_SORT_SMALL_NUT_PORTION, PROCESS_SORT_WILD_NUTS_FOR_WINTER, build_registries,
 };
 use crate::core::quantity::{Mass, Temperature};
 use crate::core::state::{AppState, StateValidationError, apply_clock_advance};
@@ -98,6 +100,30 @@ fn loaded_preservation_requires_fresh_input_at_admission_not_current_time() {
             PROCESS_CURE_SMALL_TUBER_PORTION,
             100_000,
             80_000,
+        ),
+        (
+            MATERIAL_GRAIN,
+            PROCESS_SORT_GRAIN_FOR_WINTER,
+            500_000,
+            450_000,
+        ),
+        (
+            MATERIAL_GRAIN,
+            PROCESS_SORT_SMALL_GRAIN_PORTION,
+            100_000,
+            90_000,
+        ),
+        (
+            MATERIAL_LEGUMES,
+            PROCESS_SORT_LEGUMES_FOR_WINTER,
+            500_000,
+            425_000,
+        ),
+        (
+            MATERIAL_LEGUMES,
+            PROCESS_SORT_SMALL_LEGUME_PORTION,
+            100_000,
+            85_000,
         ),
     ] {
         let mut state = AppState::new();

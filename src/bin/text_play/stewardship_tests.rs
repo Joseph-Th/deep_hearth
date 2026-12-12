@@ -166,6 +166,132 @@ fn natural_juvenile_on_raised_terrace_can_be_transplanted_and_replayed() {
 }
 
 #[test]
+fn natural_dry_staples_are_harvested_preserved_and_eaten_through_ordinary_commands() {
+    use deep_hearth::content::{MATERIAL_GRAIN, MATERIAL_LEGUMES};
+    use deep_hearth::world::HabitatKind;
+    for (
+        seed,
+        habitat,
+        route,
+        site,
+        material,
+        raw_name,
+        preserved_name,
+        process,
+        batches,
+        initial_mg,
+        retained_mg,
+        waste_mg,
+    ) in [
+        (
+            20,
+            HabitatKind::DryScrub,
+            &["trek n 9 rugged steady"][..],
+            VoxelCoord::new(-4, 2, 311),
+            MATERIAL_GRAIN,
+            "grain",
+            "sorted winter grain",
+            122,
+            4,
+            484_655,
+            360_000,
+            40_000,
+        ),
+        (
+            16,
+            HabitatKind::DampGrove,
+            &["trek e 12 rugged steady", "trek n 8 rugged steady"][..],
+            VoxelCoord::new(104, -8, 120),
+            MATERIAL_LEGUMES,
+            "dry edible legumes",
+            "sorted winter legumes",
+            124,
+            3,
+            391_317,
+            255_000,
+            45_000,
+        ),
+    ] {
+        let mut session = Session::new_natural_in_habitat(seed, Some(habitat)).unwrap();
+        assert!(session.opening().contains(raw_name));
+        for command in route {
+            run(&mut session, command);
+        }
+        assert_eq!(session.player_position().unwrap(), site);
+        let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+        let before = snapshot(&session);
+        assert!(run(&mut session, "gather").contains(raw_name));
+        assert_eq!(snapshot(&session), before);
+        run(&mut session, "begin gather 1 max");
+        finish(&mut session);
+        let pack = session
+            .state
+            .logistics()
+            .player()
+            .unwrap()
+            .carried_stockpile();
+        let raw = CommodityKey::new(material, FORM_FOOD);
+        let preserved = CommodityKey::new(material, FORM_WINTER_PROVISIONS);
+        let waste = CommodityKey::new(material, FORM_CHIP);
+        let mass_at = |session: &Session, key| {
+            session
+                .state
+                .inventory()
+                .get_stockpile(pack)
+                .unwrap()
+                .get_mass(key)
+        };
+        assert_eq!(mass_at(&session, raw), Mass::from_milligrams(initial_mg));
+        let before = snapshot(&session);
+        let recipes = run(&mut session, "recipes find winter");
+        assert!(recipes.contains(preserved_name), "{recipes}");
+        assert_eq!(snapshot(&session), before);
+        let stack = project_player_inventory(&session.registries, &session.state)
+            .unwrap()
+            .carried()
+            .stacks()
+            .iter()
+            .position(|stack| stack.commodity() == raw)
+            .unwrap()
+            + 1;
+        run(
+            &mut session,
+            &format!("begin craft {process} {batches} from {stack}"),
+        );
+        let mut restored = replay(&session);
+        assert_eq!(finish(&mut session), finish(&mut restored));
+        assert_eq!(snapshot(&session), snapshot(&restored));
+        assert_eq!(
+            mass_at(&session, preserved),
+            Mass::from_milligrams(retained_mg)
+        );
+        assert_eq!(mass_at(&session, waste), Mass::from_milligrams(waste_mg));
+        assert_eq!(
+            mass_at(&session, raw),
+            Mass::from_milligrams(initial_mg - retained_mg - waste_mg)
+        );
+        assert_eq!(
+            calculate_matter_accounting(&session.state).unwrap().total(),
+            conserved
+        );
+        let food = run(&mut session, "eat");
+        assert!(food.contains(preserved_name), "{food}");
+        run(&mut session, &format!("begin eat {preserved_name} 25"));
+        finish(&mut session);
+        assert_eq!(
+            mass_at(&session, preserved),
+            Mass::from_milligrams(retained_mg - 25_000)
+        );
+        assert_eq!(
+            calculate_matter_accounting(&session.state).unwrap().total(),
+            conserved
+        );
+        deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+            .unwrap();
+    }
+}
+
+#[test]
 fn gathered_nuts_and_flint_route_manual_residue_into_a_built_box() {
     let mut session = Session::new(24318).unwrap();
     for command in [

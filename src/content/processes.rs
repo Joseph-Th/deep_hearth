@@ -134,6 +134,10 @@ pub const PROCESS_SHAPE_GRAPHITE_REFRACTORY_BLOCK: ProcessId = ProcessId::new(11
 pub const PROCESS_SALVAGE_GRAPHITE_REFRACTORY_BLOCK: ProcessId = ProcessId::new(118);
 pub const PROCESS_SHAPE_BEDDING_TRAY: ProcessId = ProcessId::new(119);
 pub const PROCESS_SALVAGE_BEDDING_TRAY: ProcessId = ProcessId::new(120);
+pub const PROCESS_SORT_GRAIN_FOR_WINTER: ProcessId = ProcessId::new(121);
+pub const PROCESS_SORT_SMALL_GRAIN_PORTION: ProcessId = ProcessId::new(122);
+pub const PROCESS_SORT_LEGUMES_FOR_WINTER: ProcessId = ProcessId::new(123);
+pub const PROCESS_SORT_SMALL_LEGUME_PORTION: ProcessId = ProcessId::new(124);
 
 mod chemical;
 mod fabrication;
