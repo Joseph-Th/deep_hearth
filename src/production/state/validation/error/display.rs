@@ -11,6 +11,9 @@ impl Display for ProductionValidationError {
         match self {
             Self::InvalidPoweredOreOrder => formatter
                 .write_str("invalid persisted powered ore order or active batch association"),
+            Self::InvalidPoweredCraftOrder => formatter.write_str(
+                "invalid persisted powered fabrication order or active batch association",
+            ),
             Self::InvalidThermalOrder => {
                 formatter.write_str("invalid persisted thermal order or active batch association")
             }

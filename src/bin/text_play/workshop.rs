@@ -14,7 +14,11 @@ use deep_hearth::equipment::EquipmentId;
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::material::MaterialPhase;
-use deep_hearth::production::{ProcessId, StartProcessError, ValidatedStartProcess};
+use deep_hearth::production::{
+    LocalOrderError, PoweredCraftOrderRequest, ProcessId, StartProcessError, ValidatedStartProcess,
+    cancel_powered_craft_order, powered_craft_order_feed_limit, resume_powered_craft_order,
+    start_powered_craft_order, validate_resume_powered_craft_order,
+};
 use deep_hearth::{AppState, Registries};
 
 use super::{activity, command::parse_index, equipment, errors, power, storage, view};
@@ -28,9 +32,22 @@ pub(super) struct MachineOrder<S> {
     mass: Mass,
     destination: StockpileId,
     waste: Option<StockpileId>,
+    queued: Option<u8>,
 }
 
 impl<S: Borrow<MaterialStackProjection>> MachineOrder<S> {
+    fn request(&self) -> PoweredCraftOrderRequest<'_> {
+        PoweredCraftOrderRequest {
+            process: self.process,
+            stack: self.stack.borrow(),
+            mass: self.mass,
+            equipment: self.station,
+            energy: self.store,
+            destination: self.destination,
+            waste: self.waste,
+        }
+    }
+
     fn validate(
         &self,
         registries: &Registries,
@@ -239,6 +256,13 @@ fn describe_route(
     ) else {
         return;
     };
+    let limit = powered_craft_order_feed_limit(state, order.request());
+    if limit > 1 {
+        let _ = writeln!(
+            out,
+            "     {command}{suffix} queue {limit} | selected feed covers {limit} batches; first ready, successors revalidate"
+        );
+    }
     if let Some((count, larger)) = larger_ready_order(registries, state, order, one) {
         describe_choice(
             registries,
@@ -345,8 +369,11 @@ pub(super) fn catalog(
     let stores = power::stores(registries, state);
     let query = query.map(str::to_ascii_lowercase);
     let mut out = String::from(
-        "Powered workshop (machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER]):\nStations use gear indices; stores use power indices; stack and container indices use inventory. Default output: pack. Ready larger batches are suggestions, not necessarily the maximum; each route is checked independently.\n",
+        "Powered workshop (machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER] [queue COUNT]):\nStations use gear indices; stores use power indices; stack and container indices use inventory. Default output: pack. Ready larger batches are suggestions, not necessarily the maximum; each route is checked independently.\n",
     );
+    if state.production().powered_craft_order().is_some() {
+        out.push_str(&order_status(registries, state));
+    }
     let mut matched = false;
     for variant in registries.crafting().powered_definitions() {
         let process = variant.process();
@@ -424,6 +451,7 @@ pub(super) fn catalog(
                     mass: recipe.input_mass(),
                     destination: inventory.carried().stockpile(),
                     waste: None,
+                    queued: None,
                 };
                 let command = format!("machine {} {index} {k} {l}", process.value());
                 describe_stack_routes(
@@ -456,8 +484,15 @@ pub(super) fn resolve_machine(
     state: &AppState,
     args: &[&str],
 ) -> Result<MachineOrder<MaterialStackProjection>, String> {
+    let (args, queued) = match args {
+        [operands @ .., "queue", count] => (
+            operands,
+            Some(u8::try_from(super::command::parse_repeat_count(count)?).expect("bounded count")),
+        ),
+        _ => (args, None),
+    };
     let [process, stack, station, store, rest @ ..] = args else {
-        return Err("usage: machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER]".to_owned());
+        return Err("usage: machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER] [queue COUNT]".to_owned());
     };
     let process = ProcessId::new(
         process
@@ -488,7 +523,61 @@ pub(super) fn resolve_machine(
         mass,
         destination,
         waste,
+        queued,
     })
+}
+
+pub(super) fn order_status(registries: &Registries, state: &AppState) -> String {
+    let Some(order) = state.production().powered_craft_order() else {
+        return "No machine order.\n".to_owned();
+    };
+    let name = registries
+        .production()
+        .get_process(order.process())
+        .expect("authored process")
+        .name();
+    let status = if order.is_finished() {
+        "complete".to_owned()
+    } else if let Some(job) = order.active_job() {
+        format!("active job {}", job.value())
+    } else if !state.control_tick().is_simulation_boundary() {
+        "awaiting resume; wait boundary".to_owned()
+    } else {
+        match validate_resume_powered_craft_order(registries, state) {
+            Ok(()) => "ready; machine-order resume".to_owned(),
+            Err(LocalOrderError::Craft(error)) => format!("blocked: {}", order_error(error)),
+            Err(error) => format!("blocked: {error}"),
+        }
+    };
+    format!(
+        "Machine order: {name}, {} g per batch; {}/{} complete; {status}.\n",
+        view::grams(order.batch_mass()),
+        order.completed(),
+        order.total()
+    )
+}
+
+pub(super) fn control(session: &mut super::Session, args: &[&str]) -> Result<String, String> {
+    match args {
+        [] => Ok(order_status(&session.registries, &session.state)),
+        ["resume"] => {
+            let job = resume_powered_craft_order(&session.registries, &mut session.state).map_err(
+                |error| match error {
+                    LocalOrderError::Craft(error) => order_error(error),
+                    other => other.to_string(),
+                },
+            )?;
+            Ok(format!(
+                "Resumed machine order; started job {}.\n",
+                job.value()
+            ))
+        }
+        ["cancel"] if cancel_powered_craft_order(&mut session.state) => {
+            Ok("Cleared machine order; admitted work retained.\n".to_owned())
+        }
+        ["cancel"] => Err("No machine order.".to_owned()),
+        _ => Err("usage: machine-order [resume|cancel]".to_owned()),
+    }
 }
 
 impl MachineOrder<MaterialStackProjection> {
@@ -507,6 +596,21 @@ impl MachineOrder<MaterialStackProjection> {
         registries: &Registries,
         state: &mut AppState,
     ) -> Result<String, String> {
+        if let Some(count) = self.queued {
+            let request = self.request();
+            let job =
+                start_powered_craft_order(registries, state, request, count).map_err(|error| {
+                    match error {
+                        LocalOrderError::Craft(error) => order_error(error),
+                        other => other.to_string(),
+                    }
+                })?;
+            return Ok(format!(
+                "Queued {count} fabrication batches; started job {}.\n{}",
+                job.value(),
+                order_status(registries, state)
+            ));
+        }
         let job = self
             .validate(registries, state)?
             .commit(state)

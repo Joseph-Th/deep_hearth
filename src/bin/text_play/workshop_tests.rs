@@ -1200,6 +1200,101 @@ fn passive_energy_watch_matches_ordinary_wait_and_preserves_recovery() {
 }
 
 #[test]
+fn queued_fabrication_preserves_split_custody_and_resumes_after_charge() {
+    let mut session = build_workshop();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let boards = CommodityKey::new(MATERIAL_WOOD, FORM_BOARD);
+    let handles = CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE);
+    let chips = CommodityKey::new(MATERIAL_WOOD, FORM_CHIP);
+    let index = carried_index(&session, boards);
+    run(&mut session, &format!("stash 1 {index} 1000"));
+    run(&mut session, "ground");
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let source = inventory.local_containers()[0].stockpile();
+    let waste = inventory.local_containers()[1].stockpile();
+    run(&mut session, "generate 1 1 150 at 1");
+    finish(&mut session);
+    let before = snapshot(&session);
+    for command in [
+        "machine 74 1:1 2 1 to 1 waste 2 queue 3",
+        "machine 74 1:1 2 1 waste 2 queue 2",
+    ] {
+        assert!(session.command(command).is_err(), "{command}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let mut combined = replay(&session);
+    run(&mut combined, "machine 74 1:1 2 1 to 1 queue 2");
+    let mut forged: serde_json::Value = serde_json::from_slice(&snapshot(&combined)).unwrap();
+    forged["state"]["systems"]["production"]["local_order"]["order"]["secondary"] =
+        serde_json::json!(waste.value());
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&combined.registries)
+            .is_err()
+    );
+    let receipt = run(&mut session, "machine 74 1:1 2 1 to 1 waste 2 queue 2");
+    assert!(
+        receipt.contains("Queued 2 fabrication batches"),
+        "{receipt}"
+    );
+    let pending = snapshot(&session);
+    let value: serde_json::Value = serde_json::from_slice(&pending).unwrap();
+    for (key, bad) in [
+        ("batch_mass", serde_json::json!(500001)),
+        ("primary", serde_json::json!(999999)),
+        ("secondary", serde_json::json!(source.value())),
+    ] {
+        let mut changed = value.clone();
+        changed["state"]["systems"]["production"]["local_order"]["order"][key] = bad;
+        assert!(
+            serde_json::from_value::<LoadedSaveEnvelope>(changed)
+                .unwrap()
+                .into_state(&session.registries)
+                .is_err()
+        );
+    }
+    let mut restored = replay(&session);
+    finish(&mut session);
+    finish(&mut restored);
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    let order = session.state.production().powered_craft_order().unwrap();
+    assert_eq!(order.completed(), 1);
+    assert_eq!(order.active_job(), None);
+    let blocked = run(&mut session, "machine-order");
+    assert!(blocked.contains("batch needs 100 J"), "{blocked}");
+    let before = snapshot(&session);
+    assert!(session.command("machine-order resume").is_err());
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "generate 1 1 fill at 1");
+    finish(&mut session);
+    assert!(run(&mut session, "machine-order").contains("ready; machine-order resume"));
+    run(&mut session, "machine-order resume");
+    finish(&mut session);
+    assert!(run(&mut session, "machine-order").contains("2/2 complete"));
+    let source = session.state.inventory().get_stockpile(source).unwrap();
+    assert_eq!(source.get_mass(boards), Mass::ZERO);
+    assert_eq!(source.get_mass(handles), Mass::from_milligrams(800_000));
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(waste)
+            .unwrap()
+            .get_mass(chips),
+        Mass::from_milligrams(200_000)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    run(&mut session, "machine-order cancel");
+    assert!(session.state.production().powered_craft_order().is_none());
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn workshop_catalog_offers_validated_larger_batches_and_explicit_local_routes() {
     let mut session = build_workshop();
     let conserved = calculate_matter_accounting(&session.state).unwrap().total();

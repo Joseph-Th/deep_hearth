@@ -1017,6 +1017,107 @@ fn graphical_powered_fabrication_reinvests_gathered_materials_and_routes_residue
             .milligrams(),
         100_000
     );
+    // Queue the same real fabrication route from stationary ground. Restore
+    // the independent single-batch branch's starting checkpoint first.
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    let inventory =
+        deep_hearth::logistics::project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let boards = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .find(|s| s.commodity() == board)
+        .unwrap();
+    assert!(boards.mass() >= Mass::from_milligrams(1_000_000));
+    deep_hearth::logistics::validate_drop_stack_to_ground(
+        &scene.registries,
+        &scene.state,
+        ground,
+        boards,
+        Mass::from_milligrams(1_000_000),
+    )
+    .unwrap()
+    .commit(&mut scene.state)
+    .unwrap();
+    focus(&mut live, &mut scene, KeyCode::KeyU, |row| {
+        row.starts_with("Queue: C")
+            && row.contains(&format!(">C{} 500g", ground.value()))
+            && row.contains("power-turn handles")
+    });
+    let before_queue = snapshot(&scene);
+    enter_exact_grams(&mut live, &mut scene, "3");
+    assert!(live.notice.contains("selected feed"), "{}", live.notice);
+    assert_eq!(snapshot(&scene), before_queue);
+    live.key(&mut scene, KeyCode::Backspace);
+    live.key(&mut scene, KeyCode::Digit2);
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(!live.menu_open(), "{}", live.notice);
+    assert!(live.notice.contains("Queued 2 x 500g"), "{}", live.notice);
+    let pending = snapshot(&scene);
+    finish_batch(&mut scene);
+    let complete = snapshot(&scene);
+    scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    finish_batch(&mut scene);
+    assert_eq!(snapshot(&scene), complete);
+    assert!(
+        scene
+            .state
+            .production()
+            .powered_craft_order()
+            .unwrap()
+            .is_finished()
+    );
+    let local = scene.state.inventory().get_stockpile(ground).unwrap();
+    assert_eq!(local.get_mass(board), Mass::ZERO);
+    assert_eq!(local.get_mass(handle), Mass::from_milligrams(800_000));
+    assert_eq!(local.get_mass(chip), Mass::from_milligrams(200_000));
+    live.key(&mut scene, KeyCode::KeyU);
+    assert!(menu_labels(&live, &scene)[0].contains("2/2 x 500g"));
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_CRAFT_COMPLETE_SCREENSHOT") {
+        let camera = crate::initial_camera(
+            &scene,
+            &Options {
+                play: true,
+                pitch_degrees: 0.0,
+                ..Options::default()
+            },
+        );
+        let daylight = crate::daylight::Daylight::for_scene(&scene, scene.day_fraction());
+        let hud = crate::hud::Hud::project(&scene, &camera, &live, false);
+        let input = crate::renderer::FrameInput {
+            scene: &scene,
+            camera: &camera,
+            daylight: &daylight,
+            time_seconds: 0.0,
+            frame_index: 0,
+            hud: Some(&hud),
+            viewmodel: Some(crate::viewmodel::ViewModelInput::new(&scene, &live, false)),
+        };
+        crate::capture::render_to_file(
+            &scene,
+            &input,
+            (1600, 900),
+            std::path::Path::new(&path),
+            0,
+            true,
+        )
+        .unwrap();
+    }
+    select(&mut live, &mut scene, KeyCode::KeyU, |row| {
+        row == "Clear machine order (keeps admitted batch)"
+    });
+    assert!(scene.state.production().powered_craft_order().is_none());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        conserved
+    );
+
     scene.state = serde_json::from_slice::<LoadedSaveEnvelope>(&empty)
         .unwrap()
         .into_state(&scene.registries)

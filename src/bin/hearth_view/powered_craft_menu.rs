@@ -12,7 +12,10 @@ use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::material::MaterialPhase;
 use deep_hearth::production::{
-    ProductionOccupancyRelease, ValidatedStartProcess, project_player_local_production_jobs,
+    PoweredCraftOrderRequest, ProductionOccupancyRelease, SingleFeedOrder, ValidatedStartProcess,
+    cancel_powered_craft_order, powered_craft_order_feed_limit,
+    project_player_local_production_jobs, resume_powered_craft_order, start_powered_craft_order,
+    validate_resume_powered_craft_order,
 };
 use std::collections::BTreeSet;
 
@@ -26,6 +29,30 @@ pub(super) struct Order {
 }
 
 impl Order {
+    fn request(&self) -> PoweredCraftOrderRequest<'_> {
+        PoweredCraftOrderRequest {
+            process: self.option.process(),
+            stack: &self.stack,
+            mass: self.mass,
+            equipment: self.option.equipment(),
+            energy: self.option.energy_store(),
+            destination: self.destination,
+            waste: self.waste,
+        }
+    }
+
+    pub(super) fn execute_queue(&self, scene: &mut Scene, count: u128) -> Result<String, String> {
+        let count = u8::try_from(count).map_err(|_| "Count must be 1-32")?;
+        let job =
+            start_powered_craft_order(&scene.registries, &mut scene.state, self.request(), count)
+                .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Queued {count} x {}g; job {}",
+            grams(self.mass),
+            job.value()
+        ))
+    }
+
     pub(super) fn execute_batches(
         &self,
         scene: &mut Scene,
@@ -166,7 +193,18 @@ fn append_route(
 ) {
     let one = batch_row(scene, inventory, &order, stack_index);
     let ready = one.action.is_some();
-    rows.push(one);
+    let limit = powered_craft_order_feed_limit(&scene.state, order.request());
+    if ready && limit > 0 {
+        let queue = CraftRow {
+            label: format!("Queue: {} | X count 1-{limit}", one.label),
+            icon: one.icon,
+            action: Some(Action::PoweredCraftQueue(Box::new(order.clone()))),
+        };
+        rows.push(one);
+        rows.push(queue);
+    } else {
+        rows.push(one);
+    }
     if !ready {
         return;
     }
@@ -192,6 +230,71 @@ fn append_route(
         }
         count /= 2;
     }
+}
+
+pub(super) fn control_order(
+    scene: &mut Scene,
+    expected: &SingleFeedOrder,
+    resume: bool,
+) -> Result<String, String> {
+    if scene.state.production().powered_craft_order() != Some(expected) {
+        return Err("Machine order changed; refresh U".to_owned());
+    }
+    if resume {
+        let job = resume_powered_craft_order(&scene.registries, &mut scene.state)
+            .map_err(|error| error.to_string())?;
+        Ok(format!("Resumed machine order; job {}", job.value()))
+    } else {
+        cancel_powered_craft_order(&mut scene.state);
+        Ok("Cleared machine order; admitted work retained".to_owned())
+    }
+}
+
+fn append_order(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    let Some(order) = scene.state.production().powered_craft_order() else {
+        return;
+    };
+    let name = scene
+        .registries
+        .production()
+        .get_process(order.process())
+        .expect("authored process")
+        .name();
+    let icon = Icon::Recipe(order.process());
+    let status = if order.is_finished() {
+        "complete".to_owned()
+    } else if let Some(job) = order.active_job() {
+        format!("job {}", job.value())
+    } else if !scene.state.control_tick().is_simulation_boundary() {
+        "B settle".to_owned()
+    } else {
+        match validate_resume_powered_craft_order(&scene.registries, &scene.state) {
+            Ok(()) => "ready to resume".to_owned(),
+            Err(error) => error.to_string(),
+        }
+    };
+    rows.push(CraftRow {
+        label: format!(
+            "Machine order {}/{} x {}g | {name} | {status}",
+            order.completed(),
+            order.total(),
+            grams(order.batch_mass())
+        ),
+        icon,
+        action: None,
+    });
+    if !order.is_finished() && order.active_job().is_none() {
+        rows.push(CraftRow {
+            label: "Resume machine order".to_owned(),
+            icon,
+            action: Some(Action::ControlCraftOrder(Box::new(order.clone()), true)),
+        });
+    }
+    rows.push(CraftRow {
+        label: "Clear machine order (keeps admitted batch)".to_owned(),
+        icon,
+        action: Some(Action::ControlCraftOrder(Box::new(order.clone()), false)),
+    });
 }
 
 fn append_jobs(scene: &Scene, rows: &mut Vec<CraftRow>) {
@@ -248,6 +351,21 @@ fn append_destinations(
             rows,
         );
         if split {
+            if order.stack.stockpile() != inventory.carried().stockpile() {
+                for &waste in destinations.iter().filter(|id| **id != dest) {
+                    append_route(
+                        scene,
+                        inventory,
+                        Order {
+                            destination: dest,
+                            waste: Some(waste),
+                            ..order.clone()
+                        },
+                        stack_index,
+                        rows,
+                    );
+                }
+            }
             append_route(
                 scene,
                 inventory,
@@ -267,6 +385,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
         return Vec::new();
     };
     let mut rows = Vec::new();
+    append_order(scene, &mut rows);
     append_jobs(scene, &mut rows);
     let pack = inventory.carried().stockpile();
     let destinations = inventory

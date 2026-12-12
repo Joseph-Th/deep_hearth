@@ -31,6 +31,7 @@ pub(super) enum LocalProductionOrder {
     Reaction(ReactionOrder),
     PoweredOre(SingleFeedOrder),
     Thermal(SingleFeedOrder),
+    PoweredCraft(SingleFeedOrder),
 }
 
 impl ProductionState {
@@ -55,6 +56,13 @@ impl ProductionState {
         }
     }
 
+    pub fn powered_craft_order(&self) -> Option<&SingleFeedOrder> {
+        match self.local_order.as_ref()? {
+            LocalProductionOrder::PoweredCraft(order) => Some(order),
+            _ => None,
+        }
+    }
+
     /// Exactly one incomplete local order may be assigned at a time, even
     /// when different workstations or process families are available.
     pub fn has_pending_local_order(&self) -> bool {
@@ -68,14 +76,18 @@ impl LocalProductionOrder {
     fn progress(&self) -> &OrderProgress {
         match self {
             Self::Reaction(order) => &order.progress,
-            Self::PoweredOre(order) | Self::Thermal(order) => &order.progress,
+            Self::PoweredOre(order) | Self::Thermal(order) | Self::PoweredCraft(order) => {
+                &order.progress
+            }
         }
     }
 
     fn progress_mut(&mut self) -> &mut OrderProgress {
         match self {
             Self::Reaction(order) => &mut order.progress,
-            Self::PoweredOre(order) | Self::Thermal(order) => &mut order.progress,
+            Self::PoweredOre(order) | Self::Thermal(order) | Self::PoweredCraft(order) => {
+                &mut order.progress
+            }
         }
     }
 }
@@ -194,6 +206,9 @@ pub(crate) fn continue_local_production_order(
         LocalProductionOrder::Thermal(_) => {
             let _ = super::resume_thermal_order(registries, state);
         }
+        LocalProductionOrder::PoweredCraft(_) => {
+            let _ = super::resume_powered_craft_order(registries, state);
+        }
     }
 }
 
@@ -210,6 +225,11 @@ pub(crate) fn validate_loaded_local_order(
         }
         Some(LocalProductionOrder::Thermal(order)) => {
             super::thermal_order::validate_loaded_thermal_order(registries, state, order)
+        }
+        Some(LocalProductionOrder::PoweredCraft(order)) => {
+            super::powered_craft_order::validate_loaded_powered_craft_order(
+                registries, state, order,
+            )
         }
         None => Ok(()),
     }
@@ -229,6 +249,7 @@ pub enum LocalOrderError {
     Reaction(PlayerReactionError),
     Ore(crate::ore_processing::PlayerPoweredOreOptionError),
     Thermal(crate::thermal::PlayerThermalBatchError),
+    Craft(crate::crafting::StartPoweredCraftError),
     Commit(StartProcessCommitError),
 }
 
@@ -247,6 +268,7 @@ impl Display for LocalOrderError {
             Self::Reaction(error) => Display::fmt(error, f),
             Self::Ore(error) => Display::fmt(error, f),
             Self::Thermal(error) => Display::fmt(error, f),
+            Self::Craft(error) => Display::fmt(error, f),
             Self::Commit(error) => Display::fmt(error, f),
         }
     }

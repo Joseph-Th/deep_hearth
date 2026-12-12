@@ -21,6 +21,7 @@ pub enum ProductionValidationError {
     InvalidReactionOrder,
     InvalidPoweredOreOrder,
     InvalidThermalOrder,
+    InvalidPoweredCraftOrder,
     ZeroNextJobId,
     ZeroJobId,
     NextIdNotAfterExisting {

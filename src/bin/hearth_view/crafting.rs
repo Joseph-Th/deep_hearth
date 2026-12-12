@@ -131,6 +131,8 @@ enum Action {
     PoweredOreQueue(Box<powered_ore_menu::Queue>),
     ControlOreOrder(Box<deep_hearth::production::SingleFeedOrder>, bool),
     PoweredCraft(powered_craft_menu::Order),
+    PoweredCraftQueue(Box<powered_craft_menu::Order>),
+    ControlCraftOrder(Box<deep_hearth::production::SingleFeedOrder>, bool),
     Member(structure_menu::MemberAction),
 }
 
@@ -802,7 +804,9 @@ impl CraftRow {
             Some(Action::Geology(action)) if action.supports_exact_mass() => {
                 Some(ExactQuantity::Grams)
             }
-            Some(Action::Manual(_) | Action::PoweredCraft(_)) => Some(ExactQuantity::Batches),
+            Some(Action::Manual(_) | Action::PoweredCraft(_) | Action::PoweredCraftQueue(_)) => {
+                Some(ExactQuantity::Batches)
+            }
             Some(Action::Storage(action)) if action.supports_exact_volume() => {
                 Some(ExactQuantity::Milliliters)
             }
@@ -846,6 +850,9 @@ impl CraftRow {
                     .ok_or("Enter a positive whole batch count")?;
                 order.execute(scene, batches)
             }
+            (Some(Action::PoweredCraftQueue(order)), Some(ExactQuantity::Batches)) => {
+                order.execute_queue(scene, value)
+            }
             (Some(Action::PoweredCraft(order)), Some(ExactQuantity::Batches)) => order
                 .execute_batches(
                     scene,
@@ -876,10 +883,15 @@ impl CraftRow {
             Some(Action::Power(action)) => action.needs_boundary(),
             Some(Action::Gear(action)) => action.needs_boundary(),
             Some(Action::Member(action)) => action.needs_boundary(),
-            Some(Action::PoweredOre(_) | Action::PoweredCraft(_) | Action::PoweredOreQueue(_)) => {
-                true
+            Some(
+                Action::PoweredOre(_)
+                | Action::PoweredCraft(_)
+                | Action::PoweredOreQueue(_)
+                | Action::PoweredCraftQueue(_),
+            ) => true,
+            Some(Action::ControlOreOrder(_, resume) | Action::ControlCraftOrder(_, resume)) => {
+                *resume
             }
-            Some(Action::ControlOreOrder(_, resume)) => *resume,
             Some(Action::Provision(action)) => action.needs_boundary(),
             Some(
                 Action::Manual(_)
@@ -946,6 +958,10 @@ impl CraftRow {
                 return powered_ore_menu::control_order(scene, order, *resume);
             }
             Action::PoweredCraft(order) => return order.execute(scene),
+            Action::PoweredCraftQueue(_) => return Err("X enters queued batch count".to_owned()),
+            Action::ControlCraftOrder(order, resume) => {
+                return powered_craft_menu::control_order(scene, order, *resume);
+            }
             Action::Member(action) => return action.clone().execute(scene),
             Action::WatchCrop(..) => {
                 return Err("Arm a crop watch through live controls".to_owned());

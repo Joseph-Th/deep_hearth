@@ -4,6 +4,7 @@ mod definitions;
 mod local_order;
 mod player_pause;
 mod player_view;
+mod powered_craft_order;
 mod powered_ore_order;
 mod production_execution;
 mod reaction_order;
@@ -24,6 +25,10 @@ pub use player_pause::{
     PlayerProductionResumeError, resume_player_production, validate_player_production_resume,
 };
 pub use player_view::{PlayerProductionJobProjection, project_player_local_production_jobs};
+pub use powered_craft_order::{
+    PoweredCraftOrderRequest, cancel_powered_craft_order, powered_craft_order_feed_limit,
+    resume_powered_craft_order, start_powered_craft_order, validate_resume_powered_craft_order,
+};
 pub use powered_ore_order::{
     cancel_powered_ore_order, powered_ore_order_feed_limit, resume_powered_ore_order,
     start_powered_ore_order, validate_resume_powered_ore_order,
