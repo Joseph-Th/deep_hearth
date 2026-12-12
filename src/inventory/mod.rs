@@ -75,6 +75,7 @@ pub(crate) use selection::{
     validate_temperature_limited_consumption_selection,
 };
 pub use selection::{ExplicitConsumptionSelectionError, MaterialLotSelection};
+pub(crate) use stack_projection::RetainedMaterialStack;
 pub use stack_projection::{
     MaterialStackChoice, MaterialStackProjection, MaterialStackProjectionError,
     project_material_stacks, resolve_material_stack_choice,

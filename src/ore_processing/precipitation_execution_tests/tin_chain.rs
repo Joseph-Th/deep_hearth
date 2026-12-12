@@ -1,4 +1,6 @@
 //! Material-backed sealed oxide reactions and their downstream solid-metal use.
+#[path = "reaction_orders.rs"]
+mod reaction_orders;
 use super::*;
 use crate::content::{
     ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER, ENERGY_STONE_CERAMIC_COOLING_BED,

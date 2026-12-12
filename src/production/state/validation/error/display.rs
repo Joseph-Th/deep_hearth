@@ -9,6 +9,9 @@ use super::ProductionValidationError;
 impl Display for ProductionValidationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::InvalidReactionOrder => {
+                formatter.write_str("invalid persisted reaction order or active charge association")
+            }
             Self::ZeroNextJobId => formatter.write_str("next production job id must not be zero"),
             Self::ZeroJobId => formatter.write_str("production job id must not be zero"),
             Self::NextIdNotAfterExisting { next, highest } => write!(

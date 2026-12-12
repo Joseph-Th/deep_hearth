@@ -33,7 +33,10 @@ pub(crate) use temperature::{
 ///
 /// Physical operation resolvers use these selections when input quantity and material identity are
 /// properties of the chosen batch rather than static recipe requirements.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(deny_unknown_fields)]
 pub struct MaterialLotSelection {
     lot: MaterialLotId,
     mass: Mass,

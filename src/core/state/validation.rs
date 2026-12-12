@@ -145,6 +145,8 @@ pub fn validate_loaded_state(
     .map_err(StateValidationError::Survival)?;
 
     let expected_reservations = validate_production_references(registries, state)?;
+    crate::production::validate_loaded_reaction_order(registries, state)
+        .map_err(StateValidationError::Production)?;
     validate_loaded_production_schedule_history(&state.systems.production, state.tick())
         .map_err(StateValidationError::Production)?;
     validate_loaded_mining_jobs(registries, state).map_err(StateValidationError::MiningJob)?;

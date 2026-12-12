@@ -163,6 +163,9 @@ fn scheduled_production_due(release: ProductionOccupancyRelease) -> Option<u128>
 /// Do not repeat the active manual job already named by the personal work readout.
 pub(super) fn local_production_report(registries: &Registries, state: &AppState) -> String {
     let mut output = String::new();
+    if state.production().reaction_order().is_some() {
+        output.push_str(&super::smelting::order_status(registries, state));
+    }
     for job in project_player_local_production_jobs(state) {
         if state.player_work().active() == Some(PlayerWork::ManualProduction { job: job.job }) {
             continue;

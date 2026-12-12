@@ -15,12 +15,34 @@ use deep_hearth::ore_processing::{
     ChemicalReactionKind, MissingReactionPrerequisite, PlayerReactionChoice, PlayerReactionRequest,
     chemical_reaction_energy, player_reaction_catalog, validate_start_player_reaction,
 };
-use deep_hearth::production::{ProcessId, ProductionJobId};
+use deep_hearth::production::{
+    ProcessId, ProductionJobId, cancel_reaction_order, resume_reaction_order, start_reaction_order,
+};
 use deep_hearth::{AppState, Registries};
 use std::fmt::Write as _;
 
 impl Session {
     pub(super) fn smelt(&mut self, args: &[&str]) -> Result<String, String> {
+        match args {
+            ["order"] => return Ok(order_status(&self.registries, &self.state)),
+            ["resume"] => {
+                let job = resume_reaction_order(&self.registries, &mut self.state)
+                    .map_err(|error| error.to_string())?;
+                return Ok(format!(
+                    "Resumed reaction order: started job {}.\n{}",
+                    job.value(),
+                    order_status(&self.registries, &self.state)
+                ));
+            }
+            ["cancel"] => {
+                return if cancel_reaction_order(&mut self.state) {
+                    Ok("Cancelled future reaction charges; any admitted job keeps its reservations.\n".to_owned())
+                } else {
+                    Err("no reaction order is assigned".to_owned())
+                };
+            }
+            _ => {}
+        }
         let (process, operands) = reaction_operands(args);
         if operands.is_empty() {
             return catalog(&self.registries, &self.state, process);
@@ -30,6 +52,16 @@ impl Session {
     }
 
     pub(super) fn execute_smelt_order(&mut self, mut order: SmeltOrder) -> Result<String, String> {
+        if let Some(count) = order.queued {
+            let job =
+                start_reaction_order(&self.registries, &mut self.state, order.request(), count)
+                    .map_err(|error| error.to_string())?;
+            return Ok(format!(
+                "Assigned reaction order: started job {}.\n{}",
+                job.value(),
+                order_status(&self.registries, &self.state)
+            ));
+        }
         let Some(count) = order.repetitions else {
             return order
                 .start_batch(&self.registries, &mut self.state)
@@ -84,6 +116,29 @@ impl Session {
     }
 }
 
+pub(super) fn order_status(registries: &Registries, state: &AppState) -> String {
+    let Some(order) = state.production().reaction_order() else {
+        return "No assigned reaction order.\n".to_owned();
+    };
+    let name = registries
+        .production()
+        .get_process(order.process())
+        .expect("validated order process")
+        .name();
+    let status = if order.is_finished() {
+        "complete".to_owned()
+    } else if let Some(job) = order.active_job() {
+        format!("job {} active", job.value())
+    } else {
+        "awaiting resume; restore the original route, wait boundary, then 'smelt resume'".to_owned()
+    };
+    format!(
+        "Reaction order: {name} | {}/{} charges completed | {status}.\n",
+        order.completed(),
+        order.total()
+    )
+}
+
 fn reaction_operands<'a>(args: &'a [&'a str]) -> (ProcessId, &'a [&'a str]) {
     match args {
         ["iron", rest @ ..] => (PROCESS_REDUCE_HEMATITE, rest),
@@ -130,7 +185,7 @@ fn catalog(
         ),
     };
     let mut out = format!(
-        "{title}: {} g pure {} + {} g pure {reductant} -> {} g {} + {} g {}. Requires {} electrical energy.\nUse 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE [repeat COUNT]'. Both inputs must share one source (pack or local container). Station indices: 'gear'; power indices: 'power'; output indices: 'storage'.\n{guidance}\nLocal reactant stacks:\n",
+        "{title}: {} g pure {} + {} g pure {reductant} -> {} g {} + {} g {}. Requires {} electrical energy.\nUse 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE [repeat COUNT | queue COUNT]'. Both inputs must share one source (pack or local container). Station indices: 'gear'; power indices: 'power'; output indices: 'storage'.\n{guidance}\nLocal reactant stacks:\n",
         view::grams(charge.ore_mass),
         name(charge.ore),
         view::grams(charge.reductant_mass),
@@ -310,6 +365,7 @@ pub(super) struct SmeltOrder {
     primary_destination: StockpileId,
     residue_destination: StockpileId,
     repetitions: Option<usize>,
+    queued: Option<u8>,
 }
 
 pub(super) fn resolve_order(
@@ -318,13 +374,18 @@ pub(super) fn resolve_order(
     args: &[&str],
 ) -> Result<SmeltOrder, String> {
     let (process, args) = reaction_operands(args);
-    let (args, repetitions) = match args {
-        [operands @ .., "repeat", count] => (operands, Some(parse_repeat_count(count)?)),
-        _ => (args, None),
+    let (args, repetitions, queued) = match args {
+        [operands @ .., "repeat", count] => (operands, Some(parse_repeat_count(count)?), None),
+        [operands @ .., "queue", count] => (
+            operands,
+            None,
+            Some(u8::try_from(parse_repeat_count(count)?).expect("bounded repeat count")),
+        ),
+        _ => (args, None, None),
     };
     if args.len() != 6 {
         return Err(
-            "Use 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE [repeat COUNT]'".to_owned(),
+            "Use 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE [repeat COUNT | queue COUNT]'".to_owned(),
         );
     }
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
@@ -339,6 +400,7 @@ pub(super) fn resolve_order(
         primary_destination: storage::destination(&inventory, args[4])?,
         residue_destination: storage::destination(&inventory, args[5])?,
         repetitions,
+        queued,
     })
 }
 

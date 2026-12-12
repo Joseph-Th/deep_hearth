@@ -1,6 +1,6 @@
 # Status
 
-**Role:** Runtime scope and reachability. Fixtures do not prove ordinary reachability.
+**Role:** Runtime scope. Fixtures do not prove reachability.
 See [`README.md`](README.md) for routing.
 
 ## Ordinary play
@@ -11,17 +11,17 @@ Progression:
 
 Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> cast parts`.
 
-Natural campaign proof: bulk clay, 240 kJ buffer, sealed hematite reduction, bloom cooling, graphite remelt/cast (37.230 g iron); switched 15 kJ receiver. Not sustained throughput.
+Natural proof: bulk clay, 240 kJ buffer, 74.460 g cast iron, two queued reductions across saves, 112.040 g cooled exhaust; switched 15 kJ receiver. Not sustained throughput.
 
 | Area | Reachable capability |
 | --- | --- |
-| Survival and labor | Spring start; 360-day year. Metabolism, hydration, diet, spoilage, exact meals/drinks, timed work/sleep, daylight watches, beds (3x/4x recovery, dampness-limited insulation), fatigue, dampness, rendered rain/snow, cover. |
+| Survival and labor | Spring start, 360-day year; metabolism, hydration, diet, spoilage, exact meals/drinks, timed work/sleep, daylight watches, beds (3x/4x recovery, wetness limits insulation), fatigue, dampness, rain/snow, cover. |
 | Materials and inventory | Conserved lots, reservations, preservation, staging. Cache (75 kg, 4x), rack (150 kg), bay (250 kg), ore bin (300 kg), vessels (80/320 g), jar (1 L), rain/snow recharge, terrace pours/scoops, gated channels, lifts, basin irrigation and receiver watches. |
 | Prospecting and mining | 1–4-cell-wide surveys, local mining/dressing of weathered copper (10%), local storage. Visible mineral faces. Reserves private. |
 | Crafting and equipment | Winter staples: nuts/grain 90%, legumes 85% (180 days), tubers 80% (90 days); 100/500 g fresh batches, routed organic waste, flint/copper tools, kiln, molds, saw/drill/lathe service tools. |
 | Power | Crank, treadle, flywheels, buffers (960 kJ), isolatable shafts (50 W), switched copper (600 W), clutched converters/lifts, charge watches. |
 | Processing | Ore dressing, chip recycling, powered fabrication/crushing, fuel-fired copper melts (20/80 g), electric melts/casts, exact-target sensible heating, PbS+Fe, sealed tin/hematite reduction, graphite casts (80/320 g), kiln firing, cooling. Bulk cooling bank (20 MJ, 100 kW), heat-store upgrades. |
-| Opening wilderness acquisition | Forage, theft, raid escorts, alarms, armed patrols, food-backed truces, paid hauling/foraging and renewable provision agreements; light/boxes deter theft. |
+| Wilderness acquisition | Forage, theft, raid escorts, alarms, armed patrols, food-backed truces, paid hauling/foraging and renewable provision agreements; light/boxes deter theft. |
 | Natural starts | Seeded terrain/soil, ores, finite 24–36 kg damp-grove clay banks, trees, six wild foods; transplants, crop forecast/watch, wood decay. No starter supplies. One-seed survival/iron proof. |
 | Structures | Timber posts/roofs/walls/spans/gates, 7.95 kg columns, 195 g rollers, 1.95 kg gears, 53.76 g conductors, 448 g channels; pack or local unmounted supplies. |
 
@@ -37,20 +37,20 @@ Missing ordinary edges:
 | Player equipment service/recovery | Broader service-tool coverage and remote service transport. |
 | Finite energy stores | Variable ratios and advanced electrical controls. |
 | Finite fluid stores | Pipes, chemical mixing and pressure networks. |
-| Industrial workshop/ore/foundry execution | Broader raw acquisition, workshop parts and autonomous processing. |
+| Industrial workshop/ore/foundry execution | Raw acquisition, parts, remote/multi-process automation. |
 | Checked coordinates + compact chunks + geology | Regional geology-to-terrain and broader clue discovery. |
 
 [`DIRECTION.md`](DIRECTION.md) owns priorities.
 
 ## Implemented infrastructure
 
-Owners may lack ordinary acquisition.
+Owners may lack acquisition.
 
 | Area | Implemented capability |
 | --- | --- |
 | Core | Persisted 20 Hz `ControlTick` + exact 72:1 `SimulationTick`; slow-step only when no control-rate consequence can occur. |
 | Persistence | Trusted load rebuilds derived indexes, validates state; adapters own byte storage. |
-| Production | Conserved timed work/routed outputs; local crushing/separation/screening in both clients, metal remelt/cast, iron upkeep. PbS+Fe -> lead/FeS matte; SnO2/Fe2O3 -> tin/iron bloom + CO. Bounded text charge repetition, sealed exhaust cooling into finite 240 g bank. |
+| Production | Conserved timed work/routed outputs; local crushing/separation/screening in both clients, metal remelt/cast, iron upkeep. PbS+Fe -> lead/FeS matte; SnO2/Fe2O3 -> tin/iron bloom + CO. Text repeat/queued reaction charges, persisted progress and exact local resumption; finite 240 g exhaust bank. |
 | Crafting | Exact-lot crafting, assembly, service and upgrades from pack or local storage; iron head finishing. |
 | Logistics | 20 Hz collision, rain/snow traction, load exertion, fall injury, inventory/hotbar, pointed gear pickup/placement, buffered actions. |
 | Loose surface matter | Finite gathering/drops; emergency fresh forage can spend vitality. Pickup respects capacity, heat, delay and work; timber loads deliberately. Deep residue obstructs storage footing. |
@@ -58,7 +58,7 @@ Owners may lack ordinary acquisition.
 | Storage | In-place enclosure and timed dismantling; equipment and empty energy-store recovery into local custody. |
 | Structures | Load/failure, framing/roofs/walls/rollers/conductors, mounting, safe links, resume/salvage in both clients. |
 | Block world | Excavation, partial backfill, upright/wall collision, ores, trees, forage, springs, ruins. |
-| Spatial and presentation | Checked coordinates, bounded retained landscape meshes, baked assets/models, lights/smoke, PNG capture, first-person controls, survival/production menus, exact transfers/charge targets, JSON/gzip saves and save browser. |
+| Spatial and presentation | Checked coordinates, bounded landscape meshes, baked assets/models, lights/smoke, PNG capture, first-person controls, survival/production menus, exact transfers/charges, JSON/gzip saves/browser. |
 
 ## Capability-only evaluation
 

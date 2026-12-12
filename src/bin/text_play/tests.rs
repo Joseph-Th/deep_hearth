@@ -89,12 +89,29 @@ fn smelt_repeat_rejects_invalid_counts_without_admitting_work() {
     let mut session = Session::new_natural(13272638487779952663).unwrap();
     let before = snapshot(&session);
     for prefix in ["smelt", "begin smelt"] {
-        for count in ["0", "33", "1.5"] {
-            let command = format!("{prefix} iron 1 2 1 1 1 2 repeat {count}");
-            let error = session.command(&command).unwrap_err();
-            assert!(error.contains("repeat count"), "{error}");
-            assert!(snapshot(&session) == before, "{command} changed state");
+        for mode in ["repeat", "queue"] {
+            for count in ["0", "33", "1.5"] {
+                let command = format!("{prefix} iron 1 2 1 1 1 2 {mode} {count}");
+                let error = session.command(&command).unwrap_err();
+                assert!(error.contains("repeat count"), "{error}");
+                assert!(snapshot(&session) == before, "{command} changed state");
+            }
         }
+    }
+    assert!(
+        session
+            .command("smelt order")
+            .unwrap()
+            .0
+            .contains("No assigned reaction order")
+    );
+    for command in [
+        "smelt resume",
+        "smelt cancel",
+        "smelt iron 1 2 1 1 1 2 queue 2",
+    ] {
+        assert!(session.command(command).is_err(), "{command}");
+        assert_eq!(snapshot(&session), before);
     }
     assert!(session.command("smelt iron 1 2 1 1 1 2 repeat 2").is_err());
     assert!(snapshot(&session) == before);

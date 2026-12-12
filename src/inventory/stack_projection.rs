@@ -131,6 +131,84 @@ pub struct MaterialStackChoice {
     tick: SimulationTick,
 }
 
+/// Retained observation of physical lot membership, never a custody reservation or
+/// authorization. An order may reobserve it across unrelated inventory revisions.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RetainedMaterialStack {
+    stockpile: StockpileId,
+    profile: MaterialLotProfile,
+    selections: Vec<MaterialLotSelection>,
+}
+
+impl RetainedMaterialStack {
+    pub(crate) fn stockpile(&self) -> StockpileId {
+        self.stockpile
+    }
+
+    pub(crate) fn commodity(&self) -> CommodityKey {
+        self.profile.commodity()
+    }
+
+    pub(crate) fn mass(&self) -> Option<Mass> {
+        self.selections
+            .iter()
+            .try_fold(Mass::ZERO, |sum, selection| {
+                sum.checked_add(selection.mass())
+            })
+    }
+
+    /// Historical references may have been consumed, moved, or merged by other
+    /// operations. They are valid observations only of previously allocated IDs.
+    pub(crate) fn valid_reference(&self, registries: &Registries, state: &AppState) -> bool {
+        let materials = registries.materials();
+        self.stockpile.value() != 0
+            && self.stockpile.value() < state.inventory().next_stockpile_id()
+            && !self.selections.is_empty()
+            && self.selections.iter().all(|selection| {
+                !selection.mass().is_zero()
+                    && selection.lot().value() != 0
+                    && selection.lot().value() < state.inventory().next_lot_id()
+            })
+            && self
+                .selections
+                .windows(2)
+                .all(|pair| pair[0].lot() < pair[1].lot())
+            && self.mass().is_some()
+            && materials.has_commodity(self.commodity())
+            && self.profile.composition().validate().is_ok()
+            && self.profile.composition().pure_material() == Some(self.commodity().material())
+            && crate::material::validate_material_phase_state(
+                materials,
+                self.commodity(),
+                self.profile.composition(),
+                self.profile.temperature(),
+            )
+            .is_ok()
+            && crate::material::validate_material_particle_size_state(
+                materials,
+                self.commodity(),
+                self.profile.particle_size_distribution(),
+            )
+            .is_ok()
+    }
+
+    pub(crate) fn reobserve(
+        &self,
+        registries: &Registries,
+        state: &AppState,
+    ) -> Result<MaterialStackProjection, MaterialStackProjectionError> {
+        project_material_stacks(registries, state, self.stockpile)?
+            .into_iter()
+            .find(|candidate| {
+                candidate.selections == self.selections && candidate.profile == self.profile
+            })
+            .ok_or(MaterialStackProjectionError::StackMembershipChanged {
+                stockpile: self.stockpile,
+            })
+    }
+}
+
 impl MaterialStackProjection {
     /// Retain one displayed stack choice across an input frame without exposing
     /// its private material-lot membership to the controller.
@@ -251,6 +329,16 @@ impl MaterialStackProjection {
         state: &AppState,
         consumed: Mass,
     ) -> Result<Option<Self>, MaterialStackProjectionError> {
+        self.retained_remainder(consumed)?
+            .map(|remainder| remainder.reobserve(registries, state))
+            .transpose()
+    }
+
+    /// Capture the exact expected remainder without assuming future custody.
+    pub(crate) fn retained_remainder(
+        &self,
+        consumed: Mass,
+    ) -> Result<Option<RetainedMaterialStack>, MaterialStackProjectionError> {
         if consumed.is_zero() {
             return Err(MaterialStackProjectionError::ZeroMass);
         }
@@ -276,13 +364,11 @@ impl MaterialStackProjection {
                 expected.push(MaterialLotSelection::new(selection.lot(), left));
             }
         }
-        project_material_stacks(registries, state, self.stockpile)?
-            .into_iter()
-            .find(|candidate| candidate.selections == expected && candidate.profile == self.profile)
-            .map(Some)
-            .ok_or(MaterialStackProjectionError::StackMembershipChanged {
-                stockpile: self.stockpile,
-            })
+        Ok(Some(RetainedMaterialStack {
+            stockpile: self.stockpile,
+            profile: self.profile.clone(),
+            selections: expected,
+        }))
     }
 
     /// Rejects snapshots retained beyond either an inventory mutation or an aging tick.

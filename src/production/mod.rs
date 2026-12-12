@@ -4,6 +4,7 @@ mod definitions;
 mod player_pause;
 mod player_view;
 mod production_execution;
+mod reaction_order;
 mod resolution;
 mod resource_contract;
 mod site;
@@ -23,6 +24,11 @@ pub use production_execution::{
     StartProcessError, ValidatedStartProcess, validate_start_player_process,
     validate_start_player_process_routed, validate_start_process, validate_start_process_routed,
 };
+pub use reaction_order::{
+    ReactionOrder, ReactionOrderError, cancel_reaction_order, resume_reaction_order,
+    start_reaction_order,
+};
+pub(crate) use reaction_order::{continue_reaction_order, validate_loaded_reaction_order};
 pub use resolution::{
     ProcessInputError, ProcessOutputStream, ProcessOutputStreamId, ProcessResolution,
     ProcessResolutionError,

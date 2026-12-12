@@ -18,6 +18,7 @@ mod display;
 /// Persistent-state validation failure for production records or their due index.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProductionValidationError {
+    InvalidReactionOrder,
     ZeroNextJobId,
     ZeroJobId,
     NextIdNotAfterExisting {
