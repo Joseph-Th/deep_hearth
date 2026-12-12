@@ -39,6 +39,33 @@ pub struct PlayerReactionRequest<'a> {
     pub residue_destination: StockpileId,
 }
 
+impl PlayerReactionRequest<'_> {
+    /// Observe the exact unconsumed reactant cohorts after the caller has
+    /// received this charge's completion receipt. Never choose replacement
+    /// material by row or name. This is not authorization for another charge.
+    pub fn remaining_after_charge(
+        self,
+        registries: &Registries,
+        state: &AppState,
+    ) -> Result<Option<(MaterialStackProjection, MaterialStackProjection)>, PlayerReactionError>
+    {
+        let charge = registries
+            .ore_processing()
+            .get_chemical_reaction(self.process)
+            .ok_or(PlayerReactionError::UnknownProcess)?
+            .charge();
+        let ore = self
+            .ore
+            .remainder_after_consumption(registries, state, charge.ore_mass)
+            .map_err(PlayerReactionError::Stack)?;
+        let reductant = self
+            .reductant
+            .remainder_after_consumption(registries, state, charge.reductant_mass)
+            .map_err(PlayerReactionError::Stack)?;
+        Ok(ore.zip(reductant))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayerReactionPreview {
     pub duration: TickSpan,

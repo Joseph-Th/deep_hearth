@@ -85,6 +85,35 @@ fn thermal_search_does_not_advertise_below_fusion_infrastructure() {
 }
 
 #[test]
+fn smelt_repeat_rejects_invalid_counts_without_admitting_work() {
+    let mut session = Session::new_natural(13272638487779952663).unwrap();
+    let before = snapshot(&session);
+    for prefix in ["smelt", "begin smelt"] {
+        for count in ["0", "33", "1.5"] {
+            let command = format!("{prefix} iron 1 2 1 1 1 2 repeat {count}");
+            let error = session.command(&command).unwrap_err();
+            assert!(error.contains("repeat count"), "{error}");
+            assert!(snapshot(&session) == before, "{command} changed state");
+        }
+    }
+    assert!(session.command("smelt iron 1 2 1 1 1 2 repeat 2").is_err());
+    assert!(snapshot(&session) == before);
+    // The existing begin contract deliberately completes clock alignment
+    // even when a captured order fails, but starts no work.
+    let mut manual = Session::new_natural(13272638487779952663).unwrap();
+    session.command("wait 1").unwrap();
+    manual.command("wait 1").unwrap();
+    manual.command("wait boundary").unwrap();
+    let error = session
+        .command("begin smelt iron 1 2 1 1 1 2 repeat 33")
+        .unwrap_err();
+    assert!(error.contains("rejected after advancing"), "{error}");
+    assert!(error.contains("repeat count"), "{error}");
+    assert!(snapshot(&session) == snapshot(&manual));
+    assert!(session.state.production().jobs().next().is_none());
+}
+
+#[test]
 fn smelting_catalog_exposes_requirements_without_mutating_world() {
     let mut session = Session::new_natural(13272638487779952663).unwrap();
     let before = snapshot(&session);

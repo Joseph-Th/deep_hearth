@@ -19,7 +19,7 @@ use deep_hearth::{AppState, Registries};
 use super::{
     Session, activity,
     command::{parse_index, parse_repeat_count},
-    equipment, infrastructure, power, quantity, stepping, storage, view,
+    equipment, infrastructure, power, quantity, storage, view,
 };
 
 fn custody(inventory: &PlayerInventoryProjection, id: StockpileId) -> String {
@@ -680,15 +680,7 @@ impl Session {
                 }
             };
             output.push_str(&report);
-            let record = self.state.production().get_job(job).expect("started batch");
-            let wait = (record.completes_at().value() - self.state.tick().value())
-                .saturating_mul(deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK)
-                .min(activity::COMPLETION_WAIT_LIMIT);
-            let (received, interrupted) = self.await_batch(
-                stepping::BatchReceipt::UnattendedProduced(job),
-                wait,
-                &mut output,
-            )?;
+            let (received, interrupted) = self.await_unattended_batch(job, &mut output)?;
             completed += usize::from(received);
             if !received || interrupted {
                 output.push_str(

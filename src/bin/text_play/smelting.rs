@@ -1,5 +1,9 @@
 //! Player-facing exact-local chemical workshop.
-use super::{activity, command::parse_index, equipment, power, storage, view};
+use super::{
+    Session, activity,
+    command::{parse_index, parse_repeat_count},
+    equipment, power, storage, view,
+};
 use deep_hearth::content::{
     PROCESS_PRECIPITATE_LEAD_FROM_GALENA, PROCESS_REDUCE_CASSITERITE, PROCESS_REDUCE_HEMATITE,
 };
@@ -11,20 +15,72 @@ use deep_hearth::ore_processing::{
     ChemicalReactionKind, MissingReactionPrerequisite, PlayerReactionChoice, PlayerReactionRequest,
     chemical_reaction_energy, player_reaction_catalog, validate_start_player_reaction,
 };
-use deep_hearth::production::ProcessId;
+use deep_hearth::production::{ProcessId, ProductionJobId};
 use deep_hearth::{AppState, Registries};
 use std::fmt::Write as _;
 
-pub(super) fn command(
-    registries: &Registries,
-    state: &mut AppState,
-    args: &[&str],
-) -> Result<String, String> {
-    let (process, operands) = reaction_operands(args);
-    match operands {
-        [] => catalog(registries, state, process),
-        [_, _, _, _, _, _] => resolve_order(registries, state, args)?.start(registries, state),
-        _ => Err("Use 'smelt [lead|tin|iron]' or 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE'".to_owned()),
+impl Session {
+    pub(super) fn smelt(&mut self, args: &[&str]) -> Result<String, String> {
+        let (process, operands) = reaction_operands(args);
+        if operands.is_empty() {
+            return catalog(&self.registries, &self.state, process);
+        }
+        let order = resolve_order(&self.registries, &self.state, args)?;
+        self.execute_smelt_order(order)
+    }
+
+    pub(super) fn execute_smelt_order(&mut self, mut order: SmeltOrder) -> Result<String, String> {
+        let Some(count) = order.repetitions else {
+            return order
+                .start_batch(&self.registries, &mut self.state)
+                .map(|(_, report)| report);
+        };
+        if self.state.player_work().active().is_some()
+            || self.state.logistics().has_pending_direct_action()
+        {
+            return Err(
+                "finish existing work or a queued interaction before repeating reaction charges"
+                    .to_owned(),
+            );
+        }
+        let mut output = String::new();
+        let mut completed = 0;
+        for _ in 0..count {
+            let (job, report) = match order.start_batch(&self.registries, &mut self.state) {
+                Ok(started) => started,
+                Err(error) if completed == 0 => return Err(error),
+                Err(error) => {
+                    let _ = writeln!(output, "Smelt repeat stopped: {error}");
+                    break;
+                }
+            };
+            output.push_str(&report);
+            let (received, interrupted) = self.await_unattended_batch(job, &mut output)?;
+            completed += usize::from(received);
+            if !received || interrupted {
+                output.push_str(
+                    "Smelt repeat interrupted; inspect local production before continuing.\n",
+                );
+                break;
+            }
+            if completed == count {
+                break;
+            }
+            match order.refresh_remainder(&self.registries, &self.state) {
+                Ok(true) => {}
+                Ok(false) => {
+                    output.push_str("Smelt repeat stopped: selected reactant stack exhausted.\n");
+                    break;
+                }
+                Err(error) => {
+                    let _ = writeln!(output, "Smelt repeat stopped: {error}");
+                    break;
+                }
+            }
+        }
+        let _ = writeln!(output, "Smelt repeat: {completed} batches completed.");
+        output.push_str(&view::look(&self.registries, &self.state, None));
+        Ok(output)
     }
 }
 
@@ -74,7 +130,7 @@ fn catalog(
         ),
     };
     let mut out = format!(
-        "{title}: {} g pure {} + {} g pure {reductant} -> {} g {} + {} g {}. Requires {} electrical energy.\nUse 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE'. Both inputs must share one source (pack or local container). Station indices: 'gear'; power indices: 'power'; output indices: 'storage'.\n{guidance}\nLocal reactant stacks:\n",
+        "{title}: {} g pure {} + {} g pure {reductant} -> {} g {} + {} g {}. Requires {} electrical energy.\nUse 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE [repeat COUNT]'. Both inputs must share one source (pack or local container). Station indices: 'gear'; power indices: 'power'; output indices: 'storage'.\n{guidance}\nLocal reactant stacks:\n",
         view::grams(charge.ore_mass),
         name(charge.ore),
         view::grams(charge.reductant_mass),
@@ -253,6 +309,7 @@ pub(super) struct SmeltOrder {
     energy_store: EnergyStoreId,
     primary_destination: StockpileId,
     residue_destination: StockpileId,
+    repetitions: Option<usize>,
 }
 
 pub(super) fn resolve_order(
@@ -261,9 +318,13 @@ pub(super) fn resolve_order(
     args: &[&str],
 ) -> Result<SmeltOrder, String> {
     let (process, args) = reaction_operands(args);
+    let (args, repetitions) = match args {
+        [operands @ .., "repeat", count] => (operands, Some(parse_repeat_count(count)?)),
+        _ => (args, None),
+    };
     if args.len() != 6 {
         return Err(
-            "Use 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE'".to_owned(),
+            "Use 'smelt [lead|tin|iron] ORE REDUCTANT STATION POWER PRODUCT RESIDUE [repeat COUNT]'".to_owned(),
         );
     }
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
@@ -277,6 +338,7 @@ pub(super) fn resolve_order(
         energy_store: stores[parse_index(args[3], stores.len())? - 1],
         primary_destination: storage::destination(&inventory, args[4])?,
         residue_destination: storage::destination(&inventory, args[5])?,
+        repetitions,
     })
 }
 
@@ -293,33 +355,59 @@ impl SmeltOrder {
         true
     }
 
-    pub(super) fn start(
-        self,
+    /// Keep the exact remaining cohorts; never reselect a row that now
+    /// refers to another lot after either reactant is consumed.
+    fn refresh_remainder(
+        &mut self,
         registries: &Registries,
-        state: &mut AppState,
-    ) -> Result<String, String> {
-        let process = self.process;
-        let request = PlayerReactionRequest {
-            process,
+        state: &AppState,
+    ) -> Result<bool, String> {
+        let Some((ore, reductant)) = self
+            .request()
+            .remaining_after_charge(registries, state)
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(false);
+        };
+        self.ore = ore;
+        self.reductant = reductant;
+        Ok(true)
+    }
+
+    fn request(&self) -> PlayerReactionRequest<'_> {
+        PlayerReactionRequest {
+            process: self.process,
             ore: &self.ore,
             reductant: &self.reductant,
             equipment: self.equipment,
             energy_store: self.energy_store,
             primary_destination: self.primary_destination,
             residue_destination: self.residue_destination,
-        };
-        let (preview, validated) = validate_start_player_reaction(registries, state, request)
-            .map_err(super::errors::work_start_error)?;
-        validated.commit(state).map_err(|e| e.to_string())?;
+        }
+    }
+
+    fn start_batch(
+        &self,
+        registries: &Registries,
+        state: &mut AppState,
+    ) -> Result<(ProductionJobId, String), String> {
+        let process = self.process;
+        let (preview, validated) =
+            validate_start_player_reaction(registries, state, self.request())
+                .map_err(super::errors::work_start_error)?;
+        let job = validated.commit(state).map_err(|e| e.to_string())?;
         let name = registries
             .production()
             .get_process(process)
             .expect("authored chemical reaction")
             .name();
-        Ok(format!(
-            "Started {name}: {} electrical energy, {}. Both output destinations reserved.\n",
-            power::joule_label(preview.required_energy),
-            activity::gathering_duration(preview.duration.value())
+        Ok((
+            job,
+            format!(
+                "Started {name}: {} electrical energy, {}. Both output destinations reserved.\n",
+                power::joule_label(preview.required_energy),
+                activity::gathering_duration(preview.duration.value())
+            ),
         ))
     }
 }

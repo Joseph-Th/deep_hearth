@@ -669,7 +669,7 @@ impl Session {
                 };
                 powered_ore::command(self, args, operation)?
             }
-            "smelt" => smelting::command(&self.registries, &mut self.state, args)?,
+            "smelt" => self.smelt(args)?,
             "thermal" if args.is_empty() => thermal::catalog(&self.registries, &self.state, None)?,
             "thermal" if args.first() == Some(&"find") && args.len() > 1 => {
                 thermal::catalog(&self.registries, &self.state, Some(&args[1..].join(" ")))?
@@ -1013,7 +1013,7 @@ impl AlignedOrder {
                         "Begin interrupted: the selected reaction charge changed during boundary alignment; requested work was not started. Inspect smelt again.\n",
                     ));
                 }
-                order.start(&session.registries, &mut session.state)?
+                session.execute_smelt_order(order)?
             }
             Self::Intake(order) => {
                 let Some(output) = order.start(session)? else {

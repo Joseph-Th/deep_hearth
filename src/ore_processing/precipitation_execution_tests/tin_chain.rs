@@ -60,6 +60,10 @@ fn deposit_feed(
 }
 
 fn workshop(kind: ChemicalReactionKind) -> Workshop {
+    workshop_with_charges(kind, 1)
+}
+
+fn workshop_with_charges(kind: ChemicalReactionKind, units: u64) -> Workshop {
     let reg = build_registries();
     let mut state = AppState::new();
     let charge = kind.charge();
@@ -125,7 +129,15 @@ fn workshop(kind: ChemicalReactionKind) -> Workshop {
             .unwrap();
         }
     }
-    deposit_feed(&reg, &mut state, feed, charge.ore, charge.ore_mass);
+    let ore_mass = Mass::from_milligrams(charge.ore_mass.milligrams().checked_mul(units).unwrap());
+    let reductant_mass = Mass::from_milligrams(
+        charge
+            .reductant_mass
+            .milligrams()
+            .checked_mul(units)
+            .unwrap(),
+    );
+    deposit_feed(&reg, &mut state, feed, charge.ore, ore_mass);
     // Supply raw refractory offcuts, not a ready chemical reductant.
     // Both oxide chains must obtain the exact particulate charge through
     // ordinary hand processing before assembly and reduction.
@@ -135,7 +147,7 @@ fn workshop(kind: ChemicalReactionKind) -> Workshop {
         &mut state,
         feed,
         chips,
-        charge.reductant_mass,
+        reductant_mass,
         Temperature::from_millikelvin(293_150),
     )
     .unwrap();
@@ -149,7 +161,7 @@ fn workshop(kind: ChemicalReactionKind) -> Workshop {
         &state,
         crate::content::PROCESS_HAND_CRUSH_MINERAL_CHIPS,
         &stack,
-        charge.reductant_mass,
+        reductant_mass,
         None,
     )
     .unwrap();
@@ -164,7 +176,7 @@ fn workshop(kind: ChemicalReactionKind) -> Workshop {
     }
     let stockpile = state.inventory().get_stockpile(feed).unwrap();
     assert_eq!(stockpile.get_mass(chips), Mass::ZERO);
-    assert_eq!(stockpile.get_mass(charge.reductant), charge.reductant_mass);
+    assert_eq!(stockpile.get_mass(charge.reductant), reductant_mass);
     assert_eq!(calculate_matter_accounting(&state).unwrap().total(), before);
     if kind == ChemicalReactionKind::HematiteReduction {
         let lead_charge = ChemicalReactionKind::LeadPrecipitation.charge();
@@ -324,6 +336,106 @@ fn run_oxide_charge(
     );
     assert!(
         validate_start_storage_enclosure_dismantling(&w.reg, &w.state, w.exhaust, w.parts).is_err()
+    );
+    assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+}
+
+#[test]
+fn repeated_hematite_charges_retain_exact_cohorts_and_stop_at_finite_exhaust_capacity() {
+    let kind = ChemicalReactionKind::HematiteReduction;
+    let charge = kind.charge();
+    let process = PROCESS_REDUCE_HEMATITE;
+    let mut w = workshop_with_charges(kind, 3);
+    let energy = chemical_reaction_energy(&w.reg, process).unwrap();
+    let total = calculate_matter_accounting(&w.state).unwrap().total();
+    charge_electricity(&mut w, energy);
+    let stacks = project_material_stacks(&w.reg, &w.state, w.feed).unwrap();
+    let mut ore = stacks
+        .iter()
+        .find(|s| s.commodity() == charge.ore)
+        .unwrap()
+        .clone();
+    let mut reductant = stacks
+        .iter()
+        .find(|s| s.commodity() == charge.reductant)
+        .unwrap()
+        .clone();
+    for i in 1..=2 {
+        let request = PlayerReactionRequest {
+            process,
+            ore: &ore,
+            reductant: &reductant,
+            equipment: w.furnace,
+            energy_store: w.store,
+            primary_destination: w.parts,
+            residue_destination: w.exhaust,
+        };
+        let (preview, start) = validate_start_player_reaction(&w.reg, &w.state, request).unwrap();
+        assert_eq!(preview.required_energy, energy);
+        let job = start.commit(&mut w.state).unwrap();
+        finish_banked_job_with_replay(&mut w, job);
+        assert_eq!(
+            w.state.energy().get_store(w.store).unwrap().stored(),
+            Energy::ZERO
+        );
+        let remaining = request
+            .remaining_after_charge(&w.reg, &w.state)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            remaining.0.mass().milligrams(),
+            (3 - i) * charge.ore_mass.milligrams()
+        );
+        assert_eq!(
+            remaining.1.mass().milligrams(),
+            (3 - i) * charge.reductant_mass.milligrams()
+        );
+        assert_eq!(
+            w.state
+                .inventory()
+                .get_stockpile(w.exhaust)
+                .unwrap()
+                .stored_mass()
+                .milligrams(),
+            i * charge.residue_mass.milligrams()
+        );
+        assert_eq!(
+            calculate_matter_accounting(&w.state).unwrap().total(),
+            total
+        );
+        // Replenishment is a separate real work operation, not an entitlement
+        // of the repeated order. Reproject the exact same cohorts afterward.
+        charge_electricity(&mut w, energy);
+        ore = remaining.0.refreshed(&w.reg, &w.state).unwrap();
+        reductant = remaining.1.refreshed(&w.reg, &w.state).unwrap();
+    }
+    let request = PlayerReactionRequest {
+        process,
+        ore: &ore,
+        reductant: &reductant,
+        equipment: w.furnace,
+        energy_store: w.store,
+        primary_destination: w.parts,
+        residue_destination: w.exhaust,
+    };
+    let before = w.state.clone();
+    let error = validate_start_player_reaction(&w.reg, &w.state, request)
+        .err()
+        .unwrap();
+    assert!(
+        matches!(error, crate::ore_processing::PlayerReactionError::Start(_)),
+        "{error}"
+    );
+    assert!(error.to_string().contains("capacity"), "{error}");
+    assert_eq!(w.state, before);
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(w.parts)
+            .unwrap()
+            .get_mass(charge.primary)
+            .milligrams(),
+        2 * charge.primary_mass.milligrams()
     );
     assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
 }

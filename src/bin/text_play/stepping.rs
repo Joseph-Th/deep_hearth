@@ -297,6 +297,24 @@ impl Session {
             .map(|report| report.output)
     }
 
+    /// Wait only for the exact admitted unattended job, preserving the
+    /// normal completion and interruption contract for repeated production.
+    pub(super) fn await_unattended_batch(
+        &mut self,
+        job: ProductionJobId,
+        output: &mut String,
+    ) -> Result<(bool, bool), String> {
+        let record = self
+            .state
+            .production()
+            .get_job(job)
+            .ok_or("production job is no longer active")?;
+        let wait = (record.completes_at().value() - self.state.tick().value())
+            .saturating_mul(deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK)
+            .min(activity::COMPLETION_WAIT_LIMIT);
+        self.await_batch(BatchReceipt::UnattendedProduced(job), wait, output)
+    }
+
     /// Wait for the exact completion receipt. Work disappearing through
     /// cancellation (including death) is not a successful batch. Other events
     /// on the completion frame still prohibit automatic admission of another.
