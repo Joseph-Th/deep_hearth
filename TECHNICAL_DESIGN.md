@@ -1189,6 +1189,13 @@ every new column. Shrubs, understory, loose materials, exposed copper and
 natural-water sites share one prospective ground-site clearance predicate for
 stone footing, open headroom, trunks, stationary custody, full-cell structures,
 reserved sites and living root footprints, including harvest-depleted roots.
+Natural clay banks are a separate finite loose-material allocation in one third
+of seed-selected chunks, contingent on a damp-grove site with exposed soil,
+clear footing and a level approach. Each admitted bank holds 24–36 kg of
+clay-rich earth; normal gathering moves its conserved parcels to inventory.
+Bank creation runs after existing mixed, rubble and deadwood allocations and
+before later surface/ore/water allocations. Already generated chunks retain
+their material history; generation never refills a depleted bank.
 A district's single seed-derived perennial allocation is never rerolled if an
 earlier shrub record already exists, even after complete depletion. Trusted
 load also rejects duplicate individually seed-plausible perennial records in

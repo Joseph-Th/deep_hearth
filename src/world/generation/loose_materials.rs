@@ -1,13 +1,13 @@
 //! Sparse natural loose material, separate from rooted food and buried ore.
 //!
 //! Seeded 32 m districts expose finite stone, flint, clay, or fallen timber
-//! depending on their real habitat. Weathered rubble and fallen deadwood also
-//! occur on suitable local terrain, without a guaranteed starter trail.
+//! depending on their real habitat. Weathered rubble, damp-grove clay banks
+//! and fallen deadwood occur on suitable terrain, without a starter trail.
 //! No resource appears just because the player is low on supplies.
 
 use crate::content::{
-    BLOCK_STATE_STONE, FORM_LOG, FORM_LUMP, FORM_ORE, MATERIAL_CLAY, MATERIAL_COPPER,
-    MATERIAL_FLINT, MATERIAL_STONE, MATERIAL_WOOD,
+    BLOCK_STATE_SOIL, BLOCK_STATE_STONE, FORM_LOG, FORM_LUMP, FORM_ORE, MATERIAL_CLAY,
+    MATERIAL_COPPER, MATERIAL_FLINT, MATERIAL_STONE, MATERIAL_WOOD,
 };
 use crate::core::quantity::{Mass, Pressure, Temperature};
 use crate::core::state::AppState;
@@ -209,6 +209,14 @@ fn weathered_stone_spec(
 }
 
 fn weathered_stone_site(context: &LooseSiteContext<'_>, position: VoxelCoord) -> bool {
+    exposed_bank_site(context, position, BLOCK_STATE_STONE)
+}
+
+fn exposed_bank_site(
+    context: &LooseSiteContext<'_>,
+    position: VoxelCoord,
+    face: BlockStateId,
+) -> bool {
     let mut exposed_face = false;
     let mut level_approach = false;
     for (dx, dz) in [(1_i64, 0_i64), (-1, 0), (0, 1), (0, -1)] {
@@ -220,7 +228,7 @@ fn weathered_stone_site(context: &LooseSiteContext<'_>, position: VoxelCoord) ->
             continue;
         };
         exposed_face |= neighbor.y() > position.y()
-            && context.chunk.block_at(VoxelCoord::new(x, position.y(), z)) == BLOCK_STATE_STONE;
+            && context.chunk.block_at(VoxelCoord::new(x, position.y(), z)) == face;
         level_approach |= neighbor.y() == position.y()
             && context.chunk.block_at(neighbor) == BlockStateId::AIR
             && context
@@ -322,6 +330,41 @@ pub(super) fn seeded_copper_spec(
     None
 }
 
+/// Finite clay-rich sediment collects at exposed soil banks in damp groves.
+/// A bank is separate loose matter, not a second claim on the soil block.
+fn clay_bank_spec(
+    context: &LooseSiteContext<'_>,
+    reserved: &[VoxelCoord],
+) -> Option<SurfaceResourceSpec> {
+    let coord = context.chunk.coord();
+    let hash = patch_hash(context.profile, coord, 0x434C_4159_4241_4E4B);
+    if !hash.is_multiple_of(3) {
+        return None;
+    }
+    let min_x = coord.world_min_x()?;
+    let min_z = coord.world_min_z()?;
+    let commodity = CommodityKey::new(MATERIAL_CLAY, FORM_LUMP);
+    for index in 0..49_u64 {
+        let offset = (index * 17 + (hash >> 8) % 49) % 49;
+        let position = context.position(
+            min_x.checked_add(1 + (offset % 7) as i64 * 2)?,
+            min_z.checked_add(1 + (offset / 7) as i64 * 2)?,
+        )?;
+        if super::habitat_at(context.profile.seed(), position.x(), position.z())
+            != HabitatKind::DampGrove
+            || !context.clear(position, reserved)
+            || !exposed_bank_site(context, position, BLOCK_STATE_SOIL)
+        {
+            continue;
+        }
+        // A bank supports repeated hauling for pottery and construction,
+        // unlike the small mixed-district parcels.
+        let mass = Mass::from_milligrams(24_000_000 + (hash >> 32) % 12_000_000);
+        return context.spec(position, commodity, mass);
+    }
+    None
+}
+
 /// Fallen deadwood belongs to the seeded landscape, not to the living tree's
 /// current biomass. A nearby tree identifies a plausible deadwood catchment;
 /// a small seed-dependent share has no collectible deadwood.
@@ -359,7 +402,7 @@ fn deadwood_spec(
 }
 
 /// Keep the scarce mixed-material district identity, then add physically
-/// justified rubble and deadwood. All sites share the same custody admission
+/// justified rubble, deadwood and clay banks. All sites share custody admission
 /// and are created only during first-time chunk generation.
 pub(super) fn seeded_loose_material_specs(
     registries: &Registries,
@@ -380,7 +423,12 @@ pub(super) fn seeded_loose_material_specs(
     };
     let mut reserved = forage_site.into_iter().collect::<Vec<_>>();
     let mut specs = Vec::new();
-    for generate in [mixed_district_spec, weathered_stone_spec, deadwood_spec] {
+    for generate in [
+        mixed_district_spec,
+        weathered_stone_spec,
+        deadwood_spec,
+        clay_bank_spec,
+    ] {
         if let Some(spec) = generate(&context, &reserved) {
             reserved.push(spec.position());
             specs.push(spec);

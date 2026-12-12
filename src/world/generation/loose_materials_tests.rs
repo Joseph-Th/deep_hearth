@@ -387,6 +387,114 @@ fn seeded_district_sites_are_distinct_at_signed_chunk_boundaries() {
 }
 
 #[test]
+fn damp_grove_clay_bank_supports_bulk_gathering_without_regeneration() {
+    use crate::world::{ChunkGenerationError, validate_generate_natural_chunk};
+
+    let registries = build_registries();
+    let commodity = CommodityKey::new(MATERIAL_CLAY, FORM_LUMP);
+    // Search a bounded, disclosed set of ordinary landscapes, not fixture deposits.
+    let (seed, coord, mut state, source) = (0..8_u64)
+        .flat_map(|seed| {
+            (-4..4).map(move |x| (WorldGenerationSeed::new(seed), ChunkCoord::new(x, 0)))
+        })
+        .find_map(|(seed, coord)| {
+            let mut state = AppState::new();
+            validate_generate_natural_chunk(&registries, &state, seed, coord, BLOCK_STATE_STONE)
+                .unwrap()
+                .commit(&mut state)
+                .unwrap();
+            let source = state
+                .surface()
+                .resources()
+                .find(|record| {
+                    record.commodity() == commodity
+                        && record.remaining_mass() >= Mass::from_milligrams(24_000_000)
+                })?
+                .id();
+            Some((seed, coord, state, source))
+        })
+        .expect("sampled natural landscapes must contain a clay bank");
+    let resource = state.surface().get(source).unwrap();
+    let position = resource.position();
+    let initial_mass = resource.remaining_mass();
+    assert!(initial_mass < Mass::from_milligrams(36_000_000));
+    assert_eq!(
+        super::super::habitat_at(seed, position.x(), position.z()),
+        HabitatKind::DampGrove
+    );
+    assert_eq!(resource.kind(), SurfaceResourceKind::Opportunity);
+    assert!(state.logistics().fluid_stores_at(position).next().is_none());
+    assert!(
+        state
+            .world()
+            .has_standing_clearance(registries.world(), position)
+    );
+    assert_eq!(
+        state
+            .surface()
+            .available_resources_at(Some(position))
+            .count(),
+        1
+    );
+
+    let mut replay = AppState::new();
+    validate_generate_natural_chunk(&registries, &replay, seed, coord, BLOCK_STATE_STONE)
+        .unwrap()
+        .commit(&mut replay)
+        .unwrap();
+    assert_eq!(replay, state);
+    let carried = validate_admit_player(&registries, &state, position)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    let total = calculate_matter_accounting(&state).unwrap().total();
+    let batch = Mass::from_milligrams(5_000_000);
+    for _ in 0..2 {
+        let option = player_surface_gathering_options(&registries, &state)
+            .unwrap()
+            .into_iter()
+            .find(|option| option.resource() == source)
+            .unwrap();
+        validate_start_player_surface_gathering_option(&registries, &state, option, batch)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        for _ in 0..350 {
+            if state.player_work().active().is_none() {
+                break;
+            }
+            let _ = advance_tick(&registries, &mut state).unwrap();
+        }
+        assert!(state.player_work().active().is_none());
+    }
+    let gathered = Mass::from_milligrams(10_000_000);
+    assert_eq!(
+        state.surface().get(source).unwrap().remaining_mass(),
+        initial_mass.checked_sub(gathered).unwrap()
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(carried)
+            .unwrap()
+            .get_mass(commodity),
+        gathered
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(replay, state);
+    assert_eq!(
+        validate_generate_natural_chunk(&registries, &replay, seed, coord, BLOCK_STATE_STONE).err(),
+        Some(ChunkGenerationError::AlreadyGenerated { chunk: coord })
+    );
+}
+
+#[test]
 fn natural_stone_age_material_is_physically_gatherable_finite_and_persistent() {
     let registries = build_registries();
     let seed = WorldGenerationSeed::new(7);
