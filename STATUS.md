@@ -14,7 +14,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Area | Reachable capability |
 | --- | --- |
 | Survival and labor | Spring start; 360-day year. Metabolism, hydration, diet, spoilage, exact meals/drinks, timed work/sleep, daylight watches, beds (3x/4x recovery, dampness-limited insulation), fatigue, dampness, rendered rain/snow, cover. |
-| Materials and inventory | Conserved lots, reservations, preservation, staging. Cache (75 kg, 4x), rack (150 kg), bay (250 kg, 1x), vessels (80/320 g), jar (1 L), rain/snow recharge, terrace pours/scoops, gated channels, lifts, basin irrigation and receiver watches. |
+| Materials and inventory | Conserved lots, reservations, preservation, staging. Cache (75 kg, 4x), rack (150 kg), bay (250 kg), ore bin (300 kg), vessels (80/320 g), jar (1 L), rain/snow recharge, terrace pours/scoops, gated channels, lifts, basin irrigation and receiver watches. |
 | Prospecting and mining | 1–4-cell-wide surveys, local mining/dressing of weathered copper (10%), local storage. Visible mineral faces. Reserves private. |
 | Crafting and equipment | Winter staples: nuts/grain 90%, legumes 85% (180 days), tubers 80% (90 days); 100/500 g fresh batches, routed organic waste, flint/copper tools, kiln, molds, saw/drill/lathe service tools. |
 | Power | Crank, treadle, flywheels, buffers (960 kJ), isolatable shafts (50 W), switched copper (600 W), clutched converters/lifts, charge watches. |
@@ -35,7 +35,7 @@ Missing ordinary edges:
 | Player equipment service/recovery | Broader service-tool coverage and remote service transport. |
 | Finite energy stores | Variable ratios and advanced electrical controls. |
 | Finite fluid stores | Pipes, chemical mixing and pressure networks. |
-| Industrial workshop/ore/foundry execution | Raw acquisition, dedicated ore bins, workshop parts and autonomous processing. |
+| Industrial workshop/ore/foundry execution | Broader raw acquisition, workshop parts and autonomous processing. |
 | Checked coordinates + compact chunks + geology | Regional geology-to-terrain and broader clue discovery. |
 
 [`DIRECTION.md`](DIRECTION.md) owns priorities.

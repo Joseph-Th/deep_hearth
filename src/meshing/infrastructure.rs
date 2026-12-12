@@ -41,16 +41,13 @@ fn chest(
         | STORAGE_CLAY_LINED_SPOIL_BAY => (0.61, 0.39, 0.50),
         STORAGE_STONE_AND_TIMBER_WINTER_CACHE => (0.60, 0.42, 0.63),
         STORAGE_WORKSITE_STAGING_BAY => (0.68, 0.46, 0.45),
+        STORAGE_STONE_ORE_BIN => (0.47, 0.43, 0.72),
         STORAGE_INSULATED_TIMBER_PANTRY => (0.30, 0.28, 0.65),
         _ => (0.44, 0.30, 0.42),
     };
     let open = matches!(
         id,
-        STORAGE_CLAY_LINED_SPOIL_BAY | STORAGE_WORKSITE_STAGING_BAY
-    );
-    let clay_lined = matches!(
-        id,
-        STORAGE_CLAY_DAUBED_TIMBER_PROVISIONS_BIN | STORAGE_CLAY_LINED_SPOIL_BAY
+        STORAGE_CLAY_LINED_SPOIL_BAY | STORAGE_WORKSITE_STAGING_BAY | STORAGE_STONE_ORE_BIN
     );
     let double = matches!(
         id,
@@ -60,9 +57,15 @@ fn chest(
     );
     let stone_base = matches!(
         id,
-        STORAGE_STONE_AND_TIMBER_WINTER_CACHE | STORAGE_WORKSITE_STAGING_BAY
+        STORAGE_STONE_AND_TIMBER_WINTER_CACHE
+            | STORAGE_WORKSITE_STAGING_BAY
+            | STORAGE_STONE_ORE_BIN
     );
-    let side = if clay_lined { clay } else { wood };
+    let side = match id {
+        STORAGE_STONE_ORE_BIN => stone,
+        STORAGE_CLAY_DAUBED_TIMBER_PROVISIONS_BIN | STORAGE_CLAY_LINED_SPOIL_BAY => clay,
+        _ => wood,
+    };
     m.box_part(
         [0.0, 0.035, 0.0],
         [x, 0.035, z],
@@ -260,6 +263,7 @@ pub(super) fn storage(
         | STORAGE_CLAY_DAUBED_TIMBER_PROVISIONS_BIN
         | STORAGE_CLAY_LINED_SPOIL_BAY
         | STORAGE_STONE_AND_TIMBER_WINTER_CACHE
+        | STORAGE_STONE_ORE_BIN
         | STORAGE_WORKSITE_STAGING_BAY => chest(&mut m, id, wood, end, clay, stone),
         _ => return None,
     }

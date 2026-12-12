@@ -181,19 +181,33 @@ fn validate_loaded_storage_enclosure(
         },
     )?;
     validate_enclosure_definition_binding(state, stockpile, enclosure, definition)?;
-    if definition.residual_only() {
+    if definition.residual_only() || definition.ore_only() {
         for lot in state.inventory().lot_ids(stockpile.id()) {
             let record = state.inventory().get_lot(lot).unwrap_or_else(|| {
                 unreachable!("validated stockpile index must reference a live lot")
             });
-            if !registries
-                .materials()
-                .is_residual_commodity(record.commodity())
-            {
-                return Err(StorageEnclosureValidationError::NonResidualContents {
-                    stockpile: stockpile.id(),
-                    lot,
-                    commodity: record.commodity(),
+            if let Err(error) = super::storage_validation::validate_enclosure_commodity(
+                registries,
+                definition,
+                stockpile.id(),
+                record.commodity(),
+            ) {
+                return Err(match error {
+                    super::StockpileStorageError::NonResidualInSpoilBay { .. } => {
+                        StorageEnclosureValidationError::NonResidualContents {
+                            stockpile: stockpile.id(),
+                            lot,
+                            commodity: record.commodity(),
+                        }
+                    }
+                    super::StockpileStorageError::NonOreInOreBin { .. } => {
+                        StorageEnclosureValidationError::NonOreContents {
+                            stockpile: stockpile.id(),
+                            lot,
+                            commodity: record.commodity(),
+                        }
+                    }
+                    _ => unreachable!("enclosure commodity restrictions"),
                 });
             }
         }

@@ -42,6 +42,7 @@ pub struct StorageDefinition {
     dismantle_duration: TickSpan,
     dismantle_exertion: SurvivalExertion,
     residual_only: bool,
+    ore_only: bool,
 }
 
 impl StorageDefinition {
@@ -99,6 +100,7 @@ impl StorageDefinition {
             dismantle_duration,
             dismantle_exertion,
             residual_only: false,
+            ore_only: false,
         }
     }
 
@@ -106,14 +108,47 @@ impl StorageDefinition {
     /// Its non-preserving ambient environment is appropriate for spoil, chips and scrap.
     #[must_use]
     pub fn with_residual_only(mut self) -> Self {
-        assert!(!self.residual_only && self.storage_profile.can_store_phase(MaterialPhase::Solid));
+        assert!(
+            !self.residual_only
+                && !self.ore_only
+                && self.storage_profile.can_store_phase(MaterialPhase::Solid)
+        );
         self.residual_only = true;
         self
+    }
+
+    /// Dedicated dry feedstock storage, excluding finished metal and waste.
+    #[must_use]
+    pub fn with_ore_only(mut self) -> Self {
+        assert!(
+            !self.residual_only
+                && !self.ore_only
+                && self.storage_profile.can_store_phase(MaterialPhase::Solid)
+        );
+        self.ore_only = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn ore_only(&self) -> bool {
+        self.ore_only
     }
 
     #[must_use]
     pub const fn residual_only(&self) -> bool {
         self.residual_only
+    }
+
+    /// A shared read-only label for client storage choices.
+    #[must_use]
+    pub const fn contents_restriction_label(&self) -> &'static str {
+        if self.ore_only {
+            " | ore, crushed feed, concentrate only"
+        } else if self.residual_only {
+            " | residue only"
+        } else {
+            ""
+        }
     }
 
     #[must_use]

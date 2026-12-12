@@ -20,6 +20,11 @@ pub enum StorageEnclosureValidationError {
         lot: MaterialLotId,
         commodity: CommodityKey,
     },
+    NonOreContents {
+        stockpile: StockpileId,
+        lot: MaterialLotId,
+        commodity: CommodityKey,
+    },
     UnknownDefinition {
         stockpile: StockpileId,
         definition: StorageDefinitionId,
@@ -107,6 +112,18 @@ impl Display for StorageEnclosureValidationError {
             } => write!(
                 formatter,
                 "spoil bay {} contains non-residual lot {} material {} form {}",
+                stockpile.value(),
+                lot.value(),
+                commodity.material().value(),
+                commodity.form().value()
+            ),
+            Self::NonOreContents {
+                stockpile,
+                lot,
+                commodity,
+            } => write!(
+                formatter,
+                "ore bin {} contains incompatible lot {} material {} form {}",
                 stockpile.value(),
                 lot.value(),
                 commodity.material().value(),
@@ -260,6 +277,7 @@ impl Error for StorageEnclosureValidationError {
             Self::GasStorageMissingEnclosure { .. }
             | Self::UnknownDefinition { .. }
             | Self::NonResidualContents { .. }
+            | Self::NonOreContents { .. }
             | Self::StorageProfileMismatch { .. }
             | Self::CapacityExceeded { .. }
             | Self::ConstructionInFuture { .. }

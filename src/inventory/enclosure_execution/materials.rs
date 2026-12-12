@@ -5,7 +5,7 @@ use crate::material::MAX_HAND_SAFE_MATERIAL_TEMPERATURE;
 use crate::registry::Registries;
 
 use super::super::storage_validation::{
-    validate_residual_only_storage, validate_stockpile_storage_profile,
+    validate_enclosure_commodity, validate_stockpile_storage_profile,
 };
 use super::super::{
     ConsumedMaterialTrace, ConsumptionSelection, ConsumptionSelectionError, MaterialEgressError,
@@ -96,14 +96,9 @@ pub(super) fn validate_enclosure_contents(
         if source == target && selection.selected_mass_for_lot(lot) == record.mass() {
             continue;
         }
-        if definition.residual_only() {
-            validate_residual_only_storage(registries, target, record.commodity()).map_err(
-                |error| StorageEnclosureConstructionError::TargetContentsIncompatible {
-                    lot,
-                    error,
-                },
-            )?;
-        }
+        validate_enclosure_commodity(registries, definition, target, record.commodity()).map_err(
+            |error| StorageEnclosureConstructionError::TargetContentsIncompatible { lot, error },
+        )?;
         validate_stockpile_storage_profile(
             registries,
             next_profile,

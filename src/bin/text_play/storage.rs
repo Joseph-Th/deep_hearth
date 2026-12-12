@@ -338,11 +338,12 @@ fn append_local_placement_choices(
             );
             let _ = writeln!(
                 output,
-                "  place-store {} from {} | {} | {} g capacity | {status}",
+                "  place-store {} from {} | {} | {} g capacity | {status}{}",
                 definition.id().value(),
                 index + 1,
                 definition.name(),
-                view::grams(definition.maximum_stockpile_capacity())
+                view::grams(definition.maximum_stockpile_capacity()),
+                definition.contents_restriction_label()
             );
         }
     }
@@ -364,7 +365,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
         ready_count += usize::from(readiness.is_ok());
         let _ = writeln!(
             output,
-            "  {}. {} | {} g capacity | {}",
+            "  {}. {} | {} g capacity | {}{}",
             definition.id().value(),
             definition.name(),
             view::grams(definition.maximum_stockpile_capacity()),
@@ -372,6 +373,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
                 Ok(_) => "ready".to_owned(),
                 Err(error) => format!("blocked: {}", placement_blocker(registries, error)),
             },
+            definition.contents_restriction_label(),
         );
         if all {
             for input in definition.assembly_profile().inputs() {
@@ -413,10 +415,14 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
     for (index, local) in projection.local_containers().iter().enumerate() {
         let _ = writeln!(
             output,
-            "  {}. {} | {}",
+            "  {}. {} | {}{}",
             index + 1,
             local_storage_name(registries, local.storage_definition()),
             view::stockpile_capacity_label(local),
+            local
+                .storage_definition()
+                .and_then(|id| registries.storage().get(id))
+                .map_or("", |d| d.contents_restriction_label()),
         );
         for (stack_index, stack) in local.stacks().iter().enumerate() {
             let _ = writeln!(

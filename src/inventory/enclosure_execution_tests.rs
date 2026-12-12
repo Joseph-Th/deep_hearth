@@ -1390,6 +1390,186 @@ fn spoil_bay_admits_only_real_residue_and_enforces_finite_capacity_across_load()
     );
 }
 
+#[test]
+fn dedicated_ore_bin_enforces_feedstock_custody_and_finite_capacity_across_load() {
+    use crate::content::{
+        FORM_CONCENTRATE, FORM_CRUSHED, FORM_INGOT, FORM_ORE, MATERIAL_COPPER,
+        STORAGE_STONE_ORE_BIN,
+    };
+    let reg = build_registries();
+    let mut state = AppState::new();
+    let capacity = Mass::from_milligrams(300_000_000);
+    let bin = add_solid_stockpile_for_test(&mut state, capacity).unwrap();
+    let invalid = add_solid_stockpile_for_test(&mut state, capacity).unwrap();
+    let supply = add_solid_stockpile_for_test(
+        &mut state,
+        capacity
+            .checked_add(Mass::from_milligrams(20_000_000))
+            .unwrap(),
+    )
+    .unwrap();
+    let definition = reg.storage().get(STORAGE_STONE_ORE_BIN).unwrap();
+    assert_eq!(definition.maximum_stockpile_capacity(), capacity);
+    assert_eq!(
+        definition.storage_profile().preservation_multiplier_ppm(),
+        1_000_000
+    );
+    let ore = CommodityKey::new(MATERIAL_COPPER, FORM_ORE);
+    let crushed = CommodityKey::new(MATERIAL_COPPER, FORM_CRUSHED);
+    let concentrate = CommodityKey::new(MATERIAL_COPPER, FORM_CONCENTRATE);
+    let ingot = CommodityKey::new(MATERIAL_COPPER, FORM_INGOT);
+    let boards = CommodityKey::new(MATERIAL_WOOD, FORM_BOARD);
+    let invalid_lot = deposit_lot_for_test(
+        &reg,
+        &mut state,
+        invalid,
+        boards,
+        Mass::from_milligrams(1_000),
+        TEMPERATURE,
+    )
+    .unwrap();
+    for input in definition.assembly_profile().inputs() {
+        deposit_lot_for_test(
+            &reg,
+            &mut state,
+            supply,
+            input.commodity(),
+            input.mass(),
+            TEMPERATURE,
+        )
+        .unwrap();
+    }
+    let initial_lot = deposit_lot_for_test(
+        &reg,
+        &mut state,
+        bin,
+        ore,
+        Mass::from_milligrams(298_000_000),
+        TEMPERATURE,
+    )
+    .unwrap();
+    for commodity in [ore, ingot, boards] {
+        deposit_lot_for_test(
+            &reg,
+            &mut state,
+            supply,
+            commodity,
+            Mass::from_milligrams(1_000_000),
+            TEMPERATURE,
+        )
+        .unwrap();
+    }
+    for commodity in [crushed, concentrate] {
+        let spec = crate::material::MaterialLotSpec::with_composition_and_particle_size(
+            commodity,
+            Mass::from_milligrams(1_000_000),
+            TEMPERATURE,
+            crate::material::MaterialComposition::pure(MATERIAL_COPPER),
+            crate::material::ParticleSizeRange::new(
+                Length::from_micrometers(500),
+                Length::from_micrometers(2_000),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        crate::inventory::deposit_lot_spec_for_test(&reg, &mut state, supply, spec).unwrap();
+    }
+    let conserved = calculate_matter_accounting(&state).unwrap().total();
+    let before = state.clone();
+    assert_eq!(
+        validate_build_storage_enclosure(&reg, &state, STORAGE_STONE_ORE_BIN, invalid, supply)
+            .err(),
+        Some(
+            StorageEnclosureConstructionError::TargetContentsIncompatible {
+                lot: invalid_lot,
+                error: StockpileStorageError::NonOreInOreBin {
+                    stockpile: invalid,
+                    commodity: boards
+                },
+            }
+        )
+    );
+    assert_eq!(state, before);
+    validate_build_storage_enclosure(&reg, &state, STORAGE_STONE_ORE_BIN, bin, supply)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let before = state.clone();
+    for commodity in [ingot, boards] {
+        assert!(
+            matches!(validate_material_relocation_for_test(&reg, &state, supply, bin, commodity, Mass::from_milligrams(1_000)),
+            Err(MaterialRelocationTestError::Relocation(MaterialRelocationError::DestinationStorage(
+                StockpileStorageError::NonOreInOreBin { stockpile, commodity: rejected }
+            ))) if stockpile == bin && rejected == commodity)
+        );
+        assert_eq!(state, before);
+    }
+    for commodity in [crushed, concentrate] {
+        validate_material_relocation_for_test(
+            &reg,
+            &state,
+            supply,
+            bin,
+            commodity,
+            Mass::from_milligrams(1_000_000),
+        )
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    }
+    assert_eq!(
+        state.inventory().get_stockpile(bin).unwrap().stored_mass(),
+        capacity
+    );
+    assert!(matches!(
+        validate_material_relocation_for_test(
+            &reg,
+            &state,
+            supply,
+            bin,
+            ore,
+            Mass::from_milligrams(1_000)
+        ),
+        Err(MaterialRelocationTestError::Relocation(
+            MaterialRelocationError::DestinationCapacityExceeded { .. }
+        ))
+    ));
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(validate_loaded_state(&reg, &state), Ok(()));
+    let mut forged = serde_json::to_value(SaveEnvelope::new(&reg, &state)).unwrap();
+    let replay = serde_json::from_value::<LoadedSaveEnvelope>(forged.clone())
+        .unwrap()
+        .into_state(&reg)
+        .unwrap();
+    assert_eq!(state, replay);
+    forged["state"]["systems"]["inventory"]["lots"][initial_lot.value().to_string()]["profile"]["commodity"] =
+        serde_json::json!(ingot.value());
+    let contents =
+        forged["state"]["systems"]["inventory"]["stockpiles"][bin.value().to_string()]["contents"]
+            .as_object_mut()
+            .unwrap();
+    let mass = contents.remove(&ore.value().to_string()).unwrap();
+    contents.insert(ingot.value().to_string(), mass);
+    let rejected = serde_json::from_value::<LoadedSaveEnvelope>(forged)
+        .unwrap()
+        .into_state(&reg);
+    assert_eq!(
+        rejected,
+        Err(LoadError::InvalidState(
+            StateValidationError::StorageEnclosure(
+                StorageEnclosureValidationError::NonOreContents {
+                    stockpile: bin,
+                    lot: initial_lot,
+                    commodity: ingot
+                }
+            )
+        ))
+    );
+}
+
 fn construction_fixture(
     target_capacity: Mass,
 ) -> (

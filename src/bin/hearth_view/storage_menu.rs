@@ -427,10 +427,11 @@ fn local_rows(
         let icon = Icon::Material(definition.assembly_profile().inputs()[0].commodity());
         rows.push(CraftRow {
             label: format!(
-                "{tag} {name} | {} / {} | {} reserved",
+                "{tag} {name} | {} / {} | {} reserved{}",
                 grams(local.stored()),
                 grams(local.capacity()),
-                grams(local.reserved_inbound())
+                grams(local.reserved_inbound()),
+                definition.contents_restriction_label(),
             ),
             icon,
             action: None,
@@ -580,9 +581,10 @@ fn placement_rows(scene: &Scene, source: StockpileId, pack: StockpileId, rows: &
             .map_or_else(|e| e.to_string(), |_| "ready".to_owned());
         rows.push(CraftRow {
             label: format!(
-                "Place {}{suffix} | {} capacity | {status}",
+                "Place {}{suffix} | {} capacity | {status}{}",
                 definition.name(),
-                grams(definition.maximum_stockpile_capacity())
+                grams(definition.maximum_stockpile_capacity()),
+                definition.contents_restriction_label()
             ),
             icon: Icon::Material(inputs[0].commodity()),
             action: readiness

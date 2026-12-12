@@ -628,6 +628,140 @@ fn aligned_mining_and_dressing_preserve_explicit_work_choices() {
 }
 
 #[test]
+fn ordinary_ore_bin_accepts_mined_feed_but_requires_separate_product_custody() {
+    use deep_hearth::content::{
+        FORM_BOARD, FORM_CRUSHED, FORM_ORE, MATERIAL_WOOD, STORAGE_STONE_ORE_BIN,
+    };
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+
+    let mut session = Session::new(24318).unwrap();
+    // Gather the entire body of the bin from ordinary local resources, while
+    // also making the two stone tools required by this deposit.
+    for command in [
+        "e 20",
+        "wait 10",
+        "e 20",
+        "wait 10",
+        "e 20",
+        "wait 10",
+        "begin gather 1 4000 repeat 2",
+        "craft 7 2",
+        "wait finish",
+        "w 20",
+        "wait 10",
+        "s 20",
+        "wait 10",
+        "begin gather 1 3000 repeat 2",
+        "craft 8 2",
+        "wait finish",
+        "craft 14 4",
+        "wait finish",
+        "assemble 21",
+        "take 1",
+        "assemble 6",
+        "take 1",
+        "w 20",
+        "wait 10",
+        "s 20",
+        "wait 10",
+        "wait boundary",
+        "begin prospect copper 2 with 1",
+        "wait finish",
+    ] {
+        run(&mut session, command);
+    }
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    let storage = run(&mut session, "storage all");
+    assert!(
+        storage.contains("18. stone-lined ore bin | 300000 g capacity | ready"),
+        "{storage}"
+    );
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "place-store 18");
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let bin = inventory.local_containers()[0].stockpile();
+    assert_eq!(
+        inventory.local_containers()[0].storage_definition(),
+        Some(STORAGE_STONE_ORE_BIN)
+    );
+    assert_eq!(
+        inventory
+            .carried()
+            .stacks()
+            .iter()
+            .filter(|s| s.commodity() == CommodityKey::new(MATERIAL_WOOD, FORM_BOARD))
+            .count(),
+        0
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    run(&mut session, "begin mine copper 200 with 2 to 1");
+    let pending = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(finish_work(&mut session), finish_work(&mut replay));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    run(&mut session, "mine copper 200 with 2 to 1 repeat 2");
+    let ore = CommodityKey::new(MATERIAL_COPPER, FORM_ORE);
+    let crushed = CommodityKey::new(MATERIAL_COPPER, FORM_CRUSHED);
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(bin)
+            .unwrap()
+            .get_mass(ore),
+        Mass::from_milligrams(600_000)
+    );
+    run(&mut session, "dress 15 1:1 100 repeat 6");
+    let view = project_player_inventory(&session.registries, &session.state).unwrap();
+    let index = view.local_containers()[0]
+        .stacks()
+        .iter()
+        .position(|s| s.commodity() == crushed)
+        .unwrap()
+        + 1;
+    let before = snapshot(&session);
+    let result = session.command(&format!("dress 13 1:{index} 200"));
+    assert!(
+        result.is_err(),
+        "incompatible dressing outputs must not enter ore bin: {result:?}"
+    );
+    assert_eq!(snapshot(&session), before);
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(bin)
+            .unwrap()
+            .get_mass(crushed),
+        Mass::from_milligrams(600_000)
+    );
+    // Recover a feed batch into the pack and dress it there.
+    run(&mut session, &format!("withdraw 1 {index} 200"));
+    let crushed_index = carried_stack(&session, "crushed copper ore");
+    run(&mut session, &format!("dress 13 {crushed_index} 200"));
+    finish_work(&mut session);
+    assert!(run(&mut session, "inventory").contains("native copper"));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn mined_stockpile_reinvests_locally_dressed_copper_without_pack_transfers() {
     use deep_hearth::content::{FORM_ORE, FORM_REINFORCEMENT};
     use deep_hearth::core::quantity::Mass;

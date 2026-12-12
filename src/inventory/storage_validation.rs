@@ -54,6 +54,10 @@ pub enum StockpileStorageError {
         stockpile: StockpileId,
         commodity: CommodityKey,
     },
+    NonOreInOreBin {
+        stockpile: StockpileId,
+        commodity: CommodityKey,
+    },
     UnknownForm {
         form: FormId,
     },
@@ -87,6 +91,16 @@ impl Display for StockpileStorageError {
             } => write!(
                 formatter,
                 "spoil bay {} accepts only residual matter; material {} form {} is usable stock",
+                stockpile.value(),
+                commodity.material().value(),
+                commodity.form().value()
+            ),
+            Self::NonOreInOreBin {
+                stockpile,
+                commodity,
+            } => write!(
+                formatter,
+                "ore bin {} accepts only ore, crushed feed or concentrate; material {} form {} is incompatible",
                 stockpile.value(),
                 commodity.material().value(),
                 commodity.form().value()
@@ -136,7 +150,9 @@ impl Error for StockpileStorageError {
             Self::InvalidMaterialPhaseState(error) => Some(error),
             Self::InvalidParticleSizeState(error) => Some(error),
             Self::UnknownForm { form: _form } => None,
-            Self::NonResidualInSpoilBay { .. } | Self::GasRequiresEnclosure { .. } => None,
+            Self::NonOreInOreBin { .. }
+            | Self::NonResidualInSpoilBay { .. }
+            | Self::GasRequiresEnclosure { .. } => None,
             Self::UnsupportedCommodity {
                 commodity: _commodity,
             } => None,
@@ -175,23 +191,36 @@ pub(crate) fn validate_stockpile_storage(
     {
         return Err(StockpileStorageError::GasRequiresEnclosure { stockpile });
     }
-    if record
+    if let Some(definition) = record
         .enclosure()
         .and_then(|enclosure| registries.storage().get(enclosure.definition()))
-        .is_some_and(|definition| definition.residual_only())
     {
-        validate_residual_only_storage(registries, stockpile, commodity)?;
+        validate_enclosure_commodity(registries, definition, stockpile, commodity)?;
     }
     Ok(())
 }
 
-pub(super) fn validate_residual_only_storage(
+pub(super) fn validate_enclosure_commodity(
     registries: &Registries,
+    definition: &super::StorageDefinition,
     stockpile: StockpileId,
     commodity: CommodityKey,
 ) -> Result<(), StockpileStorageError> {
-    if !registries.materials().is_residual_commodity(commodity) {
+    if definition.residual_only() && !registries.materials().is_residual_commodity(commodity) {
         return Err(StockpileStorageError::NonResidualInSpoilBay {
+            stockpile,
+            commodity,
+        });
+    }
+    if definition.ore_only()
+        && !matches!(
+            commodity.form(),
+            crate::content::FORM_ORE
+                | crate::content::FORM_CRUSHED
+                | crate::content::FORM_CONCENTRATE
+        )
+    {
+        return Err(StockpileStorageError::NonOreInOreBin {
             stockpile,
             commodity,
         });

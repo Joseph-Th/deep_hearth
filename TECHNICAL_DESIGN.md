@@ -1804,7 +1804,7 @@ reservations. The clay-lined spoil bay is an ambient dry-storage site with 80 kg
 3.2 kg timber bulk-crate body and 4 kg packed-clay lining. Unlike preserving food containers, it admits only
 authored residual commodities (including recoverable chips and offcuts). Canonical ingress, relocation, and
 production-output reservation reject ordinary products; enclosure construction checks already-owned contents,
-and trusted load rechecks retained lots against the immutable enclosure definition. It is containment, not
+and trusted load rechecks retained lots against the immutable enclosure definition. The 300 kg stone-lined ore bin uses the same restriction gate for authored ore, crushed and concentrate forms; it embodies 3.2 kg boards and 6 kg stone. Incompatible current contents, transfers and reserved outputs are rejected, and trusted load rejects incompatible retained lots. Feedstock selection is by physical form, not ore purity or elemental composition; crushed gangue and slag qualify. It has no food preservation bonus or automatic sorting. It is containment, not
 deletion, treatment, hydrology, leachate control, or a pollution simulation. Recoverable residues can be moved
 back to ordinary storage and fed to existing real recovery processes.
 The explicit `SecondaryControlIntent::place_storage(definition, direction)` resolves a pointed,
