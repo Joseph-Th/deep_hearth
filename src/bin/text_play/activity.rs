@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 
 use super::view;
 use deep_hearth::core::time::{CONTROL_TICK_DURATION, CONTROL_TICKS_PER_SIMULATION_TICK};
+use deep_hearth::energy::project_player_nearby_warmth_loss_horizon;
 use deep_hearth::labor::PlayerWork;
 use deep_hearth::production::{ProductionOccupancyRelease, project_player_local_production_jobs};
 use deep_hearth::surface::active_player_surface_gathering_commodity;
@@ -93,6 +94,23 @@ fn time_label(control_ticks: u128) -> String {
     }
 }
 
+/// Compare the owner's passive heat-loss boundary with the actual work deadline.
+/// The earliest loss of one emitter need not mean loss of all warmth.
+pub(super) fn work_warmth_notice(registries: &Registries, state: &AppState, due: u128) -> String {
+    let Some(loss) = project_player_nearby_warmth_loss_horizon(registries, state) else {
+        return String::new();
+    };
+    let expiry = (u128::from(state.tick().value()) + u128::from(loss.value()))
+        * u128::from(CONTROL_TICKS_PER_SIMULATION_TICK);
+    if expiry >= due {
+        return String::new();
+    }
+    format!(
+        " Warning: at current charge, a nearby fire may stop providing warmth in {} before work ends. Fuel before starting, or finish or cancel active hand work before tending fuel.",
+        time_label(remaining_control_ticks(state, expiry))
+    )
+}
+
 pub fn remaining_duration(registries: &Registries, state: &AppState, work: PlayerWork) -> String {
     let label = label(registries, state, work);
     if let PlayerWork::ManualProduction { job } = work
@@ -106,9 +124,14 @@ pub fn remaining_duration(registries: &Registries, state: &AppState, work: Playe
     match due_at_control_ticks(state, work) {
         Some(due) => {
             let remaining = due.saturating_sub(u128::from(state.control_tick().value()));
+            let warmth = if matches!(work, PlayerWork::Sleeping { .. }) {
+                String::new()
+            } else {
+                work_warmth_notice(registries, state, due)
+            };
             format!(
-                "{label}; scheduled completion in {}. Use 'wait finish' to advance until completion or interruption.",
-                time_label(remaining)
+                "{label}; scheduled completion in {}. Use 'wait finish' to advance until completion or interruption.{warmth}",
+                time_label(remaining),
             )
         }
         None => label,

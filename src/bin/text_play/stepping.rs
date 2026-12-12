@@ -307,6 +307,7 @@ impl Session {
     ) -> Result<(bool, bool), String> {
         let initial = view::urgency(&self.registries, &self.state);
         let mut visible = view::local_cues(&self.registries, &self.state);
+        let watched_fires = self.watched_fires(TimedWaitMode::Work);
         let mut actual = 0;
         let mut completed = false;
         let mut interrupted = false;
@@ -329,7 +330,7 @@ impl Session {
                     &mut visible,
                     TimedWaitMode::Work,
                     matching.and_then(|batch| batch.surface),
-                    &[],
+                    &watched_fires,
                 )?
             {
                 let _ = writeln!(output, "{description}");
@@ -577,6 +578,7 @@ impl Session {
             Some(PlayerWork::Sleeping { .. })
         ) || mode.is_local_watch()
             || mode == TimedWaitMode::Production
+            || matches!(mode, TimedWaitMode::Work | TimedWaitMode::QueuedAdmission)
         {
             project_player_nearby_warmth_sources(&self.registries, &self.state)
         } else {
@@ -598,6 +600,11 @@ impl Session {
             ) {
                 return Ok(Some(
                     "Sleep watch interrupted: a nearby fire stopped providing warmth. Use 'wake' to end sleep before tending fuel, or reassess before continuing.",
+                ));
+            }
+            if matches!(mode, TimedWaitMode::Work | TimedWaitMode::QueuedAdmission) {
+                return Ok(Some(
+                    "Work wait interrupted: a nearby fire stopped providing warmth. Reassess before continuing; active hand work must finish or be canceled before tending fuel.",
                 ));
             }
             if mode.is_local_watch() || mode == TimedWaitMode::Production {

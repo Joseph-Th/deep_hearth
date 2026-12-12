@@ -570,3 +570,108 @@ fn natural_sleep_watch_stops_at_finite_fire_loss_and_replays() {
     run(&mut session, "wake");
     assert!(session.state.player_work().active().is_none());
 }
+
+#[test]
+fn natural_hand_work_and_repeat_stop_at_fire_loss_without_canceling_work() {
+    use deep_hearth::core::quantity::Energy;
+    use deep_hearth::energy::{
+        passive_dissipation_ticks_until_empty, project_player_nearby_warmth_sources,
+    };
+    use deep_hearth::world::HabitatKind;
+
+    // Played from an empty pack: stone, then deadwood beside a mature alder.
+    let mut session =
+        Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
+    for command in [
+        "trek w 6 rugged steady",
+        "trek s 4 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "trek w 1 rugged steady",
+        "trek s 3 rugged steady",
+        "trek e 10 rugged steady",
+        "trek s 1 rugged steady",
+        "gather 1 1500",
+        "wait finish",
+        "build-fire",
+    ] {
+        run(&mut session, command);
+    }
+    let restore = |bytes: &[u8]| {
+        let registries = build_registries();
+        let state = serde_json::from_slice::<LoadedSaveEnvelope>(bytes)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap();
+        Session {
+            registries,
+            state,
+            seed: None,
+        }
+    };
+    let camp = snapshot(&session);
+    let expiry = |session: &Session| {
+        let source = project_player_nearby_warmth_sources(&session.registries, &session.state)[0];
+        let horizon = passive_dissipation_ticks_until_empty(
+            &session.registries,
+            source.definition(),
+            source.stored(),
+        )
+        .unwrap()
+        .unwrap();
+        (
+            source.store(),
+            session.state.tick().value() + horizon.value(),
+        )
+    };
+
+    run(&mut session, "feed-fire 1 2 50");
+    let look = run(&mut session, "look");
+    assert!(look.contains("If nearby heat is lost, at rest from current warmth"));
+    assert!(!look.contains("Inspect 'fire' for local campfire construction"));
+    assert!(!run(&mut session, "craft 8").contains("before work ends"));
+    assert!(run(&mut session, "wait finish").contains("Craft completed: shape wood handle"));
+    let (fire, expires_at) = expiry(&session);
+    assert!(run(&mut session, "craft 7").contains("before work ends"));
+    let checkpoint = snapshot(&session);
+    let mut replay = restore(&checkpoint);
+    let receipt = run(&mut session, "wait finish");
+    assert!(receipt.contains("Work wait interrupted: a nearby fire stopped providing warmth"));
+    assert!(!receipt.contains("Craft completed"));
+    assert!(receipt.contains("Inspect 'fire' for local campfire construction"));
+    assert_eq!(session.state.tick().value(), expires_at);
+    assert_eq!(
+        session.state.energy().get_store(fire).unwrap().stored(),
+        Energy::ZERO
+    );
+    assert!(session.state.player_work().active().is_some());
+    assert_eq!(receipt, run(&mut replay, "wait finish"));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert!(run(&mut session, "wait finish").contains("Craft completed: knap stone tool"));
+    assert!(session.state.player_work().active().is_none());
+
+    let mut repeat = restore(&camp);
+    run(&mut repeat, "feed-fire 1 2 1");
+    let (_, expires_at) = expiry(&repeat);
+    let receipt = run(&mut repeat, "gather 1 200 repeat 2");
+    assert!(receipt.contains("Work wait interrupted: a nearby fire stopped providing warmth"));
+    assert!(
+        receipt.contains("Gather repeat: 1 batches completed"),
+        "{receipt}"
+    );
+    assert_eq!(repeat.state.tick().value(), expires_at);
+    assert!(repeat.state.player_work().active().is_none());
+
+    let mut repeat = restore(&camp);
+    run(&mut repeat, "feed-fire 1 2 1");
+    let (_, expires_at) = expiry(&repeat);
+    let receipt = run(&mut repeat, "gather 1 500 repeat 2");
+    assert!(receipt.contains("Work wait interrupted: a nearby fire stopped providing warmth"));
+    assert!(
+        receipt.contains("Gather repeat: 0 batches completed"),
+        "{receipt}"
+    );
+    assert_eq!(repeat.state.tick().value(), expires_at);
+    assert!(repeat.state.player_work().active().is_some());
+    assert!(run(&mut repeat, "wait finish").contains("Gathered: 500 g collected"));
+}

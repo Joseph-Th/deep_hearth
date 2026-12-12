@@ -133,8 +133,11 @@ fn tree_felling_preview(registries: &Registries, state: &AppState, root: VoxelCo
                 .completes_at()
                 .checked_duration_since(work.started_at())
                 .map(|span| span.value());
+            let due = u128::from(work.completes_at().value())
+                * u128::from(CONTROL_TICKS_PER_SIMULATION_TICK);
+            let warmth = crate::text_play::activity::work_warmth_notice(registries, state, due);
             format!(
-                "Felling preview: ready | {} | wood settles on the ground. Use 'break' with this aim, then 'wait finish'.\n",
+                "Felling preview: ready | {} | wood settles on the ground. Use 'break' with this aim, then 'wait finish'.{warmth}\n",
                 runway_label(duration)
             )
         }

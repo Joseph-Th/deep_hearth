@@ -809,14 +809,21 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
         );
     }
     if let Some(runway) = assess_player_unheated_comfort_runway(registries, state) {
+        let heated = !deep_hearth::energy::project_player_nearby_warmth_sources(registries, state)
+            .is_empty();
+        let prefix = if heated {
+            "If nearby heat is lost, at rest from current warmth"
+        } else {
+            "At rest without local heat"
+        };
         let _ = writeln!(
             output,
-            "At rest without local heat, cold warning {}; cover: {:?}{}",
+            "{prefix}, cold warning {}; cover: {:?}{}",
             runway_forecast(runway.current()),
             runway.overhead_cover(),
             weather_forecast_notice(runway.current(), runway.weather_changes_in()),
         );
-        if runway.current().is_some() {
+        if runway.current().is_some() && !heated {
             output.push_str("Inspect 'fire' for local campfire construction and fuel choices.\n");
         }
     }

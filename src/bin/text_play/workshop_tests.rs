@@ -33,6 +33,40 @@ fn finish(session: &mut Session) -> String {
     panic!("work did not finish: {output}");
 }
 
+/// A scripted workshop route explicitly continues after a fire-loss receipt.
+/// Count the in-flight batch only once its real completion is observed.
+fn dress_after_fire_loss(session: &mut Session, command: &str, count: usize) {
+    let receipt = run(session, &format!("{command} repeat {count}"));
+    let completed = receipt
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("Dressing repeat: ")?
+                .strip_suffix(" batches completed.")?
+                .parse::<usize>()
+                .ok()
+        })
+        .expect("repeat completion count");
+    if completed == count {
+        return;
+    }
+    assert!(
+        receipt.contains("Work wait interrupted: a nearby fire stopped providing warmth"),
+        "{receipt}"
+    );
+    let mut remaining = count - completed;
+    if session.state.player_work().active().is_some() {
+        assert!(finish(session).contains("Ore processing completed:"));
+        remaining -= 1;
+    }
+    if remaining > 0 {
+        let receipt = run(session, &format!("{command} repeat {remaining}"));
+        assert!(
+            receipt.contains(&format!("Dressing repeat: {remaining} batches completed.")),
+            "{receipt}"
+        );
+    }
+}
+
 fn carried_index(session: &Session, key: CommodityKey) -> usize {
     project_player_inventory(&session.registries, &session.state)
         .unwrap()
@@ -244,11 +278,7 @@ fn natural_wilderness_builds_first_electrical_buffer_after_tool_wear() {
     );
     assert!(!catalog.contains("slower than by hand"), "{catalog}");
     assert_eq!(snapshot(&session), initial);
-    let first = run(&mut session, "dress 15 7 100 with 3 repeat 17");
-    assert!(
-        first.contains("Dressing repeat: 17 batches completed"),
-        "{first}"
-    );
+    dress_after_fire_loss(&mut session, "dress 15 7 100 with 3", 17);
     let before = snapshot(&session);
     let catalog = run(&mut session, "ore");
     assert!(
@@ -282,10 +312,10 @@ fn natural_wilderness_builds_first_electrical_buffer_after_tool_wear() {
     let catalog = run(&mut session, "ore");
     assert!(catalog.contains(&error), "{catalog}");
     assert_eq!(snapshot(&session), before);
+    run(&mut session, "dress 15 7 100 repeat 1");
+    run(&mut session, "feed-fire 1 5");
+    dress_after_fire_loss(&mut session, "dress 13 7 200", 10);
     for command in [
-        "dress 15 7 100 repeat 1",
-        "feed-fire 1 5",
-        "dress 13 7 200 repeat 10",
         "craft 10 6",
         "wait finish",
         "trek e 8 rugged steady",
@@ -753,9 +783,13 @@ fn provisioned_opening_builds_and_charges_first_electrical_buffer() {
         "build-fire",
         "feed-fire 1 5",
         "mine copper 200 with 2 repeat 10",
-        "dress 15 7 100 repeat 20",
-        "feed-fire 1 5",
-        "dress 13 7 200 repeat 10",
+    ] {
+        run(&mut session, command);
+    }
+    dress_after_fire_loss(&mut session, "dress 15 7 100", 20);
+    run(&mut session, "feed-fire 1 5");
+    dress_after_fire_loss(&mut session, "dress 13 7 200", 10);
+    for command in [
         "craft 10 6",
         "wait finish",
         "craft 8",
