@@ -56,6 +56,7 @@ pub(super) fn search(registries: &Registries, query: &str) -> String {
     for source in entry.sources() {
         let _ = writeln!(out, "  {}", source_label(registries, *source, name));
     }
+    append_habitat_guidance(&mut out, registries, *commodity);
     if entry.sources().is_empty() {
         out.push_str("  No source in the handbook. Survey-bound deposits require acquired geological evidence; inspect 'look', 'mine' and 'surveys'.\n");
     }
@@ -67,6 +68,41 @@ pub(super) fn search(registries: &Registries, query: &str) -> String {
         out.push_str("  No use in the handbook. Other direct world interactions are separate.\n");
     }
     out
+}
+
+/// Authored regional preferences, not a resource locator or a probability of
+/// finding a parcel at any specific location.
+pub(super) fn append_habitat_guidance(
+    out: &mut String,
+    registries: &Registries,
+    commodity: deep_hearth::material::CommodityKey,
+) {
+    use deep_hearth::world::{HabitatKind, loose_material_habitat_preferences};
+    let preferences = loose_material_habitat_preferences(commodity);
+    if preferences.len() < 2
+        || preferences.first().map(|(_, w)| w) == preferences.last().map(|(_, w)| w)
+    {
+        return;
+    }
+    let best = preferences[0].1;
+    let habitats = preferences
+        .iter()
+        .take_while(|(_, weight)| *weight == best)
+        .map(|(habitat, _)| match habitat {
+            HabitatKind::DampGrove => "damp grove",
+            HabitatKind::MixedWoodland => "mixed woodland",
+            HabitatKind::DryScrub => "dry scrub",
+        })
+        .collect::<Vec<_>>()
+        .join(" or ");
+    let name = registries
+        .materials()
+        .commodity_name(commodity)
+        .unwrap_or("material");
+    let _ = writeln!(
+        out,
+        "  Natural loose-material search: {name} is favored in {habitats}. Other habitats and acquisition routes can still supply it; no location or remaining amount is guaranteed."
+    );
 }
 
 fn grams(mass: Mass) -> String {

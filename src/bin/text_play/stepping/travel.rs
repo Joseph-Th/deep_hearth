@@ -488,6 +488,14 @@ impl TravelObservations {
             );
             if let Some(guidance) = self.discoveries.arrival_guidance(session, target) {
                 let _ = writeln!(output, "{guidance}");
+            } else if let DiscoveryWatch::Resource { commodities, .. } = &self.discoveries {
+                for &commodity in commodities {
+                    crate::text_play::handbook::append_habitat_guidance(
+                        output,
+                        &session.registries,
+                        commodity,
+                    );
+                }
             }
         }
         false

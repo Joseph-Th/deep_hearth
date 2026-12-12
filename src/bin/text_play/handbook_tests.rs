@@ -45,6 +45,26 @@ fn handbook_search_is_player_accessible_and_does_not_reveal_world_state() {
     assert!(handle.contains("shape wood handle (8)"), "{handle}");
     assert!(handle.contains("powered alternative:"), "{handle}");
     assert!(handle.contains("knapped stone pick"), "{handle}");
+    assert!(
+        !handle.contains("Natural loose-material search"),
+        "{handle}"
+    );
+    for (name, habitat) in [
+        ("clay-rich earth lump", "damp grove"),
+        ("stone", "dry scrub"),
+        ("flint nodule", "dry scrub"),
+        ("timber log", "damp grove"),
+    ] {
+        let report = session.command(&format!("materials {name}")).unwrap().0;
+        assert!(
+            report.contains(&format!("{name} is favored in {habitat}")),
+            "{report}"
+        );
+        assert!(
+            report.contains("no location or remaining amount is guaranteed"),
+            "{report}"
+        );
+    }
     let (matches, _) = session.command("materials wood").unwrap();
     assert!(matches.contains("Matching commodities"), "{matches}");
     let (unknown, _) = session.command("materials nonexistent material").unwrap();

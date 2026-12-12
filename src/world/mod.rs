@@ -96,8 +96,9 @@ pub(crate) use generation::temple_warden_route_at;
 pub use generation::{
     ChunkGenerationCommitError, ChunkGenerationError, HabitatKind, NaturalWorldStartError,
     ValidatedChunkGeneration, ValidatedNaturalChunkGeneration, WorldGenerationSeed,
-    assess_player_habitat, generate_natural_world_start, validate_generate_chunk,
-    validate_generate_natural_chunk, validate_generate_player_neighborhood,
+    assess_player_habitat, generate_natural_world_start, loose_material_habitat_preferences,
+    validate_generate_chunk, validate_generate_natural_chunk,
+    validate_generate_player_neighborhood,
 };
 pub(crate) use generation::{RootingSoil, WorldGenerationProfile, terrain_moisture};
 pub(crate) use local_visibility::{

@@ -17,6 +17,7 @@ mod understory;
 pub use habitat::{HabitatKind, assess_player_habitat};
 pub(crate) use habitat::{RootingSoil, terrain_moisture};
 pub(super) use habitat::{habitat_at, rooting_soil};
+pub use loose_materials::loose_material_habitat_preferences;
 #[cfg(test)]
 pub(super) use minerals::seeded_mineral_state;
 use minerals::{seeded_surface_lode_for_chunk, select_mineral_grade};

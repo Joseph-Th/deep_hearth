@@ -72,6 +72,31 @@ fn loose_commodity(habitat: HabitatKind, choice: u64) -> CommodityKey {
     CommodityKey::new(material, form)
 }
 
+/// Nominal district material preferences, ordered by the authored selection
+/// weights. This reads no seed, generated chunks, or undiscovered resources.
+/// Occupancy, terrain and additional resource generators affect actual finds.
+#[must_use]
+pub fn loose_material_habitat_preferences(commodity: CommodityKey) -> Vec<(HabitatKind, usize)> {
+    let mut habitats = [
+        HabitatKind::DampGrove,
+        HabitatKind::MixedWoodland,
+        HabitatKind::DryScrub,
+    ]
+    .into_iter()
+    .map(|habitat| {
+        (
+            habitat,
+            (0..8)
+                .filter(|choice| loose_commodity(habitat, *choice) == commodity)
+                .count(),
+        )
+    })
+    .filter(|(_, weight)| *weight != 0)
+    .collect::<Vec<_>>();
+    habitats.sort_by_key(|(_, weight)| std::cmp::Reverse(*weight));
+    habitats
+}
+
 fn loose_mass(hash: u64, commodity: CommodityKey) -> Mass {
     let variability = (hash >> 40) % 4_000_000;
     let minimum = if commodity.material() == MATERIAL_FLINT {

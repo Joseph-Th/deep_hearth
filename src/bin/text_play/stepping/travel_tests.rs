@@ -394,6 +394,12 @@ fn completed_focused_search_reports_no_new_discovery_without_changing_travel() {
             report.contains("Previously visible sites are not new discoveries"),
             "{report}"
         );
+        if mode == "find clay-rich earth" {
+            assert!(
+                report.contains("clay-rich earth lump is favored in damp grove"),
+                "{report}"
+            );
+        }
         assert_eq!(snapshot(&watched), expected);
     }
 }
