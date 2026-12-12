@@ -131,6 +131,8 @@ pub fn remaining_duration(registries: &Registries, state: &AppState, work: Playe
             };
             let cancel = if matches!(work, PlayerWork::SurfaceGathering { .. }) {
                 " Use 'cancel-gather' to abandon unfinished gathering."
+            } else if matches!(work, PlayerWork::ManualProduction { .. }) {
+                " Use 'cancel-work' to pause and retain the batch."
             } else if deep_hearth::labor::player_work_can_cancel(work) {
                 " Use 'cancel-work' to stop now."
             } else {
@@ -175,7 +177,16 @@ pub(super) fn local_production_report(registries: &Registries, state: &AppState)
                 "scheduled completion in {}",
                 time_label(remaining_control_ticks(state, due))
             ),
-            None => "suspended awaiting recovery".to_owned(),
+            None => job.player_pause.map_or_else(
+                || "suspended awaiting recovery".to_owned(),
+                |pause| {
+                    format!(
+                        "paused; {} active time left; 'resume-work {}' at a work boundary",
+                        gathering_duration(pause.remaining_active_time().value()),
+                        job.job.value()
+                    )
+                },
+            ),
         };
         let _ = writeln!(
             output,

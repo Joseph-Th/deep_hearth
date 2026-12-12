@@ -340,7 +340,7 @@ fn graphical_field_sightings_guide_local_acquisition_without_remote_access() {
 }
 
 #[test]
-fn graphical_delete_stops_personal_work_without_mutating_committed_crafting() {
+fn graphical_delete_stops_gathering_and_pauses_committed_crafting() {
     use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
 
     let mut scene = opening_scene("stop-work-key");
@@ -386,15 +386,77 @@ fn graphical_delete_stops_personal_work_without_mutating_committed_crafting() {
     choose(&mut live, &mut scene, KeyCode::KeyH, "stone | 1000 g");
     finish_work(&mut scene);
     choose(&mut live, &mut scene, KeyCode::KeyF, "knap stone tool");
-    let crafting = snapshot(&scene);
+    let Some(PlayerWork::ManualProduction { job }) = scene.state.player_work().active() else {
+        panic!("expected craft")
+    };
+    let remaining = scene
+        .state
+        .production()
+        .get_job(job)
+        .unwrap()
+        .completes_at()
+        .checked_duration_since(scene.state.tick())
+        .unwrap();
+    let inventory =
+        deep_hearth::logistics::project_player_inventory(&scene.registries, &scene.state).unwrap();
     live.key(&mut scene, KeyCode::Delete);
     assert!(
-        live.notice.contains("inputs already belong"),
+        live.notice.contains("paused; F to resume"),
         "{}",
         live.notice
     );
-    assert_eq!(snapshot(&scene), crafting);
+    let pause = scene
+        .state
+        .production()
+        .get_job(job)
+        .unwrap()
+        .suspension()
+        .unwrap();
+    assert_eq!(pause.remaining_active_time(), remaining);
+    assert!(scene.state.player_work().active().is_none());
+    assert_eq!(
+        deep_hearth::logistics::project_player_inventory(&scene.registries, &scene.state)
+            .unwrap()
+            .carried()
+            .reserved_inbound(),
+        inventory.carried().reserved_inbound()
+    );
+    for _ in 0..145 {
+        step(&mut scene, 0, 0);
+    }
+    assert_eq!(
+        scene.state.production().get_job(job).unwrap().suspension(),
+        Some(pause)
+    );
+    live.key(&mut scene, KeyCode::KeyF);
+    live.key(&mut scene, KeyCode::KeyB);
+    let stale = live
+        .craft_rows(&scene, Menu::Recipes)
+        .into_iter()
+        .find(|row| row.label.starts_with("Resume #"))
+        .unwrap();
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_PAUSED_BATCH_SCREENSHOT") {
+        let camera = Camera {
+            position: Vec3::from_array(scene.spawn_eye()),
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        scene.refresh_live().unwrap();
+        geology_menu_tests::capture_structural_scene(
+            &scene,
+            &live,
+            &camera,
+            std::path::Path::new(&path),
+        );
+    }
+    select_menu_row(&mut live, &mut scene, "Resume #");
+    assert!(live.notice.contains("Resumed batch"), "{}", live.notice);
+    assert!(!live.menu_open());
+    let resumed = snapshot(&scene);
+    assert!(stale.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), resumed);
     finish_work(&mut scene);
+    assert!(scene.state.production().get_job(job).is_none());
 }
 
 #[test]

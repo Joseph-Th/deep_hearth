@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 
 use crate::core::state::AppState;
 
-use super::{ProcessId, ProductionJobId, ProductionOccupancyRelease};
+use super::{
+    ProcessId, ProductionJobId, ProductionOccupancyRelease, ProductionSuspension,
+    ProductionSuspensionReason,
+};
 
 /// Read-only schedule for one job retaining output at the player's exact locality.
 /// No remote endpoint identities, input traces, or global job enumeration are exposed.
@@ -13,6 +16,8 @@ pub struct PlayerProductionJobProjection {
     pub job: ProductionJobId,
     pub process: ProcessId,
     pub release: ProductionOccupancyRelease,
+    /// Explicit pause details only; physical suspension reasons can name remote endpoints.
+    pub player_pause: Option<ProductionSuspension>,
 }
 
 /// Observes jobs through carried and exact-local output reservations, including suspended
@@ -42,6 +47,9 @@ pub fn project_player_local_production_jobs(
                     job: job.id(),
                     process: job.process(),
                     release: job.occupancy_release(),
+                    player_pause: job
+                        .suspension()
+                        .filter(|pause| pause.reason() == ProductionSuspensionReason::PlayerPaused),
                 },
             )
         })

@@ -30,14 +30,13 @@ fn natural_work_stop_preserves_tree_and_resumable_construction() {
     ] {
         run(&mut session, command);
     }
-    let committed = snapshot(&session);
-    assert!(
-        session
-            .command("cancel-work")
-            .unwrap_err()
-            .contains("inputs already belong")
-    );
-    assert_eq!(snapshot(&session), committed);
+    let Some(PlayerWork::ManualProduction { job }) = session.state.player_work().active() else {
+        panic!("expected manual craft")
+    };
+    let paused = run(&mut session, "cancel-work");
+    assert!(paused.contains("paused; inputs"), "{paused}");
+    run(&mut session, "wait boundary");
+    run(&mut session, &format!("resume-work {}", job.value()));
     for command in [
         "wait finish",
         "trek w 2 rugged steady",
@@ -899,7 +898,72 @@ fn natural_hand_work_and_repeat_stop_at_fire_loss_without_canceling_work() {
     assert!(session.state.player_work().active().is_some());
     assert_eq!(receipt, run(&mut replay, "wait finish"));
     assert_eq!(snapshot(&session), snapshot(&replay));
-    assert!(run(&mut session, "wait finish").contains("Craft completed: knap stone tool"));
+    let Some(deep_hearth::labor::PlayerWork::ManualProduction { job }) =
+        session.state.player_work().active()
+    else {
+        panic!("expected interrupted manual craft")
+    };
+    let remaining = session
+        .state
+        .production()
+        .get_job(job)
+        .unwrap()
+        .completes_at()
+        .checked_duration_since(session.state.tick())
+        .unwrap();
+    let total = deep_hearth::matter::calculate_matter_accounting(&session.state)
+        .unwrap()
+        .total();
+    let paused = run(&mut session, "cancel-work");
+    assert!(paused.contains("paused; inputs"), "{paused}");
+    assert!(session.state.player_work().active().is_none());
+    let suspension = session
+        .state
+        .production()
+        .get_job(job)
+        .unwrap()
+        .suspension()
+        .unwrap();
+    assert_eq!(suspension.remaining_active_time(), remaining);
+    let mut replay = restore(&snapshot(&session));
+    for command in ["feed-fire 1 2 100", "wait 144", "wait boundary"] {
+        assert_eq!(run(&mut session, command), run(&mut replay, command));
+        assert_eq!(snapshot(&session), snapshot(&replay));
+    }
+    assert_eq!(
+        session
+            .state
+            .production()
+            .get_job(job)
+            .unwrap()
+            .suspension(),
+        Some(suspension)
+    );
+    assert!(session.state.player_work().active().is_none());
+    let resume = format!("resume-work {}", job.value());
+    assert_eq!(run(&mut session, &resume), run(&mut replay, &resume));
+    assert_eq!(
+        session
+            .state
+            .production()
+            .get_job(job)
+            .unwrap()
+            .completes_at(),
+        session.state.tick().checked_add_span(remaining).unwrap()
+    );
+    let receipt = run(&mut session, "wait finish");
+    assert!(
+        receipt.contains("Craft completed: knap stone tool"),
+        "{receipt}"
+    );
+    assert_eq!(receipt, run(&mut replay, "wait finish"));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(
+        deep_hearth::matter::calculate_matter_accounting(&session.state)
+            .unwrap()
+            .total(),
+        total
+    );
     assert!(session.state.player_work().active().is_none());
 
     let mut repeat = restore(&camp);

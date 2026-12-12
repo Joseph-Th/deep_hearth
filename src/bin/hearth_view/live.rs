@@ -982,6 +982,9 @@ impl Live {
                 self.work_speed_interrupted = true;
                 self.refresh = true;
                 self.notice = match stopped {
+                    PlayerWork::ManualProduction { job } => {
+                        format!("Batch #{} paused; F to resume", job.value())
+                    }
                     PlayerWork::StructuralConstruction { work } => format!(
                         "Member #{} remains planned; N to finish",
                         work.element().value()

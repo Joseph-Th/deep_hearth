@@ -85,7 +85,7 @@ impl RemainingRevisionDemand {
         let production = state.production();
         let inventory = state.inventory();
         let mut remaining = Self {
-            jobs: production.future_completion_revision_demand(),
+            jobs: production.future_inventory_revision_demand(),
             equipment: production.future_equipment_revision_demand(),
             energy: production.future_released_energy_revision_demand(),
             structures: production.future_supported_output_revision_demand(inventory),
@@ -130,7 +130,10 @@ pub(super) fn validate_remaining_job_revision_capacity(
     let remaining = RemainingRevisionDemand::after_completion(state, &plan.jobs);
     require_revision_capacity(
         plan.revisions.next_production_revision,
-        [remaining.jobs],
+        [
+            remaining.jobs,
+            state.production().future_player_resume_revision_demand(),
+        ],
         CompletionPlanError::ProductionRevision,
     )?;
     require_revision_capacity(

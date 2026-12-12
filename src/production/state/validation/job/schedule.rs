@@ -208,7 +208,8 @@ fn validate_suspension_reason(
                 });
             }
         }
-        ProductionSuspensionReason::PlayerLaborUnavailable => {}
+        ProductionSuspensionReason::PlayerLaborUnavailable
+        | ProductionSuspensionReason::PlayerPaused => {}
     }
     Ok(())
 }

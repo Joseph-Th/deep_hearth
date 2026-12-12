@@ -882,7 +882,11 @@ impl Canvas {
                     x - w * 0.5 + 10.0,
                     detail_top,
                     1.3,
-                    "DEL STOP WORK",
+                    if work.label == "Crafting" {
+                        "DEL PAUSE BATCH"
+                    } else {
+                        "DEL STOP WORK"
+                    },
                     MUTED,
                     27,
                 );

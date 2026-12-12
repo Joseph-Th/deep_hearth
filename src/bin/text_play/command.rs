@@ -422,6 +422,7 @@ impl Session {
             "parley" | "offer" | "end" | "request" => self.passage_command(verb, args)?,
             "gather" => self.gather(args)?,
             "cancel-work" if args.is_empty() => self.cancel_work()?,
+            "resume-work" if args.len() == 1 => self.resume_work(args[0])?,
             "cancel-gather" if args.is_empty() => {
                 let work = deep_hearth::surface::cancel_player_surface_gathering(&mut self.state)
                     .map_err(|error| error.to_string())?;
@@ -715,6 +716,11 @@ impl Session {
         let stopped = deep_hearth::labor::cancel_player_work(&self.registries, &mut self.state)
             .map_err(|error| error.to_string())?;
         let detail = match stopped {
+            deep_hearth::labor::PlayerWork::ManualProduction { job } => format!(
+                " Batch #{} paused; inputs, equipment and output reservations retained. Use 'resume-work {}' at a work boundary.",
+                job.value(),
+                job.value()
+            ),
             deep_hearth::labor::PlayerWork::StructuralConstruction { work } => format!(
                 " Member #{} remains planned; use 'finish-member {}' to resume construction.",
                 work.element().value(),
@@ -731,6 +737,21 @@ impl Session {
         Ok(format!(
             "Stopped {}. Elapsed work costs retained.{detail}\n{}",
             label.expect("successful stop had active work"),
+            view::status(&self.registries, &self.state)
+        ))
+    }
+
+    fn resume_work(&mut self, id: &str) -> Result<String, String> {
+        let id = id
+            .parse::<u64>()
+            .ok()
+            .filter(|id| *id != 0)
+            .ok_or("resume-work requires a positive local production job ID")?;
+        let job = deep_hearth::production::ProductionJobId::new(id);
+        deep_hearth::production::resume_player_production(&self.registries, &mut self.state, job)
+            .map_err(|error| error.to_string())?;
+        Ok(format!(
+            "Resumed batch #{id}; retained inputs and remaining work.\n{}",
             view::status(&self.registries, &self.state)
         ))
     }

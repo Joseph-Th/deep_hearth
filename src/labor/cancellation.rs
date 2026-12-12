@@ -29,7 +29,6 @@ use super::{PlayerWork, apply_manual_power_interruption, decide_manual_power_int
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlayerWorkCancellationError {
     Idle,
-    ProductionInProcess,
     IntakeInProcess,
     SettlementRevisionExhausted,
 }
@@ -38,24 +37,25 @@ impl Display for PlayerWorkCancellationError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Idle => f.write_str("No active personal work to stop"),
-            Self::ProductionInProcess => f.write_str("Finish the material transformation; its inputs already belong to the production job"),
-            Self::IntakeInProcess => f.write_str("Finish the admitted meal or drink; its portion has already been consumed"),
-            Self::SettlementRevisionExhausted => f.write_str("Cannot settle interrupted work: owner revision space is exhausted"),
+            Self::IntakeInProcess => f.write_str(
+                "Finish the admitted meal or drink; its portion has already been consumed",
+            ),
+            Self::SettlementRevisionExhausted => {
+                f.write_str("Cannot settle interrupted work: owner revision space is exhausted")
+            }
         }
     }
 }
 
 impl std::error::Error for PlayerWorkCancellationError {}
 
-/// The same action eligibility used by both clients. Consumption and manual
-/// transformations already own committed inputs and are excluded.
+/// The same action eligibility used by both clients. Manual transformations
+/// are paused, not discarded; admitted consumption is not interruptible.
 #[must_use]
 pub const fn player_work_can_cancel(work: PlayerWork) -> bool {
     !matches!(
         work,
-        PlayerWork::ManualProduction { .. }
-            | PlayerWork::Eating { .. }
-            | PlayerWork::Drinking { .. }
+        PlayerWork::Eating { .. } | PlayerWork::Drinking { .. }
     )
 }
 
@@ -74,7 +74,10 @@ pub fn cancel_player_work(
         .checked_add(1)
         .expect("active work reserved its release revision");
     match active {
-        PlayerWork::ManualProduction { .. } => return Err(Error::ProductionInProcess),
+        PlayerWork::ManualProduction { job } => {
+            crate::production::pause_active_manual_production(state, job)
+                .map_err(|_| Error::SettlementRevisionExhausted)?
+        }
         PlayerWork::Eating { .. } | PlayerWork::Drinking { .. } => {
             return Err(Error::IntakeInProcess);
         }

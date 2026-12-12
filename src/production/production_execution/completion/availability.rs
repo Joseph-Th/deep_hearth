@@ -113,6 +113,14 @@ fn decide_job_unavailability(
     job: &ProductionJobRecord,
     player_labor: &mut PlayerLaborAvailabilityState,
 ) -> Result<Option<ProductionSuspensionReason>, CompletionPlanError> {
+    // Explicit pauses survive provider changes, death and ordinary elapsed time.
+    // The player's resume action revalidates the physical requirements.
+    if job
+        .suspension()
+        .is_some_and(|pause| pause.reason() == ProductionSuspensionReason::PlayerPaused)
+    {
+        return Ok(Some(ProductionSuspensionReason::PlayerPaused));
+    }
     let physical_unavailable = current_physical_suspension_reason(state, job);
     if physical_unavailable.is_some() {
         return Ok(physical_unavailable);

@@ -2,7 +2,7 @@
 
 use crate::inventory::InventoryState;
 
-use super::ProductionState;
+use super::{ProductionState, ProductionSuspensionReason};
 
 impl ProductionState {
     /// Conservative cross-owner inventory revisions still owed by durable production jobs.
@@ -16,8 +16,23 @@ impl ProductionState {
     }
 
     pub(crate) fn future_completion_revision_demand(&self) -> u64 {
-        u64::try_from(self.jobs.len())
-            .unwrap_or_else(|_| unreachable!("resident production completion demand fits u64"))
+        self.future_inventory_revision_demand()
+            .checked_add(self.future_player_resume_revision_demand())
+            .expect("resident production completion and resume demand fits u64")
+    }
+
+    /// A voluntary pause promises a separate future explicit resume mutation.
+    pub(in crate::production) fn future_player_resume_revision_demand(&self) -> u64 {
+        u64::try_from(
+            self.suspended_jobs()
+                .filter(|job| {
+                    job.suspension().is_some_and(|pause| {
+                        pause.reason() == ProductionSuspensionReason::PlayerPaused
+                    })
+                })
+                .count(),
+        )
+        .expect("resident explicit pauses fit u64")
     }
 
     pub(crate) fn has_future_completion_revision_capacity_from(

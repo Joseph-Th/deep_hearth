@@ -3,6 +3,199 @@
 use super::*;
 
 #[test]
+fn voluntary_manual_pause_retains_batch_and_requires_explicit_local_resume() {
+    use crate::labor::cancel_player_work;
+    use crate::production::{PlayerProductionResumeError, resume_player_production};
+
+    let (registries, mut state, source, lot, destination) = make_fixture();
+    let support = active_stockpile_support(&registries, &mut state);
+    let _ = validate_mount_stockpile(&registries, &state, destination, support)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let total = calculate_matter_accounting(&state).unwrap().total();
+    let job = validate_start_manual_craft(
+        &registries,
+        &state,
+        ManualCraftStartRequest::single(
+            PROCESS_KNAP_STONE_TOOL,
+            source,
+            MaterialLotSelection::new(lot, Mass::from_milligrams(1_000_000)),
+            destination,
+        ),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let active = PlayerWork::ManualProduction { job };
+    let initial_due = state.production().get_job(job).unwrap().completes_at();
+    for _ in 0..9 {
+        let _ = advance_tick(&registries, &mut state).unwrap();
+    }
+    let clock = state.control_tick();
+    let before_pause = state.production().get_job(job).unwrap().clone();
+    let remaining = initial_due.checked_duration_since(state.tick()).unwrap();
+    let reserves = state.survival().clone();
+    let inventory = state.inventory().clone();
+    assert_eq!(cancel_player_work(&registries, &mut state), Ok(active));
+    assert_eq!(state.control_tick(), clock);
+    assert_eq!(state.survival(), &reserves);
+    assert_eq!(state.inventory(), &inventory);
+    assert!(state.player_work().active().is_none());
+    let pause = state
+        .production()
+        .get_job(job)
+        .unwrap()
+        .suspension()
+        .unwrap();
+    assert_eq!(pause.reason(), ProductionSuspensionReason::PlayerPaused);
+    assert_eq!(pause.remaining_active_time(), remaining);
+    assert_eq!(
+        state.production().get_job(job).unwrap().output_streams(),
+        before_pause.output_streams()
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    let _ = validate_set_structural_load(
+        &registries,
+        &state,
+        support,
+        StructuralLoadKind::Snow,
+        Force::from_millinewtons(50_000_000),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let receipt = advance_tick(&registries, &mut state).unwrap();
+    assert!(receipt.production_availability_changes().is_empty());
+    let blocked = state.clone();
+    assert_eq!(
+        resume_player_production(&registries, &mut state, job),
+        Err(PlayerProductionResumeError::PhysicalSupportUnavailable)
+    );
+    assert_eq!(state, blocked);
+    let _ = validate_unmount_stockpile(&registries, &state, destination)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    relocate_player_for_test(&mut state, VoxelCoord::new(1, 0, 0));
+    let remote = state.clone();
+    assert_eq!(
+        resume_player_production(&registries, &mut state, job),
+        Err(PlayerProductionResumeError::NotLocalPausedJob)
+    );
+    assert_eq!(state, remote);
+    while state.tick() <= initial_due {
+        let receipt = advance_tick(&registries, &mut state).unwrap();
+        assert!(receipt.production_availability_changes().is_empty());
+        assert!(receipt.production_completions().is_empty());
+    }
+    assert_eq!(
+        state.production().get_job(job).unwrap().suspension(),
+        Some(pause)
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(destination)
+            .unwrap()
+            .reserved_inbound(),
+        Mass::from_milligrams(1_000_000)
+    );
+    relocate_player_for_test(&mut state, VoxelCoord::new(0, 0, 0));
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    let due = state.tick().checked_add_span(remaining).unwrap();
+    assert_eq!(
+        resume_player_production(&registries, &mut state, job),
+        Ok(due)
+    );
+    assert_eq!(
+        resume_player_production(&registries, &mut replay, job),
+        Ok(due)
+    );
+    assert_eq!(state, replay);
+    assert_eq!(state.player_work().active(), Some(active));
+    while state.tick() < due {
+        assert_eq!(
+            advance_tick(&registries, &mut state).unwrap(),
+            advance_tick(&registries, &mut replay).unwrap()
+        );
+    }
+    assert_eq!(state, replay);
+    assert!(state.production().get_job(job).is_none());
+    assert!(state.player_work().active().is_none());
+    let output = state.inventory().get_stockpile(destination).unwrap();
+    assert_eq!(output.reserved_inbound(), Mass::ZERO);
+    assert_eq!(
+        output.get_mass(CommodityKey::new(MATERIAL_STONE, FORM_TOOL)),
+        Mass::from_milligrams(800_000)
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
+fn voluntary_manual_pause_reserves_resume_revision_as_well_as_completion() {
+    use crate::labor::{PlayerWorkCancellationError, cancel_player_work};
+    use crate::production::resume_player_production;
+
+    let (registries, mut state, source, lot, destination) = make_fixture();
+    let job = validate_start_manual_craft(
+        &registries,
+        &state,
+        ManualCraftStartRequest::single(
+            PROCESS_KNAP_STONE_TOOL,
+            source,
+            MaterialLotSelection::new(lot, Mass::from_milligrams(1_000_000)),
+            destination,
+        ),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let save = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
+    let with_revision = |revision: u64| {
+        let mut save = save.clone();
+        save["state"]["systems"]["production"]["revision"] = serde_json::json!(revision);
+        serde_json::from_value::<LoadedSaveEnvelope>(save)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap()
+    };
+    let mut short = with_revision(u64::MAX - 2);
+    let before = short.clone();
+    assert_eq!(
+        cancel_player_work(&registries, &mut short),
+        Err(PlayerWorkCancellationError::SettlementRevisionExhausted)
+    );
+    assert_eq!(short, before);
+    let mut exact = with_revision(u64::MAX - 3);
+    assert_eq!(
+        cancel_player_work(&registries, &mut exact),
+        Ok(PlayerWork::ManualProduction { job })
+    );
+    assert_eq!(validate_loaded_state(&registries, &exact), Ok(()));
+    let mut tampered = serde_json::to_value(SaveEnvelope::new(&registries, &exact)).unwrap();
+    tampered["state"]["systems"]["production"]["revision"] = serde_json::json!(u64::MAX - 1);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(tampered)
+            .unwrap()
+            .into_state(&registries)
+            .is_err()
+    );
+    let due = resume_player_production(&registries, &mut exact, job).unwrap();
+    assert_eq!(validate_loaded_state(&registries, &exact), Ok(()));
+    while exact.tick() < due {
+        let _ = advance_tick(&registries, &mut exact).unwrap();
+    }
+    assert!(exact.production().get_job(job).is_none());
+    assert_eq!(validate_loaded_state(&registries, &exact), Ok(()));
+}
+
+#[test]
 fn suspended_craft_preserves_its_equipment_support_mode() {
     use crate::equipment::{
         EquipmentSupportError, validate_mount_equipment, validate_unmount_equipment,

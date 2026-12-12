@@ -1,6 +1,7 @@
 //! Owns timed material-processing definitions, resolution, durable jobs, and canonical execution.
 
 mod definitions;
+mod player_pause;
 mod player_view;
 mod production_execution;
 mod resolution;
@@ -11,6 +12,10 @@ mod state;
 mod test_support;
 
 pub use definitions::{ProcessDefinition, ProcessId, ProductionRegistry};
+pub(crate) use player_pause::pause_active_manual_production;
+pub use player_pause::{
+    PlayerProductionResumeError, resume_player_production, validate_player_production_resume,
+};
 pub use player_view::{PlayerProductionJobProjection, project_player_local_production_jobs};
 pub use production_execution::{
     ProcessCompletion, ProcessOutputLanding, ProcessOutputRoute, ProcessParcelLanding,

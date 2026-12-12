@@ -16,7 +16,11 @@ pub(super) fn validate_job_subsystem_contracts(
     job: &ProductionJobRecord,
 ) -> Result<(), StateValidationError> {
     if job.suspension().is_some_and(|suspension| {
-        suspension.reason() == ProductionSuspensionReason::PlayerLaborUnavailable
+        matches!(
+            suspension.reason(),
+            ProductionSuspensionReason::PlayerLaborUnavailable
+                | ProductionSuspensionReason::PlayerPaused
+        )
     }) && registries.manual_process_exertion(job.process()).is_none()
     {
         return Err(StateValidationError::NonManualJobSuspendedForPlayerLabor {

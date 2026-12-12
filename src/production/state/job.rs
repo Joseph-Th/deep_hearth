@@ -37,6 +37,7 @@ pub enum ProductionSuspensionReason {
     EquipmentSupportUnavailable { equipment: EquipmentId },
     OutputSupportUnavailable { stockpile: StockpileId },
     PlayerLaborUnavailable,
+    PlayerPaused,
 }
 
 /// When an occupied resource can become available to unrelated work.

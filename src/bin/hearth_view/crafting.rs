@@ -107,6 +107,10 @@ impl Menu {
 
 enum Action {
     Manual(ManualOrder),
+    ResumeProduction(
+        deep_hearth::production::ProductionJobId,
+        deep_hearth::production::ProductionSuspension,
+    ),
     Assemble(EquipmentDefinitionId, StockpileId),
     Gear(gear_menu::GearAction),
     Gather(PlayerSurfaceGatheringOption, Mass),
@@ -365,13 +369,13 @@ fn append_local_recipe_inputs(
 }
 
 fn recipe_rows(scene: &Scene) -> Vec<CraftRow> {
+    let mut rows = paused_production_rows(scene);
     let Ok(options) = player_manual_craft_options(&scene.registries, &scene.state) else {
-        return Vec::new();
+        return rows;
     };
     let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) else {
-        return Vec::new();
+        return rows;
     };
-    let mut rows = Vec::new();
     for option in options {
         let Some(process) = scene.registries.production().get_process(option.process()) else {
             continue;
@@ -411,6 +415,44 @@ fn recipe_rows(scene: &Scene) -> Vec<CraftRow> {
         }
     }
     rows
+}
+
+fn paused_production_rows(scene: &Scene) -> Vec<CraftRow> {
+    use deep_hearth::production::{
+        project_player_local_production_jobs, validate_player_production_resume,
+    };
+    project_player_local_production_jobs(&scene.state)
+        .into_iter()
+        .filter_map(|job| {
+            let pause = job.player_pause?;
+            let name = scene
+                .registries
+                .production()
+                .get_process(job.process)?
+                .name();
+            let status = if scene.state.control_tick().is_simulation_boundary() {
+                validate_player_production_resume(&scene.registries, &scene.state, job.job)
+                    .map_or_else(|error| error.to_string(), |_| "ready".to_owned())
+            } else {
+                "B to settle".to_owned()
+            };
+            let seconds = pause
+                .remaining_active_time()
+                .value()
+                .saturating_mul(36)
+                .div_ceil(10);
+            Some(CraftRow {
+                label: format!(
+                    "Resume #{} {name} | {}m {}s left | {status}",
+                    job.job.value(),
+                    seconds / 60,
+                    seconds % 60
+                ),
+                icon: Icon::Recipe(job.process),
+                action: Some(Action::ResumeProduction(job.job, pause)),
+            })
+        })
+        .collect()
 }
 
 fn append_recipe_routes(
@@ -807,9 +849,13 @@ impl CraftRow {
             Some(Action::Member(action)) => action.needs_boundary(),
             Some(Action::PoweredOre(_) | Action::PoweredCraft(_)) => true,
             Some(Action::Provision(action)) => action.needs_boundary(),
-            Some(Action::Manual(_) | Action::Gather(..) | Action::Geology(_) | Action::Ore(_)) => {
-                true
-            }
+            Some(
+                Action::Manual(_)
+                | Action::ResumeProduction(..)
+                | Action::Gather(..)
+                | Action::Geology(_)
+                | Action::Ore(_),
+            ) => true,
             _ => false,
         }
     }
@@ -830,6 +876,19 @@ impl CraftRow {
         let state = &mut scene.state;
         match action {
             Action::Manual(order) => return order.execute(scene, order.batches),
+            Action::ResumeProduction(job, pause) => {
+                if state
+                    .production()
+                    .get_job(*job)
+                    .and_then(|record| record.suspension())
+                    != Some(*pause)
+                {
+                    return Err("Paused batch changed; refresh F".to_owned());
+                }
+                deep_hearth::production::resume_player_production(reg, state, *job)
+                    .map_err(|error| error.to_string())?;
+                return Ok(format!("Resumed batch #{}; retained inputs", job.value()));
+            }
             Action::Gather(option, mass) => return gather(scene, *option, *mass),
             Action::CancelGathering(revision) => {
                 if state.player_work().revision() != *revision {
