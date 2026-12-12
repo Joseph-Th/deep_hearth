@@ -1,7 +1,7 @@
 //! Passive gravity delivery between real stationary water stores.
 //!
 //! An intact channel and two physically placed, unmounted endpoints are the
-//! authorization. Only springs and ceramic jars supply; only jars receive.
+//! authorization. Natural spring basins and ceramic jars can supply or receive.
 //! Every step is finite, conservative, and computed from current custody.
 //! No autonomous pipe contents or inferred remotely placed endpoints exist.
 
@@ -56,6 +56,17 @@ pub(super) fn grounded_port<'a>(
     .then_some((record, position))
 }
 
+/// Only the two water-specific, grounded custody types participate in passive
+/// transport. In particular an empty generic store is not an irrigation basin.
+pub(super) fn grounded_water_port<'a>(
+    registries: &Registries,
+    state: &'a AppState,
+    id: FluidStoreId,
+) -> Option<(&'a FluidStoreRecord, VoxelCoord)> {
+    let (record, position) = grounded_port(registries, state, id)?;
+    (record.is_water_jar() || state.fluid().is_natural_spring(id)).then_some((record, position))
+}
+
 /// Every route is derived from the indexed physical cells and current
 /// stationary custody. Neither source nor destination may be mounted.
 fn eligible_routes(
@@ -63,17 +74,11 @@ fn eligible_routes(
     state: &AppState,
     source: FluidStoreId,
 ) -> Vec<ChannelRoute> {
-    let Some((record, position)) = grounded_port(registries, state, source) else {
+    let Some((_, position)) = grounded_water_port(registries, state, source) else {
         return Vec::new();
     };
-    if !record.is_water_jar() && !state.fluid().is_natural_spring(source) {
-        return Vec::new();
-    }
     let mut routes = channel_routes(registries, state, position);
-    routes.retain(|route| {
-        grounded_port(registries, state, route.destination)
-            .is_some_and(|(record, _)| record.is_water_jar())
-    });
+    routes.retain(|route| grounded_water_port(registries, state, route.destination).is_some());
     routes.sort_by_key(|route| route.destination);
     routes.dedup_by_key(|route| route.destination);
     routes

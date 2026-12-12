@@ -151,12 +151,15 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
         if record.is_water_jar() {
             append_rain_status(registries, state, &mut output, index + 1, record);
             append_incoming_feeds(registries, state, &mut output, index + 1, record);
-        } else if natural_basin && record.stored_volume() < record.capacity() {
-            let _ = writeln!(
-                output,
-                "     wait collect {} ML|fill | watch natural recharge for at most an hour; no guaranteed inflow.",
-                index + 1
-            );
+        } else if natural_basin {
+            append_incoming_feeds(registries, state, &mut output, index + 1, record);
+            if record.stored_volume() < record.capacity() {
+                let _ = writeln!(
+                    output,
+                    "     wait collect {} ML|fill | watch natural recharge for at most an hour; no guaranteed inflow.",
+                    index + 1
+                );
+            }
         }
         if record.is_water_jar() && carried != Some(record.id()) {
             for (verb, request) in [
@@ -244,6 +247,19 @@ pub(super) fn gate(
     ))
 }
 
+// Only the passive water-owner projection supplies these destination IDs.
+fn receiver_kind(state: &AppState, id: deep_hearth::fluid::FluidStoreId) -> &'static str {
+    if state
+        .fluid()
+        .get_store(id)
+        .is_some_and(FluidStoreRecord::is_water_jar)
+    {
+        "ground jar"
+    } else {
+        "spring basin"
+    }
+}
+
 fn append_lift_pumps(registries: &Registries, state: &AppState, output: &mut String) {
     for status in deep_hearth::fluid::player_water_lift_status(registries, state) {
         let _ = write!(
@@ -255,8 +271,9 @@ fn append_lift_pumps(registries: &Registries, state: &AppState, output: &mut Str
         if let Some(flow) = status.flow {
             let _ = write!(
                 output,
-                " | #{} -> jar #{} via {} channel cells | {} mL/3.6 s | {} J from drive #{}",
+                " | #{} -> {} #{} via {} channel cells | {} mL/3.6 s | {} J from drive #{}",
                 flow.source.value(),
+                receiver_kind(state, flow.destination),
                 flow.destination.value(),
                 flow.channel_segments,
                 view::milliliters(flow.volume),
@@ -266,7 +283,7 @@ fn append_lift_pumps(registries: &Registries, state: &AppState, output: &mut Str
         }
         let _ = writeln!(
             output,
-            " | close downstream gate or move receiving jar or pump to stop"
+            " | close downstream gate (if present) or move pump to stop; receiving jars can also be lifted"
         );
     }
 }
@@ -278,8 +295,9 @@ fn append_channel_feeds(registries: &Registries, state: &AppState, output: &mut 
         };
         let _ = writeln!(
             output,
-            "  Automatic channel #{} -> ground jar #{} at ({},{},{}) | {} mL/3.6 s possible; close gate or lift jar to stop",
+            "  Automatic channel #{} -> {} #{} at ({},{},{}) | {} mL/3.6 s possible; close gate to stop",
             feed.source.value(),
+            receiver_kind(state, feed.destination),
             feed.destination.value(),
             position.x(),
             position.y(),

@@ -216,6 +216,127 @@ fn lift_fixture(channel: bool) -> LiftFixture {
 }
 
 #[test]
+fn mechanical_lift_refills_natural_basin_with_exact_work_and_finite_water() {
+    use super::channel::{
+        IRRIGATION_BASIN, IRRIGATION_PUMP, irrigation_world, take_irrigation_water,
+    };
+    use crate::fluid::player_water_collection_status;
+    let (registries, mut state, basin) = irrigation_world();
+    let drive = add_energy_store_with_initial_for_fixture(
+        &registries,
+        &mut state,
+        ENERGY_MECHANICAL_SMALL_DRIVE,
+        Energy::from_nanojoules(2_000_000_000),
+    )
+    .unwrap();
+    place_energy_store_for_fixture(&mut state, drive, IRRIGATION_PUMP);
+    let pack = validate_admit_player(&registries, &state, IRRIGATION_BASIN)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    let source = take_irrigation_water(&registries, &mut state, basin, pack, IRRIGATION_PUMP);
+    let definition = registries
+        .equipment()
+        .get_equipment(EQUIPMENT_COPPER_LIFT_PUMP)
+        .unwrap();
+    for input in definition.assembly_profile().unwrap().inputs() {
+        deposit_lot_for_test(
+            &registries,
+            &mut state,
+            pack,
+            input.commodity(),
+            input.mass(),
+            ROOM_TEMPERATURE,
+        )
+        .unwrap();
+    }
+    let pump = validate_assemble_equipment(&registries, &state, EQUIPMENT_COPPER_LIFT_PUMP, pack)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let expected = WaterLiftFlow {
+        pump,
+        source,
+        destination: basin,
+        drive,
+        volume: Volume::from_microliters(10_000),
+        spent: Energy::from_nanojoules(1_000_000_000),
+        channel_segments: 0,
+    };
+    let before = state.clone();
+    assert_eq!(
+        player_water_lift_status(&registries, &state)[0].flow,
+        Some(expected)
+    );
+    assert!(player_incoming_water_feeds(&registries, &state, basin).is_empty());
+    assert_eq!(state, before);
+    relocate_player_for_test(&mut state, IRRIGATION_BASIN);
+    let before = state.clone();
+    assert_eq!(
+        player_incoming_water_feeds(&registries, &state, basin),
+        vec![IncomingWaterFeed::Pump(expected)]
+    );
+    let status = player_water_collection_status(&registries, &state, basin).unwrap();
+    assert!(status.natural_basin && status.connected);
+    assert_eq!(state, before);
+    let water = calculate_fluid_volume_accounting(&state).unwrap();
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let thermal = calculate_explicit_energy_accounting(&registries, &state)
+        .unwrap()
+        .fluid_material_thermal();
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    let last = WaterLiftFlow {
+        volume: Volume::from_microliters(4_877),
+        spent: Energy::from_nanojoules(487_700_000),
+        ..expected
+    };
+    for branch in [&mut state, &mut replay] {
+        assert_eq!(next_flow(&registries, branch), vec![expected]);
+        assert_eq!(next_flow(&registries, branch), vec![last]);
+        assert!(next_flow(&registries, branch).is_empty());
+        assert_eq!(
+            branch.fluid().get_store(basin).unwrap().stored_volume(),
+            status
+                .stored
+                .checked_add(Volume::from_microliters(14_877))
+                .unwrap()
+        );
+        assert_eq!(
+            branch.fluid().get_store(source).unwrap().stored_volume(),
+            Volume::ZERO
+        );
+        assert_eq!(
+            branch.energy().get_store(drive).unwrap().stored(),
+            Energy::from_nanojoules(512_300_000)
+        );
+        assert_eq!(
+            branch
+                .equipment()
+                .get_equipment(pump)
+                .unwrap()
+                .condition()
+                .parts_per_million(),
+            999_998
+        );
+        assert_eq!(calculate_fluid_volume_accounting(branch).unwrap(), water);
+        assert_eq!(calculate_matter_accounting(branch).unwrap().total(), matter);
+        assert_eq!(
+            calculate_explicit_energy_accounting(&registries, branch)
+                .unwrap()
+                .fluid_material_thermal(),
+            thermal
+        );
+        assert_eq!(validate_loaded_state(&registries, branch), Ok(()));
+    }
+    assert_eq!(state, replay);
+}
+
+#[test]
 fn built_mechanical_lift_moves_finite_water_and_spends_exact_work() {
     let LiftFixture {
         registries,

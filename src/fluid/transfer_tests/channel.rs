@@ -314,6 +314,210 @@ pub(super) fn stationary_reservoir(
     id
 }
 
+// This basin and both terraces were reached in the ordinary seed-24318
+// dry-scrub expedition. No synthetic terrain or water body is needed.
+pub(super) const IRRIGATION_BASIN: VoxelCoord = VoxelCoord::new(-138, -5, 170);
+pub(super) const IRRIGATION_INLET: VoxelCoord = VoxelCoord::new(-138, -4, 172);
+pub(super) const IRRIGATION_CHANNEL: VoxelCoord = VoxelCoord::new(-138, -4, 171);
+pub(super) const IRRIGATION_PUMP: VoxelCoord = VoxelCoord::new(-138, -6, 169);
+
+pub(super) fn irrigation_world() -> (Registries, AppState, FluidStoreId) {
+    let registries = build_registries();
+    let mut state = AppState::new();
+    crate::world::validate_generate_natural_chunk(
+        &registries,
+        &state,
+        WorldGenerationSeed::new(24318),
+        ChunkCoord::containing(IRRIGATION_BASIN),
+        BLOCK_STATE_STONE,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let basin = state
+        .logistics()
+        .fluid_stores_at(IRRIGATION_BASIN)
+        .find(|id| state.fluid().is_natural_spring(*id))
+        .unwrap();
+    (registries, state, basin)
+}
+
+pub(super) fn take_irrigation_water(
+    registries: &Registries,
+    state: &mut AppState,
+    basin: FluidStoreId,
+    pack: crate::inventory::StockpileId,
+    destination: VoxelCoord,
+) -> FluidStoreId {
+    use crate::logistics::relocate_player_for_test;
+    relocate_player_for_test(state, IRRIGATION_BASIN);
+    deposit_lot_for_test(
+        registries,
+        state,
+        pack,
+        CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
+        WATER_JAR_BODY_MASS,
+        ROOM_TEMPERATURE,
+    )
+    .unwrap();
+    let jar = validate_water_jar_action(registries, state, WaterJarAction::Create)
+        .unwrap()
+        .commit(state)
+        .unwrap();
+    let _ = validate_transfer_fluid_between_local_stores(
+        registries,
+        state,
+        basin,
+        jar,
+        Volume::from_microliters(14_877),
+    )
+    .unwrap()
+    .commit(state)
+    .unwrap();
+    validate_water_jar_action(registries, state, WaterJarAction::Pickup(jar))
+        .unwrap()
+        .commit(state)
+        .unwrap();
+    relocate_player_for_test(state, destination);
+    validate_water_jar_action(registries, state, WaterJarAction::Drop)
+        .unwrap()
+        .commit(state)
+        .unwrap();
+    jar
+}
+
+#[test]
+fn natural_basin_accepts_built_gravity_channel_and_gate_stops_irrigation() {
+    use crate::fluid::{
+        GravityChannelFeed, IncomingWaterFeed, player_gravity_channel_feeds,
+        player_incoming_water_feeds, player_water_collection_status,
+    };
+    use crate::logistics::relocate_player_for_test;
+    use crate::structural::validate_channel_gate_change;
+    let (registries, mut state, basin) = irrigation_world();
+    let pack = validate_admit_player(&registries, &state, IRRIGATION_INLET)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    let channel = BasicStructuralMember::Channel;
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        pack,
+        channel.commodity(),
+        Mass::from_milligrams(448_000),
+        ROOM_TEMPERATURE,
+    )
+    .unwrap();
+    let inventory = project_player_inventory(&registries, &state).unwrap();
+    let stack = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .find(|stack| stack.commodity() == channel.commodity())
+        .unwrap();
+    validate_start_player_member_at(&registries, &state, stack, IRRIGATION_CHANNEL)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    for _ in 0..300 {
+        if state.player_work().active().is_none() {
+            break;
+        }
+        assert!(next_channel_tick(&registries, &mut state).is_empty());
+    }
+    assert!(state.player_work().active().is_none());
+    let gate = state
+        .structures()
+        .elements()
+        .find(|member| member.bounds().min() == IRRIGATION_CHANNEL)
+        .unwrap()
+        .id();
+    let source = take_irrigation_water(&registries, &mut state, basin, pack, IRRIGATION_INLET);
+    let initial = state.clone();
+    let expected = GravityChannelFeed {
+        source,
+        destination: basin,
+        volume: Volume::from_microliters(10_000),
+    };
+    assert_eq!(
+        player_gravity_channel_feeds(&registries, &state),
+        vec![expected]
+    );
+    assert!(player_incoming_water_feeds(&registries, &state, basin).is_empty());
+    assert_eq!(state, initial);
+    relocate_player_for_test(&mut state, IRRIGATION_BASIN);
+    let before = state.clone();
+    assert_eq!(
+        player_incoming_water_feeds(&registries, &state, basin),
+        vec![IncomingWaterFeed::Gravity(expected)]
+    );
+    let status = player_water_collection_status(&registries, &state, basin).unwrap();
+    assert!(status.natural_basin && status.connected);
+    assert_eq!(state, before);
+    let water = calculate_fluid_volume_accounting(&state).unwrap();
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let thermal = calculate_explicit_energy_accounting(&registries, &state)
+        .unwrap()
+        .fluid_material_thermal();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(
+        &serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap(),
+    )
+    .unwrap()
+    .into_state(&registries)
+    .unwrap();
+    assert_eq!(next_channel_tick(&registries, &mut state), vec![expected]);
+    assert_eq!(next_channel_tick(&registries, &mut replay), vec![expected]);
+    assert_eq!(state, replay);
+    assert_eq!(
+        state.fluid().get_store(basin).unwrap().stored_volume(),
+        status.stored.checked_add(expected.volume).unwrap()
+    );
+    relocate_player_for_test(&mut state, IRRIGATION_INLET);
+    validate_channel_gate_change(&registries, &state, gate, true)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert!(next_channel_tick(&registries, &mut state).is_empty());
+    assert_eq!(
+        state.fluid().get_store(source).unwrap().stored_volume(),
+        Volume::from_microliters(4_877)
+    );
+    validate_channel_gate_change(&registries, &state, gate, false)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert_eq!(
+        next_channel_tick(&registries, &mut state),
+        vec![GravityChannelFeed {
+            volume: Volume::from_microliters(4_877),
+            ..expected
+        }]
+    );
+    assert!(next_channel_tick(&registries, &mut state).is_empty());
+    assert_eq!(
+        state.fluid().get_store(source).unwrap().stored_volume(),
+        Volume::ZERO
+    );
+    assert_eq!(
+        state.fluid().get_store(basin).unwrap().stored_volume(),
+        status
+            .stored
+            .checked_add(Volume::from_microliters(14_877))
+            .unwrap()
+    );
+    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), water);
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(
+        calculate_explicit_energy_accounting(&registries, &state)
+            .unwrap()
+            .fluid_material_thermal(),
+        thermal
+    );
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
 fn next_channel_tick(
     registries: &Registries,
     state: &mut AppState,

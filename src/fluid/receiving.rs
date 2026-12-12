@@ -5,7 +5,7 @@
 use crate::core::quantity::Volume;
 use crate::{AppState, Registries};
 
-use super::channel_flow::{grounded_port, incoming_gravity_feeds};
+use super::channel_flow::{grounded_water_port, incoming_gravity_feeds};
 use super::pump::incoming_pump_flows;
 use super::{FluidStoreId, GravityChannelFeed, WaterLiftFlow};
 
@@ -51,8 +51,7 @@ pub fn player_water_collection_status(
         exposed_rain: record.is_water_jar()
             && state.fluid().collects_rain(store)
             && crate::world::has_open_sky(registries, state, position),
-        connected: record.is_water_jar()
-            && !player_incoming_water_feeds(registries, state, store).is_empty(),
+        connected: !player_incoming_water_feeds(registries, state, store).is_empty(),
         natural_basin,
     })
 }
@@ -73,7 +72,7 @@ impl IncomingWaterFeed {
     }
 }
 
-/// Only an admitted living player's exact-local stationary receiving jar may
+/// Only an admitted living player's exact-local stationary receiving jar or basin may
 /// reveal its currently feasible connected feeds. Reverse discovery is bounded
 /// by the existing channel length and riser geometry; no remote census occurs.
 pub fn player_incoming_water_feeds(
@@ -84,10 +83,10 @@ pub fn player_incoming_water_feeds(
     if crate::player::validate_player_action(state).is_err() {
         return Vec::new();
     }
-    let Some((record, position)) = grounded_port(registries, state, receiver) else {
+    let Some((_, position)) = grounded_water_port(registries, state, receiver) else {
         return Vec::new();
     };
-    if !record.is_water_jar() || state.player_observation_position() != Some(position) {
+    if state.player_observation_position() != Some(position) {
         return Vec::new();
     }
     incoming_gravity_feeds(registries, state, receiver, position)

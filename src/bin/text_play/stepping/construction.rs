@@ -595,7 +595,7 @@ fn utility_member_preview(
     match member? {
         BasicStructuralMember::Channel => Some((
             "grounded copper gravity water channel",
-            "Build a straight level run of 1-8 cells, ending at a clear lip one voxel above a receiving vessel. Stationary springs or ground jars feed a lower ground jar automatically at up to 10 mL per 3.6 seconds. Each channel has an integral gate; inspect water to close or open it. A carried jar can still pour manually.",
+            "Build a straight level run of 1-8 cells, ending at a clear lip one voxel above a receiving vessel. Stationary springs or ground jars feed a lower ground jar or natural basin automatically at up to 10 mL per 3.6 seconds. Each channel has an integral gate; inspect water to close or open it. A carried jar can still pour manually.",
         )),
         BasicStructuralMember::GearedJunction => Some((
             "grounded geared shaft junction",

@@ -231,6 +231,7 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         });
         if !store.is_water_jar() {
             if is_local_basin(scene, store) {
+                incoming_feed_rows(scene, rows, store.id());
                 collection_rows(scene, rows, store.id());
             }
             continue;
@@ -370,19 +371,36 @@ fn collection_rows(scene: &Scene, rows: &mut Vec<CraftRow>, jar: FluidStoreId) {
     });
 }
 
+// Only passive water-owner projections supply the destination IDs.
+fn receiver_kind(scene: &Scene, id: FluidStoreId) -> &'static str {
+    if scene
+        .state
+        .fluid()
+        .get_store(id)
+        .is_some_and(FluidStoreRecord::is_water_jar)
+    {
+        "jar"
+    } else {
+        "spring"
+    }
+}
+
 fn incoming_feed_rows(scene: &Scene, rows: &mut Vec<CraftRow>, jar: FluidStoreId) {
     for feed in player_incoming_water_feeds(&scene.registries, &scene.state, jar) {
         let label = match feed {
             IncomingWaterFeed::Gravity(flow) => format!(
-                "Jar #{} <- channel #{} | {} mL/3.6s possible",
+                "{} #{} <- channel #{} | {} mL/3.6s possible",
+                receiver_kind(scene, jar),
                 jar.value(),
                 flow.source.value(),
                 ml(flow.volume)
             ),
             IncomingWaterFeed::Pump(flow) => format!(
-                "Jar #{} <- pump #{} | {} mL/3.6s possible",
+                "{} #{} <- pump #{} from #{} | {} mL/3.6s possible",
+                receiver_kind(scene, jar),
                 jar.value(),
                 flow.pump.value(),
+                flow.source.value(),
                 ml(flow.volume)
             ),
         };
@@ -400,11 +418,14 @@ fn lift_pump_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             || format!("Water lift #{} | {}", status.pump.value(), status.readiness),
             |flow| {
                 format!(
-                    "Water lift #{} > jar #{} | {} channel cells | {} mL/3.6s possible",
+                    "Water lift #{}: #{} > {} #{} | {} mL/3.6s | {} from H{}",
                     status.pump.value(),
+                    flow.source.value(),
+                    receiver_kind(scene, flow.destination),
                     flow.destination.value(),
-                    flow.channel_segments,
-                    ml(flow.volume)
+                    ml(flow.volume),
+                    crate::crafting::power_joules(flow.spent),
+                    flow.drive.value()
                 )
             },
         );
@@ -420,8 +441,9 @@ fn channel_feed_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     for feed in player_gravity_channel_feeds(&scene.registries, &scene.state) {
         rows.push(CraftRow {
             label: format!(
-                "Auto channel #{} > jar #{} | {} mL/3.6s possible | close gate in structures menu",
+                "Auto channel #{} > {} #{} | {} mL/3.6s possible | close gate in structures menu",
                 feed.source.value(),
+                receiver_kind(scene, feed.destination),
                 feed.destination.value(),
                 ml(feed.volume)
             ),

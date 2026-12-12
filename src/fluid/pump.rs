@@ -1,4 +1,4 @@
-//! Finite mechanical lift into an adjacent upper jar or a connected gravity trough.
+//! Finite mechanical lift into an adjacent upper water store or a connected gravity trough.
 //! The assembled pump includes a one-voxel riser and swiveling outlet; no
 //! retained pipe contents, pressure solver, or free mechanical work are implied.
 
@@ -20,7 +20,7 @@ use crate::structural::StructuralElementId;
 use crate::{AppState, Registries};
 
 use super::catchment::exchange;
-use super::channel_flow::{GravityChannelSettlement, grounded_port};
+use super::channel_flow::{GravityChannelSettlement, grounded_water_port};
 use super::transfer::channel::{
     ChannelRoute, channel_inlet_positions, channel_routes, clear, step,
 };
@@ -38,7 +38,7 @@ pub struct WaterLiftFlow {
     pub drive: EnergyStoreId,
     pub volume: Volume,
     pub spent: Energy,
-    /// Number of downstream gravity-channel cells; zero for a direct upper jar.
+    /// Number of downstream gravity-channel cells; zero for a direct upper receiver.
     pub channel_segments: u8,
 }
 
@@ -122,11 +122,10 @@ fn pump_site(registries: &Registries, state: &AppState, position: VoxelCoord) ->
         .logistics()
         .fluid_stores_at(position)
         .filter(|&id| {
-            grounded_port(registries, state, id).is_some_and(|(record, _)| {
-                (record.is_water_jar() || state.fluid().is_natural_spring(id))
-                    && record
-                        .contents()
-                        .is_some_and(|contents| contents.fluid() == FLUID_WATER)
+            grounded_water_port(registries, state, id).is_some_and(|(record, _)| {
+                record
+                    .contents()
+                    .is_some_and(|contents| contents.fluid() == FLUID_WATER)
             })
         })
         .collect();
@@ -147,11 +146,10 @@ fn pump_site(registries: &Registries, state: &AppState, position: VoxelCoord) ->
         );
     }
     receivers.retain(|route| {
-        grounded_port(registries, state, route.destination).is_some_and(|(record, _)| {
-            record.is_water_jar()
-                && record
-                    .contents()
-                    .is_none_or(|contents| contents.fluid() == FLUID_WATER)
+        grounded_water_port(registries, state, route.destination).is_some_and(|(record, _)| {
+            record
+                .contents()
+                .is_none_or(|contents| contents.fluid() == FLUID_WATER)
         })
     });
     // Prefer shorter routes, then stable destination identity. Keep alternate
@@ -294,7 +292,7 @@ fn status(registries: &Registries, state: &AppState, pump: EquipmentId) -> Water
     if drives.is_empty() {
         return status;
     }
-    status.readiness = "requires local water and upper jar or connected gravity channel";
+    status.readiness = "requires local water and upper jar/basin or connected gravity channel";
     let Some(site) = pump_site(registries, state, position) else {
         return status;
     };

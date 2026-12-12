@@ -14,7 +14,7 @@ Early alternative: `pottery -> fuel-fired crucible/vessel -> native copper -> ca
 | Area | Reachable capability |
 | --- | --- |
 | Survival and labor | Spring start; 360-day year. Metabolism, hydration, diet, spoilage, exact meals/drinks, timed work/sleep, daylight watches, beds (3x/4x recovery, dampness-limited insulation), fatigue, dampness, rendered rain/snow, cover. |
-| Materials and inventory | Conserved lots, reservations, preservation, direct staging. Cache (75 kg, 4x), rack (150 kg), staging bay (250 kg, 1x), vessels (80/320 g), jar (1 L), rain/snow recharge, terrace pours/scoops, gated gravity channels, mechanical lifts and receiver watches. |
+| Materials and inventory | Conserved lots, reservations, preservation, staging. Cache (75 kg, 4x), rack (150 kg), bay (250 kg, 1x), vessels (80/320 g), jar (1 L), rain/snow recharge, terrace pours/scoops, gated channels, lifts, basin irrigation and receiver watches. |
 | Prospecting and mining | 1–4-cell-wide surveys, local mining/dressing of weathered copper (10%), local storage. Visible mineral faces. Reserves private. |
 | Crafting and equipment | Nut sorting (500 g to 450 g 180-day staples + 50 g waste); tuber curing (500 g to 400 g 90-day staples + 100 g waste); proportional 100 g batches also available. Fresh food only; routed waste, flint/copper tools, kiln, molds, saw/drill/lathe service tools. |
 | Power | Crank, treadle, flywheels, buffers (960 kJ), isolatable shafts (50 W), switched copper (600 W), clutched converters, charge watches. |
