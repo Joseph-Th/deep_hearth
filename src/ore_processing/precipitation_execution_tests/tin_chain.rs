@@ -533,7 +533,7 @@ fn repeated_hematite_charges_retain_exact_cohorts_and_stop_at_finite_exhaust_cap
         ("secondary", serde_json::json!(1)),
     ] {
         let mut invalid = snapshot.clone();
-        invalid["state"]["systems"]["production"]["local_order"]["order"][key] = value;
+        invalid["state"]["systems"]["production"]["local_orders"]["thermal"][key] = value;
         assert!(
             serde_json::from_value::<LoadedSaveEnvelope>(invalid)
                 .unwrap()

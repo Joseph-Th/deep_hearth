@@ -9,6 +9,11 @@ use super::ProductionValidationError;
 impl Display for ProductionValidationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::DuplicateLocalOrderJob { job } => write!(
+                formatter,
+                "production job {} belongs to multiple local orders",
+                job.value()
+            ),
             Self::InvalidPoweredOreOrder => formatter
                 .write_str("invalid persisted powered ore order or active batch association"),
             Self::InvalidPoweredCraftOrder => formatter.write_str(

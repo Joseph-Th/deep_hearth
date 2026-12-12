@@ -11,9 +11,7 @@ use crate::equipment::EquipmentId;
 use crate::inventory::{MaterialStackProjection, StockpileId};
 use crate::registry::Registries;
 
-use super::local_order::{
-    LocalProductionOrder, MAX_ORDER_BATCHES, OrderProgress, bounded_count, local_stationary_route,
-};
+use super::local_order::{MAX_ORDER_BATCHES, OrderProgress, bounded_count, local_stationary_route};
 use super::single_feed_order::{
     PreparedBatch, SingleFeedOrder, prepare_feed, resume_feed, validate_loaded_single_feed_order,
 };
@@ -67,7 +65,10 @@ pub fn powered_craft_order_feed_limit(
     state: &AppState,
     request: PoweredCraftOrderRequest<'_>,
 ) -> u8 {
-    if state.production().has_pending_local_order()
+    if state
+        .production()
+        .powered_craft_order()
+        .is_some_and(|order| !order.is_finished())
         || !local_stationary_route(
             state,
             [
@@ -92,7 +93,11 @@ pub fn start_powered_craft_order(
     if !(1..=MAX_ORDER_BATCHES).contains(&count) {
         return Err(E::InvalidCount);
     }
-    if state.production().has_pending_local_order() {
+    if state
+        .production()
+        .powered_craft_order()
+        .is_some_and(|order| !order.is_finished())
+    {
         return Err(E::AlreadyAssigned);
     }
     let mut order = SingleFeedOrder {
@@ -109,7 +114,7 @@ pub fn start_powered_craft_order(
     let feed = prepare_feed(&order, state, request.stack)?;
     let start = request.validate(registries, state)?;
     let id = PreparedBatch { start, feed }.commit(state, &mut order)?;
-    state.production_state_mut().local_order = Some(LocalProductionOrder::PoweredCraft(order));
+    state.production_state_mut().local_orders.powered_craft = Some(order);
     Ok(id)
 }
 
@@ -154,7 +159,7 @@ pub fn resume_powered_craft_order(
         .ok_or(LocalOrderError::NoOrder)?
         .clone();
     let id = prepare_resume(registries, state, &order)?.commit(state, &mut order)?;
-    state.production_state_mut().local_order = Some(LocalProductionOrder::PoweredCraft(order));
+    state.production_state_mut().local_orders.powered_craft = Some(order);
     Ok(id)
 }
 
@@ -162,7 +167,7 @@ pub fn cancel_powered_craft_order(state: &mut AppState) -> bool {
     if state.production().powered_craft_order().is_none() {
         return false;
     }
-    state.production_state_mut().local_order = None;
+    state.production_state_mut().local_orders.powered_craft = None;
     true
 }
 

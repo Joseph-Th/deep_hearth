@@ -1225,7 +1225,7 @@ fn queued_fabrication_preserves_split_custody_and_resumes_after_charge() {
     let mut combined = replay(&session);
     run(&mut combined, "machine 74 1:1 2 1 to 1 queue 2");
     let mut forged: serde_json::Value = serde_json::from_slice(&snapshot(&combined)).unwrap();
-    forged["state"]["systems"]["production"]["local_order"]["order"]["secondary"] =
+    forged["state"]["systems"]["production"]["local_orders"]["powered_craft"]["secondary"] =
         serde_json::json!(waste.value());
     assert!(
         serde_json::from_value::<LoadedSaveEnvelope>(forged)
@@ -1246,7 +1246,7 @@ fn queued_fabrication_preserves_split_custody_and_resumes_after_charge() {
         ("secondary", serde_json::json!(source.value())),
     ] {
         let mut changed = value.clone();
-        changed["state"]["systems"]["production"]["local_order"]["order"][key] = bad;
+        changed["state"]["systems"]["production"]["local_orders"]["powered_craft"][key] = bad;
         assert!(
             serde_json::from_value::<LoadedSaveEnvelope>(changed)
                 .unwrap()

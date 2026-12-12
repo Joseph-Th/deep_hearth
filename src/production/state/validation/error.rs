@@ -22,6 +22,9 @@ pub enum ProductionValidationError {
     InvalidPoweredOreOrder,
     InvalidThermalOrder,
     InvalidPoweredCraftOrder,
+    DuplicateLocalOrderJob {
+        job: ProductionJobId,
+    },
     ZeroNextJobId,
     ZeroJobId,
     NextIdNotAfterExisting {

@@ -1,4 +1,4 @@
-//! One player-assigned local order slot shared by physical production families.
+//! Independent player-assigned orders for the four physical production families.
 //!
 //! Progress tracks receipts, never owns or reserves matter. Each successor
 //! starts through its process family's normal authorization.
@@ -25,70 +25,46 @@ use super::{
 
 pub(super) const MAX_ORDER_BATCHES: u8 = 32;
 
+/// Independent, bounded family slots. Only admitted jobs own resources.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "order", deny_unknown_fields)]
-pub(super) enum LocalProductionOrder {
-    Reaction(ReactionOrder),
-    PoweredOre(SingleFeedOrder),
-    Thermal(SingleFeedOrder),
-    PoweredCraft(SingleFeedOrder),
+#[serde(deny_unknown_fields)]
+pub(super) struct LocalProductionOrders {
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    pub(super) reaction: Option<ReactionOrder>,
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    pub(super) powered_ore: Option<SingleFeedOrder>,
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    pub(super) thermal: Option<SingleFeedOrder>,
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    pub(super) powered_craft: Option<SingleFeedOrder>,
+}
+
+impl LocalProductionOrders {
+    pub(super) const fn new() -> Self {
+        Self {
+            reaction: None,
+            powered_ore: None,
+            thermal: None,
+            powered_craft: None,
+        }
+    }
 }
 
 impl ProductionState {
     pub fn reaction_order(&self) -> Option<&ReactionOrder> {
-        match self.local_order.as_ref()? {
-            LocalProductionOrder::Reaction(order) => Some(order),
-            _ => None,
-        }
+        self.local_orders.reaction.as_ref()
     }
 
     pub fn powered_ore_order(&self) -> Option<&SingleFeedOrder> {
-        match self.local_order.as_ref()? {
-            LocalProductionOrder::PoweredOre(order) => Some(order),
-            _ => None,
-        }
+        self.local_orders.powered_ore.as_ref()
     }
 
     pub fn thermal_order(&self) -> Option<&SingleFeedOrder> {
-        match self.local_order.as_ref()? {
-            LocalProductionOrder::Thermal(order) => Some(order),
-            _ => None,
-        }
+        self.local_orders.thermal.as_ref()
     }
 
     pub fn powered_craft_order(&self) -> Option<&SingleFeedOrder> {
-        match self.local_order.as_ref()? {
-            LocalProductionOrder::PoweredCraft(order) => Some(order),
-            _ => None,
-        }
-    }
-
-    /// Exactly one incomplete local order may be assigned at a time, even
-    /// when different workstations or process families are available.
-    pub fn has_pending_local_order(&self) -> bool {
-        self.local_order
-            .as_ref()
-            .is_some_and(|order| !order.progress().is_finished())
-    }
-}
-
-impl LocalProductionOrder {
-    fn progress(&self) -> &OrderProgress {
-        match self {
-            Self::Reaction(order) => &order.progress,
-            Self::PoweredOre(order) | Self::Thermal(order) | Self::PoweredCraft(order) => {
-                &order.progress
-            }
-        }
-    }
-
-    fn progress_mut(&mut self) -> &mut OrderProgress {
-        match self {
-            Self::Reaction(order) => &mut order.progress,
-            Self::PoweredOre(order) | Self::Thermal(order) | Self::PoweredCraft(order) => {
-                &mut order.progress
-            }
-        }
+        self.local_orders.powered_craft.as_ref()
     }
 }
 
@@ -118,6 +94,7 @@ impl OrderProgress {
         (1..=MAX_ORDER_BATCHES).contains(&self.total)
             && self.completed <= self.total
             && !(self.active.is_some() && self.is_finished())
+            && (self.active.is_some() || self.completed > 0)
     }
 
     pub(super) fn unstarted(self) -> u8 {
@@ -183,32 +160,53 @@ pub(super) fn bounded_count(available: Mass, per_batch: Mass) -> u8 {
     .expect("bounded count fits u8")
 }
 
-/// Only a matching completion receipt triggers a fresh admission. A rejected
-/// successor waits for explicit resume; unrelated completions never retry it.
+/// Only matching receipts advance their orders. All receipts settle before
+/// any successor is attempted. Contending successors are tried in completed
+/// job-ID order; each sees the reservations made by earlier admissions.
+/// A blocked successor waits for explicit resume.
 pub(crate) fn continue_local_production_order(
     registries: &Registries,
     state: &mut AppState,
     completions: &[ProcessCompletion],
 ) {
-    let Some(order) = state.production_state_mut().local_order.as_mut() else {
-        return;
-    };
-    if !order.progress_mut().accept_completion(completions) {
+    if completions.is_empty() {
         return;
     }
-    match order {
-        LocalProductionOrder::Reaction(_) => {
-            let _ = super::resume_reaction_order(registries, state);
+    type Resume = fn(&Registries, &mut AppState) -> Result<ProductionJobId, LocalOrderError>;
+    let orders = &mut state.production_state_mut().local_orders;
+    let families: [(Option<&mut OrderProgress>, Resume); 4] = [
+        (
+            orders.reaction.as_mut().map(|order| &mut order.progress),
+            super::resume_reaction_order,
+        ),
+        (
+            orders.powered_ore.as_mut().map(|order| &mut order.progress),
+            super::resume_powered_ore_order,
+        ),
+        (
+            orders.thermal.as_mut().map(|order| &mut order.progress),
+            super::resume_thermal_order,
+        ),
+        (
+            orders
+                .powered_craft
+                .as_mut()
+                .map(|order| &mut order.progress),
+            super::resume_powered_craft_order,
+        ),
+    ];
+    let mut ready = Vec::new();
+    for (progress, resume) in families {
+        if let Some(progress) = progress {
+            let active = progress.active;
+            if progress.accept_completion(completions) {
+                ready.push((active.expect("matching receipt"), resume));
+            }
         }
-        LocalProductionOrder::PoweredOre(_) => {
-            let _ = super::resume_powered_ore_order(registries, state);
-        }
-        LocalProductionOrder::Thermal(_) => {
-            let _ = super::resume_thermal_order(registries, state);
-        }
-        LocalProductionOrder::PoweredCraft(_) => {
-            let _ = super::resume_powered_craft_order(registries, state);
-        }
+    }
+    ready.sort_unstable_by_key(|(job, _)| *job);
+    for (_, resume) in ready {
+        let _ = resume(registries, state);
     }
 }
 
@@ -216,23 +214,43 @@ pub(crate) fn validate_loaded_local_order(
     registries: &Registries,
     state: &AppState,
 ) -> Result<(), ProductionValidationError> {
-    match &state.production().local_order {
-        Some(LocalProductionOrder::Reaction(order)) => {
-            super::reaction_order::validate_loaded_reaction_order(registries, state, order)
-        }
-        Some(LocalProductionOrder::PoweredOre(order)) => {
-            super::powered_ore_order::validate_loaded_powered_ore_order(registries, state, order)
-        }
-        Some(LocalProductionOrder::Thermal(order)) => {
-            super::thermal_order::validate_loaded_thermal_order(registries, state, order)
-        }
-        Some(LocalProductionOrder::PoweredCraft(order)) => {
-            super::powered_craft_order::validate_loaded_powered_craft_order(
-                registries, state, order,
-            )
-        }
-        None => Ok(()),
+    let orders = &state.production().local_orders;
+    if let Some(order) = &orders.reaction {
+        super::reaction_order::validate_loaded_reaction_order(registries, state, order)?;
     }
+    if let Some(order) = &orders.powered_ore {
+        super::powered_ore_order::validate_loaded_powered_ore_order(registries, state, order)?;
+    }
+    if let Some(order) = &orders.thermal {
+        super::thermal_order::validate_loaded_thermal_order(registries, state, order)?;
+    }
+    if let Some(order) = &orders.powered_craft {
+        super::powered_craft_order::validate_loaded_powered_craft_order(registries, state, order)?;
+    }
+    let mut active = std::collections::BTreeSet::new();
+    for job in [
+        orders
+            .reaction
+            .as_ref()
+            .and_then(|order| order.active_job()),
+        orders
+            .powered_ore
+            .as_ref()
+            .and_then(|order| order.active_job()),
+        orders.thermal.as_ref().and_then(|order| order.active_job()),
+        orders
+            .powered_craft
+            .as_ref()
+            .and_then(|order| order.active_job()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !active.insert(job) {
+            return Err(ProductionValidationError::DuplicateLocalOrderJob { job });
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -257,7 +275,7 @@ impl Display for LocalOrderError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidCount => f.write_str("production order count must be 1-32"),
-            Self::AlreadyAssigned => f.write_str("another local production order is assigned; finish or cancel it"),
+            Self::AlreadyAssigned => f.write_str("an order of this production family is assigned; finish or cancel it"),
             Self::NoOrder => f.write_str("no matching production order is assigned"),
             Self::Running => f.write_str("the current batch is still active"),
             Self::Finished => f.write_str("the production order is complete"),

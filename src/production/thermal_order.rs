@@ -7,9 +7,7 @@ use crate::inventory::{MaterialStackProjection, StockpileId};
 use crate::registry::Registries;
 use crate::thermal::{player_thermal_recipes, validate_start_player_thermal_batch_from_stack};
 
-use super::local_order::{
-    LocalProductionOrder, MAX_ORDER_BATCHES, OrderProgress, bounded_count, local_stationary_route,
-};
+use super::local_order::{MAX_ORDER_BATCHES, OrderProgress, bounded_count, local_stationary_route};
 use super::single_feed_order::{
     PreparedBatch, SingleFeedOrder, prepare_feed, resume_feed, validate_loaded_single_feed_order,
 };
@@ -50,7 +48,10 @@ impl ThermalOrderRequest<'_> {
 /// Feed-only bound for a stationary route; each batch still requires actual
 /// thermal, equipment, capacity, and energy admission.
 pub fn thermal_order_feed_limit(state: &AppState, request: ThermalOrderRequest<'_>) -> u8 {
-    if state.production().has_pending_local_order()
+    if state
+        .production()
+        .thermal_order()
+        .is_some_and(|order| !order.is_finished())
         || !local_stationary_route(state, [request.stack.stockpile(), request.destination])
     {
         return 0;
@@ -68,7 +69,11 @@ pub fn start_thermal_order(
     if !(1..=MAX_ORDER_BATCHES).contains(&count) {
         return Err(E::InvalidCount);
     }
-    if state.production().has_pending_local_order() {
+    if state
+        .production()
+        .thermal_order()
+        .is_some_and(|order| !order.is_finished())
+    {
         return Err(E::AlreadyAssigned);
     }
     let mut order = SingleFeedOrder {
@@ -85,7 +90,7 @@ pub fn start_thermal_order(
     let feed = prepare_feed(&order, state, request.stack)?;
     let start = request.validate(registries, state)?;
     let id = PreparedBatch { start, feed }.commit(state, &mut order)?;
-    state.production_state_mut().local_order = Some(LocalProductionOrder::Thermal(order));
+    state.production_state_mut().local_orders.thermal = Some(order);
     Ok(id)
 }
 
@@ -129,7 +134,7 @@ pub fn resume_thermal_order(
         .ok_or(LocalOrderError::NoOrder)?
         .clone();
     let id = prepare_resume(registries, state, &order)?.commit(state, &mut order)?;
-    state.production_state_mut().local_order = Some(LocalProductionOrder::Thermal(order));
+    state.production_state_mut().local_orders.thermal = Some(order);
     Ok(id)
 }
 
@@ -137,7 +142,7 @@ pub fn cancel_thermal_order(state: &mut AppState) -> bool {
     if state.production().thermal_order().is_none() {
         return false;
     }
-    state.production_state_mut().local_order = None;
+    state.production_state_mut().local_orders.thermal = None;
     true
 }
 

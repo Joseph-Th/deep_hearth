@@ -15,8 +15,8 @@ use super::{
     LocalOrderError, ProcessId, ProcessOutputStreamId, ProductionJobId, ProductionValidationError,
     ValidatedStartProcess,
     local_order::{
-        LocalProductionOrder, MAX_ORDER_BATCHES, OrderProgress, bounded_count,
-        historical_route_is_valid, local_stationary_route, required_mass,
+        MAX_ORDER_BATCHES, OrderProgress, bounded_count, historical_route_is_valid,
+        local_stationary_route, required_mass,
     },
 };
 
@@ -89,7 +89,10 @@ pub fn reaction_order_feed_limit(
     state: &AppState,
     request: PlayerReactionRequest<'_>,
 ) -> u8 {
-    if state.production().has_pending_local_order()
+    if state
+        .production()
+        .reaction_order()
+        .is_some_and(|order| !order.is_finished())
         || request.ore.stockpile() != request.reductant.stockpile()
         || !local_stationary_route(
             state,
@@ -190,7 +193,11 @@ pub fn start_reaction_order(
     if !(1..=MAX_ORDER_BATCHES).contains(&count) {
         return Err(E::InvalidCount);
     }
-    if state.production().has_pending_local_order() {
+    if state
+        .production()
+        .reaction_order()
+        .is_some_and(|order| !order.is_finished())
+    {
         return Err(E::AlreadyAssigned);
     }
     let mut order = ReactionOrder {
@@ -205,7 +212,7 @@ pub fn start_reaction_order(
     };
     let id = prepare_next(registries, state, &order, request.ore, request.reductant)?
         .commit(state, &mut order)?;
-    state.production_state_mut().local_order = Some(LocalProductionOrder::Reaction(order));
+    state.production_state_mut().local_orders.reaction = Some(order);
     Ok(id)
 }
 
@@ -257,7 +264,7 @@ pub fn resume_reaction_order(
         .ok_or(LocalOrderError::NoOrder)?
         .clone();
     let id = prepare_resume(registries, state, &order)?.commit(state, &mut order)?;
-    state.production_state_mut().local_order = Some(LocalProductionOrder::Reaction(order));
+    state.production_state_mut().local_orders.reaction = Some(order);
     Ok(id)
 }
 
@@ -267,7 +274,7 @@ pub fn cancel_reaction_order(state: &mut AppState) -> bool {
     if state.production().reaction_order().is_none() {
         return false;
     }
-    state.production_state_mut().local_order = None;
+    state.production_state_mut().local_orders.reaction = None;
     true
 }
 

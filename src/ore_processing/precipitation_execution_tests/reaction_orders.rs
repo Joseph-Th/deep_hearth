@@ -153,7 +153,7 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
     missing["state"]["systems"]["production"]
         .as_object_mut()
         .unwrap()
-        .remove("local_order");
+        .remove("local_orders");
     assert!(serde_json::from_value::<LoadedSaveEnvelope>(missing).is_err());
     for (field, value) in [
         ("total", 0),
@@ -162,7 +162,7 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
         ("equipment", 0),
     ] {
         let mut forged = saved.clone();
-        let order = &mut forged["state"]["systems"]["production"]["local_order"]["order"];
+        let order = &mut forged["state"]["systems"]["production"]["local_orders"]["reaction"];
         if field == "equipment" {
             order[field] = serde_json::json!(value);
         } else {
@@ -178,7 +178,7 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
         );
     }
     let mut forged = saved.clone();
-    forged["state"]["systems"]["production"]["local_order"]["order"]["feed"] =
+    forged["state"]["systems"]["production"]["local_orders"]["reaction"]["feed"] =
         serde_json::Value::Null;
     assert!(
         serde_json::from_value::<LoadedSaveEnvelope>(forged)
@@ -294,6 +294,151 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
     assert_eq!(
         calculate_matter_accounting(&w.state).unwrap().total(),
         matter
+    );
+    assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+}
+
+#[test]
+fn concurrent_local_orders_settle_matching_receipts_and_resume_in_job_order() {
+    use crate::production::{ThermalOrderRequest, cancel_thermal_order, start_thermal_order};
+    let mut w = order_workshop();
+    let charge = ChemicalReactionKind::HematiteReduction.charge();
+    let source =
+        add_solid_stockpile_for_test(&mut w.state, Mass::from_milligrams(1_000_000)).unwrap();
+    validate_place_ground_stockpile(&w.state, source, VoxelCoord::new(0, 0, 0))
+        .unwrap()
+        .commit(&mut w.state)
+        .unwrap();
+    deposit_lot_for_test(
+        &w.reg,
+        &mut w.state,
+        source,
+        charge.primary,
+        Mass::from_milligrams(2 * charge.primary_mass.milligrams()),
+        Temperature::from_millikelvin(1_325_000),
+    )
+    .unwrap();
+    let conserved = calculate_matter_accounting(&w.state).unwrap().total();
+    let reaction = assign(&mut w);
+    let stack = project_material_stacks(&w.reg, &w.state, source)
+        .unwrap()
+        .remove(0);
+    let preview = validate_start_player_thermal_batch_from_stack(
+        &w.reg,
+        &w.state,
+        PROCESS_COOL_IRON_BLOOM,
+        &stack,
+        charge.primary_mass,
+        w.cooling_mold,
+        w.cooling_bed,
+        w.parts,
+    )
+    .unwrap();
+    let thermal_duration = preview.planned_job().active_duration().value();
+    let reaction_due = w
+        .state
+        .production()
+        .get_job(reaction)
+        .unwrap()
+        .completes_at()
+        .value();
+    let thermal_start = reaction_due
+        .checked_sub(thermal_duration)
+        .expect("reaction lasts longer than cooling");
+    assert!(thermal_start >= w.state.tick().value());
+    while w.state.tick().value() < thermal_start {
+        let _ = advance_tick(&w.reg, &mut w.state).unwrap();
+    }
+    let stack = project_material_stacks(&w.reg, &w.state, source)
+        .unwrap()
+        .remove(0);
+    let request = ThermalOrderRequest {
+        process: PROCESS_COOL_IRON_BLOOM,
+        stack: &stack,
+        mass: charge.primary_mass,
+        equipment: w.cooling_mold,
+        energy: w.cooling_bed,
+        destination: w.parts,
+    };
+    let thermal = start_thermal_order(&w.reg, &mut w.state, request, 2).unwrap();
+    assert_eq!(
+        w.state
+            .production()
+            .get_job(thermal)
+            .unwrap()
+            .completes_at()
+            .value(),
+        reaction_due
+    );
+    assert_eq!(w.state.production().jobs().count(), 2);
+    let before = w.state.clone();
+    assert_eq!(
+        start_thermal_order(&w.reg, &mut w.state, request, 2),
+        Err(LocalOrderError::AlreadyAssigned)
+    );
+    assert_eq!(w.state, before);
+    let saved = serde_json::to_value(SaveEnvelope::new(&w.reg, &w.state)).unwrap();
+    let mut missing = saved.clone();
+    missing["state"]["systems"]["production"]["local_orders"]
+        .as_object_mut()
+        .unwrap()
+        .remove("powered_craft");
+    assert!(serde_json::from_value::<LoadedSaveEnvelope>(missing).is_err());
+    let mut forged = saved.clone();
+    forged["state"]["systems"]["production"]["local_orders"]["thermal"]["progress"]["active"] =
+        serde_json::json!(reaction.value());
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&w.reg)
+            .is_err()
+    );
+    let mut forged = saved.clone();
+    forged["state"]["systems"]["production"]["local_orders"]["thermal"]["progress"]["active"] =
+        serde_json::Value::Null;
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&w.reg)
+            .is_err()
+    );
+
+    // Both real completions occur on the same boundary. The older completed
+    // job gets the first new ID; neither completion advances the other slot.
+    finish_banked_job_with_replay(&mut w, reaction);
+    let r = w.state.production().reaction_order().unwrap();
+    let t = w.state.production().thermal_order().unwrap();
+    assert_eq!((r.completed(), t.completed()), (1, 1));
+    let next_reaction = r.active_job().unwrap();
+    let next_thermal = t.active_job().unwrap();
+    assert!(next_reaction < next_thermal);
+    let mut cancelled = w.state.clone();
+    assert!(cancel_thermal_order(&mut cancelled));
+    assert_eq!(cancelled.production().reaction_order(), Some(r));
+    assert!(cancelled.production().get_job(next_thermal).is_some());
+    finish_banked_job_with_replay(&mut w, next_thermal);
+    assert!(w.state.production().thermal_order().unwrap().is_finished());
+    finish_banked_job_with_replay(&mut w, next_reaction);
+    assert_eq!(
+        w.state.production().reaction_order().unwrap().completed(),
+        2
+    );
+    assert_eq!(
+        w.state.production().reaction_order().unwrap().active_job(),
+        None
+    );
+    assert!(w.state.production().thermal_order().unwrap().is_finished());
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(source)
+            .unwrap()
+            .stored_mass(),
+        Mass::ZERO
+    );
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        conserved
     );
     assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
 }

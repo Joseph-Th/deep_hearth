@@ -420,7 +420,7 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
             ("secondary", serde_json::json!(999999)),
         ] {
             let mut invalid = snapshot.clone();
-            invalid["state"]["systems"]["production"]["local_order"]["order"][key] = value;
+            invalid["state"]["systems"]["production"]["local_orders"]["powered_ore"][key] = value;
             assert!(
                 serde_json::from_value::<crate::persistence::LoadedSaveEnvelope>(invalid)
                     .unwrap()
