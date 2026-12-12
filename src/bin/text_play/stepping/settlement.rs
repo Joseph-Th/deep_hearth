@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use super::{BatchCompletion, BatchReceipt, Session, activity, feedback, note_text, view};
 use deep_hearth::labor::PlayerWork;
-use deep_hearth::production::ProductionAvailabilityChange;
+use deep_hearth::production::{ProductionAvailabilityChange, ProductionJobId};
 use deep_hearth::simulation::TickOutcome;
 use deep_hearth::spatial::VoxelCoord;
 
@@ -18,6 +18,7 @@ impl Session {
         observer: VoxelCoord,
         previous_work_label: Option<&str>,
         output: &mut String,
+        watched_production: Option<ProductionJobId>,
     ) -> (bool, Option<BatchCompletion>) {
         let released_work = simulation.released_player_work();
         let mut interrupt = false;
@@ -146,23 +147,13 @@ impl Session {
                 interrupt = true;
             }
         }
-        for completion in simulation.production_completions() {
-            if let Some(feedback) =
-                production_feedback::completion(&self.registries, &self.state, observer, completion)
-            {
-                output.push_str(&feedback.message);
-                if feedback.manual {
-                    batch = Some(BatchCompletion {
-                        receipt: BatchReceipt::Produced(completion.job()),
-                        surface: None,
-                    });
-                } else {
-                    // Unattended local settlement is independent of any current
-                    // hand-work receipt, even when both land on the same tick.
-                    interrupt = true;
-                }
-            }
-        }
+        interrupt |= self.note_production_completions(
+            simulation,
+            observer,
+            output,
+            watched_production,
+            &mut batch,
+        );
         // A resume with remaining active time installs a new attention hold.
         // Its scheduling event must interrupt a wait even before any output
         // lands. A final-tick resume has no hold and is reported by the
@@ -201,6 +192,43 @@ impl Session {
             );
         }
         (interrupt, batch)
+    }
+
+    fn note_production_completions(
+        &self,
+        simulation: &TickOutcome,
+        observer: VoxelCoord,
+        output: &mut String,
+        watched_production: Option<ProductionJobId>,
+        batch: &mut Option<BatchCompletion>,
+    ) -> bool {
+        let mut interrupt = false;
+        for completion in simulation.production_completions() {
+            if let Some(feedback) =
+                production_feedback::completion(&self.registries, &self.state, observer, completion)
+            {
+                output.push_str(&feedback.message);
+                if !feedback.manual && watched_production == Some(completion.job()) {
+                    // Only the explicitly awaited unattended receipt is a batch.
+                    // A simultaneous independent settlement must still interrupt.
+                    interrupt |= batch.is_some();
+                    *batch = Some(BatchCompletion {
+                        receipt: BatchReceipt::UnattendedProduced(completion.job()),
+                        surface: None,
+                    });
+                } else if feedback.manual && watched_production.is_none() {
+                    *batch = Some(BatchCompletion {
+                        receipt: BatchReceipt::Produced(completion.job()),
+                        surface: None,
+                    });
+                } else {
+                    // Unattended local settlement is independent of any current
+                    // hand-work receipt, even when both land on the same tick.
+                    interrupt = true;
+                }
+            }
+        }
+        interrupt
     }
 }
 

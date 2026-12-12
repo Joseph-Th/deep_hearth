@@ -33,6 +33,7 @@ pub(super) enum BatchReceipt {
     Gathered(SurfaceResourceId),
     Mined(MiningJobId),
     Produced(ProductionJobId),
+    UnattendedProduced(ProductionJobId),
     Excavated(VoxelCoord),
 }
 
@@ -305,16 +306,29 @@ impl Session {
         limit: u64,
         output: &mut String,
     ) -> Result<(bool, bool), String> {
+        let watched_production = match expected {
+            BatchReceipt::UnattendedProduced(job) => Some(job),
+            _ => None,
+        };
+        let mode = if watched_production.is_some() {
+            TimedWaitMode::Production
+        } else {
+            TimedWaitMode::Work
+        };
         let initial = view::urgency(&self.registries, &self.state);
         let mut visible = view::local_cues(&self.registries, &self.state);
-        let watched_fires = self.watched_fires(TimedWaitMode::Work);
+        let watched_fires = self.watched_fires(mode);
         let mut actual = 0;
         let mut completed = false;
         let mut interrupted = false;
         while actual < limit {
             let previous = self.state.tick();
-            let (report, elapsed) =
-                self.step_bounded(PlayerDirectControlInput::NEUTRAL, limit - actual, output)?;
+            let (report, elapsed) = self.step_bounded_watching(
+                PlayerDirectControlInput::NEUTRAL,
+                limit - actual,
+                output,
+                watched_production,
+            )?;
             actual += elapsed;
             let matching = report.batch.filter(|batch| batch.receipt == expected);
             completed = matching.is_some();
@@ -328,7 +342,7 @@ impl Session {
                 && (completed || self.state.tick() != previous)
                 && let Some(description) = self.wait_attention(
                     &mut visible,
-                    TimedWaitMode::Work,
+                    mode,
                     matching.and_then(|batch| batch.surface),
                     &watched_fires,
                 )?
@@ -339,7 +353,10 @@ impl Session {
             if completed
                 || interrupted
                 || report.noteworthy
-                || self.state.player_work().active().is_none()
+                || match watched_production {
+                    Some(job) => self.state.production().get_job(job).is_none(),
+                    None => self.state.player_work().active().is_none(),
+                }
             {
                 break;
             }
@@ -675,6 +692,16 @@ impl Session {
         limit: u64,
         output: &mut String,
     ) -> Result<(StepReport, u64), String> {
+        self.step_bounded_watching(input, limit, output, None)
+    }
+
+    fn step_bounded_watching(
+        &mut self,
+        input: PlayerDirectControlInput,
+        limit: u64,
+        output: &mut String,
+        watched_production: Option<ProductionJobId>,
+    ) -> Result<(StepReport, u64), String> {
         let before = self.player_position()?;
         let control_before = self.state.control_tick().value();
         let scale = deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
@@ -745,6 +772,7 @@ impl Session {
                 before,
                 previous_work_label.as_deref(),
                 output,
+                watched_production,
             );
             interrupt |= slow_interrupt;
             batch = slow_batch.or(batch);

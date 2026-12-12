@@ -667,7 +667,7 @@ impl Session {
                     "separate" => PlayerPoweredOreOperation::Separation,
                     _ => PlayerPoweredOreOperation::Screening,
                 };
-                powered_ore::command(&self.registries, &mut self.state, args, operation)?
+                powered_ore::command(self, args, operation)?
             }
             "smelt" => smelting::command(&self.registries, &mut self.state, args)?,
             "thermal" if args.is_empty() => thermal::catalog(&self.registries, &self.state, None)?,
@@ -1005,7 +1005,7 @@ impl AlignedOrder {
                         "Begin interrupted: the selected powered ore route is no longer available; requested work was not started. Inspect the ore operation again.\n",
                     ));
                 }
-                order.start(&session.registries, &mut session.state)?
+                session.execute_powered_ore_order(order)?
             }
             Self::Smelt(mut order) => {
                 if !order.refresh(&session.registries, &session.state) {

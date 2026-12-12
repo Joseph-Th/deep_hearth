@@ -12,11 +12,14 @@ use deep_hearth::ore_processing::{
     player_local_powered_ore_options, resolve_representable_screening_mass,
     validate_start_player_powered_ore_option_routed,
 };
+use deep_hearth::production::ProductionJobId;
 use deep_hearth::registry::ProcessExecutionFamily;
 use deep_hearth::{AppState, Registries};
 
 use super::{
-    activity, command::parse_index, equipment, infrastructure, power, quantity, storage, view,
+    Session, activity,
+    command::{parse_index, parse_repeat_count},
+    equipment, infrastructure, power, quantity, stepping, storage, view,
 };
 
 fn custody(inventory: &PlayerInventoryProjection, id: StockpileId) -> String {
@@ -60,16 +63,29 @@ fn equipment_label(
 }
 
 pub(super) fn command(
-    registries: &Registries,
-    state: &mut AppState,
+    session: &mut Session,
     args: &[&str],
     operation: PlayerPoweredOreOperation,
 ) -> Result<String, String> {
     match args {
-        [] => catalog(registries, state, operation, None),
+        [] => catalog(&session.registries, &session.state, operation, None),
         ["find"] => Err("find requires a process or material name".to_owned()),
-        ["find", terms @ ..] => catalog(registries, state, operation, Some(&terms.join(" "))),
-        _ => start(registries, state, args, operation),
+        ["find", terms @ ..] => catalog(
+            &session.registries,
+            &session.state,
+            operation,
+            Some(&terms.join(" ")),
+        ),
+        _ => {
+            if !session.state.control_tick().is_simulation_boundary() {
+                return Err(format!(
+                    "Use 'wait boundary', then refresh '{}' before selecting a batch; or prefix the command with 'begin'.",
+                    verb(operation)
+                ));
+            }
+            let order = resolve_order(&session.registries, &session.state, args, operation)?;
+            session.execute_powered_ore_order(order)
+        }
     }
 }
 
@@ -86,7 +102,7 @@ fn catalog(
     let stations = equipment::local_stationary(state);
     let stores = power::stores(registries, state);
     let mut out = format!(
-        "Powered {} ({} OPTION [grams]{}):\n",
+        "Powered {} ({} OPTION [grams]{} [repeat COUNT]):\n",
         match operation {
             PlayerPoweredOreOperation::Comminution => "comminution",
             PlayerPoweredOreOperation::Separation => "constituent separation",
@@ -105,6 +121,7 @@ fn catalog(
         PlayerPoweredOreOperation::Comminution => {}
     }
     out.push_str("Use find NAME to filter process or feed names without changing option numbers. Split routes use the listed maximum as a conservative limit and revalidate both destinations.\n");
+    out.push_str("Repeat 1-32 exact batches from the original feed and route; each needs stored energy and free output capacity. No automatic generation. Stops on interruptions, depletion or changed admission.\n");
     let query = query.map(str::to_lowercase);
     let mut matches = 0;
     for (index, option) in options.iter().enumerate() {
@@ -448,27 +465,12 @@ fn batch_blocker(error: PlayerPoweredOreOptionError) -> String {
     }
 }
 
-fn start(
-    registries: &Registries,
-    state: &mut AppState,
-    args: &[&str],
-    operation: PlayerPoweredOreOperation,
-) -> Result<String, String> {
-    // Do not advance time and silently choose a different menu row.
-    if !state.control_tick().is_simulation_boundary() {
-        return Err(format!(
-            "Use 'wait boundary', then refresh '{}' before selecting a batch.",
-            verb(operation)
-        ));
-    }
-    resolve_order(registries, state, args, operation)?.start(registries, state)
-}
-
 pub(super) struct PoweredOreOrder {
     operation: PlayerPoweredOreOperation,
     option: deep_hearth::ore_processing::PlayerPoweredOreOption,
     mass: Mass,
     secondary: Option<StockpileId>,
+    repetitions: Option<usize>,
 }
 
 pub(super) fn resolve_order(
@@ -477,6 +479,10 @@ pub(super) fn resolve_order(
     args: &[&str],
     operation: PlayerPoweredOreOperation,
 ) -> Result<PoweredOreOrder, String> {
+    let (args, repetitions) = match args {
+        [operands @ .., "repeat", count] => (operands, Some(parse_repeat_count(count)?)),
+        _ => (args, None),
+    };
     if args.is_empty() || args[0] == "find" {
         return Err(format!(
             "begin {} requires a numbered batch option",
@@ -511,6 +517,7 @@ pub(super) fn resolve_order(
         option: option.clone(),
         mass,
         secondary,
+        repetitions,
     })
 }
 
@@ -523,10 +530,19 @@ impl PoweredOreOrder {
         let Ok(stack) = self.option.feed_stack().refreshed(registries, state) else {
             return Ok(false);
         };
+        self.refresh_feed(registries, state, &stack)
+    }
+
+    fn refresh_feed(
+        &mut self,
+        registries: &Registries,
+        state: &AppState,
+        stack: &deep_hearth::inventory::MaterialStackProjection,
+    ) -> Result<bool, String> {
         let options = player_local_powered_ore_options(registries, state, self.operation)
             .map_err(|e| e.to_string())?;
         let Some(current) = options.into_iter().find(|option| {
-            option.feed_stack() == &stack
+            option.feed_stack() == stack
                 && option.process() == self.option.process()
                 && option.equipment() == self.option.equipment()
                 && option.energy_store() == self.option.energy_store()
@@ -538,17 +554,12 @@ impl PoweredOreOrder {
         Ok(true)
     }
 
-    pub(super) fn start(
-        self,
+    fn start_batch(
+        &self,
         registries: &Registries,
         state: &mut AppState,
-    ) -> Result<String, String> {
-        let Self {
-            option,
-            mass,
-            secondary,
-            ..
-        } = self;
+    ) -> Result<(ProductionJobId, String), String> {
+        let (option, mass, secondary) = (&self.option, self.mass, self.secondary);
         let routing = if let Some(secondary) = secondary {
             let inventory =
                 project_player_inventory(registries, state).map_err(|e| e.to_string())?;
@@ -561,7 +572,7 @@ impl PoweredOreOrder {
             String::new()
         };
         let job = validate_start_player_powered_ore_option_routed(
-            registries, state, &option, mass, secondary,
+            registries, state, option, mass, secondary,
         )
         .map_err(batch_blocker)?
         .commit(state)
@@ -572,12 +583,90 @@ impl PoweredOreOrder {
             .get_process(record.process())
             .expect("authored process")
             .name();
-        Ok(format!(
-            "Started {process} (job {}) on {} g; scheduled completion in {}. Runs unattended.{routing} Use 'wait finish'.\n",
-            job.value(),
-            view::grams(mass),
-            activity::gathering_duration(record.completes_at().value() - state.tick().value())
+        Ok((
+            job,
+            format!(
+                "Started {process} (job {}) on {} g; scheduled completion in {}. Runs unattended.{routing} Use 'wait finish'.\n",
+                job.value(),
+                view::grams(mass),
+                activity::gathering_duration(record.completes_at().value() - state.tick().value())
+            ),
         ))
+    }
+}
+
+impl Session {
+    pub(super) fn execute_powered_ore_order(
+        &mut self,
+        mut order: PoweredOreOrder,
+    ) -> Result<String, String> {
+        let Some(count) = order.repetitions else {
+            return order
+                .start_batch(&self.registries, &mut self.state)
+                .map(|(_, report)| report);
+        };
+        if self.state.player_work().active().is_some()
+            || self.state.logistics().has_pending_direct_action()
+        {
+            return Err(
+                "finish existing work or a queued interaction before repeating powered batches"
+                    .to_owned(),
+            );
+        }
+        let mut output = String::new();
+        let mut completed = 0;
+        for _ in 0..count {
+            let (job, report) = match order.start_batch(&self.registries, &mut self.state) {
+                Ok(started) => started,
+                Err(error) if completed == 0 => return Err(error),
+                Err(error) => {
+                    let _ = writeln!(output, "Powered repeat stopped: {error}");
+                    break;
+                }
+            };
+            output.push_str(&report);
+            let record = self.state.production().get_job(job).expect("started batch");
+            let wait = (record.completes_at().value() - self.state.tick().value())
+                .saturating_mul(deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK)
+                .min(activity::COMPLETION_WAIT_LIMIT);
+            let (received, interrupted) = self.await_batch(
+                stepping::BatchReceipt::UnattendedProduced(job),
+                wait,
+                &mut output,
+            )?;
+            completed += usize::from(received);
+            if !received || interrupted {
+                output.push_str(
+                    "Powered repeat interrupted; inspect local production before continuing.\n",
+                );
+                break;
+            }
+            if completed == count {
+                break;
+            }
+            let remainder = match order.option.feed_stack().remainder_after_consumption(
+                &self.registries,
+                &self.state,
+                order.mass,
+            ) {
+                Ok(Some(remainder)) => remainder,
+                Ok(None) => {
+                    output.push_str("Powered repeat stopped: selected stack exhausted.\n");
+                    break;
+                }
+                Err(error) => {
+                    let _ = writeln!(output, "Powered repeat stopped: {error}");
+                    break;
+                }
+            };
+            if !order.refresh_feed(&self.registries, &self.state, &remainder)? {
+                output.push_str("Powered repeat stopped: original route no longer feasible; inspect ore choices and power.\n");
+                break;
+            }
+        }
+        let _ = writeln!(output, "Powered repeat: {completed} batches completed.");
+        output.push_str(&view::look(&self.registries, &self.state, None));
+        Ok(output)
     }
 }
 

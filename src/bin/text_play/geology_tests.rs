@@ -2492,6 +2492,7 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
     assert_eq!(snapshot(&session), before);
     assert!(session.command("crush 1 999999").is_err());
     assert_eq!(snapshot(&session), before);
+    assert_powered_ore_repeat(&session);
     let mut aligned = Session {
         registries: build_registries(),
         state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
@@ -2650,6 +2651,94 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
 
 fn snapshot(session: &Session) -> Vec<u8> {
     serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
+}
+
+fn assert_powered_ore_repeat(session: &Session) {
+    let fork = |session: &Session| Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(session))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let mut repeated = fork(session);
+    let mut manual = fork(session);
+    let before = snapshot(&repeated);
+    for invalid in [
+        "crush 1 100 repeat 0",
+        "crush 1 100 repeat 33",
+        "crush 1 999999 repeat 2",
+    ] {
+        assert!(repeated.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&repeated), before);
+    }
+    for player in [&mut manual, &mut repeated] {
+        run(player, "wait 1");
+    }
+    run(&mut manual, "wait boundary");
+    // Small batches fit within the same uninterrupted worksite observation.
+    for _ in 0..2 {
+        run(&mut manual, "crush 1 25");
+        let receipt = run(&mut manual, "wait finish");
+        assert!(
+            receipt.contains("Received 25 g crushed copper ore"),
+            "{receipt}"
+        );
+    }
+    let report = run(&mut repeated, "begin crush 1 25 repeat 2");
+    assert!(report.contains("Begin: advanced"), "{report}");
+    assert!(
+        report.contains("Powered repeat: 2 batches completed."),
+        "{report}"
+    );
+    assert_eq!(snapshot(&manual), snapshot(&repeated));
+    run(&mut manual, "ground");
+    run(&mut repeated, "ground");
+    for _ in 0..2 {
+        run(&mut manual, "separate 1 25 waste 1");
+        let receipt = run(&mut manual, "wait finish");
+        assert!(receipt.contains("native copper"), "{receipt}");
+    }
+    let report = run(&mut repeated, "separate 1 25 waste 1 repeat 3");
+    assert!(
+        report.contains("Powered repeat: 2 batches completed."),
+        "{report}"
+    );
+    assert!(report.contains("selected stack exhausted"), "{report}");
+    assert_eq!(snapshot(&manual), snapshot(&repeated));
+    deep_hearth::persistence::validate_persistable_state(&repeated.registries, &repeated.state)
+        .unwrap();
+
+    // The longer reference route crosses a real observable interruption.
+    // Count only completed receipts and leave the interrupted job running.
+    let mut manual = fork(session);
+    let mut repeated = fork(session);
+    for player in [&mut manual, &mut repeated] {
+        run(player, "wait 1");
+    }
+    run(&mut manual, "wait boundary");
+    let mut completed = 0;
+    for _ in 0..2 {
+        run(&mut manual, "crush 1 100");
+        let receipt = run(&mut manual, "wait finish");
+        if !receipt.contains("Received 100 g crushed copper ore") {
+            break;
+        }
+        completed += 1;
+    }
+    assert!(completed < 2);
+    assert!(manual.state.production().jobs().next().is_some());
+    let report = run(&mut repeated, "begin crush 1 100 repeat 2");
+    assert!(report.contains("Powered repeat interrupted"), "{report}");
+    assert!(
+        report.contains(&format!("Powered repeat: {completed} batches completed.")),
+        "{report}"
+    );
+    assert_eq!(snapshot(&manual), snapshot(&repeated));
+    assert!(
+        finish_charge_recovery_batch(&mut repeated).contains("Received 100 g crushed copper ore")
+    );
 }
 
 /// Play the charge-limited route on a separate continuation of the same
