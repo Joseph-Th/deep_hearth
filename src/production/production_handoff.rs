@@ -1,4 +1,4 @@
-//! Receipt-bound local thermal follow-ups. Intent owns no physical resources.
+//! Receipt-bound local production follow-ups. Intent owns no physical resources.
 
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter};
@@ -8,8 +8,12 @@ use crate::energy::EnergyStoreId;
 use crate::equipment::EquipmentId;
 use crate::inventory::{MaterialLotProfile, RetainedMaterialStack, StockpileId};
 use crate::material::MaterialLotSpec;
+use crate::material::MaterialPhase;
 use crate::registry::Registries;
-use crate::thermal::{player_thermal_recipes, validate_start_player_thermal_batch_from_stack};
+
+#[path = "handoff_recipe.rs"]
+mod recipe;
+use recipe::HandoffRecipe;
 
 use super::local_order::{historical_route_is_valid, local_stationary_route};
 use super::{
@@ -21,13 +25,15 @@ const MAX_HANDOFFS: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ThermalHandoffRequest {
+pub struct ProductionHandoffRequest {
     pub parent: ProductionJobId,
     pub stream: ProcessOutputStreamId,
     pub process: ProcessId,
     pub equipment: EquipmentId,
     pub energy: EnergyStoreId,
     pub destination: StockpileId,
+    #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
+    pub secondary: Option<StockpileId>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,7 +47,7 @@ enum Stage {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ThermalHandoffStatus {
+pub enum ProductionHandoffStatus {
     Armed,
     AwaitingResume,
     ChangedLanding,
@@ -51,15 +57,15 @@ pub enum ThermalHandoffStatus {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ThermalHandoff {
-    request: ThermalHandoffRequest,
+pub struct ProductionHandoff {
+    request: ProductionHandoffRequest,
     source: StockpileId,
     output: MaterialLotSpec,
     stage: Stage,
 }
 
-impl ThermalHandoff {
-    pub const fn request(&self) -> ThermalHandoffRequest {
+impl ProductionHandoff {
+    pub const fn request(&self) -> ProductionHandoffRequest {
         self.request
     }
     pub const fn source(&self) -> StockpileId {
@@ -68,19 +74,19 @@ impl ThermalHandoff {
     pub const fn output(&self) -> &MaterialLotSpec {
         &self.output
     }
-    pub fn status(&self) -> ThermalHandoffStatus {
+    pub fn status(&self) -> ProductionHandoffStatus {
         match self.stage {
-            Stage::Armed => ThermalHandoffStatus::Armed,
-            Stage::Ready(_) => ThermalHandoffStatus::AwaitingResume,
-            Stage::ChangedLanding => ThermalHandoffStatus::ChangedLanding,
-            Stage::Running(job) => ThermalHandoffStatus::Running(job),
-            Stage::Complete(job) => ThermalHandoffStatus::Complete(job),
+            Stage::Armed => ProductionHandoffStatus::Armed,
+            Stage::Ready(_) => ProductionHandoffStatus::AwaitingResume,
+            Stage::ChangedLanding => ProductionHandoffStatus::ChangedLanding,
+            Stage::Running(job) => ProductionHandoffStatus::Running(job),
+            Stage::Complete(job) => ProductionHandoffStatus::Complete(job),
         }
     }
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum ThermalHandoffError {
+pub enum ProductionHandoffError {
     UnknownParent,
     UnsupportedStream,
     UnsupportedRecipe,
@@ -94,12 +100,12 @@ pub enum ThermalHandoffError {
     Admission(LocalOrderError),
 }
 
-impl Display for ThermalHandoffError {
+impl Display for ProductionHandoffError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnknownParent => f.write_str("select an admitted production job"),
             Self::UnsupportedStream => f.write_str("handoff requires one exact output parcel in the selected stream"),
-            Self::UnsupportedRecipe => f.write_str("select an authored thermal recipe matching the output"),
+            Self::UnsupportedRecipe => f.write_str("select an authored thermal or powered ore recipe matching the output and stream routing"),
             Self::LocalRouteRequired => f.write_str("handoff requires a living local player and stationary source, station, energy and destination"),
             Self::IncompatibleProvider => f.write_str("incompatible nominal station, energy store or destination phase"),
             Self::AlreadyAssigned => f.write_str("a handoff already exists for this parent job"),
@@ -112,41 +118,35 @@ impl Display for ThermalHandoffError {
     }
 }
 
-impl std::error::Error for ThermalHandoffError {}
+impl std::error::Error for ProductionHandoffError {}
 
 impl ProductionState {
-    pub fn thermal_handoffs(&self) -> impl Iterator<Item = &ThermalHandoff> {
+    pub fn production_handoffs(&self) -> impl Iterator<Item = &ProductionHandoff> {
         self.local_orders.handoffs.iter()
     }
 
-    pub fn thermal_handoff(&self, parent: ProductionJobId) -> Option<&ThermalHandoff> {
-        self.thermal_handoffs()
+    pub fn production_handoff(&self, parent: ProductionJobId) -> Option<&ProductionHandoff> {
+        self.production_handoffs()
             .find(|entry| entry.request.parent == parent)
     }
 }
 
-fn recipe_matches(
-    registries: &Registries,
-    request: ThermalHandoffRequest,
-    spec: &MaterialLotSpec,
-) -> bool {
-    player_thermal_recipes(registries)
-        .iter()
-        .any(|recipe| recipe.process == request.process && recipe.matches_output_spec(spec))
-}
-
 /// Read-only authorization of intent, not future admission. The actual batch
 /// is resolved only after the selected parcel physically lands.
-pub fn validate_assign_thermal_handoff(
+pub fn validate_assign_production_handoff(
     registries: &Registries,
     state: &AppState,
-    request: ThermalHandoffRequest,
-) -> Result<ThermalHandoff, ThermalHandoffError> {
-    use ThermalHandoffError as E;
-    if state.production().thermal_handoff(request.parent).is_some() {
+    request: ProductionHandoffRequest,
+) -> Result<ProductionHandoff, ProductionHandoffError> {
+    use ProductionHandoffError as E;
+    if state
+        .production()
+        .production_handoff(request.parent)
+        .is_some()
+    {
         return Err(E::AlreadyAssigned);
     }
-    if state.production().thermal_handoffs().count() >= MAX_HANDOFFS {
+    if state.production().production_handoffs().count() >= MAX_HANDOFFS {
         return Err(E::Limit);
     }
     let parent = state
@@ -159,12 +159,19 @@ pub fn validate_assign_thermal_handoff(
     let [spec] = stream.outputs() else {
         return Err(E::UnsupportedStream);
     };
-    if !recipe_matches(registries, request, spec) {
-        return Err(E::UnsupportedRecipe);
-    }
+    let recipe = HandoffRecipe::matching(registries, request.process, spec)
+        .filter(|recipe| recipe.accepts_secondary(request.secondary))
+        .ok_or(E::UnsupportedRecipe)?;
     let source = stream.destination();
     if crate::player::validate_player_action(state).is_err()
-        || !local_stationary_route(state, [source, request.destination])
+        || !local_stationary_route(
+            state,
+            [
+                source,
+                request.destination,
+                request.secondary.unwrap_or(request.destination),
+            ],
+        )
         || state.logistics().is_equipment_carried(request.equipment)
         || crate::logistics::validate_player_equipment_access(state, request.equipment).is_err()
         || crate::logistics::validate_player_energy_store_access(state, request.energy).is_err()
@@ -182,10 +189,6 @@ pub fn validate_assign_thermal_handoff(
         .energy()
         .get_store(request.energy)
         .ok_or(E::IncompatibleProvider)?;
-    let recipe = player_thermal_recipes(registries)
-        .into_iter()
-        .find(|r| r.process == request.process)
-        .expect("matched recipe");
     if !topology
         .nominal_providers()
         .contains(&equipment.definition())
@@ -196,10 +199,16 @@ pub fn validate_assign_thermal_handoff(
             .inventory()
             .get_stockpile(request.destination)
             .is_some_and(|pile| pile.storage_profile().can_store_phase(recipe.output_phase))
+        || request.secondary.is_some_and(|id| {
+            !state
+                .inventory()
+                .get_stockpile(id)
+                .is_some_and(|pile| pile.storage_profile().can_store_phase(MaterialPhase::Solid))
+        })
     {
         return Err(E::IncompatibleProvider);
     }
-    Ok(ThermalHandoff {
+    Ok(ProductionHandoff {
         request,
         source,
         output: spec.clone(),
@@ -208,17 +217,20 @@ pub fn validate_assign_thermal_handoff(
 }
 
 /// Local planned routes, not a guarantee of future charge or capacity.
-pub fn thermal_handoff_candidates(
+pub fn production_handoff_candidates(
     registries: &Registries,
     state: &AppState,
-) -> Vec<ThermalHandoff> {
+) -> Vec<ProductionHandoff> {
     let mut routes = Vec::new();
-    if state.production().thermal_handoffs().count() >= MAX_HANDOFFS {
+    if state.production().production_handoffs().count() >= MAX_HANDOFFS {
         return routes;
     }
-    let recipes = player_thermal_recipes(registries);
     for projection in super::project_player_local_production_jobs(state) {
-        if state.production().thermal_handoff(projection.job).is_some() {
+        if state
+            .production()
+            .production_handoff(projection.job)
+            .is_some()
+        {
             continue;
         }
         let job = state
@@ -232,13 +244,13 @@ pub fn thermal_handoff_candidates(
             if !local_stationary_route(state, [stream.destination()]) {
                 continue;
             }
-            for recipe in recipes.iter().filter(|r| r.matches_output_spec(spec)) {
+            for recipe in HandoffRecipe::matching_recipes(registries, spec) {
                 append_candidate_routes(
                     registries,
                     state,
                     projection.job,
                     stream.id(),
-                    recipe,
+                    &recipe,
                     &mut routes,
                 );
             }
@@ -252,8 +264,8 @@ fn append_candidate_routes(
     state: &AppState,
     parent: ProductionJobId,
     stream: ProcessOutputStreamId,
-    recipe: &crate::thermal::PlayerThermalRecipe,
-    routes: &mut Vec<ThermalHandoff>,
+    recipe: &HandoffRecipe,
+    routes: &mut Vec<ProductionHandoff>,
 ) {
     let Some(topology) = registries.process_topology(recipe.process) else {
         return;
@@ -271,28 +283,53 @@ fn append_candidate_routes(
                 .available_local_ground_stockpiles()
                 .filter(|p| p.storage_profile().can_store_phase(recipe.output_phase))
             {
-                let request = ThermalHandoffRequest {
+                let request = ProductionHandoffRequest {
                     parent,
                     stream,
                     process: recipe.process,
                     equipment: station.id(),
                     energy: store.id(),
                     destination: pile.id(),
+                    secondary: None,
                 };
-                if let Ok(entry) = validate_assign_thermal_handoff(registries, state, request) {
-                    routes.push(entry);
-                }
+                append_destination_routes(registries, state, request, recipe, routes);
             }
         }
     }
 }
 
-pub fn assign_thermal_handoff(
+fn append_destination_routes(
+    registries: &Registries,
+    state: &AppState,
+    request: ProductionHandoffRequest,
+    recipe: &HandoffRecipe,
+    routes: &mut Vec<ProductionHandoff>,
+) {
+    if let Ok(entry) = validate_assign_production_handoff(registries, state, request) {
+        routes.push(entry);
+    }
+    if recipe.secondary_stream.is_some() {
+        for pile in state.available_local_ground_stockpiles().filter(|pile| {
+            pile.id() != request.destination
+                && pile.storage_profile().can_store_phase(MaterialPhase::Solid)
+        }) {
+            let request = ProductionHandoffRequest {
+                secondary: Some(pile.id()),
+                ..request
+            };
+            if let Ok(entry) = validate_assign_production_handoff(registries, state, request) {
+                routes.push(entry);
+            }
+        }
+    }
+}
+
+pub fn assign_production_handoff(
     registries: &Registries,
     state: &mut AppState,
-    request: ThermalHandoffRequest,
-) -> Result<(), ThermalHandoffError> {
-    let entry = validate_assign_thermal_handoff(registries, state, request)?;
+    request: ProductionHandoffRequest,
+) -> Result<(), ProductionHandoffError> {
+    let entry = validate_assign_production_handoff(registries, state, request)?;
     let entries = &mut state.production_state_mut().local_orders.handoffs;
     let index = entries.partition_point(|e| e.request.parent < request.parent);
     entries.insert(index, entry);
@@ -302,17 +339,23 @@ pub fn assign_thermal_handoff(
 fn prepare_resume(
     registries: &Registries,
     state: &AppState,
-    entry: &ThermalHandoff,
-) -> Result<ValidatedStartProcess, ThermalHandoffError> {
-    use ThermalHandoffError as E;
+    entry: &ProductionHandoff,
+) -> Result<ValidatedStartProcess, ProductionHandoffError> {
+    use ProductionHandoffError as E;
     let feed = match &entry.stage {
         Stage::Ready(feed) => feed,
         Stage::ChangedLanding => return Err(E::ChangedLanding),
         _ => return Err(E::NotReady),
     };
     let r = entry.request;
-    if !local_stationary_route(state, [entry.source, r.destination])
-        || state.logistics().is_equipment_carried(r.equipment)
+    if !local_stationary_route(
+        state,
+        [
+            entry.source,
+            r.destination,
+            r.secondary.unwrap_or(r.destination),
+        ],
+    ) || state.logistics().is_equipment_carried(r.equipment)
     {
         return Err(E::LocalRouteRequired);
     }
@@ -322,44 +365,38 @@ fn prepare_resume(
     let stack = feed
         .reobserve(registries, state)
         .map_err(|e| E::Admission(LocalOrderError::Stack(e)))?;
-    validate_start_player_thermal_batch_from_stack(
-        registries,
-        state,
-        r.process,
-        &stack,
-        entry.output.mass(),
-        r.equipment,
-        r.energy,
-        r.destination,
-    )
-    .map_err(|e| E::Admission(LocalOrderError::Thermal(e)))
+    let recipe = HandoffRecipe::matching(registries, r.process, &entry.output)
+        .ok_or(E::UnsupportedRecipe)?;
+    recipe
+        .validate_start(registries, state, r, &stack, entry.output.mass())
+        .map_err(E::Admission)
 }
 
-pub fn validate_resume_thermal_handoff(
+pub fn validate_resume_production_handoff(
     registries: &Registries,
     state: &AppState,
     parent: ProductionJobId,
-) -> Result<(), ThermalHandoffError> {
+) -> Result<(), ProductionHandoffError> {
     let entry = state
         .production()
-        .thermal_handoff(parent)
-        .ok_or(ThermalHandoffError::NoHandoff)?;
+        .production_handoff(parent)
+        .ok_or(ProductionHandoffError::NoHandoff)?;
     prepare_resume(registries, state, entry).map(|_| ())
 }
 
-pub fn resume_thermal_handoff(
+pub fn resume_production_handoff(
     registries: &Registries,
     state: &mut AppState,
     parent: ProductionJobId,
-) -> Result<ProductionJobId, ThermalHandoffError> {
+) -> Result<ProductionJobId, ProductionHandoffError> {
     let entry = state
         .production()
-        .thermal_handoff(parent)
-        .ok_or(ThermalHandoffError::NoHandoff)?;
+        .production_handoff(parent)
+        .ok_or(ProductionHandoffError::NoHandoff)?;
     let plan = prepare_resume(registries, state, entry)?;
     let child = plan
         .commit(state)
-        .map_err(|e| ThermalHandoffError::Admission(LocalOrderError::Commit(e)))?;
+        .map_err(|e| ProductionHandoffError::Admission(LocalOrderError::Commit(e)))?;
     state
         .production_state_mut()
         .local_orders
@@ -371,15 +408,15 @@ pub fn resume_thermal_handoff(
     Ok(child)
 }
 
-pub fn cancel_thermal_handoff(
+pub fn cancel_production_handoff(
     state: &mut AppState,
     parent: ProductionJobId,
-) -> Result<(), ThermalHandoffError> {
+) -> Result<(), ProductionHandoffError> {
     let entries = &mut state.production_state_mut().local_orders.handoffs;
     let index = entries
         .iter()
         .position(|e| e.request.parent == parent)
-        .ok_or(ThermalHandoffError::NoHandoff)?;
+        .ok_or(ProductionHandoffError::NoHandoff)?;
     entries.remove(index);
     Ok(())
 }
@@ -387,7 +424,7 @@ pub fn cancel_thermal_handoff(
 fn capture(
     registries: &Registries,
     state: &AppState,
-    entry: &ThermalHandoff,
+    entry: &ProductionHandoff,
     receipt: &ProcessCompletion,
 ) -> Option<RetainedMaterialStack> {
     let landing = receipt.landings().iter().find(|landing| {
@@ -417,7 +454,7 @@ pub(super) fn continue_handoffs(
 ) {
     let updates: Vec<_> = state
         .production()
-        .thermal_handoffs()
+        .production_handoffs()
         .filter_map(|entry| {
             let stage = match entry.stage {
                 Stage::Armed => {
@@ -452,11 +489,16 @@ pub(super) fn continue_handoffs(
             .stage = stage;
     }
     for parent in ready {
-        let _ = resume_thermal_handoff(registries, state, parent);
+        let _ = resume_production_handoff(registries, state, parent);
     }
 }
 
-fn valid_child(state: &AppState, entry: &ThermalHandoff, child: ProductionJobId) -> bool {
+fn valid_child(
+    state: &AppState,
+    entry: &ProductionHandoff,
+    child: ProductionJobId,
+    recipe: &HandoffRecipe,
+) -> bool {
     let r = entry.request;
     let Some(job) = state.production().get_job(child) else {
         return false;
@@ -475,9 +517,14 @@ fn valid_child(state: &AppState, entry: &ThermalHandoff, child: ProductionJobId)
             .map(|trace| trace.source())
             .or_else(|| job.released_energy().map(|trace| trace.destination()))
             == Some(r.energy)
-        && job
-            .single_output_stream()
-            .is_some_and(|stream| stream.destination() == r.destination)
+        && job.output_streams().iter().all(|stream| {
+            let destination = if Some(stream.id()) == recipe.secondary_stream {
+                r.secondary.unwrap_or(r.destination)
+            } else {
+                r.destination
+            };
+            stream.destination() == destination
+        })
 }
 
 pub(super) fn validate_loaded_handoffs(
@@ -485,7 +532,7 @@ pub(super) fn validate_loaded_handoffs(
     state: &AppState,
     active: &mut std::collections::BTreeSet<ProductionJobId>,
 ) -> Result<(), ProductionValidationError> {
-    let invalid = ProductionValidationError::InvalidThermalHandoff;
+    let invalid = ProductionValidationError::InvalidProductionHandoff;
     let entries = &state.production().local_orders.handoffs;
     let cursor = state.production().next_job_id();
     if entries.len() > MAX_HANDOFFS
@@ -497,16 +544,22 @@ pub(super) fn validate_loaded_handoffs(
     }
     for entry in entries {
         let r = entry.request;
+        let recipe = HandoffRecipe::matching(registries, r.process, &entry.output)
+            .filter(|recipe| recipe.accepts_secondary(r.secondary))
+            .ok_or_else(|| invalid.clone())?;
         if r.parent.value() == 0
             || r.parent.value() >= cursor
             || r.stream.value() == 0
             || !historical_route_is_valid(
                 state,
-                [entry.source, r.destination],
+                [
+                    entry.source,
+                    r.destination,
+                    r.secondary.unwrap_or(r.destination),
+                ],
                 r.equipment,
                 r.energy,
             )
-            || !recipe_matches(registries, r, &entry.output)
             || crate::material::validate_material_phase_state(
                 registries.materials(),
                 entry.output.commodity(),
@@ -543,7 +596,7 @@ pub(super) fn validate_loaded_handoffs(
                     && *child > r.parent
                     && child.value() < cursor
                     && active.insert(*child)
-                    && valid_child(state, entry, *child)
+                    && valid_child(state, entry, *child, &recipe)
             }
             Stage::Complete(child) => {
                 parent.is_none()

@@ -122,9 +122,10 @@ fn assign(w: &mut Workshop) -> crate::production::ProductionJobId {
 #[test]
 fn thermal_handoff_follows_exact_receipt_and_rejects_merged_or_blocked_feed() {
     use crate::production::{
-        ProcessOutputStreamId, ThermalHandoffError, ThermalHandoffRequest, ThermalHandoffStatus,
-        assign_thermal_handoff, cancel_thermal_handoff, resume_thermal_handoff,
-        thermal_handoff_candidates, validate_resume_thermal_handoff,
+        ProcessOutputStreamId, ProductionHandoffError, ProductionHandoffRequest,
+        ProductionHandoffStatus, assign_production_handoff, cancel_production_handoff,
+        production_handoff_candidates, resume_production_handoff,
+        validate_resume_production_handoff,
     };
     let mut w = order_workshop();
     let charge = ChemicalReactionKind::HematiteReduction.charge();
@@ -168,37 +169,38 @@ fn thermal_handoff_follows_exact_receipt_and_rejects_merged_or_blocked_feed() {
     let parent = assign(&mut w);
     cancel_reaction_order(&mut w.state, Some(parent)).unwrap();
     let base = w.state.clone();
-    let request = ThermalHandoffRequest {
+    let request = ProductionHandoffRequest {
         parent,
         stream: ProcessOutputStreamId::RESIDUE,
         process: PROCESS_COOL_CAPTURED_EXHAUST,
         equipment: w.furnace,
         energy: w.cooling_bed,
         destination: bank,
+        secondary: None,
     };
     assert!(
-        thermal_handoff_candidates(&w.reg, &w.state)
+        production_handoff_candidates(&w.reg, &w.state)
             .iter()
             .any(|entry| entry.request() == request)
     );
     assert_eq!(w.state, base);
     assert_eq!(
-        assign_thermal_handoff(
+        assign_production_handoff(
             &w.reg,
             &mut w.state,
-            ThermalHandoffRequest {
+            ProductionHandoffRequest {
                 stream: ProcessOutputStreamId::PRIMARY,
                 ..request
             }
         ),
-        Err(ThermalHandoffError::UnsupportedRecipe)
+        Err(ProductionHandoffError::UnsupportedRecipe)
     );
     assert_eq!(w.state, base);
-    assign_thermal_handoff(&w.reg, &mut w.state, request).unwrap();
+    assign_production_handoff(&w.reg, &mut w.state, request).unwrap();
     let armed = w.state.clone();
     assert_eq!(
-        assign_thermal_handoff(&w.reg, &mut w.state, request),
-        Err(ThermalHandoffError::AlreadyAssigned)
+        assign_production_handoff(&w.reg, &mut w.state, request),
+        Err(ProductionHandoffError::AlreadyAssigned)
     );
     assert_eq!(w.state, armed);
     let saved = serde_json::to_value(SaveEnvelope::new(&w.reg, &w.state)).unwrap();
@@ -218,16 +220,16 @@ fn thermal_handoff_follows_exact_receipt_and_rejects_merged_or_blocked_feed() {
         );
     }
     finish_banked_job_with_replay(&mut w, parent);
-    let ThermalHandoffStatus::Running(child) = w
+    let ProductionHandoffStatus::Running(child) = w
         .state
         .production()
-        .thermal_handoff(parent)
+        .production_handoff(parent)
         .unwrap()
         .status()
     else {
         panic!(
             "expected automatic child: {:?}",
-            w.state.production().thermal_handoff(parent)
+            w.state.production().production_handoff(parent)
         );
     };
     assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
@@ -243,10 +245,10 @@ fn thermal_handoff_follows_exact_receipt_and_rejects_merged_or_blocked_feed() {
     assert_eq!(
         w.state
             .production()
-            .thermal_handoff(parent)
+            .production_handoff(parent)
             .unwrap()
             .status(),
-        ThermalHandoffStatus::Complete(child)
+        ProductionHandoffStatus::Complete(child)
     );
     assert_eq!(
         w.state
@@ -264,31 +266,31 @@ fn thermal_handoff_follows_exact_receipt_and_rejects_merged_or_blocked_feed() {
     // An occupied output bin blocks the follow-up without consuming the
     // landed bloom. Free it at the same boundary, then explicitly resume.
     w.state = base.clone();
-    let bloom = ThermalHandoffRequest {
+    let bloom = ProductionHandoffRequest {
         stream: ProcessOutputStreamId::PRIMARY,
         process: PROCESS_COOL_IRON_BLOOM,
         equipment: w.cooling_mold,
         destination: output,
         ..request
     };
-    assign_thermal_handoff(&w.reg, &mut w.state, bloom).unwrap();
+    assign_production_handoff(&w.reg, &mut w.state, bloom).unwrap();
     finish_banked_job_with_replay(&mut w, parent);
     assert_eq!(
         w.state
             .production()
-            .thermal_handoff(parent)
+            .production_handoff(parent)
             .unwrap()
             .status(),
-        ThermalHandoffStatus::AwaitingResume
+        ProductionHandoffStatus::AwaitingResume
     );
     let blocked = w.state.clone();
     assert!(
-        validate_resume_thermal_handoff(&w.reg, &w.state, parent)
+        validate_resume_production_handoff(&w.reg, &w.state, parent)
             .unwrap_err()
             .to_string()
             .contains("capacity")
     );
-    assert!(resume_thermal_handoff(&w.reg, &mut w.state, parent).is_err());
+    assert!(resume_production_handoff(&w.reg, &mut w.state, parent).is_err());
     assert_eq!(w.state, blocked);
     let serialized = serde_json::to_vec(&SaveEnvelope::new(&w.reg, &w.state)).unwrap();
     w.state = serde_json::from_slice::<LoadedSaveEnvelope>(&serialized)
@@ -302,9 +304,9 @@ fn thermal_handoff_follows_exact_receipt_and_rejects_merged_or_blocked_feed() {
         .unwrap()
         .commit(&mut w.state)
         .unwrap();
-    let child = resume_thermal_handoff(&w.reg, &mut w.state, parent).unwrap();
+    let child = resume_production_handoff(&w.reg, &mut w.state, parent).unwrap();
     let mut cancelled = w.state.clone();
-    cancel_thermal_handoff(&mut cancelled, parent).unwrap();
+    cancel_production_handoff(&mut cancelled, parent).unwrap();
     assert_eq!(
         cancelled.production().get_job(child),
         w.state.production().get_job(child)
@@ -331,15 +333,15 @@ fn thermal_handoff_follows_exact_receipt_and_rejects_merged_or_blocked_feed() {
         .clone();
     deposit_lot_spec_for_test(&w.reg, &mut w.state, w.exhaust, spec).unwrap();
     let matter = calculate_matter_accounting(&w.state).unwrap().total();
-    assign_thermal_handoff(&w.reg, &mut w.state, request).unwrap();
+    assign_production_handoff(&w.reg, &mut w.state, request).unwrap();
     finish_banked_job_with_replay(&mut w, parent);
     assert_eq!(
         w.state
             .production()
-            .thermal_handoff(parent)
+            .production_handoff(parent)
             .unwrap()
             .status(),
-        ThermalHandoffStatus::ChangedLanding
+        ProductionHandoffStatus::ChangedLanding
     );
     assert_eq!(
         w.state
@@ -352,8 +354,8 @@ fn thermal_handoff_follows_exact_receipt_and_rejects_merged_or_blocked_feed() {
     );
     let before = w.state.clone();
     assert_eq!(
-        resume_thermal_handoff(&w.reg, &mut w.state, parent),
-        Err(ThermalHandoffError::ChangedLanding)
+        resume_production_handoff(&w.reg, &mut w.state, parent),
+        Err(ProductionHandoffError::ChangedLanding)
     );
     assert_eq!(w.state, before);
     assert_eq!(

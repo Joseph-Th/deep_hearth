@@ -469,6 +469,349 @@ fn independent_crusher_orders_contend_for_real_capacity_and_keep_stable_ids() {
 }
 
 #[test]
+fn receipt_bound_ore_handoffs_preserve_split_custody_and_continue_three_stages() {
+    use crate::content::{
+        EQUIPMENT_STONE_ROTARY_QUERN, EQUIPMENT_STONE_SEPARATOR,
+        EQUIPMENT_TIMBER_RIDDLE_SIZING_SCREEN, FORM_CRUSHED, FORM_LUMP, FORM_NATIVE_METAL,
+        MATERIAL_COPPER, MATERIAL_STONE, PROCESS_GRIND_CRUSHED_ORE, PROCESS_SCREEN_CRUSHED_ORE,
+        PROCESS_SEPARATE_NATIVE_COPPER,
+    };
+    use crate::inventory::deposit_lot_spec_for_test;
+    use crate::logistics::validate_transfer_local_stack;
+    use crate::material::{CompositionComponent, MaterialComposition, MaterialLotSpec};
+    use crate::matter::calculate_matter_accounting;
+    use crate::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use crate::production::{
+        ProductionHandoffError, ProductionHandoffRequest, ProductionHandoffStatus, ProductionJobId,
+        assign_production_handoff, cancel_production_handoff, production_handoff_candidates,
+        resume_production_handoff, validate_resume_production_handoff,
+    };
+    use crate::simulation::advance_control_tick;
+
+    let reg = build_registries();
+    let mut state = AppState::new();
+    let at = VoxelCoord::new(0, 0, 0);
+    let temperature = Temperature::from_millikelvin(293_150);
+    let [crusher, separator, grinder, screen] = [
+        EQUIPMENT_STONE_CRUSHER,
+        EQUIPMENT_STONE_SEPARATOR,
+        EQUIPMENT_STONE_ROTARY_QUERN,
+        EQUIPMENT_TIMBER_RIDDLE_SIZING_SCREEN,
+    ]
+    .map(|definition| {
+        let profile = reg
+            .equipment()
+            .get_equipment(definition)
+            .unwrap()
+            .assembly_profile()
+            .unwrap();
+        let assembly = add_solid_stockpile_for_test(&mut state, profile.input_mass()).unwrap();
+        for part in profile.inputs() {
+            deposit_lot_for_test(
+                &reg,
+                &mut state,
+                assembly,
+                part.commodity(),
+                part.mass(),
+                temperature,
+            )
+            .unwrap();
+        }
+        let id = validate_assemble_equipment(&reg, &state, definition, assembly)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        place_equipment_for_fixture(&mut state, id, at);
+        id
+    });
+    let power = add_energy_store_with_initial_for_fixture(
+        &reg,
+        &mut state,
+        ENERGY_MECHANICAL_SMALL_DRIVE,
+        Energy::from_nanojoules(500_000_000_000),
+    )
+    .unwrap();
+    place_energy_store_for_fixture(&mut state, power, at);
+    let mass = Mass::from_milligrams(100_000);
+    let [
+        source,
+        crushed,
+        product,
+        waste,
+        overflow,
+        ground,
+        fine,
+        coarse,
+    ] = [mass; 8].map(|capacity| {
+        let pile = add_solid_stockpile_for_test(&mut state, capacity).unwrap();
+        validate_place_ground_stockpile(&state, pile, at)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        pile
+    });
+    let ore = CommodityKey::new(MATERIAL_COPPER, FORM_ORE);
+    let composition = MaterialComposition::new(vec![
+        CompositionComponent::new(MATERIAL_COPPER, 100_000),
+        CompositionComponent::new(MATERIAL_STONE, 900_000),
+    ])
+    .unwrap();
+    deposit_lot_spec_for_test(
+        &reg,
+        &mut state,
+        source,
+        MaterialLotSpec::with_composition(ore, mass, temperature, composition.clone()).unwrap(),
+    )
+    .unwrap();
+    deposit_lot_for_test(
+        &reg,
+        &mut state,
+        waste,
+        CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+        mass,
+        temperature,
+    )
+    .unwrap();
+    validate_admit_player(&reg, &state, at)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let conserved = calculate_matter_accounting(&state).unwrap().total();
+    let stack = project_material_stacks(&reg, &state, source)
+        .unwrap()
+        .remove(0);
+    let parent = validate_exact_powered_ore_batch(
+        &reg,
+        &state,
+        &stack,
+        mass,
+        ExactPoweredOreRoute {
+            process: PROCESS_CRUSH_ORE,
+            equipment: crusher,
+            store: power,
+            destination: crushed,
+            secondary: None,
+        },
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let start = state.clone();
+
+    // Each boundary is exercised through a trusted reload, not a synthetic receipt.
+    let finish = |state: &mut AppState, job: ProductionJobId| {
+        let saved = serde_json::to_vec(&SaveEnvelope::new(&reg, state)).unwrap();
+        let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+            .unwrap()
+            .into_state(&reg)
+            .unwrap();
+        for _ in 0..40_000 {
+            if state.production().get_job(job).is_none() {
+                break;
+            }
+            let _ = advance_control_tick(&reg, state).unwrap();
+            let _ = advance_control_tick(&reg, &mut replay).unwrap();
+        }
+        assert!(state.production().get_job(job).is_none());
+        assert_eq!(*state, replay);
+    };
+    let separate = ProductionHandoffRequest {
+        parent,
+        stream: ProcessOutputStreamId::PRIMARY,
+        process: PROCESS_SEPARATE_NATIVE_COPPER,
+        equipment: separator,
+        energy: power,
+        destination: product,
+        secondary: Some(waste),
+    };
+    assert!(
+        production_handoff_candidates(&reg, &state)
+            .iter()
+            .any(|entry| entry.request() == separate)
+    );
+    assert_eq!(state, start);
+    let wrong = ProductionHandoffRequest {
+        process: PROCESS_GRIND_CRUSHED_ORE,
+        equipment: grinder,
+        ..separate
+    };
+    assert_eq!(
+        assign_production_handoff(&reg, &mut state, wrong),
+        Err(ProductionHandoffError::UnsupportedRecipe)
+    );
+    assign_production_handoff(&reg, &mut state, separate).unwrap();
+    let saved = serde_json::to_value(SaveEnvelope::new(&reg, &state)).unwrap();
+    let mut forged = saved.clone();
+    forged["state"]["systems"]["production"]["local_orders"]["handoffs"][0]["request"]["secondary"] =
+        serde_json::json!(999_999);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&reg)
+            .is_err()
+    );
+    finish(&mut state, parent);
+    assert_eq!(
+        state
+            .production()
+            .production_handoff(parent)
+            .unwrap()
+            .status(),
+        ProductionHandoffStatus::AwaitingResume
+    );
+    let blocked = state.clone();
+    assert!(validate_resume_production_handoff(&reg, &state, parent).is_err());
+    assert!(resume_production_handoff(&reg, &mut state, parent).is_err());
+    assert_eq!(state, blocked);
+    let stone = project_material_stacks(&reg, &state, waste)
+        .unwrap()
+        .remove(0);
+    validate_transfer_local_stack(&reg, &state, &stone, overflow, mass)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let child = resume_production_handoff(&reg, &mut state, parent).unwrap();
+    let running = serde_json::to_value(SaveEnvelope::new(&reg, &state)).unwrap();
+    let mut forged = running.clone();
+    forged["state"]["systems"]["production"]["local_orders"]["handoffs"][0]["request"]["secondary"] =
+        serde_json::json!(product.value());
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&reg)
+            .is_err()
+    );
+    finish(&mut state, child);
+    let native = CommodityKey::new(MATERIAL_COPPER, FORM_NATIVE_METAL);
+    let recovered = state
+        .inventory()
+        .get_stockpile(product)
+        .unwrap()
+        .get_mass(native);
+    assert_eq!(recovered, Mass::from_milligrams(9_000));
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(waste)
+            .unwrap()
+            .stored_mass(),
+        Mass::from_milligrams(91_000)
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(crushed)
+            .unwrap()
+            .stored_mass(),
+        Mass::ZERO
+    );
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        conserved
+    );
+
+    // A separate replay branches from the same physically admitted crusher.
+    // Its child can itself become the parent of a new exact-output handoff.
+    state = start;
+    let grind = ProductionHandoffRequest {
+        process: PROCESS_GRIND_CRUSHED_ORE,
+        equipment: grinder,
+        destination: ground,
+        secondary: None,
+        ..separate
+    };
+    assign_production_handoff(&reg, &mut state, grind).unwrap();
+    finish(&mut state, parent);
+    let ProductionHandoffStatus::Running(grinding) = state
+        .production()
+        .production_handoff(parent)
+        .unwrap()
+        .status()
+    else {
+        panic!("grind did not start");
+    };
+    let screening = ProductionHandoffRequest {
+        parent: grinding,
+        process: PROCESS_SCREEN_CRUSHED_ORE,
+        equipment: screen,
+        destination: fine,
+        secondary: Some(coarse),
+        ..grind
+    };
+    assert!(
+        production_handoff_candidates(&reg, &state)
+            .iter()
+            .any(|entry| entry.request() == screening)
+    );
+    assign_production_handoff(&reg, &mut state, screening).unwrap();
+    finish(&mut state, grinding);
+    let ProductionHandoffStatus::Running(sizing) = state
+        .production()
+        .production_handoff(grinding)
+        .unwrap()
+        .status()
+    else {
+        panic!("screen did not start");
+    };
+    assert_eq!(
+        state
+            .production()
+            .production_handoff(parent)
+            .unwrap()
+            .status(),
+        ProductionHandoffStatus::Complete(grinding)
+    );
+    let last = ProductionHandoffRequest {
+        parent: sizing,
+        ..separate
+    };
+    // Keep the already admitted screen and release the completed first link.
+    cancel_production_handoff(&mut state, parent).unwrap();
+    assert!(state.production().get_job(sizing).is_some());
+    // Free residue capacity before the selected undersize lands.
+    let stone = project_material_stacks(&reg, &state, waste)
+        .unwrap()
+        .remove(0);
+    validate_transfer_local_stack(&reg, &state, &stone, overflow, mass)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assign_production_handoff(&reg, &mut state, last).unwrap();
+    finish(&mut state, sizing);
+    let ProductionHandoffStatus::Running(last_job) = state
+        .production()
+        .production_handoff(sizing)
+        .unwrap()
+        .status()
+    else {
+        panic!("separation of undersize did not start");
+    };
+    finish(&mut state, last_job);
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(product)
+            .unwrap()
+            .get_mass(native),
+        Mass::from_milligrams(4_500)
+    );
+    let coarse_stack = project_material_stacks(&reg, &state, coarse)
+        .unwrap()
+        .remove(0);
+    assert_eq!(
+        coarse_stack.commodity(),
+        CommodityKey::new(MATERIAL_COPPER, FORM_CRUSHED)
+    );
+    assert_eq!(coarse_stack.composition(), &composition);
+    assert_eq!(coarse_stack.mass(), Mass::from_milligrams(50_000));
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(validate_loaded_state(&reg, &state), Ok(()));
+}
+
+#[test]
 fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() {
     use crate::content::{
         EQUIPMENT_TIMBER_RIDDLE_SIZING_SCREEN, FORM_CRUSHED, MATERIAL_COPPER,

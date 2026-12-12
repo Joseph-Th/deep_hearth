@@ -43,8 +43,8 @@ pub(super) enum ThermalAction {
     SensibleHeat(Box<sensible_heat_menu::Order>),
     Queue(Box<thermal_order_menu::Queue>),
     ControlOrder(Box<SingleFeedOrder>, bool),
-    AssignHandoff(deep_hearth::production::ThermalHandoffRequest),
-    ControlHandoff(Box<deep_hearth::production::ThermalHandoff>, bool),
+    AssignHandoff(deep_hearth::production::ProductionHandoffRequest),
+    ControlHandoff(Box<deep_hearth::production::ProductionHandoff>, bool),
     Build(EnergyStoreDefinitionId, StockpileId),
     WatchCooling(StockpileId),
     Fuel {

@@ -1,15 +1,18 @@
-//! Receipt-bound thermal follow-up controls.
+//! Receipt-bound production follow-up controls.
 
 use super::{Action, CraftRow, ThermalAction, grams};
 use crate::{icons::Icon, scene::Scene};
 use deep_hearth::production::{
-    ThermalHandoff, ThermalHandoffRequest, ThermalHandoffStatus, assign_thermal_handoff,
-    cancel_thermal_handoff, resume_thermal_handoff, thermal_handoff_candidates,
-    validate_resume_thermal_handoff,
+    ProductionHandoff, ProductionHandoffRequest, ProductionHandoffStatus,
+    assign_production_handoff, cancel_production_handoff, production_handoff_candidates,
+    resume_production_handoff, validate_resume_production_handoff,
 };
 
-pub(super) fn assign(scene: &mut Scene, request: ThermalHandoffRequest) -> Result<String, String> {
-    assign_thermal_handoff(&scene.registries, &mut scene.state, request)
+pub(super) fn assign(
+    scene: &mut Scene,
+    request: ProductionHandoffRequest,
+) -> Result<String, String> {
+    assign_production_handoff(&scene.registries, &mut scene.state, request)
         .map_err(|e| e.to_string())?;
     Ok(format!(
         "Armed handoff #{}; no future reservations",
@@ -19,51 +22,53 @@ pub(super) fn assign(scene: &mut Scene, request: ThermalHandoffRequest) -> Resul
 
 pub(super) fn control(
     scene: &mut Scene,
-    expected: &ThermalHandoff,
+    expected: &ProductionHandoff,
     resume: bool,
 ) -> Result<String, String> {
     let parent = expected.request().parent;
-    if scene.state.production().thermal_handoff(parent) != Some(expected) {
+    if scene.state.production().production_handoff(parent) != Some(expected) {
         return Err("Handoff changed; refresh K".to_owned());
     }
     if resume {
-        let child = resume_thermal_handoff(&scene.registries, &mut scene.state, parent)
+        let child = resume_production_handoff(&scene.registries, &mut scene.state, parent)
             .map_err(|e| e.to_string())?;
         Ok(format!("Started follow-up job {}", child.value()))
     } else {
-        cancel_thermal_handoff(&mut scene.state, parent).map_err(|e| e.to_string())?;
+        cancel_production_handoff(&mut scene.state, parent).map_err(|e| e.to_string())?;
         Ok("Cleared handoff intent; admitted jobs retained".to_owned())
     }
 }
 
 pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     let reg = &scene.registries;
-    for entry in scene.state.production().thermal_handoffs() {
+    for entry in scene.state.production().production_handoffs() {
         let r = entry.request();
         let icon = Icon::Recipe(r.process);
         let status = match entry.status() {
-            ThermalHandoffStatus::Armed => "awaiting landing".to_owned(),
-            ThermalHandoffStatus::AwaitingResume => {
-                validate_resume_thermal_handoff(reg, &scene.state, r.parent)
+            ProductionHandoffStatus::Armed => "awaiting landing".to_owned(),
+            ProductionHandoffStatus::AwaitingResume => {
+                validate_resume_production_handoff(reg, &scene.state, r.parent)
                     .map_or_else(|e| e.to_string(), |_| "ready to resume".to_owned())
             }
-            ThermalHandoffStatus::ChangedLanding => "parcel merged or changed".to_owned(),
-            ThermalHandoffStatus::Running(child) => format!("child {} active", child.value()),
-            ThermalHandoffStatus::Complete(child) => format!("child {} complete", child.value()),
+            ProductionHandoffStatus::ChangedLanding => "parcel merged or changed".to_owned(),
+            ProductionHandoffStatus::Running(child) => format!("child {} active", child.value()),
+            ProductionHandoffStatus::Complete(child) => format!("child {} complete", child.value()),
         };
         rows.push(CraftRow {
             label: format!(
-                "Handoff #{} | {} | {status}",
+                "Handoff #{} | {}{} | {status}",
                 r.parent.value(),
                 reg.production()
                     .get_process(r.process)
                     .expect("authored recipe")
-                    .name()
+                    .name(),
+                r.secondary
+                    .map_or_else(String::new, |id| format!(" W#{}", id.value()))
             ),
             icon,
             action: None,
         });
-        if entry.status() == ThermalHandoffStatus::AwaitingResume {
+        if entry.status() == ProductionHandoffStatus::AwaitingResume {
             rows.push(CraftRow {
                 label: format!("Resume handoff #{}", r.parent.value()),
                 icon,
@@ -82,7 +87,7 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             ))),
         });
     }
-    for entry in thermal_handoff_candidates(reg, &scene.state) {
+    for entry in production_handoff_candidates(reg, &scene.state) {
         let r = entry.request();
         let name = reg
             .production()
@@ -91,13 +96,15 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             .name();
         rows.push(CraftRow {
             label: format!(
-                "Follow #{}:{} {} | {name} > #{} E{} H{} | planned",
+                "Follow #{}:{} {} | {name} > #{} E{} H{}{} | planned",
                 r.parent.value(),
                 r.stream.value(),
                 grams(entry.output().mass()),
                 r.destination.value(),
                 r.equipment.value(),
-                r.energy.value()
+                r.energy.value(),
+                r.secondary
+                    .map_or_else(String::new, |id| format!(" W#{}", id.value()))
             ),
             icon: Icon::Recipe(r.process),
             action: Some(Action::Thermal(ThermalAction::AssignHandoff(r))),

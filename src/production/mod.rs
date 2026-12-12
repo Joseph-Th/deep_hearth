@@ -7,6 +7,7 @@ mod player_view;
 mod powered_craft_order;
 mod powered_ore_order;
 mod production_execution;
+mod production_handoff;
 mod reaction_order;
 mod resolution;
 mod resource_contract;
@@ -15,7 +16,6 @@ mod site;
 mod state;
 #[cfg(test)]
 mod test_support;
-mod thermal_handoff;
 mod thermal_order;
 
 pub use definitions::{ProcessDefinition, ProcessId, ProductionRegistry};
@@ -40,6 +40,12 @@ pub use production_execution::{
     StartProcessError, ValidatedStartProcess, validate_start_player_process,
     validate_start_player_process_routed, validate_start_process, validate_start_process_routed,
 };
+pub use production_handoff::{
+    ProductionHandoff, ProductionHandoffError, ProductionHandoffRequest, ProductionHandoffStatus,
+    assign_production_handoff, cancel_production_handoff, production_handoff_candidates,
+    resume_production_handoff, validate_assign_production_handoff,
+    validate_resume_production_handoff,
+};
 pub use reaction_order::{
     ReactionOrder, cancel_reaction_order, reaction_order_feed_limit, resume_reaction_order,
     start_reaction_order, validate_resume_reaction_order,
@@ -57,11 +63,6 @@ pub(crate) use site::{
 pub use state::{
     ProductionJobId, ProductionJobRecord, ProductionOccupancyRelease, ProductionOutputStream,
     ProductionState, ProductionSuspension, ProductionSuspensionReason, ProductionValidationError,
-};
-pub use thermal_handoff::{
-    ThermalHandoff, ThermalHandoffError, ThermalHandoffRequest, ThermalHandoffStatus,
-    assign_thermal_handoff, cancel_thermal_handoff, resume_thermal_handoff,
-    thermal_handoff_candidates, validate_assign_thermal_handoff, validate_resume_thermal_handoff,
 };
 pub use thermal_order::{
     ThermalOrderRequest, cancel_thermal_order, resume_thermal_order, start_thermal_order,
