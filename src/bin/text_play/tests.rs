@@ -98,6 +98,15 @@ fn smelting_catalog_exposes_requirements_without_mutating_world() {
         "{report}"
     );
     assert!(!report.contains("| ready"), "{report}");
+    assert!(report.contains("Needs both pure reactants"), "{report}");
+    assert!(
+        report.contains("Needs local product destination"),
+        "{report}"
+    );
+    assert!(
+        report.contains("Needs local residue destination"),
+        "{report}"
+    );
     for undersized in ["build-power 10", "build-power 12", "build-power 15"] {
         assert!(!report.contains(undersized), "{report}");
     }
@@ -116,6 +125,10 @@ fn smelting_catalog_exposes_requirements_without_mutating_world() {
     assert!(iron.contains("176148"), "{iron}");
     assert!(iron.contains("open ground"), "{iron}");
     assert!(iron.contains("No complete local charge route"), "{iron}");
+    assert!(
+        iron.contains("Needs local residue destination rated for hot captured carbon monoxide"),
+        "{iron}"
+    );
     for report in [&tin, &iron] {
         for undersized in [
             "build-power 10",

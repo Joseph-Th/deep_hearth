@@ -8,8 +8,8 @@ use deep_hearth::equipment::EquipmentId;
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::ore_processing::{
-    ChemicalReactionKind, PlayerReactionChoice, PlayerReactionRequest, chemical_reaction_energy,
-    player_reaction_choices, validate_start_player_reaction,
+    ChemicalReactionKind, MissingReactionPrerequisite, PlayerReactionChoice, PlayerReactionRequest,
+    chemical_reaction_energy, player_reaction_catalog, validate_start_player_reaction,
 };
 use deep_hearth::production::ProcessId;
 use deep_hearth::{AppState, Registries};
@@ -130,12 +130,13 @@ fn append_reaction_choices(
     required_energy: deep_hearth::core::quantity::Energy,
     out: &mut String,
 ) {
-    let choices = player_reaction_choices(registries, state, inventory, process);
+    let catalog = player_reaction_catalog(registries, state, inventory, process);
     out.push_str(
         "Local charge routes (current admission; refresh indices after inventory changes):\n",
     );
-    if choices.is_empty() {
-        out.push_str("  No complete local charge route. Both pure reactants must be in sufficient exact stacks in one stockpile, with compatible station, electrical capacity and both hot-output destinations.\n");
+    if catalog.choices.is_empty() {
+        out.push_str("  No complete local charge route.\n");
+        append_missing_prerequisites(registries, process, &catalog.missing, out);
         super::infrastructure::describe_missing_for_charge(
             registries,
             state,
@@ -152,8 +153,41 @@ fn append_reaction_choices(
     };
     let stations = equipment::local_stationary(state);
     let stores = power::stores(registries, state);
-    for choice in choices {
+    for choice in catalog.choices {
         append_choice(inventory, (&stations, &stores), metal, choice, out);
+    }
+}
+
+fn append_missing_prerequisites(
+    registries: &Registries,
+    process: ProcessId,
+    missing: &[MissingReactionPrerequisite],
+    out: &mut String,
+) {
+    use MissingReactionPrerequisite::*;
+    let charge = registries
+        .ore_processing()
+        .get_chemical_reaction(process)
+        .expect("authored reaction")
+        .charge();
+    for requirement in missing {
+        let (role, commodity) = match requirement {
+            ChargePair => {
+                out.push_str("     Needs both pure reactants in sufficient exact stacks in one local stockpile.\n");
+                continue;
+            }
+            ProductDestination => ("product", charge.primary),
+            ResidueDestination => ("residue", charge.residue),
+            Station | EnergyCapacity => continue,
+        };
+        let name = registries
+            .materials()
+            .commodity_name(commodity)
+            .expect("authored reaction output");
+        let _ = writeln!(
+            out,
+            "     Needs local {role} destination rated for hot {name}; inspect 'storage'."
+        );
     }
 }
 

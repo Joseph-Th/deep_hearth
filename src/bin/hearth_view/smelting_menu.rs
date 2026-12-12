@@ -6,8 +6,9 @@ use deep_hearth::equipment::EquipmentId;
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::PlayerInventoryProjection;
 use deep_hearth::ore_processing::{
-    ChemicalReactionDefinition, ChemicalReactionKind, PlayerReactionChoice, PlayerReactionRequest,
-    chemical_reaction_energy, player_reaction_choices, validate_start_player_reaction,
+    ChemicalReactionDefinition, ChemicalReactionKind, MissingReactionPrerequisite,
+    PlayerReactionChoice, PlayerReactionRequest, chemical_reaction_energy, player_reaction_catalog,
+    validate_start_player_reaction,
 };
 use deep_hearth::production::ProcessId;
 
@@ -130,13 +131,15 @@ fn reaction_rows(
     };
     let charge = definition.charge();
     let icon = Icon::Material(charge.ore);
-    let before = rows.len();
+    let catalog = player_reaction_catalog(reg, &scene.state, inventory, process);
+    let no_routes = catalog.choices.is_empty();
     rows.extend(
-        player_reaction_choices(reg, &scene.state, inventory, process)
+        catalog
+            .choices
             .into_iter()
             .map(|choice| choice_row(scene, inventory, choice)),
     );
-    if rows.len() == before {
+    if no_routes {
         let (metal, reductant, gear, product, residue) = match definition.kind() {
             ChemicalReactionKind::LeadPrecipitation => (
                 "lead",
@@ -160,9 +163,15 @@ fn reaction_rows(
                 "sealed exhaust receiver",
             ),
         };
+        use MissingReactionPrerequisite::*;
+        let pair = if catalog.missing.contains(&ChargePair) {
+            "same pile; missing charge pair"
+        } else {
+            "same pile; charge pair present"
+        };
         rows.push(CraftRow {
             label: format!(
-                "Smelt {metal}: {} pure {} + {} {reductant}; same pile",
+                "Smelt {metal}: {} pure {} + {} {reductant}; {pair}",
                 grams(charge.ore_mass),
                 reg.materials()
                     .commodity_name(charge.ore)
@@ -172,13 +181,22 @@ fn reaction_rows(
             icon,
             action: None,
         });
-        rows.push(CraftRow {
-            label: format!(
-                "Need {gear}, {} electrical, {product} + {residue}",
-                super::super::power_menu::joules(required)
-            ),
-            icon,
-            action: None,
-        });
+        for requirement in catalog.missing {
+            let need = match requirement {
+                ChargePair => continue,
+                Station => gear.to_owned(),
+                EnergyCapacity => format!(
+                    "{} electrical capacity",
+                    super::super::power_menu::joules(required)
+                ),
+                ProductDestination => format!("{product} for product"),
+                ResidueDestination => format!("{residue} for residue"),
+            };
+            rows.push(CraftRow {
+                label: format!("Smelt {metal}: need {need}"),
+                icon,
+                action: None,
+            });
+        }
     }
 }

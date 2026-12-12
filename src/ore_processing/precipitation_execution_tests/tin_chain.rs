@@ -253,8 +253,10 @@ fn run_oxide_charge(
     };
     let before = w.state.clone();
     let inventory = crate::logistics::project_player_inventory(&w.reg, &w.state).unwrap();
-    let choices =
-        crate::ore_processing::player_reaction_choices(&w.reg, &w.state, &inventory, process);
+    let catalog =
+        crate::ore_processing::player_reaction_catalog(&w.reg, &w.state, &inventory, process);
+    assert!(catalog.missing.is_empty());
+    let choices = catalog.choices;
     let ready = choices
         .iter()
         .find(|choice| {

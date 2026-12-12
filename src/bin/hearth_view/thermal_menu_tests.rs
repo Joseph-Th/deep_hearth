@@ -1054,12 +1054,17 @@ fn graphical_thermal_menu_exposes_blocked_chemical_charges() {
         .iter()
         .find(|row| row.label.contains("Smelt iron: 53.229g"))
         .unwrap();
+    assert!(blocked.label.contains("missing charge pair"));
     assert!(blocked.execute(&mut scene).is_err());
     assert_eq!(snapshot(&scene), before);
-    assert!(rows.iter().any(|row| {
-        row.label
-            .contains("176148J electrical, hot-solid ground + sealed exhaust receiver")
-    }));
+    for label in [
+        "Smelt iron: need sealed oxide furnace",
+        "Smelt iron: need 176148J electrical capacity",
+        "Smelt iron: need hot-solid ground for product",
+        "Smelt iron: need sealed exhaust receiver for residue",
+    ] {
+        assert!(rows.iter().any(|row| row.label == label), "{label}");
+    }
 }
 
 #[test]

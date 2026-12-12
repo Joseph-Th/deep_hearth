@@ -52,11 +52,42 @@ pub struct PlayerReactionChoice<'a> {
     pub admission: Result<PlayerReactionPreview, PlayerReactionError>,
 }
 
+/// Nominally absent requirements, separate from live start admission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MissingReactionPrerequisite {
+    ChargePair,
+    Station,
+    EnergyCapacity,
+    ProductDestination,
+    ResidueDestination,
+}
+
+#[derive(Default)]
+pub struct PlayerReactionCatalog<'a> {
+    pub choices: Vec<PlayerReactionChoice<'a>>,
+    pub missing: Vec<MissingReactionPrerequisite>,
+}
+
 struct ReactionRoutes {
     stations: Vec<EquipmentId>,
     stores: Vec<EnergyStoreId>,
     products: Vec<StockpileId>,
     residues: Vec<StockpileId>,
+}
+
+impl ReactionRoutes {
+    fn missing(&self) -> Vec<MissingReactionPrerequisite> {
+        use MissingReactionPrerequisite::*;
+        [
+            (self.stations.is_empty(), Station),
+            (self.stores.is_empty(), EnergyCapacity),
+            (self.products.is_empty(), ProductDestination),
+            (self.residues.is_empty(), ResidueDestination),
+        ]
+        .into_iter()
+        .filter_map(|(absent, requirement)| absent.then_some(requirement))
+        .collect()
+    }
 }
 
 fn reaction_destinations(
@@ -164,22 +195,27 @@ fn append_reaction_choices<'a>(
 }
 
 /// Enumerate complete pure charge pairs in one accessible stockpile and
-/// nominally suitable local infrastructure. Live reservations, wear, energy
+/// nominally suitable local infrastructure, including absent prerequisites.
+/// Live reservations, wear, energy
 /// and temperature admission are checked separately on each route.
-pub fn player_reaction_choices<'a>(
+pub fn player_reaction_catalog<'a>(
     registries: &Registries,
     state: &AppState,
     inventory: &'a PlayerInventoryProjection,
     process: ProcessId,
-) -> Vec<PlayerReactionChoice<'a>> {
+) -> PlayerReactionCatalog<'a> {
     let Some(definition) = registries.ore_processing().get_chemical_reaction(process) else {
-        return Vec::new();
+        return PlayerReactionCatalog::default();
     };
     let Some(routes) = reaction_routes(registries, state, inventory, definition) else {
-        return Vec::new();
+        return PlayerReactionCatalog::default();
     };
     let charge = definition.charge();
-    let mut choices = Vec::new();
+    let mut catalog = PlayerReactionCatalog {
+        choices: Vec::new(),
+        missing: routes.missing(),
+    };
+    let mut has_pair = false;
     for pile in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
         for ore in pile.stacks().iter().filter(|stack| {
             stack.commodity() == charge.ore && pure(stack) && stack.mass() >= charge.ore_mass
@@ -189,18 +225,24 @@ pub fn player_reaction_choices<'a>(
                     && pure(stack)
                     && stack.mass() >= charge.reductant_mass
             }) {
+                has_pair = true;
                 append_reaction_choices(
                     registries,
                     state,
                     &routes,
                     process,
                     (ore, reductant),
-                    &mut choices,
+                    &mut catalog.choices,
                 );
             }
         }
     }
-    choices
+    if !has_pair {
+        catalog
+            .missing
+            .push(MissingReactionPrerequisite::ChargePair);
+    }
+    catalog
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -11,7 +11,7 @@ use crate::inventory::project_material_stacks;
 use crate::labor::{ManualPowerRequest, validate_start_manual_power};
 use crate::logistics::{project_player_inventory, validate_place_ground_stockpile};
 use crate::ore_processing::{
-    PlayerReactionRequest, chemical_reaction_energy, player_reaction_choices,
+    PlayerReactionRequest, chemical_reaction_energy, player_reaction_catalog,
     validate_start_player_reaction,
 };
 use crate::player::validate_admit_player;
@@ -131,12 +131,14 @@ fn assembled_double_rack_powers_player_lead_precipitation() {
     );
     let before_charge = f.state.clone();
     let inventory = project_player_inventory(&f.registries, &f.state).unwrap();
-    let choices = player_reaction_choices(
+    let catalog = player_reaction_catalog(
         &f.registries,
         &f.state,
         &inventory,
         PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
     );
+    assert!(catalog.missing.is_empty());
+    let choices = catalog.choices;
     let local_route = |choice: &crate::ore_processing::PlayerReactionChoice<'_>| {
         choice.request.equipment == furnace
             && choice.request.energy_store == store
@@ -181,12 +183,14 @@ fn assembled_double_rack_powers_player_lead_precipitation() {
     };
     let before = f.state.clone();
     let inventory = project_player_inventory(&f.registries, &f.state).unwrap();
-    let choices = player_reaction_choices(
+    let catalog = player_reaction_catalog(
         &f.registries,
         &f.state,
         &inventory,
         PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
     );
+    assert!(catalog.missing.is_empty());
+    let choices = catalog.choices;
     let ready = choices
         .iter()
         .find(|choice| local_route(choice))
