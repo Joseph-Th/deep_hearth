@@ -303,7 +303,7 @@ fn check_graphical_shaft_isolation(
             .is_empty()
     );
     if let Some(path) = std::env::var_os("DEEP_HEARTH_SHAFT_ISOLATION_SCREENSHOT") {
-        let _ = scene.refresh_live(false).unwrap();
+        let _ = scene.refresh_live().unwrap();
         capture_shaft_menu(scene, live, std::path::Path::new(&path));
     }
     live.close_menu();

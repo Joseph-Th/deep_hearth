@@ -12,7 +12,7 @@ use crate::spatial::VoxelCoord;
 use super::{ChunkCoord, WORLD_MAX_Y_EXCLUSIVE, WORLD_MIN_Y};
 
 pub(super) const MAX_SKYLIGHT_LEVEL: u8 = 15;
-pub(super) const MAX_CANOPY_RADIUS: i64 = 3;
+pub(crate) const MAX_CANOPY_RADIUS: i64 = 3;
 const CANOPY_VERTICAL_REACH_ABOVE_ROOT: i64 = 5;
 
 /// Direct-sky brightness across four day phases. The same levels drive both

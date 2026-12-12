@@ -121,6 +121,35 @@ fn studio_renders_generated_landscape_and_catalog_without_spawning_samples() {
 }
 
 #[test]
+fn live_window_includes_newly_generated_columns_without_a_chunk_crossing() {
+    let mut scene = Scene::generate(&Options {
+        seed: 1,
+        radius: 2,
+        play: true,
+        ..Options::default()
+    })
+    .unwrap();
+    let origin = scene.origin;
+    let center = ChunkCoord::containing(origin);
+    let nearby = ChunkCoord::new(center.x() + 2, center.z());
+    let distant = ChunkCoord::new(center.x() + 3, center.z());
+    assert!(!scene.chunks.contains(&nearby));
+    assert!(!scene.chunks.contains(&distant));
+    let seed = WorldGenerationSeed::new(1);
+    for chunk in [nearby, distant] {
+        generate_chunk(&scene.registries, &mut scene.state, seed, chunk).unwrap();
+    }
+    assert!(scene.refresh_live().unwrap().landscape);
+    assert_eq!(scene.origin, origin);
+    assert!(scene.chunks.contains(&nearby));
+    assert!(!scene.chunks.contains(&distant));
+    assert!(scene.state.world().get_chunk(distant).is_some());
+    assert_eq!(scene.chunks, nearby_chunks(&scene.state, origin, 2));
+    assert!(!scene.refresh_live().unwrap().landscape);
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn empty_mesh_has_no_render_bounds() {
     assert_eq!(mesh_bounds(&SectionMesh::default()), None);
 }

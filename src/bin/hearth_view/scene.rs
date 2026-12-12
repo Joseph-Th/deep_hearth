@@ -8,7 +8,8 @@ use std::time::Instant;
 use deep_hearth::content::BLOCK_STATE_STONE;
 use deep_hearth::core::time::{Season, SimulationTick};
 use deep_hearth::meshing::{
-    ModelLight, SectionMesh, SectionMesher, mesh_model_gallery, mesh_world_models, model_lights,
+    LandscapeVisualState, ModelLight, SectionMesh, SectionMesher, mesh_model_gallery,
+    mesh_world_models, model_lights,
 };
 use deep_hearth::shader::BakedShaderSet;
 use deep_hearth::spatial::VoxelCoord;
@@ -50,7 +51,7 @@ pub struct Scene {
     pub tick: SimulationTick,
     pub live: bool,
     radius: i64,
-    meshed_world_revision: u64,
+    landscape_visual: LandscapeVisualState,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -97,7 +98,7 @@ impl Scene {
         } else {
             preview_tick(&registries, &state, options)
         };
-        let meshed_world_revision = state.world().revision();
+        let landscape_visual = LandscapeVisualState::new(&registries, &state, &chunks, tick);
         let origin = if options.gallery.is_some() {
             studio_origin(&state, spawn)?
         } else {
@@ -119,7 +120,7 @@ impl Scene {
             tick,
             live: options.play,
             radius: options.radius,
-            meshed_world_revision,
+            landscape_visual,
         };
         if let Some(gallery) = options.gallery {
             scene.remesh_terrain();
@@ -196,7 +197,7 @@ impl Scene {
     /// Refresh the preview of the authoritative live state after a batch of control steps.
     /// Rebase at chunk boundaries and retain only nearby drawable columns; the world owner
     /// retains its complete generated state and generation profile.
-    pub fn refresh_live(&mut self, surface_changed: bool) -> Result<SceneChanges, String> {
+    pub fn refresh_live(&mut self) -> Result<SceneChanges, String> {
         let position = self
             .state
             .logistics()
@@ -207,14 +208,15 @@ impl Scene {
         if moved_chunk {
             expand_neighborhood(&self.registries, &mut self.state)?;
             self.origin = position;
-            self.chunks = nearby_chunks(&self.state, position, self.radius);
         }
-        let landscape = moved_chunk
-            || surface_changed
-            || self.state.tick() != self.tick
-            || self.state.world().revision() != self.meshed_world_revision;
+        // Observe the bounded window even if owner-generated chunks appeared
+        // without a camera crossing. Do not scan the full exploration history.
+        self.chunks = nearby_chunks(&self.state, position, self.radius);
         self.tick = self.state.tick();
-        self.meshed_world_revision = self.state.world().revision();
+        let visual_changed =
+            self.landscape_visual
+                .refresh(&self.registries, &self.state, &self.chunks, self.tick);
+        let landscape = moved_chunk || visual_changed;
         if landscape {
             self.remesh_terrain();
             self.remesh_trees();
@@ -379,15 +381,16 @@ fn expand_neighborhood(registries: &Registries, state: &mut AppState) -> Result<
 
 fn nearby_chunks(state: &AppState, origin: VoxelCoord, radius: i64) -> Vec<ChunkCoord> {
     let center = ChunkCoord::containing(origin);
-    state
-        .world()
-        .chunks()
-        .map(|c| c.coord())
-        .filter(|c| {
-            c.x().abs_diff(center.x()) <= radius as u64
-                && c.z().abs_diff(center.z()) <= radius as u64
-        })
-        .collect()
+    let mut chunks = Vec::new();
+    for x in center.x().saturating_sub(radius)..=center.x().saturating_add(radius) {
+        for z in center.z().saturating_sub(radius)..=center.z().saturating_add(radius) {
+            let coord = ChunkCoord::new(x, z);
+            if state.world().get_chunk(coord).is_some() {
+                chunks.push(coord);
+            }
+        }
+    }
+    chunks
 }
 
 fn saved_world(

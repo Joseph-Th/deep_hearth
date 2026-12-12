@@ -27,7 +27,7 @@ mod woodland_nutrients;
 mod woodland_population;
 mod woodland_water;
 
-pub(crate) use sky::living_canopy_shade_at;
+pub(crate) use sky::{MAX_CANOPY_RADIUS, living_canopy_shade_at};
 
 pub use backfill::{
     TerrainBackfillError, TerrainBackfillOutcome, aim_at_backfill_target,

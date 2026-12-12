@@ -55,6 +55,12 @@ fn natural_water_mesh_tracks_finite_volume_and_render_origin() {
     let capture = |state: &AppState, origin| {
         mesher.mesh_landscape_section(state, chunk, y, origin, SimulationTick::ZERO)
     };
+    let mut visual = crate::meshing::LandscapeVisualState::new(
+        &registries,
+        &state,
+        &[chunk],
+        SimulationTick::ZERO,
+    );
     let before = state.clone();
     let mesh = capture(&state, site);
     assert_eq!(state, before);
@@ -105,11 +111,15 @@ fn natural_water_mesh_tracks_finite_volume_and_render_origin() {
         .unwrap()
         .commit(&mut state)
         .unwrap();
+    // A new non-spring vessel is model custody, not terrain geometry.
+    assert!(!visual.refresh(&registries, &state, &[chunk], SimulationTick::ZERO));
     let half = Volume::from_microliters(standing.microliters() / 2);
     let _ = validate_transfer_fluid_between_local_stores(&registries, &state, store, vessel, half)
         .unwrap()
         .commit(&mut state)
         .unwrap();
+    assert!(visual.refresh(&registries, &state, &[chunk], SimulationTick::ZERO));
+    assert!(!visual.refresh(&registries, &state, &[chunk], SimulationTick::ZERO));
     let partial = capture(&state, site);
     assert!(!partial.water().is_empty());
     assert!(partial.water().vertices()[0].position()[1] < level);
@@ -119,6 +129,7 @@ fn natural_water_mesh_tracks_finite_volume_and_render_origin() {
             .unwrap()
             .commit(&mut state)
             .unwrap();
+    assert!(visual.refresh(&registries, &state, &[chunk], SimulationTick::ZERO));
     let dry = capture(&state, site);
     assert!(dry.water().is_empty());
     assert_eq!(dry.opaque().vertices()[start + 8].position(), basin);
@@ -127,6 +138,7 @@ fn natural_water_mesh_tracks_finite_volume_and_render_origin() {
             .unwrap()
             .commit(&mut state)
             .unwrap();
+    assert!(visual.refresh(&registries, &state, &[chunk], SimulationTick::ZERO));
     assert_eq!(capture(&state, site).water(), mesh.water());
 }
 

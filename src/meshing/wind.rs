@@ -7,7 +7,7 @@ use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
 use crate::world::{ChunkCoord, WindCondition, WindDirection, WorldState, weather_at};
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Wind(u8);
 
 impl Wind {

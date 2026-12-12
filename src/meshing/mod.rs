@@ -1,7 +1,7 @@
 //! Renderer-neutral block-world meshing.
 //!
 //! Meshing derives surface-shader geometry from authoritative generated terrain and living trees.
-//! It owns no state: an adapter remeshes a section after the world revision that changed it.
+//! It owns no simulation state: an adapter retains derived visual inputs and remeshes when they change.
 //! Faces between opaque cells are culled. Natural soil and stone use shared contour corners,
 //! curved edge patches and continuous material inputs; other uniformly shaded coplanar faces merge
 //! greedily. Trees use tapered branches and rotated leaf sprays. Every surface carries ambient
@@ -13,6 +13,7 @@ mod ground;
 mod held;
 mod infrastructure;
 mod kobold;
+mod landscape_visual;
 mod machine_parts;
 mod machinery;
 mod model;
@@ -43,6 +44,7 @@ use crate::world::{BlockStateId, ChunkCoord, WorldRegistry, WorldState};
 pub use commodities::commodity as mesh_commodity;
 pub use held::{HeldAppearance, mesh_held_appearance};
 pub use kobold::mesh_kobold;
+pub use landscape_visual::LandscapeVisualState;
 pub use machinery::mesh_machine;
 pub use model_scene::{
     ModelGallery, ModelLight, mesh_model_gallery, mesh_world_models, model_lights,

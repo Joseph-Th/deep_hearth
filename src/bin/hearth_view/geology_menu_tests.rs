@@ -298,7 +298,7 @@ fn exercise_pointed_column(live: &mut Live, scene: &mut Scene) {
         conserved
     );
     if let Some(path) = std::env::var_os("DEEP_HEARTH_STONE_COLUMN_SCREENSHOT") {
-        let _ = scene.refresh_live(false).unwrap();
+        let _ = scene.refresh_live().unwrap();
         live.key(scene, KeyCode::KeyN);
         capture_structural_scene(scene, live, &camera, std::path::Path::new(&path));
     }

@@ -18,7 +18,7 @@ use super::wind::Wind;
 
 type Point = [f32; 3];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Plant {
     Shrub { fruit: Option<Point>, nut: bool },
     Tuber,
@@ -52,6 +52,7 @@ fn appearance(resource: &SurfaceResourceRecord) -> Option<Plant> {
 
 /// Visible living or available food sites, shared by forage and cosmetic
 /// cover so decoration never obscures the very plant the player needs to see.
+#[derive(Debug, PartialEq)]
 pub(super) struct ForageSites(BTreeMap<[i128; 3], Plant>);
 
 impl ForageSites {

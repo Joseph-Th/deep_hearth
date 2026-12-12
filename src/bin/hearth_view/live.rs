@@ -1592,7 +1592,6 @@ impl Live {
                 Vec::new()
             };
         let mut changed = std::mem::take(&mut self.refresh);
-        let mut surface_changed = false;
         while self.accumulator >= CONTROL_SECONDS {
             self.accumulator -= CONTROL_SECONDS;
             let input = self.sample(camera, keys)?;
@@ -1600,9 +1599,6 @@ impl Live {
                 advance_control_tick_with_direct_input(&scene.registries, &mut scene.state, input)
                     .map_err(|e| e.to_string())?;
             changed = true;
-            surface_changed |= outcome.block_excavation().is_some()
-                || outcome.surface_drop_pickup().is_some()
-                || outcome.active_selection_drop().is_some();
             let completion = crate::feedback::completion(scene, &outcome);
             let completed = completion.is_some();
             if let Some(label) = completion {
@@ -1640,7 +1636,7 @@ impl Live {
         if !changed {
             return Ok(None);
         }
-        let changes = scene.refresh_live(surface_changed)?;
+        let changes = scene.refresh_live()?;
         camera.position = Vec3::from_array(scene.spawn_eye());
         Ok(Some(changes))
     }

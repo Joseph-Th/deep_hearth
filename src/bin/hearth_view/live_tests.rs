@@ -167,6 +167,99 @@ fn opening_scene_at(tag: &str, seed: u64, spawn: deep_hearth::spatial::VoxelCoor
 }
 
 #[test]
+fn live_landscape_retains_unchanged_geometry_and_evicts_distant_drawables() {
+    use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    use deep_hearth::meshing::SectionMesher;
+    use deep_hearth::world::ChunkCoord;
+
+    let mut scene = opening_scene("landscape-residency");
+    let start = scene.origin;
+    let first = ChunkCoord::containing(start);
+    let previous = ChunkCoord::new(first.x() - 1, first.z());
+    let previous_world = scene.state.world().get_chunk(previous).unwrap().clone();
+    assert_eq!(scene.chunks.len(), 9);
+    let initial_revision = scene.state.world().revision();
+    let initial_tick = scene.state.tick();
+    let initial_terrain = scene.terrain.as_ptr();
+    let initial_trees = scene.trees.as_ptr();
+
+    // Advance through actual control and survival ticks. The old refresh
+    // implementation regenerated and re-uploaded the landscape on every one.
+    for _ in 0..12 {
+        for _ in 0..CONTROL_TICKS_PER_SIMULATION_TICK {
+            step(&mut scene, 0, 0);
+        }
+        assert!(!scene.refresh_live().unwrap().landscape);
+        assert_eq!(scene.terrain.as_ptr(), initial_terrain);
+        assert_eq!(scene.trees.as_ptr(), initial_trees);
+    }
+    assert_eq!(scene.state.tick().value(), initial_tick.value() + 12);
+    assert_eq!(scene.state.world().revision(), initial_revision);
+    let assert_fresh = |scene: &Scene| {
+        let mesher = SectionMesher::new(&scene.registries, &scene.textures);
+        let mut terrain = Vec::new();
+        let mut trees = Vec::new();
+        for &chunk in &scene.chunks {
+            for section in scene.state.world().get_chunk(chunk).unwrap().sections() {
+                let mesh = mesher.mesh_landscape_section(
+                    &scene.state,
+                    chunk,
+                    section.y(),
+                    scene.origin,
+                    scene.tick,
+                );
+                if !mesh.opaque().is_empty()
+                    || !mesh.cutout().is_empty()
+                    || !mesh.water().is_empty()
+                {
+                    terrain.push(mesh);
+                }
+            }
+            let mesh =
+                mesher.mesh_chunk_trees(scene.state.world(), chunk, scene.tick, scene.origin);
+            if !mesh.opaque().is_empty() || !mesh.cutout().is_empty() {
+                trees.push(mesh);
+            }
+        }
+        assert!(scene.terrain.iter().map(|p| &p.mesh).eq(terrain.iter()));
+        assert!(scene.trees.iter().map(|p| &p.mesh).eq(trees.iter()));
+    };
+    assert_fresh(&scene);
+
+    // Travel over the same ordinary opening route used by the garden tests.
+    // Mesh eviction must not evict generated world truth or alter old columns.
+    for _ in 0..8 {
+        walk_cell(&mut scene, 1_000_000, 0);
+        let _ = scene.refresh_live().unwrap();
+    }
+    assert_eq!(
+        ChunkCoord::containing(scene.origin),
+        ChunkCoord::new(first.x() + 1, first.z())
+    );
+    assert_eq!(scene.chunks.len(), 9);
+    assert!(!scene.chunks.contains(&previous));
+    assert_eq!(
+        scene.state.world().get_chunk(previous),
+        Some(&previous_world)
+    );
+    assert!(scene.state.world().chunks().count() > scene.chunks.len());
+    assert_fresh(&scene);
+
+    for _ in 0..8 {
+        walk_cell(&mut scene, -1_000_000, 0);
+        let _ = scene.refresh_live().unwrap();
+    }
+    assert_eq!(ChunkCoord::containing(scene.origin), first);
+    assert!(scene.chunks.contains(&previous));
+    assert_eq!(
+        scene.state.world().get_chunk(previous),
+        Some(&previous_world)
+    );
+    assert_fresh(&scene);
+    deep_hearth::persistence::validate_persistable_state(&scene.registries, &scene.state).unwrap();
+}
+
+#[test]
 fn graphical_field_sightings_guide_local_acquisition_without_remote_access() {
     use deep_hearth::persistence::SaveEnvelope;
     let mut scene = opening_scene("field-sightings");
@@ -710,7 +803,7 @@ fn graphical_garden_harvest_and_transplant_use_live_owner_actions() {
     // walk_cell bypasses the live renderer; synchronize the neighborhood before
     // comparing watch snapshots so deferred chunk generation is not attributed
     // to the watch or to paused simulation.
-    scene.refresh_live(true).unwrap();
+    scene.refresh_live().unwrap();
     let snapshot = |scene: &Scene| {
         serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
             &scene.registries,
@@ -1062,7 +1155,7 @@ fn graphical_terrain_span_bridges_the_natural_depression() {
     );
     assert_eq!(member.embodied_mass().milligrams(), 6_500_000);
     if let Some(path) = std::env::var_os("DEEP_HEARTH_TERRAIN_SPAN_SCREENSHOT") {
-        let _ = scene.refresh_live(false).unwrap();
+        let _ = scene.refresh_live().unwrap();
         let aim =
             deep_hearth::world::aim_player_at_voxel(&scene.registries, &scene.state, position)
                 .unwrap();
@@ -1253,7 +1346,7 @@ fn exercise_graphical_timber_gate(
     );
     live.close_menu();
     if let Some(path) = std::env::var_os("DEEP_HEARTH_TIMBER_GATE_SCREENSHOT") {
-        let _ = scene.refresh_live(false).unwrap();
+        let _ = scene.refresh_live().unwrap();
         let aim = deep_hearth::world::aim_player_at_voxel(&scene.registries, &scene.state, target)
             .unwrap();
         let x = aim.x_parts_per_million() as f32;
@@ -1359,7 +1452,7 @@ fn exercise_graphical_wall_sections(
         if kind == BasicStructuralMember::WallX
             && let Some(path) = std::env::var_os("DEEP_HEARTH_WALL_SCREENSHOT")
         {
-            let _ = scene.refresh_live(false).unwrap();
+            let _ = scene.refresh_live().unwrap();
             let aim =
                 deep_hearth::world::aim_player_at_voxel(&scene.registries, &scene.state, position)
                     .unwrap();
@@ -1498,7 +1591,7 @@ fn graphical_structure_menu_guides_shortfalls_and_builds_overhead_cover() {
         total
     );
     if let Some(path) = std::env::var_os("DEEP_HEARTH_TIMBER_SHELTER_SCREENSHOT") {
-        let _ = scene.refresh_live(false).unwrap();
+        let _ = scene.refresh_live().unwrap();
         let camera = Camera {
             position: Vec3::from_array(scene.spawn_eye()),
             yaw: 0.0,

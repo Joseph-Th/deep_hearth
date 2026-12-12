@@ -56,7 +56,7 @@ Owners may lack ordinary acquisition.
 | Storage | In-place enclosure and timed dismantling; equipment and empty energy-store recovery into local custody. |
 | Structures | Load/failure; framing/roofs/walls/rollers/conductors; mounting, safe support links, resumption and salvage in both clients. |
 | Block world | Excavation, partial backfill, upright/wall collision, ores, trees, forage, springs, ruins. |
-| Spatial and presentation | Checked coordinates, baked assets, world models, lights/smoke, PNG capture, first-person controls, local survival/production menus, exact transfer entry, charge targets, shared JSON/gzip saves, graphical save browser. |
+| Spatial and presentation | Checked coordinates, bounded drawable window with retained landscape meshes, baked assets, world models, lights/smoke, PNG capture, first-person controls, local survival/production menus, exact transfer entry, charge targets, shared JSON/gzip saves, graphical save browser. |
 
 ## Capability-only evaluation
 

@@ -479,7 +479,24 @@ fn forage_geometry_tracks_seeded_crops_and_senescence() {
             }
             seen[kind] = true;
         }
+        // Keep the displayed time fixed to isolate crop-lifecycle invalidation
+        // from a simultaneous seasonal or weather change.
+        let watches: Vec<_> = sites
+            .iter()
+            .filter(|(kind, _)| matches!(kind, 0 | 1 | 3))
+            .map(|(_, site)| {
+                let chunk = ChunkCoord::containing(*site);
+                (
+                    chunk,
+                    LandscapeVisualState::new(&registries, &state, &[chunk], state.tick()),
+                )
+            })
+            .collect();
         apply_natural_forage_cycle(&registries, &mut state, SimulationTick::new(48_000)).unwrap();
+        for (chunk, mut visual) in watches {
+            assert!(visual.refresh(&registries, &state, &[chunk], state.tick()));
+            assert!(!visual.refresh(&registries, &state, &[chunk], state.tick()));
+        }
         for (kind, site) in sites {
             let after = mesh_at(&state, site);
             assert_eq!(
@@ -845,6 +862,100 @@ fn tick_in(registries: &Registries, season: Season) -> SimulationTick {
         .map(|day| SimulationTick::new(day * calendar.ticks_per_day()))
         .find(|&tick| calendar.season_at(tick) == season)
         .unwrap_or_else(|| panic!("calendar reaches every season"))
+}
+
+#[test]
+fn retained_landscape_geometry_matches_fresh_meshing_across_time_and_edits() {
+    let chunks = neighborhood();
+    let (registries, mut state) = generated(&chunks);
+    let textures = bake(&registries);
+    let mesher = SectionMesher::new(&registries, &textures);
+    let chunk = first_tree_chunk(&state);
+    let origin = VoxelCoord::new(0, 0, 0);
+    let capture = |state: &AppState, at| {
+        let sections: Vec<_> = section_ys(state, chunk)
+            .into_iter()
+            .map(|y| mesher.mesh_landscape_section(state, chunk, y, origin, at))
+            .collect();
+        (
+            sections,
+            mesher.mesh_chunk_trees(state.world(), chunk, at, origin),
+        )
+    };
+    let mut visual = LandscapeVisualState::new(&registries, &state, &[chunk], SimulationTick::ZERO);
+    let mut retained = capture(&state, SimulationTick::ZERO);
+    let original_wind =
+        wind::Wind::for_chunk(&registries, state.world(), chunk, SimulationTick::ZERO);
+    let changed_wind = (1..=100)
+        .map(|front| SimulationTick::new(front * crate::world::WEATHER_FRONT_TICKS))
+        .find(|&at| wind::Wind::for_chunk(&registries, state.world(), chunk, at) != original_wind)
+        .unwrap();
+    for (at, require_change) in [
+        (SimulationTick::new(1), false),
+        (SimulationTick::new(2), false),
+        (changed_wind, true),
+        (tick_in(&registries, Season::Summer), true),
+        (tick_in(&registries, Season::Winter), true),
+    ] {
+        let changed = visual.refresh(&registries, &state, &[chunk], at);
+        assert_eq!(changed, require_change, "appearance at {at:?}");
+        let fresh = capture(&state, at);
+        if changed {
+            retained = fresh;
+        } else {
+            assert!(retained == fresh, "stale landscape at {at:?}");
+        }
+        assert!(!visual.refresh(&registries, &state, &[chunk], at));
+    }
+    // A tree can cross a geometric growth threshold without changing any
+    // owner revision. Find a real seeded tree's next threshold inside the
+    // same weather front and season, then compare its actual meshes.
+    let calendar = registries.core().calendar();
+    let (tree, before, after) = state
+        .world()
+        .trees()
+        .find_map(|tree| {
+            let mut low = 0_u64;
+            let mut high = crate::world::BIOLOGICAL_YEAR_TICKS * 100;
+            let original = tree.canopy_radius_voxels(SimulationTick::ZERO);
+            if tree.canopy_radius_voxels(SimulationTick::new(high)) == original {
+                return None;
+            }
+            while high - low > 1 {
+                let mid = low + (high - low) / 2;
+                if tree.canopy_radius_voxels(SimulationTick::new(mid)) == original {
+                    low = mid;
+                } else {
+                    high = mid;
+                }
+            }
+            let (before, after) = (SimulationTick::new(low), SimulationTick::new(high));
+            let chunk = ChunkCoord::containing(tree.root());
+            (calendar.season_at(before) == calendar.season_at(after)
+                && wind::Wind::for_chunk(&registries, state.world(), chunk, before)
+                    == wind::Wind::for_chunk(&registries, state.world(), chunk, after))
+            .then_some((*tree, before, after))
+        })
+        .expect("seeded neighborhood contains a growing crown");
+    let tree_chunk = ChunkCoord::containing(tree.root());
+    let mut growth = LandscapeVisualState::new(&registries, &state, &[tree_chunk], before);
+    assert!(growth.refresh(&registries, &state, &[tree_chunk], after));
+    assert_ne!(
+        mesher.mesh_chunk_trees(state.world(), tree_chunk, before, origin),
+        mesher.mesh_chunk_trees(state.world(), tree_chunk, after, origin)
+    );
+    let at = tick_in(&registries, Season::Winter);
+    let cell = VoxelCoord::new(
+        chunk.world_min_x().unwrap(),
+        100,
+        chunk.world_min_z().unwrap(),
+    );
+    assert_eq!(state.world().block_at(cell), Some(BlockStateId::AIR));
+    set_generated_block_for_test(registries.world(), &mut state, cell, BLOCK_STATE_STONE);
+    assert!(visual.refresh(&registries, &state, &[chunk], at));
+    assert!(retained != capture(&state, at));
+    assert!(visual.refresh(&registries, &state, &chunks, at));
+    assert!(!visual.refresh(&registries, &state, &chunks, at));
 }
 
 #[test]

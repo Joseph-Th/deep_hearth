@@ -236,6 +236,12 @@ located natural springs with actual standing water. Only the private center of t
 terrain patch is lowered; shared edges and collision remain unchanged. It fits a horizontal plane
 to the stored volume inside that bounded visual basin and darkens the wet floor. Filled sites
 suppress cosmetic grass; drained sites keep the basin shape but emit no water mesh. These meshes confer no gathering or visibility rights.
+Live play retains the nearby drawable column window and its terrain/tree buffers until the
+render origin, world revision, season, regional wind, local/neighbor canopy radii, forage
+appearance or natural spring volumes change. The window queries generated columns directly,
+including new in-range generation without a player chunk crossing. Leaving the window releases
+drawables, never authoritative terrain or saved matter. Ordinary unchanged slow ticks do not
+rebuild or upload landscape buffers; resident models, lights and shader animation still refresh.
 The viewer's display season affects decorative ground and crowns, not the simulation's stored
 surface-resource lifecycle. Folded leaf sprays use a thin-foliage transmission term and a subtle
 presentation-only breeze, evaluated identically in the surface and cutout shadow vertex shaders.

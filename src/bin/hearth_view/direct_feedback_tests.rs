@@ -126,7 +126,7 @@ fn graphical_exact_loose_drop_retains_food_and_rejects_stale_rows() {
     walk_cell(&mut scene, 1_000_000, 0);
     choose(&mut live, &mut scene, KeyCode::KeyH, "berries | 500 g");
     finish_work(&mut scene);
-    scene.refresh_live(true).unwrap();
+    scene.refresh_live().unwrap();
     let conserved = calculate_matter_accounting(&scene.state).unwrap().total();
     let before = snapshot(&scene);
     live.key(&mut scene, KeyCode::KeyT);

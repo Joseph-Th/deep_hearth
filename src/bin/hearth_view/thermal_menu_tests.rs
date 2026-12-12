@@ -1059,7 +1059,7 @@ fn graphical_ambient_cooling_watch_makes_fired_ground_ware_hand_safe() {
     while projection(&scene).handling_horizon().unwrap().value() > 20 {
         let _ = advance_neutral_control_span(&scene.registries, &mut scene.state, span).unwrap();
     }
-    scene.refresh_live(false).unwrap();
+    scene.refresh_live().unwrap();
     assert!(!projection(&scene).handling_horizon().unwrap().is_zero());
     let checkpoint = snapshot(&scene);
     select(&mut live, &mut scene, KeyCode::KeyK, |row| {
@@ -1632,7 +1632,7 @@ fn exercise_collection_watch(
         .unwrap()
         .into_state(&scene.registries)
         .unwrap();
-    scene.refresh_live(true).unwrap();
+    scene.refresh_live().unwrap();
     *live = Live::default();
 }
 
