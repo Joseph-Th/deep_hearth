@@ -175,7 +175,7 @@ fn transplant_verb(material: MaterialId) -> &'static str {
 pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String, String> {
     let player = standing_position(state)?;
     let mut out = String::from(
-        "Local garden (plant STACK SITE; recover-seed SITE; shrub, fungus or tuber FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height; wait crop SITE watches a recovering plot):\n",
+        "Local garden (plant STACK SITE; recover-seed SITE; shrub, fungus or tuber FROM TO; source here/n/s/e/w, destination n/s/e/w; append +1 or -1 for height; wait crop SITE [MINUTES] watches a recovering plot):\n",
     );
     out.push_str("Plant 100 g of fresh carried grain or legumes into an adjacent clear soil plot. Choose its stack number from inventory. Annual crops need at least ten days and suitable growing conditions; save seed from the harvest to sow again.\n");
     let plots = player_shrub_plots(registries, state);
@@ -277,9 +277,22 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
 
 /// Watch the selected living crop, with the same bounded safety attention
 /// as other passive local watches. No growth or water is reserved.
-pub(super) fn wait_crop(session: &mut super::Session, site: &str) -> Result<String, String> {
+pub(super) fn wait_crop(
+    session: &mut super::Session,
+    site: &str,
+    minutes: Option<&str>,
+) -> Result<String, String> {
     use super::stepping::{TimedStop, TimedWaitMode};
     use deep_hearth::simulation::PlayerDirectControlInput;
+    let minutes = match minutes {
+        None => 60,
+        Some(raw) => raw
+            .parse::<u64>()
+            .ok()
+            .filter(|n| (1..=720).contains(n))
+            .ok_or("crop watch duration must be 1 to 720 minutes")?,
+    };
+    let limit = minutes * (super::activity::COMPLETION_WAIT_LIMIT / 60);
     let player = standing_position(&session.state)?;
     let position = if site == "here" {
         player
@@ -312,7 +325,7 @@ pub(super) fn wait_crop(session: &mut super::Session, site: &str) -> Result<Stri
     }
     let report = session.advance_many_with_report(
         PlayerDirectControlInput::NEUTRAL,
-        super::activity::COMPLETION_WAIT_LIMIT,
+        limit,
         false,
         TimedWaitMode::Crop(plot.resource, position),
     )?;
@@ -327,9 +340,11 @@ pub(super) fn wait_crop(session: &mut super::Session, site: &str) -> Result<Stri
         out.push_str("Selected crop is now ripe; stand on the patch and gather.\n");
     } else {
         let reason = if report.stop == TimedStop::Interrupted {
-            "Crop watch interrupted"
+            "Crop watch interrupted".to_owned()
+        } else if minutes == 60 {
+            "Crop watch reached its one-hour limit".to_owned()
         } else {
-            "Crop watch reached its one-hour limit"
+            format!("Crop watch reached its {minutes}-minute limit")
         };
         let _ = writeln!(
             out,

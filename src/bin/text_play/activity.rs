@@ -87,7 +87,15 @@ fn time_label(control_ticks: u128) -> String {
     // Round upward rather than claiming a completion before its scheduled boundary.
     let seconds =
         (control_ticks * u128::from(CONTROL_TICK_DURATION.microseconds())).div_ceil(1_000_000);
-    if seconds >= 60 {
+    if seconds >= 86_400 {
+        format!(
+            "{}d {}h {}m {}s",
+            seconds / 86_400,
+            seconds / 3600 % 24,
+            seconds / 60 % 60,
+            seconds % 60
+        )
+    } else if seconds >= 60 {
         format!("{}m {}s", seconds / 60, seconds % 60)
     } else {
         format!("{seconds}s")

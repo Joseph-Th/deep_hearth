@@ -157,6 +157,51 @@ fn natural_tuber_harvest_and_transplant_commands() {
 }
 
 #[test]
+fn natural_annual_seed_recovery_and_bounded_crop_watch() {
+    use deep_hearth::world::HabitatKind;
+    let mut session = Session::new_natural_in_habitat(12, Some(HabitatKind::DryScrub)).unwrap();
+    run(&mut session, "trek via n 4 e 19 rugged");
+    run(&mut session, "gather 1 max");
+    finish(&mut session);
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let planted = run(&mut session, "plant 1 w");
+    assert!(planted.contains("10d 0h 0m 0s more"), "{planted}");
+    assert!(planted.contains("recover-seed w | 100 g grain | ready"));
+    let before = snapshot(&session);
+    for command in ["wait crop w 0", "wait crop w 721", "wait crop w invalid"] {
+        assert!(session.command(command).is_err());
+        assert_eq!(snapshot(&session), before);
+    }
+    let mut copy = replay(&session);
+    let starting = session.state.control_tick().value();
+    let watch = run(&mut session, "wait crop w 1");
+    assert_eq!(watch, run(&mut copy, "wait crop w 1"));
+    assert!(
+        watch.contains("Crop watch reached its 1-minute limit"),
+        "{watch}"
+    );
+    assert_eq!(session.state.control_tick().value() - starting, 1200);
+    assert_eq!(snapshot(&session), snapshot(&copy));
+    let recovered = run(&mut session, "recover-seed w");
+    assert!(recovered.contains("Recovered 100 g"));
+    assert!(recovered.contains("plant 1 w | 100 g grain | fertility 100% | ready"));
+    assert_eq!(recovered, run(&mut copy, "recover-seed w"));
+    assert!(run(&mut session, "inventory").contains("286.159 g"));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    assert_eq!(snapshot(&session), snapshot(&copy));
+    run(&mut session, "plant 1 w");
+    let starting = session.state.control_tick().value();
+    let watch = run(&mut session, "wait crop w 720");
+    assert!(watch.contains("Crop watch interrupted"), "{watch}");
+    assert!(session.state.control_tick().value() - starting < 720 * 1200);
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_crop_watch_interrupts_for_cold_and_preserves_selected_plot() {
     use deep_hearth::surface::player_shrub_plots;
     use deep_hearth::world::HabitatKind;

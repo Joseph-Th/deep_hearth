@@ -36,10 +36,19 @@ fn growth_status(blocker: Option<ForageGrowthBlocker>, fungal: bool) -> String {
     use ForageGrowthBlocker::*;
     match blocker {
         None => "conditions suitable".to_owned(),
-        Some(Recovery { remaining_ticks }) => format!(
-            "recover at least {} min",
-            remaining_ticks.saturating_mul(36).div_ceil(600)
-        ),
+        Some(Recovery { remaining_ticks }) => {
+            let minutes = remaining_ticks.saturating_mul(36).div_ceil(600);
+            if minutes >= 1440 {
+                format!(
+                    "recover at least {}d {}h {}m",
+                    minutes / 1440,
+                    minutes / 60 % 24,
+                    minutes % 60
+                )
+            } else {
+                format!("recover at least {minutes} min")
+            }
+        }
         Some(Temperature { millikelvin }) => format!(
             "temperature {:.1} C outside {}",
             f64::from(millikelvin) / 1000.0 - 273.15,
