@@ -58,6 +58,7 @@ pub struct Hud {
     target: Option<Target>,
     highlight: Option<deep_hearth::meshing::SurfaceMesh>,
     work: Option<Work>,
+    work_heat_warning: Option<String>,
     accelerated_work: bool,
     completion: Option<String>,
     melee: Option<String>,
@@ -136,6 +137,10 @@ impl Hud {
             feedback::target(scene, camera)
         };
         let highlight = target.as_ref().and_then(|t| feedback::highlight(scene, t));
+        let work = feedback::work(scene);
+        let work_heat_warning = work
+            .as_ref()
+            .and_then(|work| feedback::work_heat_warning(scene, work));
         Self {
             slots,
             active: scene.state.logistics().active_quick_access_slot().index(),
@@ -156,7 +161,8 @@ impl Hud {
             paused: !captured,
             target,
             highlight,
-            work: feedback::work(scene),
+            work,
+            work_heat_warning,
             accelerated_work: live.accelerated_work(),
             completion: live.completion(scene).map(str::to_owned),
             melee: feedback::melee_status(scene),
@@ -813,10 +819,16 @@ impl Canvas {
                 count,
             );
         }
+        let mut speed_top = y + 101.0;
         if let Some(work) = &hud.work {
             let w = 236.0;
             let top = y + 51.0;
-            self.panel(x - w * 0.5, top, w, 42.0);
+            let height = if hud.work_heat_warning.is_some() {
+                58.0
+            } else {
+                42.0
+            };
+            self.panel(x - w * 0.5, top, w, height);
             let text = format!(
                 "{} {}%",
                 if work.suspended {
@@ -848,12 +860,23 @@ impl Canvas {
                 7.0,
                 if work.suspended { MUTED } else { GOLD },
             );
+            if let Some(warning) = &hud.work_heat_warning {
+                self.text(
+                    x - w * 0.5 + 10.0,
+                    top + 39.0,
+                    1.3,
+                    warning,
+                    [0.94, 0.60, 0.28, 1.0],
+                    27,
+                );
+                speed_top += 16.0;
+            }
         }
         if hud.accelerated_work {
-            self.panel(x - 132.0, y + 101.0, 264.0, 26.0);
+            self.panel(x - 132.0, speed_top, 264.0, 26.0);
             self.text(
                 x - 120.0,
-                y + 110.0,
+                speed_top + 9.0,
                 1.5,
                 "20X TIME - RELEASE V TO STOP",
                 GOLD,

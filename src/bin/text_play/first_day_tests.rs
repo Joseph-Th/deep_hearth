@@ -629,9 +629,18 @@ fn natural_hand_work_and_repeat_stop_at_fire_loss_without_canceling_work() {
     let look = run(&mut session, "look");
     assert!(look.contains("If nearby heat is lost, at rest from current warmth"));
     assert!(!look.contains("Inspect 'fire' for local campfire construction"));
+    let before_preview = snapshot(&session);
+    assert!(!run(&mut session, "recipes find shape wood handle").contains("fire may expire"));
+    assert_eq!(snapshot(&session), before_preview);
     assert!(!run(&mut session, "craft 8").contains("before work ends"));
     assert!(run(&mut session, "wait finish").contains("Craft completed: shape wood handle"));
     let (fire, expires_at) = expiry(&session);
+    let before_preview = snapshot(&session);
+    assert!(
+        run(&mut session, "recipes find knap stone tool")
+            .contains("nearby fire may expire before completion; fuel first")
+    );
+    assert_eq!(snapshot(&session), before_preview);
     assert!(run(&mut session, "craft 7").contains("before work ends"));
     let checkpoint = snapshot(&session);
     let mut replay = restore(&checkpoint);

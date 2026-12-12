@@ -217,11 +217,23 @@ fn append_recipe_work_times(
     process: ProcessId,
     choices: &[(CraftTool, EquipmentId, String)],
 ) {
+    let loss = deep_hearth::energy::project_player_nearby_warmth_loss_horizon(registries, state);
+    let estimate = |duration: Option<u64>| {
+        let warning = if loss
+            .zip(duration)
+            .is_some_and(|(loss, duration)| loss.value() < duration)
+        {
+            " (nearby fire may expire before completion; fuel first)"
+        } else {
+            ""
+        };
+        format!("{}{warning}", view::runway_label(duration))
+    };
     let mut estimates = Vec::new();
     if let Ok(hand) = project_manual_craft_hand_work(registries, process, NonZeroU64::MIN) {
         estimates.push(format!(
             "by hand: {}",
-            view::runway_label(Some(hand.duration().value()))
+            estimate(Some(hand.duration().value()))
         ));
     }
     for (choice, id, _) in choices {
@@ -236,11 +248,7 @@ fn append_recipe_work_times(
             .ok()
             .map(|projection| projection.duration().value())
         });
-        estimates.push(format!(
-            "{}: {}",
-            choice.label(),
-            view::runway_label(duration)
-        ));
+        estimates.push(format!("{}: {}", choice.label(), estimate(duration)));
     }
     if !estimates.is_empty() {
         let _ = writeln!(

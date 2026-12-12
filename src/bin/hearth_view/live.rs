@@ -1513,19 +1513,30 @@ impl Live {
         initial_vitality: Option<Vitality>,
         outcome: &deep_hearth::simulation::ControlTickOutcome,
         completed: bool,
-        sleep_fires: &[NearbyWarmthSource],
+        watched_fires: &[NearbyWarmthSource],
     ) -> Option<&'static str> {
         let vitality = scene.state.survival().player().map(|p| p.vitality());
         if vitality < initial_vitality {
             return Some("Vitality decreased");
         }
+        if outcome.simulation().is_some()
+            && player_nearby_warmth_source_lost(&scene.registries, &scene.state, watched_fires)
+        {
+            return Some(
+                if matches!(
+                    scene.state.player_work().active(),
+                    Some(PlayerWork::Sleeping { .. })
+                ) {
+                    "Nearby fire stopped providing warmth; open L to wake"
+                } else {
+                    "Nearby fire stopped providing warmth; reassess before continuing"
+                },
+            );
+        }
         if completed || scene.state.player_work().active() != initial_work {
             return Some("Work finished or changed");
         }
         if outcome.simulation().is_some() {
-            if player_nearby_warmth_source_lost(&scene.registries, &scene.state, sleep_fires) {
-                return Some("Nearby fire stopped providing warmth; open L to wake");
-            }
             if !has_scheduled_work(scene) {
                 return Some("No running work remains");
             }
@@ -1541,7 +1552,7 @@ impl Live {
         initial_vitality: Option<Vitality>,
         outcome: &deep_hearth::simulation::ControlTickOutcome,
         completed: bool,
-        sleep_fires: &[NearbyWarmthSource],
+        watched_fires: &[NearbyWarmthSource],
     ) -> bool {
         if let Some(watch) = &self.local_watch {
             let reason = if completed || scene.state.player_work().active() != initial_work {
@@ -1565,7 +1576,7 @@ impl Live {
                 initial_vitality,
                 outcome,
                 completed,
-                sleep_fires,
+                watched_fires,
             )
         {
             self.stop_work_speed(reason);
@@ -1585,12 +1596,11 @@ impl Live {
         self.update_timing(scene, keys, elapsed, captured);
         let initial_work = scene.state.player_work().active();
         let initial_vitality = scene.state.survival().player().map(|p| p.vitality());
-        let sleep_fires =
-            if self.accelerated_work && matches!(initial_work, Some(PlayerWork::Sleeping { .. })) {
-                project_player_nearby_warmth_sources(&scene.registries, &scene.state)
-            } else {
-                Vec::new()
-            };
+        let watched_fires = if self.accelerated_work && self.local_watch.is_none() {
+            project_player_nearby_warmth_sources(&scene.registries, &scene.state)
+        } else {
+            Vec::new()
+        };
         let mut changed = std::mem::take(&mut self.refresh);
         while self.accumulator >= CONTROL_SECONDS {
             self.accumulator -= CONTROL_SECONDS;
@@ -1628,7 +1638,7 @@ impl Live {
                 initial_vitality,
                 &outcome,
                 completed,
-                &sleep_fires,
+                &watched_fires,
             ) {
                 break;
             }

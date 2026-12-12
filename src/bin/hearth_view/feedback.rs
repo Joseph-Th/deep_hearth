@@ -205,6 +205,7 @@ pub struct Work {
     pub label: &'static str,
     pub fraction: f32,
     pub suspended: bool,
+    pub deadline: Option<ControlTick>,
 }
 
 fn fraction(now: u64, start: u64, end: u64) -> f32 {
@@ -221,14 +222,16 @@ fn slow(
     start: SimulationTick,
     end: SimulationTick,
 ) -> Option<Work> {
+    let deadline = ControlTick::from_simulation_tick(end)?;
     Some(Work {
         label,
         fraction: fraction(
             now.value(),
             ControlTick::from_simulation_tick(start)?.value(),
-            ControlTick::from_simulation_tick(end)?.value(),
+            deadline.value(),
         ),
         suspended: false,
+        deadline: Some(deadline),
     })
 }
 
@@ -249,6 +252,7 @@ pub fn work(scene: &Scene) -> Option<Work> {
                 work.completes_at().value(),
             ),
             suspended: false,
+            deadline: Some(work.completes_at()),
         }),
         PlayerWork::TreeFelling { work } => timed!("Felling tree", work),
         PlayerWork::SurfaceGathering { work } => timed!("Gathering", work),
@@ -285,9 +289,40 @@ pub fn work(scene: &Scene) -> Option<Work> {
                 label: "Crafting",
                 fraction: fraction(total.saturating_sub(remaining), 0, total),
                 suspended: job.is_suspended(),
+                deadline: if job.is_suspended() {
+                    None
+                } else {
+                    ControlTick::from_simulation_tick(job.completes_at())
+                },
             })
         }
     }
+}
+
+/// A conditional warning, not a promise of the player's future comfort.
+pub fn work_heat_warning(scene: &Scene, work: &Work) -> Option<String> {
+    use deep_hearth::core::time::CONTROL_TICK_DURATION;
+    use deep_hearth::energy::project_player_nearby_warmth_loss_horizon;
+
+    let deadline = work.deadline?;
+    let loss = project_player_nearby_warmth_loss_horizon(&scene.registries, &scene.state)?;
+    let expiry =
+        ControlTick::from_simulation_tick(scene.state.tick().checked_add_executable_span(loss)?)?;
+    if expiry >= deadline {
+        return None;
+    }
+    let seconds = (u128::from(
+        expiry
+            .value()
+            .saturating_sub(scene.state.control_tick().value()),
+    ) * u128::from(CONTROL_TICK_DURATION.microseconds()))
+    .div_ceil(1_000_000);
+    let duration = if seconds >= 60 {
+        format!("{}m{}s", seconds / 60, seconds % 60)
+    } else {
+        format!("{seconds}s")
+    };
+    Some(format!("Fire may go out in {duration}"))
 }
 
 /// Only committed local receipts produce success feedback. Releasing work

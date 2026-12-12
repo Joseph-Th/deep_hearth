@@ -604,7 +604,7 @@ impl Session {
             }
             if matches!(mode, TimedWaitMode::Work | TimedWaitMode::QueuedAdmission) {
                 return Ok(Some(
-                    "Work wait interrupted: a nearby fire stopped providing warmth. Reassess before continuing; active hand work must finish or be canceled before tending fuel.",
+                    "Work wait interrupted: a nearby fire stopped providing warmth. Reassess before continuing; finish any active hand work before tending fuel.",
                 ));
             }
             if mode.is_local_watch() || mode == TimedWaitMode::Production {

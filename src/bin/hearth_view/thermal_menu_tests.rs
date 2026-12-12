@@ -46,6 +46,10 @@ fn finish_thermal(scene: &mut Scene) {
 }
 
 pub(super) fn camp_with_small_fire(label: &str) -> (Scene, Live) {
+    camp_with_fire_and_timber(label, 1)
+}
+
+fn camp_with_fire_and_timber(label: &str, timber_batches: usize) -> (Scene, Live) {
     let mut scene = opening_scene(label);
     let mut live = Live::default();
     for _ in 0..3 {
@@ -54,7 +58,7 @@ pub(super) fn camp_with_small_fire(label: &str) -> (Scene, Live) {
     gather(&mut live, &mut scene, "stone | 1000 g", 1);
     walk_cell(&mut scene, -1_000_000, 0);
     walk_cell(&mut scene, 0, 1_000_000);
-    gather(&mut live, &mut scene, "timber log | 1000 g", 1);
+    gather(&mut live, &mut scene, "timber log | 1000 g", timber_batches);
     // Camp away from the den, on the same traversable opening terrain.
     walk_cell(&mut scene, 0, -1_000_000);
     for _ in 0..4 {
@@ -263,6 +267,122 @@ fn graphical_sleep_warns_and_acceleration_stops_at_actual_fire_loss() {
     assert_eq!(actual, expected);
     choose(&mut live, &mut scene, KeyCode::KeyL, "Wake from sleep");
     assert!(scene.state.player_work().active().is_none());
+}
+
+#[test]
+fn graphical_hand_work_warns_and_acceleration_stops_at_actual_fire_loss() {
+    use deep_hearth::core::quantity::Energy;
+    use deep_hearth::energy::{
+        passive_dissipation_ticks_until_empty, project_player_nearby_warmth_sources,
+    };
+    use deep_hearth::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+
+    let (mut scene, mut live) = camp_with_fire_and_timber("craft-finite-fire", 2);
+    let before_preview =
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    live.key(&mut scene, KeyCode::KeyF);
+    assert!(
+        menu_labels(&live, &scene)
+            .iter()
+            .any(|row| row.contains("shape wood handle") && row.contains("Fire may expire"))
+    );
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        before_preview
+    );
+    live.close_menu();
+    choose(&mut live, &mut scene, KeyCode::KeyF, "shape wood handle");
+    let work = crate::feedback::work(&scene).unwrap();
+    let source = project_player_nearby_warmth_sources(&scene.registries, &scene.state)[0];
+    let horizon = passive_dissipation_ticks_until_empty(
+        &scene.registries,
+        source.definition(),
+        source.stored(),
+    )
+    .unwrap()
+    .unwrap();
+    let expiry = ControlTick::from_simulation_tick(
+        scene
+            .state
+            .tick()
+            .checked_add_executable_span(horizon)
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(expiry < work.deadline.unwrap());
+    let warning = crate::feedback::work_heat_warning(&scene, &work).unwrap();
+    assert!(warning.starts_with("Fire may go out in "), "{warning}");
+    let mut camera = Camera {
+        position: Vec3::from_array(scene.spawn_eye()),
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let checkpoint =
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+        .unwrap()
+        .into_state(&scene.registries)
+        .unwrap();
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_WORK_HEAT_SCREENSHOT") {
+        scene.refresh_live().unwrap();
+        super::geology_menu_tests::capture_structural_scene(
+            &scene,
+            &live,
+            &camera,
+            std::path::Path::new(&path),
+        );
+    }
+    let keys = HashSet::from([KeyCode::KeyV]);
+    assert!(work_speed_blocker(&scene).is_none());
+    for _ in 0..100 {
+        live.advance(&mut scene, &mut camera, &keys, 0.25, true)
+            .unwrap();
+        if !live.accelerated_work() {
+            break;
+        }
+    }
+    assert!(!live.accelerated_work());
+    assert!(
+        live.notice.contains("Nearby fire stopped providing warmth"),
+        "{}",
+        live.notice
+    );
+    assert!(!live.notice.contains("wake"));
+    assert_eq!(scene.state.control_tick(), expiry);
+    assert_eq!(
+        scene
+            .state
+            .energy()
+            .get_store(source.store())
+            .unwrap()
+            .stored(),
+        Energy::ZERO
+    );
+    assert!(scene.state.player_work().active().is_some());
+    let work = crate::feedback::work(&scene).unwrap();
+    assert!(crate::feedback::work_heat_warning(&scene, &work).is_none());
+    // Holding V across the interruption cannot automatically resume acceleration.
+    live.advance(&mut scene, &mut camera, &keys, 0.051, true)
+        .unwrap();
+    assert!(!live.accelerated_work());
+    assert_eq!(scene.state.control_tick().value(), expiry.value() + 1);
+    while replay.control_tick() < scene.state.control_tick() {
+        let _ = advance_control_tick_with_direct_input(
+            &scene.registries,
+            &mut replay,
+            PlayerDirectControlInput::NEUTRAL,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &replay)).unwrap()
+    );
+    live.advance(&mut scene, &mut camera, &HashSet::new(), 0.0, true)
+        .unwrap();
+    live.advance(&mut scene, &mut camera, &keys, 0.051, true)
+        .unwrap();
+    assert!(live.accelerated_work());
 }
 
 #[test]

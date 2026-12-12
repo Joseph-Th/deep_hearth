@@ -323,7 +323,19 @@ fn craft_duration(
             .ok()
             .map(|projection| projection.duration())
     };
-    duration_label(duration)
+    let loss = deep_hearth::energy::project_player_nearby_warmth_loss_horizon(
+        &scene.registries,
+        &scene.state,
+    );
+    let warning = if loss
+        .zip(duration)
+        .is_some_and(|(loss, duration)| loss.value() < duration.value())
+    {
+        " | Fire may expire"
+    } else {
+        ""
+    };
+    format!("{}{warning}", duration_label(duration))
 }
 
 fn append_local_recipe_inputs(

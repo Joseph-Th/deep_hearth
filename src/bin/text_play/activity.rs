@@ -106,7 +106,7 @@ pub(super) fn work_warmth_notice(registries: &Registries, state: &AppState, due:
         return String::new();
     }
     format!(
-        " Warning: at current charge, a nearby fire may stop providing warmth in {} before work ends. Fuel before starting, or finish or cancel active hand work before tending fuel.",
+        " Warning: at current charge, a nearby fire may stop providing warmth in {} before work ends. Fuel before starting; active hand work must finish before tending fuel.",
         time_label(remaining_control_ticks(state, expiry))
     )
 }
