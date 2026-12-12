@@ -475,6 +475,15 @@ fn validate_rooted_origin(
             .survival()
             .get_food(record.commodity())
             .ok_or_else(invalid)?;
+        let fertility = crate::surface::annual_crop_fertility(app, record).ok_or_else(invalid)?;
+        let maximum =
+            crate::surface::fertility_scaled_crop(crate::surface::ANNUAL_MAX_CROP, fertility);
+        if crate::surface::ANNUAL_SEED_MASS
+            .checked_add(plant.assimilated)
+            .is_none_or(|mass| mass > maximum)
+        {
+            return Err(invalid());
+        }
         if !food
             .consumption_temperature()
             .contains(record.temperature())

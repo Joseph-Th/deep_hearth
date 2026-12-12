@@ -3,6 +3,7 @@
 use crate::content::{FORM_FOOD, MATERIAL_GRAIN, MATERIAL_LEGUMES};
 use crate::core::quantity::Mass;
 use crate::core::state::AppState;
+use crate::core::time::SimulationTick;
 use crate::inventory::{
     MaterialStackProjection, ValidatedMaterialEgress, apply_material_egress,
     project_material_stacks, validate_explicit_consumption_selection,
@@ -22,6 +23,78 @@ pub const ANNUAL_SEED_MASS: Mass = Mass::from_milligrams(100_000);
 pub(crate) const ANNUAL_MAX_CROP: Mass = Mass::from_milligrams(400_000);
 pub(crate) const ANNUAL_DRY_CROP: Mass = Mass::from_milligrams(320_000);
 pub(crate) const ANNUAL_RECOVERY_TICKS: u64 = 10 * crate::content::DEFAULT_TICKS_PER_DAY;
+const FULL_FERTILITY_PPM: u32 = 1_000_000;
+const MIN_FERTILITY_PPM: u32 = 400_000;
+const FALLOW_RECOVERY_TICKS: u64 = 30 * crate::content::DEFAULT_TICKS_PER_DAY;
+
+/// A bounded productivity index, not a second owner of soil or nutrients.
+/// Recover only while the plot is unoccupied, using persisted harvest history.
+fn recover_fertility(ppm: u32, elapsed: u64) -> u32 {
+    let gain =
+        elapsed.min(FALLOW_RECOVERY_TICKS) * u64::from(FULL_FERTILITY_PPM) / FALLOW_RECOVERY_TICKS;
+    (ppm + gain as u32).min(FULL_FERTILITY_PPM)
+}
+
+fn harvest_fertility(ppm: u32, commodity: CommodityKey) -> u32 {
+    let cost = if commodity.material() == MATERIAL_LEGUMES {
+        125_000
+    } else {
+        250_000
+    };
+    ppm.saturating_sub(cost).max(MIN_FERTILITY_PPM)
+}
+
+/// Fertility at sowing, fixed for the crop's growing interval. Earlier annual
+/// records at this site must have been fully harvested before another sowing.
+/// Identity order is authoritative; reject overlapping or reversed histories.
+pub(crate) fn annual_fertility_at(
+    state: &AppState,
+    site: VoxelCoord,
+    before: Option<SurfaceResourceId>,
+    at: SimulationTick,
+) -> Option<u32> {
+    let mut ppm = FULL_FERTILITY_PPM;
+    let mut cleared = SimulationTick::ZERO;
+    for record in state
+        .surface()
+        .perennial_resources_at(site)
+        .take_while(|record| before.is_none_or(|id| record.id() < id))
+        .filter(|record| record.is_planted_annual())
+    {
+        let plant = record.perennial?;
+        let elapsed = record.created_at().value().checked_sub(cleared.value())?;
+        let harvested = record.depleted_at()?;
+        if plant.assimilated.is_zero() || harvested < plant.ripened_at || harvested > at {
+            return None;
+        }
+        ppm = harvest_fertility(recover_fertility(ppm, elapsed), record.commodity());
+        cleared = harvested;
+    }
+    Some(recover_fertility(
+        ppm,
+        at.value().checked_sub(cleared.value())?,
+    ))
+}
+
+pub(crate) fn annual_crop_fertility(
+    state: &AppState,
+    source: &super::SurfaceResourceRecord,
+) -> Option<u32> {
+    annual_fertility_at(
+        state,
+        source.position(),
+        Some(source.id()),
+        source.created_at(),
+    )
+}
+
+pub(crate) fn fertility_scaled_crop(open_crop: Mass, ppm: u32) -> Mass {
+    Mass::from_milligrams(open_crop.milligrams() * u64::from(ppm) / u64::from(FULL_FERTILITY_PPM))
+}
+
+#[cfg(test)]
+#[path = "cultivation_tests.rs"]
+mod fertility_tests;
 
 pub(crate) fn is_annual_seed(commodity: CommodityKey) -> bool {
     commodity.form() == FORM_FOOD
@@ -117,6 +190,7 @@ fn plan_annual_crop(
         || from.y().abs_diff(destination.y()) > 1
         || !state.world().has_generated_terrain_at(destination)
         || !crate::world::rooted_transplant_destination_clear(registries, state, destination)
+        || annual_fertility_at(state, destination, None, state.tick()).is_none()
     {
         return Err(E::DestinationBlocked);
     }
@@ -181,6 +255,7 @@ pub struct AnnualPlantingOption {
     pub stack_index: usize,
     pub stack: MaterialStackProjection,
     pub position: VoxelCoord,
+    pub fertility_ppm: u32,
     pub blocker: Option<AnnualPlantingError>,
 }
 
@@ -207,8 +282,13 @@ pub fn player_annual_planting_options(
         .filter(|(_, stack)| is_annual_seed(stack.commodity()))
     {
         for &position in &sites {
+            let Some(fertility_ppm) = annual_fertility_at(state, position, None, state.tick())
+            else {
+                continue;
+            };
             options.push(AnnualPlantingOption {
                 stack_index: index + 1,
+                fertility_ppm,
                 blocker: plan_annual_crop(registries, state, &stack, position).err(),
                 stack: stack.clone(),
                 position,

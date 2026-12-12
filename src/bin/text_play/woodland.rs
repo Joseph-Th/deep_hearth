@@ -186,9 +186,10 @@ pub(super) fn garden(registries: &Registries, state: &AppState) -> Result<String
             .map_or_else(|| "ready".to_owned(), |error| error.to_string());
         let _ = writeln!(
             out,
-            "  plant {} {} | 100 g {name} | {status}",
+            "  plant {} {} | 100 g {name} | fertility {}% | {status}",
             option.stack_index,
-            terrace_direction(player, option.position)
+            terrace_direction(player, option.position),
+            option.fertility_ppm / 10_000
         );
     }
     if plots.is_empty() {

@@ -139,8 +139,9 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
             .map_or_else(|| "ready".to_owned(), |error| error.to_string());
         result.push(CraftRow {
             label: format!(
-                "Plant 100 g {name} > {} | {status}",
-                direction(player, option.position)
+                "Plant 100 g {name} > {} | fertility {}% | {status}",
+                direction(player, option.position),
+                option.fertility_ppm / 10_000
             ),
             icon: Icon::Material(option.stack.commodity()),
             action: option

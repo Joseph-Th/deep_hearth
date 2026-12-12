@@ -288,6 +288,15 @@ no more than the seed investment remain dormant. The excess above seed mass
 is explicit atmospheric photosynthetic input; dry seeds remain harvestable
 with ordinary freshness clocks. Harvesting exhausts the plot; replanting
 requires another seed transfer. This is a lumped annual growth model.
+Annual soil fertility is a dimensionless productivity index derived from ordered
+completed annual harvests at the same cell, not a mineral-mass owner. A grain
+harvest reduces it by 25 percentage points and a legume harvest by 12.5, down
+to 40%. Fallow time after the complete harvest restores 100 percentage points
+per 30 days, capped at 100%; no recovery accrues during a growing crop. Yield
+uses fertility at sowing, scaled before light, soil and moisture, and trusted
+load checks the historic cap and nonoverlapping cultivation. The index does
+not model fertilizer additions or separately tracked nitrogen, phosphorus or
+potassium.
 The world owner persists these
 sorted roots in one X/Z/Y-ordered spatial index (serialized as canonical arrays with
 duplicate-strict loading). Local skylight and canopy queries bound both horizontal
@@ -1465,7 +1474,7 @@ Sealed cassiterite reduction uses an exact half-mole charge: 75,354 mg pure crus
 finite geology deposit and is not automatically discoverable via survey evidence.
 
 The archive shell, motive-drive shell and external threshold use copper.
-The active built-in registry schema is 189; saves with another registry schema
+The active built-in registry schema is 190; saves with another registry schema
 are rejected before material mass and identity validation. No older content
 schema migration is available in this build. All seven devices are finite and inactive
 until an explicit operation exists.

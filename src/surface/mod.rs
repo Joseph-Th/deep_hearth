@@ -21,7 +21,8 @@ pub(crate) use creation::{
     validate_create_surface_resources_after_tree_felling_at, validate_create_surface_resources_at,
 };
 pub(crate) use cultivation::{
-    ANNUAL_DRY_CROP, ANNUAL_MAX_CROP, ANNUAL_RECOVERY_TICKS, is_annual_seed,
+    ANNUAL_DRY_CROP, ANNUAL_MAX_CROP, ANNUAL_RECOVERY_TICKS, annual_crop_fertility,
+    fertility_scaled_crop, is_annual_seed,
 };
 pub use cultivation::{
     ANNUAL_SEED_MASS, AnnualPlantingError, AnnualPlantingOption, plant_annual_crop,

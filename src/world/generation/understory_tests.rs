@@ -287,7 +287,8 @@ fn prove_annual_seed_loop(
     use crate::core::state::apply_clock_advance;
     use crate::inventory::project_material_stacks;
     use crate::surface::{
-        ANNUAL_MAX_CROP, ANNUAL_RECOVERY_TICKS, ANNUAL_SEED_MASS, plant_annual_crop,
+        ANNUAL_MAX_CROP, ANNUAL_RECOVERY_TICKS, ANNUAL_SEED_MASS, annual_crop_fertility,
+        fertility_scaled_crop, plant_annual_crop,
     };
     use crate::world::{WEATHER_FRONT_TICKS, apply_natural_forage_cycle};
 
@@ -305,6 +306,7 @@ fn prove_annual_seed_loop(
         .find(|site| crate::world::rooted_transplant_destination_clear(registries, state, *site))
         .expect("adjacent natural soil for seed planting");
 
+    let mut expected_fertility = 1_000_000;
     for _ in 0..2 {
         crate::logistics::relocate_player_for_test(state, origin);
         let stack = project_material_stacks(registries, state, pack)
@@ -319,12 +321,17 @@ fn prove_annual_seed_loop(
                 .iter()
                 .any(|option| option.position == destination
                     && option.stack.commodity() == key
+                    && option.fertility_ppm == expected_fertility
                     && option.blocker.is_none())
         );
         assert_eq!(*state, before);
         assert!(plant_annual_crop(registries, state, &stack, origin).is_err());
         assert_eq!(*state, before);
         let plot = plant_annual_crop(registries, state, &stack, destination).unwrap();
+        assert_eq!(
+            annual_crop_fertility(state, state.surface().get(plot).unwrap()),
+            Some(expected_fertility)
+        );
         assert_eq!(
             state.inventory().get_stockpile(pack).unwrap().get_mass(key),
             carried_before.checked_sub(ANNUAL_SEED_MASS).unwrap()
@@ -377,7 +384,8 @@ fn prove_annual_seed_loop(
         let record = state.surface().get(plot).unwrap();
         let crop = record.remaining_mass();
         assert!(
-            crop > ANNUAL_SEED_MASS && crop <= ANNUAL_MAX_CROP,
+            crop > ANNUAL_SEED_MASS
+                && crop <= fertility_scaled_crop(ANNUAL_MAX_CROP, expected_fertility),
             "annual yield {crop:?}"
         );
         assert_eq!(
@@ -435,6 +443,25 @@ fn prove_annual_seed_loop(
         );
         assert_eq!(calculate_matter_accounting(state).unwrap().total(), total);
         assert_eq!(validate_loaded_state(registries, state), Ok(()));
+        let cost = if material == MATERIAL_LEGUMES {
+            125_000
+        } else {
+            250_000
+        };
+        let harvested = state.surface().get(plot).unwrap().depleted_at().unwrap();
+        let elapsed = state.tick().value() - harvested.value();
+        expected_fertility = (expected_fertility - cost).max(400_000)
+            + (elapsed * 1_000_000 / (30 * crate::content::DEFAULT_TICKS_PER_DAY)) as u32;
+        let cleared = crate::surface::player_annual_planting_options(registries, state);
+        // The player is on the harvested cell; options are only for adjacent sites.
+        assert!(cleared.iter().all(|option| option.position != destination));
+        crate::logistics::relocate_player_for_test(state, origin);
+        assert!(
+            crate::surface::player_annual_planting_options(registries, state)
+                .iter()
+                .any(|option| option.position == destination
+                    && option.fertility_ppm == expected_fertility)
+        );
     }
 }
 

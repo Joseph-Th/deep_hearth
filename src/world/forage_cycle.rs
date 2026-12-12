@@ -429,11 +429,17 @@ fn water_backed_crop(
 ) -> Option<ForageCropForecast> {
     let plant = source.perennial?;
     let (remaining_soil, full_soil) = root_floor_mass(registries, state, source.position())?;
+    let annual_fertility = if source.is_planted_annual() {
+        Some(crate::surface::annual_crop_fertility(state, source)?)
+    } else {
+        None
+    };
     let crop = |moisture| {
-        let nominal = if source.is_planted_annual() {
+        let nominal = if let Some(fertility) = annual_fertility {
             let calendar = registries.core().calendar();
-            let open =
-                moisture_adjusted_crop(crate::surface::ANNUAL_DRY_CROP.milligrams(), moisture);
+            let base =
+                crate::surface::fertility_scaled_crop(crate::surface::ANNUAL_DRY_CROP, fertility);
+            let open = moisture_adjusted_crop(base.milligrams(), moisture);
             let (lit, _) = checked_mul_div_with_remainder(
                 u128::from(open),
                 daylight_exposure_after_canopy(calendar, shade),
