@@ -5,8 +5,9 @@ use crate::core::quantity::Mass;
 use crate::core::state::AppState;
 use crate::core::time::CONTROL_TICK_DURATION;
 use crate::registry::Registries;
-use crate::spatial::{HorizontalVelocity, WorldPoint};
+use crate::spatial::{HorizontalVelocity, NANOMETERS_PER_VOXEL, VoxelCoord, WorldPoint};
 use crate::survival::LocomotionDefinition;
+use crate::world::{Precipitation, has_open_sky, weather_at};
 
 use super::super::{
     CONTROL_INPUT_PARTS_PER_MILLION, HorizontalControlInput, PlayerBodyState, PlayerControlInput,
@@ -14,7 +15,7 @@ use super::super::{
 };
 use super::collision::{
     body_cell_blocks_motion, first_player_body_collision_where, horizontal_voxel_bounds,
-    player_motion_footprint,
+    player_fixed_footprint, player_motion_footprint,
 };
 use super::horizontal::resolve_horizontal_motion;
 use super::player_voxel_change_allowed;
@@ -23,6 +24,108 @@ use super::{
     MICROSECONDS_PER_SECOND, NANOMETERS_PER_MICROMETER, PlayerBodyMotionError,
     PlayerControlAvailability,
 };
+
+/// Available horizontal acceleration on current fixed footing. This is a
+/// conservative contact model, not accumulated snow or persistent soil mud.
+/// The weakest contacted, exposed surface limits the entire body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroundTraction {
+    Firm,
+    WetSoil,
+    SoakedSoil,
+    Snow,
+}
+
+impl GroundTraction {
+    #[must_use]
+    pub const fn acceleration_ppm(self) -> u32 {
+        match self {
+            Self::Firm => 1_000_000,
+            Self::WetSoil => 800_000,
+            Self::SoakedSoil => 650_000,
+            Self::Snow => 550_000,
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Firm => "firm",
+            Self::WetSoil => "wet soil",
+            Self::SoakedSoil => "soaked soil",
+            Self::Snow => "snow",
+        }
+    }
+}
+
+/// Observe the same fixed-footprint limit used by ordinary movement, without
+/// reserving time or changing the player. Airborne or actor-supported bodies
+/// do not acquire a fictitious ground traction assessment.
+#[must_use]
+pub fn assess_player_ground_traction(
+    registries: &Registries,
+    state: &AppState,
+) -> Option<GroundTraction> {
+    state.player_observation_position()?;
+    let body = state.logistics().player()?.body();
+    ground_traction_at(
+        registries,
+        state,
+        body,
+        registries.survival().physiology().locomotion(),
+    )
+}
+
+fn ground_traction_at(
+    registries: &Registries,
+    state: &AppState,
+    body: PlayerBodyState,
+    locomotion: LocomotionDefinition,
+) -> Option<GroundTraction> {
+    let profile = state.world().generation_profile()?;
+    let foot = body.foot_position().y_nanometers();
+    if foot.rem_euclid(NANOMETERS_PER_VOXEL) != 0 {
+        return None;
+    }
+    let y = foot.div_euclid(NANOMETERS_PER_VOXEL).checked_sub(1)?;
+    let (min_x, max_x, min_z, max_z) = horizontal_voxel_bounds(body, locomotion)?;
+    if !super::collision::horizontal_chunks_generated(state.world(), (min_x, max_x, min_z, max_z)) {
+        return None;
+    }
+    let mut weakest = None::<GroundTraction>;
+    for z in min_z..=max_z {
+        for x in min_x..=max_x {
+            let floor = VoxelCoord::new(x, y, z);
+            if !player_fixed_footprint(registries, state, floor)
+                .is_some_and(|shape| shape.overlaps_body(body, locomotion, floor))
+            {
+                continue;
+            }
+            let above = VoxelCoord::new(x, y.checked_add(1)?, z);
+            let precipitation =
+                weather_at(registries, profile.seed().value(), above, state.tick()).precipitation();
+            let soil = state.world().block_at(floor) == Some(crate::content::BLOCK_STATE_SOIL);
+            let exposed = match precipitation {
+                Precipitation::Snow => GroundTraction::Snow,
+                Precipitation::Rain if soil => GroundTraction::WetSoil,
+                Precipitation::Downpour if soil => GroundTraction::SoakedSoil,
+                _ => GroundTraction::Firm,
+            };
+            let contact =
+                if exposed != GroundTraction::Firm && has_open_sky(registries, state, above) {
+                    exposed
+                } else {
+                    GroundTraction::Firm
+                };
+            if weakest
+                .is_none_or(|previous| contact.acceleration_ppm() < previous.acceleration_ppm())
+            {
+                weakest = Some(contact);
+            }
+        }
+    }
+    weakest
+}
 
 pub(super) fn resolve_horizontal_control(
     registries: &Registries,
@@ -54,7 +157,21 @@ pub(super) fn resolve_horizontal_control(
     let mut velocity = if availability.busy {
         HorizontalVelocity::ZERO
     } else {
-        accelerate_horizontal_velocity(before.horizontal_velocity(), desired_velocity, locomotion)?
+        // Do not perform a sky/footprint survey for an already satisfied
+        // velocity. Airborne control retains the existing acceleration model.
+        let traction = if availability.grounded && before.horizontal_velocity() != desired_velocity
+        {
+            ground_traction_at(registries, state, stance_body, locomotion)
+                .unwrap_or(GroundTraction::Firm)
+        } else {
+            GroundTraction::Firm
+        };
+        accelerate_horizontal_velocity(
+            before.horizontal_velocity(),
+            desired_velocity,
+            locomotion,
+            traction,
+        )?
     };
     let (mut position, collided_x, collided_z) =
         resolve_horizontal_motion(stance_body, locomotion, velocity, &|voxel| {
@@ -235,6 +352,7 @@ fn accelerate_horizontal_velocity(
     current: HorizontalVelocity,
     desired: HorizontalVelocity,
     locomotion: LocomotionDefinition,
+    traction: GroundTraction,
 ) -> Result<HorizontalVelocity, PlayerBodyMotionError> {
     let delta_x = i128::from(desired.x_nanometers_per_second())
         - i128::from(current.x_nanometers_per_second());
@@ -244,7 +362,9 @@ fn accelerate_horizontal_velocity(
         .checked_mul(delta_x)
         .and_then(|x| delta_z.checked_mul(delta_z).and_then(|z| x.checked_add(z)))
         .ok_or(PlayerBodyMotionError::VelocityOverflow)?;
-    let maximum_delta = i128::from(horizontal_acceleration_velocity_delta(locomotion)?);
+    let maximum_delta = i128::from(horizontal_acceleration_velocity_delta(locomotion)?)
+        * i128::from(traction.acceleration_ppm())
+        / 1_000_000;
     let maximum_squared = maximum_delta
         .checked_mul(maximum_delta)
         .ok_or(PlayerBodyMotionError::VelocityOverflow)?;

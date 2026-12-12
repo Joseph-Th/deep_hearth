@@ -170,6 +170,7 @@ struct Environment {
     clock: String,
     weather: Option<(i32, WindCondition, Option<WindDirection>, Precipitation)>,
     bearing: u16,
+    traction_percent: Option<u32>,
 }
 
 impl Environment {
@@ -201,6 +202,12 @@ impl Environment {
                 )
             }),
             bearing: compass_bearing(camera.yaw),
+            traction_percent: deep_hearth::logistics::assess_player_ground_traction(
+                &scene.registries,
+                &scene.state,
+            )
+            .filter(|traction| *traction != deep_hearth::logistics::GroundTraction::Firm)
+            .map(|traction| traction.acceleration_ppm() / 10_000),
         }
     }
 }
@@ -503,7 +510,22 @@ impl Canvas {
             };
             self.mark(x + 12.0, 79.0, WIND_MARK, [0.55, 0.76, 0.85, 1.0]);
             self.text(x + 32.0, 80.0, 1.6, &format!("{wind}{direction}"), INK, 22);
-            self.text(x + 32.0, 94.0, 1.3, precipitation.name(), MUTED, 22);
+            let footing = env.traction_percent.map_or_else(
+                || precipitation.name().to_owned(),
+                |percent| format!("{} | GRIP {percent}%", precipitation.name()),
+            );
+            self.text(
+                x + 32.0,
+                94.0,
+                1.3,
+                &footing,
+                if env.traction_percent.is_some() {
+                    GOLD
+                } else {
+                    MUTED
+                },
+                22,
+            );
         } else {
             self.text(x + 12.0, 80.0, 1.5, "WEATHER UNKNOWN", MUTED, 22);
         }

@@ -1835,6 +1835,7 @@ retains a speed-versus-exertion choice without bypassing the carrying penalty.
 `advance_control_tick_with_input` consumes normalized fixed-point world-space
 intent, moves horizontal velocity toward the stance/load target, applies grounded jump impulses and gravity over
 the exact 50 ms interval, and sweeps the active-height body X then Z then vertically against `FullCube` collision.
+Grounded acceleration and braking use the weakest fixed surface contacted by the continuous body footprint. Exposed soil in rain uses 80% of the authored horizontal acceleration, downpour 65%; exposed snow uses 55% on any fixed surface. Covered contacts and other footing retain the base limit. The same norm limit applies to turning and stopping; stance/load target speed, air control, jump impulse, crouch edge safety, and collision remain unchanged. Current seed/calendar precipitation and sky obstruction determine the read-only traction assessment; there is no accumulated mud, snow depth, or persistent wet terrain field.
 Standing up is refused when the taller envelope collides; crouching refuses a horizontal move that would remove
 support under the current foot plane. Missing destination chunk truth and cells outside the supported vertical
 world range are hard collision boundaries rather than air. In generated columns, player admission, chunk
@@ -1844,7 +1845,7 @@ trusted load/chunk generation reject body/terrain overlap, and player admission/
 the opposite owner revisions so a validate/commit race cannot create an overlap. Downward landings expose the
 pre-collision impact speed. Impacts above the authored 8 m/s safe threshold queue deterministic vitality loss,
 scaling linearly to lethal loss at the 55 m/s fall-speed cap, and survival settles that persisted loss at the next
-slow boundary so existing death cleanup remains atomic. Step-up, partial shapes, surface traction, protection,
+slow boundary so existing death cleanup remains atomic. Step-up, broader partial shapes, accumulated surface wetness/snow, protection,
 and demand streaming remain absent.
 
 Direct horizontal locomotion reuses the authored load-sensitive effort rather than bypassing survival. Each moved

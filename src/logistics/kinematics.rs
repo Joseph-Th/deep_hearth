@@ -45,6 +45,7 @@ pub(crate) use collision::{
 pub use collision::{player_body_is_grounded, project_player_standing_space};
 use exertion::resolve_control_exertion;
 use ground_control::resolve_horizontal_control;
+pub use ground_control::{GroundTraction, assess_player_ground_traction};
 pub use horizontal::project_player_level_approach;
 pub(crate) use vertical::{body_has_fixed_placement_floor, player_stationary_placement_supported};
 pub use vertical::{

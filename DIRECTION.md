@@ -95,7 +95,7 @@ world alteration and chunk-granular persistence. Keep block identity, physical m
 attachments distinct so ordinary cells stay compact while exceptional temperature, damage, moisture, embodied
 matter or machine state can live in sparse owner-controlled state.
 
-Remaining integration work: adapter residency/unload, streaming composition around the existing demand boundary, direct block action composition, step-up, partial shapes, surface traction, general damage/protection, side-supported geometry, terrain-owned structural support, panels/walls, general block placement, and deconstruction. Current terrain, body, control-time action, inventory, and crafting slices and their limits are owned by [`STATUS.md`](STATUS.md) and [`TECHNICAL_DESIGN.md`](TECHNICAL_DESIGN.md); this section keeps only the remaining priority.
+Remaining integration work: adapter residency/unload, streaming composition around the existing demand boundary, direct block action composition, step-up, broader partial shapes, persistent surface wetness/snow and additional traction materials, general damage/protection, side-supported geometry, terrain-owned structural support, panels/walls, general block placement, and deconstruction. Current terrain, body, control-time action, inventory, and crafting slices and their limits are owned by [`STATUS.md`](STATUS.md) and [`TECHNICAL_DESIGN.md`](TECHNICAL_DESIGN.md); this section keeps only the remaining priority.
 
 The direct-player surface uses familiar block-survival actions: active hotbar context, primary tool/break action,
 secondary place/interact/consume action, pickup/drop, and slot/container transfer. Exact mass, capacity,

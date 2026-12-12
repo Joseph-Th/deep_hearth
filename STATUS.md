@@ -50,7 +50,7 @@ Owners may lack ordinary acquisition.
 | Persistence | Trusted load rebuilds derived indexes, validates state; adapters own byte storage. |
 | Production | Conserved timed work, routed outputs, both clients' local crushing/separation/screening choices, metal remelting/casting and iron upkeep. PbS+Fe yields lead and FeS matte; SnO2/Fe2O3 reduction yields tin/iron bloom and CO. |
 | Crafting | Exact-lot crafting, assembly, service and upgrades from pack or local storage; iron head finishing. |
-| Logistics | 20 Hz body collision, carrying/load exertion, falling injury, inventory, hotbar, pointed gear pickup/placement, buffered actions. |
+| Logistics | 20 Hz body collision, rain/snow traction, carrying/load exertion, falling injury, inventory, hotbar, pointed gear pickup/placement, buffered actions. |
 | Loose surface matter | Finite gathering/drops; emergency fresh forage can spend vitality. Pickup respects capacity, heat, delay and work; timber loads deliberately. Deep residue obstructs storage footing. |
 | Energy and fluids | Finite energy/losses, shafts, conductors, campfire, drinking; exact local/downhill pouring forbids bare-hand fluid >353.15 K at touched ends. |
 | Storage | In-place enclosure and timed dismantling; equipment and empty energy-store recovery into local custody. |

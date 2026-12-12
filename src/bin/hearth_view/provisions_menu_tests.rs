@@ -148,6 +148,51 @@ fn graphical_den_cooperation_uses_real_food_and_visible_terms() {
     );
 
     until(&mut scene, 600);
+    // Weather-dependent braking may leave the continuous body overlapping
+    // the scout's neighboring edge. Center in the same observation cell
+    // using ordinary low-amplitude movement; do not leave negotiation range.
+    let request = crafting::rows(&scene, Menu::Provisions)
+        .into_iter()
+        .find(|row| row.label.starts_with("Request forage"))
+        .unwrap();
+    if request.label.contains("occupied, blocked, unsupported") {
+        let blocked = snapshot(&scene);
+        assert!(request.execute(&mut scene).is_err());
+        assert_eq!(snapshot(&scene), blocked);
+        let origin = scene.state.logistics().player().unwrap().position();
+        let center = deep_hearth::spatial::WorldPoint::centered_on_voxel_floor(origin).unwrap();
+        for _ in 0..80 {
+            let foot = scene
+                .state
+                .logistics()
+                .player()
+                .unwrap()
+                .body()
+                .foot_position();
+            let dx = center.x_nanometers() - foot.x_nanometers();
+            let dz = center.z_nanometers() - foot.z_nanometers();
+            if dx.abs() > 30_000_000 {
+                step(&mut scene, 100_000 * dx.signum() as i32, 0);
+            } else if dz.abs() > 30_000_000 {
+                step(&mut scene, 0, 100_000 * dz.signum() as i32);
+            } else {
+                break;
+            }
+        }
+        for _ in 0..10 {
+            step(&mut scene, 0, 0);
+        }
+        assert_eq!(scene.state.logistics().player().unwrap().position(), origin);
+        let foot = scene
+            .state
+            .logistics()
+            .player()
+            .unwrap()
+            .body()
+            .foot_position();
+        assert!(foot.x_nanometers().abs_diff(center.x_nanometers()) <= 30_000_000);
+        assert!(foot.z_nanometers().abs_diff(center.z_nanometers()) <= 30_000_000);
+    }
     choose(
         &mut live,
         &mut scene,

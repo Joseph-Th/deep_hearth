@@ -208,6 +208,16 @@ pub fn status(registries: &Registries, state: &AppState) -> String {
     if let Some(weather) = assess_player_weather(registries, state) {
         let _ = writeln!(output, "Weather: {}", sensory::weather(weather));
     }
+    if let Some(traction) = deep_hearth::logistics::assess_player_ground_traction(registries, state)
+        && traction != deep_hearth::logistics::GroundTraction::Firm
+    {
+        let _ = writeln!(
+            output,
+            "Footing: {} | acceleration/braking {}% | allow extra stopping distance",
+            traction.label(),
+            traction.acceleration_ppm() / 10_000
+        );
+    }
     if let Some(habitat) = assess_player_habitat(state) {
         let name = match habitat {
             HabitatKind::DampGrove => "damp grove",
