@@ -490,6 +490,92 @@ fn natural_graphite_acquisition_supplies_refractory_stock_and_recycles_chips() {
 }
 
 #[test]
+fn ordinary_quarry_fragments_supply_building_stone() {
+    use deep_hearth::content::{FORM_CHIP, FORM_LUMP, FORM_SCRAP, MATERIAL_STONE};
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+
+    let mut session = Session::new_natural(32).unwrap();
+    move_along(
+        &mut session,
+        &[
+            "trek n 7 rugged steady",
+            "trek e 1 rugged steady",
+            "begin gather 1 2000",
+            "wait finish",
+            "craft 7 2",
+            "wait finish",
+            "trek e 7 rugged steady",
+            "trek s 2 rugged steady",
+            "begin gather 1 2000",
+            "wait finish",
+            "craft 8 2",
+            "wait finish",
+            "assemble 6",
+            "take 1",
+            "equip 1",
+            "trek via s 1 e 1 s 2 rugged",
+        ],
+    );
+    let preview = run(&mut session, "look down");
+    assert!(preview.contains("Pointed at stone terrain"), "{preview}");
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let pack = project_player_inventory(&session.registries, &session.state)
+        .unwrap()
+        .carried()
+        .stockpile();
+    let mass = |session: &Session, form| {
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_STONE, form))
+    };
+    assert_eq!(mass(&session, FORM_LUMP), Mass::ZERO);
+    assert!(
+        run(&mut session, "materials stone").contains("sort sound stone from quarry fragments")
+    );
+    let report = run(&mut session, "break down repeat 6");
+    assert!(
+        report.contains("Excavation repeat: 6 batches completed."),
+        "{report}"
+    );
+    let chips = mass(&session, FORM_CHIP);
+    let scrap = mass(&session, FORM_SCRAP);
+    assert!(chips >= Mass::from_milligrams(1_250_000), "{report}");
+    run(&mut session, "begin craft 127");
+    let pending = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(finish_work(&mut session), finish_work(&mut replay));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(
+        mass(&session, FORM_CHIP).milligrams(),
+        chips.milligrams() - 1_250_000
+    );
+    assert_eq!(
+        mass(&session, FORM_SCRAP).milligrams(),
+        scrap.milligrams() + 250_000
+    );
+    assert_eq!(mass(&session, FORM_LUMP), Mass::from_milligrams(1_000_000));
+    run(&mut session, "build-fire");
+    assert_eq!(mass(&session, FORM_LUMP), Mass::ZERO);
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn repeated_terrain_excavation_matches_authorized_batches_and_conserves_matter() {
     use deep_hearth::simulation::validate_pointed_terrain_excavation;
     use deep_hearth::spatial::ViewDirection;

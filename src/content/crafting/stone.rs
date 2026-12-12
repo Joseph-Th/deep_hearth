@@ -28,13 +28,14 @@ use crate::content::processes::{
     PROCESS_SHAPE_GRAPHITE_REFRACTORY_BLOCK, PROCESS_SHAPE_STONE_CRUSHER_BLOCK,
     PROCESS_SHAPE_STONE_DRAWPLATE, PROCESS_SHAPE_STONE_FLYWHEEL,
     PROCESS_SHAPE_STONE_GRINDSTONE_WHEEL, PROCESS_SHAPE_STONE_PROVISIONS_CROCK,
-    PROCESS_SORT_AND_KNAP_STONE_CHIP_TOOL,
+    PROCESS_SORT_AND_KNAP_STONE_CHIP_TOOL, PROCESS_SORT_QUARRY_STONE,
 };
 
-pub(super) fn definitions() -> [ManualCraftDefinition; 18] {
+pub(super) fn definitions() -> [ManualCraftDefinition; 19] {
     [
         knap_stone_tool(),
         sort_and_knap_stone_chip_tool(),
+        sort_quarry_stone(),
         shape_stone_crusher_block(),
         knap_stone_crusher_jaw_face(),
         knap_stone_drill_bit(),
@@ -154,6 +155,27 @@ fn sort_and_knap_stone_chip_tool() -> ManualCraftDefinition {
             ManualCraftOutput::new(
                 CommodityKey::new(MATERIAL_STONE, FORM_CHIP),
                 Mass::from_milligrams(200_000),
+            ),
+        ],
+    )
+}
+
+/// Sort usable large fragments from the ungraded chip stock, retaining rejects as scrap.
+fn sort_quarry_stone() -> ManualCraftDefinition {
+    ManualCraftDefinition::new(
+        PROCESS_SORT_QUARRY_STONE,
+        CommodityKey::new(MATERIAL_STONE, FORM_CHIP),
+        Mass::from_milligrams(1_250_000),
+        TickSpan::new(15),
+        stone_exertion(),
+        vec![
+            ManualCraftOutput::new(
+                CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+                Mass::from_milligrams(1_000_000),
+            ),
+            ManualCraftOutput::new(
+                CommodityKey::new(MATERIAL_STONE, FORM_SCRAP),
+                Mass::from_milligrams(250_000),
             ),
         ],
     )

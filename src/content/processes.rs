@@ -140,6 +140,7 @@ pub const PROCESS_SORT_LEGUMES_FOR_WINTER: ProcessId = ProcessId::new(123);
 pub const PROCESS_SORT_SMALL_LEGUME_PORTION: ProcessId = ProcessId::new(124);
 pub const PROCESS_HAND_CRUSH_MINERAL_CHIPS: ProcessId = ProcessId::new(125);
 pub const PROCESS_COOL_CAPTURED_EXHAUST: ProcessId = ProcessId::new(126);
+pub const PROCESS_SORT_QUARRY_STONE: ProcessId = ProcessId::new(127);
 
 mod chemical;
 mod fabrication;

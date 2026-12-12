@@ -2,6 +2,8 @@
 
 **Role:** Headless player interface and agent-operated gameplay review.
 
+After loose stone is depleted, excavate accessible stone terrain with a pick and use `recipes find quarry` or `craft 127` to sort the fragments. Each 1250 g of pure stone chips yields 1000 g usable stone and 250 g scrap in 54 seconds of hand work. This is a fixed-yield abstraction of sorting ungraded fragments; no particle size selection is modeled. The recovered stone feeds ordinary construction and fabrication, while chips remain an alternative for backfill and tool knapping.
+
 For a known camp, spring or other destination, `trek via s 4 w 6 rugged` follows the player-selected cardinal route with a single final survey. Routes accept positive cell counts up to 32 cells total and optionally rugged terrain; they use ordinary steady travel, not automatic pathfinding. A blocked step, resident or other interruption ends the whole route, even at a turn; no remaining leg executes. Invalid routes are rejected before movement. Recheck the actual position before continuing.
 
 Terrain backfill: select a carried pure soil or stone fragment stack with `select N`, stand still and `use at X Y Z` (or `use down`) on a matching partially excavated terrain cell. Each use transfers up to 1000 g, limited by the selected stack and the cell's missing mass. The receipt identifies the mass restored and remaining deficit. Intact or completely removed cells, other materials, incompatible fragment temperatures, inaccessible targets and ambiguous carried cohorts are rejected. Backfill restores represented mass and future root support, not a new collision shape or block in air.

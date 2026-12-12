@@ -22,11 +22,16 @@ use super::{
     PROCESS_SHAPE_STONE_CRUSHER_BLOCK, PROCESS_SHAPE_STONE_DRAWPLATE, PROCESS_SHAPE_STONE_FLYWHEEL,
     PROCESS_SHAPE_STONE_GRINDSTONE_WHEEL, PROCESS_SHAPE_TIMBER_FLYWHEEL,
     PROCESS_SHAPE_TIMBER_RIDDLE_PANEL, PROCESS_SHAPE_WOOD_BOARDS, PROCESS_SHAPE_WOOD_HANDLE,
-    PROCESS_SORT_AND_KNAP_STONE_CHIP_TOOL,
+    PROCESS_SORT_AND_KNAP_STONE_CHIP_TOOL, PROCESS_SORT_QUARRY_STONE,
 };
 
-pub(super) fn definitions() -> [ProcessDefinition; 43] {
+pub(super) fn definitions() -> [ProcessDefinition; 44] {
     [
+        ProcessDefinition::new(
+            PROCESS_SORT_QUARRY_STONE,
+            "sort sound stone from quarry fragments",
+            Vec::new(),
+        ),
         ProcessDefinition::new(
             PROCESS_SHAPE_BEDDING_TRAY,
             "shape chip-filled bedding tray",
