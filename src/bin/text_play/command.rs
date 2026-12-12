@@ -13,6 +13,22 @@ use deep_hearth::world::{aim_player_at_voxel, aim_player_at_voxel_end};
 
 mod control;
 
+pub(super) fn parse_order_id(
+    args: &[&str],
+) -> Result<Option<deep_hearth::production::ProductionJobId>, String> {
+    match args {
+        [] => Ok(None),
+        [id] => id
+            .parse::<u64>()
+            .ok()
+            .filter(|id| *id > 0)
+            .map(deep_hearth::production::ProductionJobId::new)
+            .map(Some)
+            .ok_or_else(|| "order ID must be a positive integer".to_owned()),
+        _ => Err("specify at most one order ID".to_owned()),
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Direction {
     North,

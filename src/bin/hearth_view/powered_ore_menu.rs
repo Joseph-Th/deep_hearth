@@ -113,64 +113,86 @@ pub(super) fn control_order(
     expected: &SingleFeedOrder,
     resume: bool,
 ) -> Result<String, String> {
-    if scene.state.production().powered_ore_order() != Some(expected) {
+    if scene
+        .state
+        .production()
+        .powered_ore_order(Some(expected.id()))
+        != Ok(expected)
+    {
         return Err("Ore order changed; refresh O".to_owned());
     }
     if resume {
-        let job = resume_powered_ore_order(&scene.registries, &mut scene.state)
-            .map_err(|error| order_status(&error))?;
+        let job =
+            resume_powered_ore_order(&scene.registries, &mut scene.state, Some(expected.id()))
+                .map_err(|error| order_status(&error))?;
         Ok(format!("Resumed ore order; job {}", job.value()))
     } else {
-        cancel_powered_ore_order(&mut scene.state);
+        cancel_powered_ore_order(&mut scene.state, Some(expected.id()))
+            .map_err(|error| error.to_string())?;
         Ok("Cleared ore order; admitted work retained".to_owned())
     }
 }
 
 fn append_order_status(scene: &Scene, rows: &mut Vec<CraftRow>) {
-    let Some(order) = scene.state.production().powered_ore_order() else {
-        return;
-    };
-    let name = scene
-        .registries
-        .production()
-        .get_process(order.process())
-        .expect("authored process")
-        .name();
-    let icon = Icon::Recipe(order.process());
-    let state = if order.is_finished() {
-        "complete".to_owned()
-    } else if let Some(job) = order.active_job() {
-        format!("job {}", job.value())
-    } else if !scene.state.control_tick().is_simulation_boundary() {
-        "B settle".to_owned()
-    } else {
-        match validate_resume_powered_ore_order(&scene.registries, &scene.state) {
-            Ok(()) => "ready to resume".to_owned(),
-            Err(error) => order_status(&error),
-        }
-    };
-    rows.push(CraftRow {
-        label: format!(
-            "Ore order {}/{} x {}g | {name} | {state}",
-            order.completed(),
-            order.total(),
-            grams(order.batch_mass())
-        ),
-        icon,
-        action: None,
-    });
-    if !order.is_finished() && order.active_job().is_none() {
+    let multiple = scene.state.production().powered_ore_orders().count() > 1;
+    for order in scene.state.production().powered_ore_orders() {
+        let first_row = rows.len();
+        let name = scene
+            .registries
+            .production()
+            .get_process(order.process())
+            .expect("authored process")
+            .name();
+        let icon = Icon::Recipe(order.process());
+        let state = if order.is_finished() {
+            "complete".to_owned()
+        } else if let Some(job) = order.active_job() {
+            format!("job {}", job.value())
+        } else if !scene.state.control_tick().is_simulation_boundary() {
+            "B settle".to_owned()
+        } else {
+            match validate_resume_powered_ore_order(
+                &scene.registries,
+                &scene.state,
+                Some(order.id()),
+            ) {
+                Ok(()) => "ready to resume".to_owned(),
+                Err(error) => order_status(&error),
+            }
+        };
         rows.push(CraftRow {
-            label: "Resume ore order".to_owned(),
+            label: format!(
+                "Ore order {}/{} x {}g | {name} | {state}",
+                order.completed(),
+                order.total(),
+                grams(order.batch_mass())
+            ),
             icon,
-            action: Some(Action::ControlOreOrder(Box::new(order.clone()), true)),
+            action: None,
         });
+        if !order.is_finished() && order.active_job().is_none() {
+            rows.push(CraftRow {
+                label: "Resume ore order".to_owned(),
+                icon,
+                action: Some(Action::ControlOreOrder(Box::new(order.clone()), true)),
+            });
+        }
+        rows.push(CraftRow {
+            label: "Clear ore order (keeps admitted batch)".to_owned(),
+            icon,
+            action: Some(Action::ControlOreOrder(Box::new(order.clone()), false)),
+        });
+        if multiple {
+            for row in &mut rows[first_row..] {
+                row.label = format!(
+                    "#{} E{} | {}",
+                    order.id().value(),
+                    order.equipment().value(),
+                    row.label
+                );
+            }
+        }
     }
-    rows.push(CraftRow {
-        label: "Clear ore order (keeps admitted batch)".to_owned(),
-        icon,
-        action: Some(Action::ControlOreOrder(Box::new(order.clone()), false)),
-    });
 }
 
 fn status(error: &PlayerPoweredOreOptionError) -> String {

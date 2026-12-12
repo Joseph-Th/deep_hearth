@@ -751,50 +751,54 @@ fn order_blocker(error: deep_hearth::production::LocalOrderError) -> String {
 }
 
 pub(super) fn order_status(registries: &Registries, state: &AppState) -> String {
-    let Some(order) = state.production().powered_ore_order() else {
+    let mut orders = state.production().powered_ore_orders().peekable();
+    if orders.peek().is_none() {
         return "No powered ore order.\n".to_owned();
-    };
-    let name = registries
-        .production()
-        .get_process(order.process())
-        .expect("authored process")
-        .name();
-    let status = if order.is_finished() {
-        "complete".to_owned()
-    } else if let Some(job) = order.active_job() {
-        format!("active job {}", job.value())
-    } else if !state.control_tick().is_simulation_boundary() {
-        "awaiting resume; wait boundary".to_owned()
-    } else {
-        match validate_resume_powered_ore_order(registries, state) {
-            Ok(()) => "ready; ore-order resume".to_owned(),
-            Err(error) => format!("blocked: {}", order_blocker(error)),
-        }
-    };
-    format!(
-        "Powered ore order: {name}, {} g per batch; {}/{} complete; {status}.\n",
+    }
+    let mut out = String::new();
+    for order in orders {
+        let name = registries
+            .production()
+            .get_process(order.process())
+            .expect("authored process")
+            .name();
+        let status = if order.is_finished() {
+            "complete".to_owned()
+        } else if let Some(job) = order.active_job() {
+            format!("active job {}", job.value())
+        } else if !state.control_tick().is_simulation_boundary() {
+            "awaiting resume; wait boundary".to_owned()
+        } else {
+            match validate_resume_powered_ore_order(registries, state, Some(order.id())) {
+                Ok(()) => "ready; ore-order resume".to_owned(),
+                Err(error) => format!("blocked: {}", order_blocker(error)),
+            }
+        };
+        out.push_str(&format!(
+        "Powered ore order: {name}, {} g per batch; {}/{} complete; {status} | order #{} E{}.\n",
         view::grams(order.batch_mass()),
         order.completed(),
-        order.total()
-    )
+        order.total(), order.id().value(), order.equipment().value()
+    ));
+    }
+    out
 }
 
-pub(super) fn control(session: &mut Session, args: &[&str]) -> Result<String, String> {
+pub(super) fn control(session: &mut super::Session, args: &[&str]) -> Result<String, String> {
     match args {
         [] => Ok(order_status(&session.registries, &session.state)),
-        ["resume"] => {
-            let job = resume_powered_ore_order(&session.registries, &mut session.state)
+        ["resume", rest @ ..] => {
+            let id = super::command::parse_order_id(rest)?;
+            let job = resume_powered_ore_order(&session.registries, &mut session.state, id)
                 .map_err(order_blocker)?;
             Ok(format!("Resumed ore order; started job {}.\n", job.value()))
         }
-        ["cancel"] => {
-            if cancel_powered_ore_order(&mut session.state) {
-                Ok("Cleared ore order; admitted work retains its obligations.\n".to_owned())
-            } else {
-                Err("No powered ore order.".to_owned())
-            }
+        ["cancel", rest @ ..] => {
+            let id = super::command::parse_order_id(rest)?;
+            cancel_powered_ore_order(&mut session.state, id).map_err(|error| error.to_string())?;
+            Ok("Cleared ore order; admitted work retained.\n".to_owned())
         }
-        _ => Err("usage: ore-order [resume|cancel]".to_owned()),
+        _ => Err("usage: ore-order [resume|cancel [ORDER_ID]]".to_owned()),
     }
 }
 

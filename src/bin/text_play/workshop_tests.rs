@@ -1225,7 +1225,7 @@ fn queued_fabrication_preserves_split_custody_and_resumes_after_charge() {
     let mut combined = replay(&session);
     run(&mut combined, "machine 74 1:1 2 1 to 1 queue 2");
     let mut forged: serde_json::Value = serde_json::from_slice(&snapshot(&combined)).unwrap();
-    forged["state"]["systems"]["production"]["local_orders"]["powered_craft"]["secondary"] =
+    forged["state"]["systems"]["production"]["local_orders"]["powered_craft"][0]["secondary"] =
         serde_json::json!(waste.value());
     assert!(
         serde_json::from_value::<LoadedSaveEnvelope>(forged)
@@ -1246,7 +1246,7 @@ fn queued_fabrication_preserves_split_custody_and_resumes_after_charge() {
         ("secondary", serde_json::json!(source.value())),
     ] {
         let mut changed = value.clone();
-        changed["state"]["systems"]["production"]["local_orders"]["powered_craft"][key] = bad;
+        changed["state"]["systems"]["production"]["local_orders"]["powered_craft"][0][key] = bad;
         assert!(
             serde_json::from_value::<LoadedSaveEnvelope>(changed)
                 .unwrap()
@@ -1258,7 +1258,11 @@ fn queued_fabrication_preserves_split_custody_and_resumes_after_charge() {
     finish(&mut session);
     finish(&mut restored);
     assert_eq!(snapshot(&session), snapshot(&restored));
-    let order = session.state.production().powered_craft_order().unwrap();
+    let order = session
+        .state
+        .production()
+        .powered_craft_order(None)
+        .unwrap();
     assert_eq!(order.completed(), 1);
     assert_eq!(order.active_job(), None);
     let blocked = run(&mut session, "machine-order");
@@ -1289,7 +1293,13 @@ fn queued_fabrication_preserves_split_custody_and_resumes_after_charge() {
         conserved
     );
     run(&mut session, "machine-order cancel");
-    assert!(session.state.production().powered_craft_order().is_none());
+    assert!(
+        session
+            .state
+            .production()
+            .powered_craft_order(None)
+            .is_err()
+    );
     deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
         .unwrap();
 }

@@ -9,6 +9,9 @@ use super::ProductionValidationError;
 impl Display for ProductionValidationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::InvalidLocalOrderIdentity => {
+                formatter.write_str("invalid local order identity, station, or bounded collection")
+            }
             Self::DuplicateLocalOrderJob { job } => write!(
                 formatter,
                 "production job {} belongs to multiple local orders",

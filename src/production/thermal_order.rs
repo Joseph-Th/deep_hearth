@@ -50,8 +50,10 @@ impl ThermalOrderRequest<'_> {
 pub fn thermal_order_feed_limit(state: &AppState, request: ThermalOrderRequest<'_>) -> u8 {
     if state
         .production()
-        .thermal_order()
-        .is_some_and(|order| !order.is_finished())
+        .local_orders
+        .thermal
+        .check_assign(request.equipment)
+        .is_err()
         || !local_stationary_route(state, [request.stack.stockpile(), request.destination])
     {
         return 0;
@@ -69,13 +71,11 @@ pub fn start_thermal_order(
     if !(1..=MAX_ORDER_BATCHES).contains(&count) {
         return Err(E::InvalidCount);
     }
-    if state
+    state
         .production()
-        .thermal_order()
-        .is_some_and(|order| !order.is_finished())
-    {
-        return Err(E::AlreadyAssigned);
-    }
+        .local_orders
+        .thermal
+        .check_assign(request.equipment)?;
     let mut order = SingleFeedOrder {
         process: request.process,
         source: request.stack.stockpile(),
@@ -84,13 +84,20 @@ pub fn start_thermal_order(
         primary: request.destination,
         secondary: None,
         batch_mass: request.mass,
-        progress: OrderProgress::new(count),
+        progress: OrderProgress::new(
+            count,
+            ProductionJobId::new(state.production().next_job_id()),
+        ),
         feed: None,
     };
     let feed = prepare_feed(&order, state, request.stack)?;
     let start = request.validate(registries, state)?;
     let id = PreparedBatch { start, feed }.commit(state, &mut order)?;
-    state.production_state_mut().local_orders.thermal = Some(order);
+    state
+        .production_state_mut()
+        .local_orders
+        .thermal
+        .assign(order);
     Ok(id)
 }
 
@@ -116,34 +123,36 @@ fn prepare_resume(
 pub fn validate_resume_thermal_order(
     registries: &Registries,
     state: &AppState,
+    order_id: Option<ProductionJobId>,
 ) -> Result<(), LocalOrderError> {
-    let order = state
-        .production()
-        .thermal_order()
-        .ok_or(LocalOrderError::NoOrder)?;
+    let order = state.production().thermal_order(order_id)?;
     prepare_resume(registries, state, order).map(|_| ())
 }
 
 pub fn resume_thermal_order(
     registries: &Registries,
     state: &mut AppState,
+    order_id: Option<ProductionJobId>,
 ) -> Result<ProductionJobId, LocalOrderError> {
-    let mut order = state
-        .production()
-        .thermal_order()
-        .ok_or(LocalOrderError::NoOrder)?
-        .clone();
+    let mut order = state.production().thermal_order(order_id)?.clone();
     let id = prepare_resume(registries, state, &order)?.commit(state, &mut order)?;
-    state.production_state_mut().local_orders.thermal = Some(order);
+    state
+        .production_state_mut()
+        .local_orders
+        .thermal
+        .replace(order);
     Ok(id)
 }
 
-pub fn cancel_thermal_order(state: &mut AppState) -> bool {
-    if state.production().thermal_order().is_none() {
-        return false;
-    }
-    state.production_state_mut().local_orders.thermal = None;
-    true
+pub fn cancel_thermal_order(
+    state: &mut AppState,
+    order_id: Option<ProductionJobId>,
+) -> Result<(), LocalOrderError> {
+    state
+        .production_state_mut()
+        .local_orders
+        .thermal
+        .remove(order_id)
 }
 
 pub(super) fn validate_loaded_thermal_order(

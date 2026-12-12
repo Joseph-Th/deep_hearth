@@ -37,6 +37,13 @@ pub struct ReactionOrder {
 }
 
 impl ReactionOrder {
+    pub const fn id(&self) -> ProductionJobId {
+        self.progress.id
+    }
+    pub const fn equipment(&self) -> EquipmentId {
+        self.equipment
+    }
+
     pub const fn process(&self) -> ProcessId {
         self.process
     }
@@ -81,6 +88,18 @@ impl ReactionOrder {
     }
 }
 
+impl super::local_order::OrderRecord for ReactionOrder {
+    fn progress(&self) -> &OrderProgress {
+        &self.progress
+    }
+    fn progress_mut(&mut self) -> &mut OrderProgress {
+        &mut self.progress
+    }
+    fn equipment(&self) -> EquipmentId {
+        self.equipment
+    }
+}
+
 /// Upper bound from selected feed and assignment eligibility only. A nonzero
 /// count is not authorization: the first and every later charge must still
 /// pass ordinary reaction admission against current power, wear and capacity.
@@ -91,8 +110,10 @@ pub fn reaction_order_feed_limit(
 ) -> u8 {
     if state
         .production()
-        .reaction_order()
-        .is_some_and(|order| !order.is_finished())
+        .local_orders
+        .reaction
+        .check_assign(request.equipment)
+        .is_err()
         || request.ore.stockpile() != request.reductant.stockpile()
         || !local_stationary_route(
             state,
@@ -193,13 +214,11 @@ pub fn start_reaction_order(
     if !(1..=MAX_ORDER_BATCHES).contains(&count) {
         return Err(E::InvalidCount);
     }
-    if state
+    state
         .production()
-        .reaction_order()
-        .is_some_and(|order| !order.is_finished())
-    {
-        return Err(E::AlreadyAssigned);
-    }
+        .local_orders
+        .reaction
+        .check_assign(request.equipment)?;
     let mut order = ReactionOrder {
         process: request.process,
         source: request.ore.stockpile(),
@@ -207,12 +226,19 @@ pub fn start_reaction_order(
         energy_store: request.energy_store,
         primary: request.primary_destination,
         residue: request.residue_destination,
-        progress: OrderProgress::new(count),
+        progress: OrderProgress::new(
+            count,
+            ProductionJobId::new(state.production().next_job_id()),
+        ),
         feed: None,
     };
     let id = prepare_next(registries, state, &order, request.ore, request.reductant)?
         .commit(state, &mut order)?;
-    state.production_state_mut().local_orders.reaction = Some(order);
+    state
+        .production_state_mut()
+        .local_orders
+        .reaction
+        .assign(order);
     Ok(id)
 }
 
@@ -244,11 +270,9 @@ fn prepare_resume(
 pub fn validate_resume_reaction_order(
     registries: &Registries,
     state: &AppState,
+    order_id: Option<ProductionJobId>,
 ) -> Result<(), LocalOrderError> {
-    let order = state
-        .production()
-        .reaction_order()
-        .ok_or(LocalOrderError::NoOrder)?;
+    let order = state.production().reaction_order(order_id)?;
     prepare_resume(registries, state, order).map(|_| ())
 }
 
@@ -257,25 +281,29 @@ pub fn validate_resume_reaction_order(
 pub fn resume_reaction_order(
     registries: &Registries,
     state: &mut AppState,
+    order_id: Option<ProductionJobId>,
 ) -> Result<ProductionJobId, LocalOrderError> {
-    let mut order = state
-        .production()
-        .reaction_order()
-        .ok_or(LocalOrderError::NoOrder)?
-        .clone();
+    let mut order = state.production().reaction_order(order_id)?.clone();
     let id = prepare_resume(registries, state, &order)?.commit(state, &mut order)?;
-    state.production_state_mut().local_orders.reaction = Some(order);
+    state
+        .production_state_mut()
+        .local_orders
+        .reaction
+        .replace(order);
     Ok(id)
 }
 
 /// Cancel only future intent. An admitted charge retains its existing
 /// reservations and finishes or suspends through the production lifecycle.
-pub fn cancel_reaction_order(state: &mut AppState) -> bool {
-    if state.production().reaction_order().is_none() {
-        return false;
-    }
-    state.production_state_mut().local_orders.reaction = None;
-    true
+pub fn cancel_reaction_order(
+    state: &mut AppState,
+    order_id: Option<ProductionJobId>,
+) -> Result<(), LocalOrderError> {
+    state
+        .production_state_mut()
+        .local_orders
+        .reaction
+        .remove(order_id)
 }
 
 /// Validate the order's bounded intent separately from the active job's

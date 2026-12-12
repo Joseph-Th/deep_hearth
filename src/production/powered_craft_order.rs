@@ -67,8 +67,10 @@ pub fn powered_craft_order_feed_limit(
 ) -> u8 {
     if state
         .production()
-        .powered_craft_order()
-        .is_some_and(|order| !order.is_finished())
+        .local_orders
+        .powered_craft
+        .check_assign(request.equipment)
+        .is_err()
         || !local_stationary_route(
             state,
             [
@@ -93,13 +95,11 @@ pub fn start_powered_craft_order(
     if !(1..=MAX_ORDER_BATCHES).contains(&count) {
         return Err(E::InvalidCount);
     }
-    if state
+    state
         .production()
-        .powered_craft_order()
-        .is_some_and(|order| !order.is_finished())
-    {
-        return Err(E::AlreadyAssigned);
-    }
+        .local_orders
+        .powered_craft
+        .check_assign(request.equipment)?;
     let mut order = SingleFeedOrder {
         process: request.process,
         source: request.stack.stockpile(),
@@ -108,13 +108,20 @@ pub fn start_powered_craft_order(
         primary: request.destination,
         secondary: request.waste,
         batch_mass: request.mass,
-        progress: OrderProgress::new(count),
+        progress: OrderProgress::new(
+            count,
+            ProductionJobId::new(state.production().next_job_id()),
+        ),
         feed: None,
     };
     let feed = prepare_feed(&order, state, request.stack)?;
     let start = request.validate(registries, state)?;
     let id = PreparedBatch { start, feed }.commit(state, &mut order)?;
-    state.production_state_mut().local_orders.powered_craft = Some(order);
+    state
+        .production_state_mut()
+        .local_orders
+        .powered_craft
+        .assign(order);
     Ok(id)
 }
 
@@ -141,34 +148,36 @@ fn prepare_resume(
 pub fn validate_resume_powered_craft_order(
     registries: &Registries,
     state: &AppState,
+    order_id: Option<ProductionJobId>,
 ) -> Result<(), LocalOrderError> {
-    let order = state
-        .production()
-        .powered_craft_order()
-        .ok_or(LocalOrderError::NoOrder)?;
+    let order = state.production().powered_craft_order(order_id)?;
     prepare_resume(registries, state, order).map(|_| ())
 }
 
 pub fn resume_powered_craft_order(
     registries: &Registries,
     state: &mut AppState,
+    order_id: Option<ProductionJobId>,
 ) -> Result<ProductionJobId, LocalOrderError> {
-    let mut order = state
-        .production()
-        .powered_craft_order()
-        .ok_or(LocalOrderError::NoOrder)?
-        .clone();
+    let mut order = state.production().powered_craft_order(order_id)?.clone();
     let id = prepare_resume(registries, state, &order)?.commit(state, &mut order)?;
-    state.production_state_mut().local_orders.powered_craft = Some(order);
+    state
+        .production_state_mut()
+        .local_orders
+        .powered_craft
+        .replace(order);
     Ok(id)
 }
 
-pub fn cancel_powered_craft_order(state: &mut AppState) -> bool {
-    if state.production().powered_craft_order().is_none() {
-        return false;
-    }
-    state.production_state_mut().local_orders.powered_craft = None;
-    true
+pub fn cancel_powered_craft_order(
+    state: &mut AppState,
+    order_id: Option<ProductionJobId>,
+) -> Result<(), LocalOrderError> {
+    state
+        .production_state_mut()
+        .local_orders
+        .powered_craft
+        .remove(order_id)
 }
 
 pub(super) fn validate_loaded_powered_craft_order(

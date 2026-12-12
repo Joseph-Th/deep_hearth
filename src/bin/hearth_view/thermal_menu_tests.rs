@@ -1147,7 +1147,7 @@ fn graphical_reaction_order_replays_real_foundry_checkpoint() {
         scene
             .state
             .production()
-            .reaction_order()
+            .reaction_order(None)
             .unwrap()
             .completed(),
         0
@@ -1160,7 +1160,7 @@ fn graphical_reaction_order_replays_real_foundry_checkpoint() {
         .unwrap();
     finish_thermal(&mut scene);
     assert_eq!(snapshot(&scene), blocked);
-    let order = scene.state.production().reaction_order().unwrap();
+    let order = scene.state.production().reaction_order(None).unwrap();
     assert_eq!(order.completed(), 1);
     assert_eq!(order.active_job(), None);
     let rows = crafting::rows(&scene, Menu::Thermal);
@@ -1208,7 +1208,7 @@ fn graphical_reaction_order_replays_real_foundry_checkpoint() {
         scene
             .state
             .production()
-            .reaction_order()
+            .reaction_order(None)
             .unwrap()
             .completed(),
         1
@@ -1227,7 +1227,7 @@ fn graphical_reaction_order_replays_real_foundry_checkpoint() {
         scene
             .state
             .production()
-            .reaction_order()
+            .reaction_order(None)
             .unwrap()
             .is_finished()
     );
@@ -1241,7 +1241,7 @@ fn graphical_reaction_order_replays_real_foundry_checkpoint() {
     select(&mut live, &mut scene, KeyCode::KeyK, |row| {
         row == "Clear completed reaction order"
     });
-    assert!(scene.state.production().reaction_order().is_none());
+    assert!(scene.state.production().reaction_order(None).is_err());
     assert_eq!(
         calculate_matter_accounting(&scene.state).unwrap().total(),
         matter
@@ -1317,7 +1317,7 @@ fn graphical_ore_order_replays_real_crushing_checkpoint() {
         .unwrap();
     finish_thermal(&mut scene);
     assert_eq!(snapshot(&scene), complete);
-    let order = scene.state.production().powered_ore_order().unwrap();
+    let order = scene.state.production().powered_ore_order(None).unwrap();
     assert!(order.is_finished());
     assert_eq!(order.completed(), 3);
     live.key(&mut scene, KeyCode::KeyO);
@@ -1328,7 +1328,7 @@ fn graphical_ore_order_replays_real_crushing_checkpoint() {
     select(&mut live, &mut scene, KeyCode::KeyO, |row| {
         row == "Clear ore order (keeps admitted batch)"
     });
-    assert!(scene.state.production().powered_ore_order().is_none());
+    assert!(scene.state.production().powered_ore_order(None).is_err());
     assert_eq!(
         calculate_matter_accounting(&scene.state).unwrap().total(),
         conserved
@@ -1709,7 +1709,7 @@ fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
         scene
             .state
             .production()
-            .thermal_order()
+            .thermal_order(None)
             .unwrap()
             .is_finished()
     );
@@ -1730,7 +1730,7 @@ fn graphical_thermal_menu_fires_ground_ware_cools_and_creates_a_jar() {
     select(&mut live, &mut scene, KeyCode::KeyK, |row| {
         row == "Clear thermal order (keeps admitted batch)"
     });
-    assert!(scene.state.production().thermal_order().is_none());
+    assert!(scene.state.production().thermal_order(None).is_err());
     assert_eq!(
         calculate_matter_accounting(&scene.state).unwrap().total(),
         conserved

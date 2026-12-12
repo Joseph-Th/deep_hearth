@@ -101,68 +101,80 @@ pub(super) fn control_order(
     expected: &SingleFeedOrder,
     resume: bool,
 ) -> Result<String, String> {
-    if scene.state.production().thermal_order() != Some(expected) {
+    if scene.state.production().thermal_order(Some(expected.id())) != Ok(expected) {
         return Err("Thermal order changed; refresh K".to_owned());
     }
     if resume {
-        let job = resume_thermal_order(&scene.registries, &mut scene.state)
+        let job = resume_thermal_order(&scene.registries, &mut scene.state, Some(expected.id()))
             .map_err(|error| error.to_string())?;
         Ok(format!("Resumed thermal order; job {}", job.value()))
     } else {
-        cancel_thermal_order(&mut scene.state);
+        cancel_thermal_order(&mut scene.state, Some(expected.id()))
+            .map_err(|error| error.to_string())?;
         Ok("Cleared thermal order; admitted work retained".to_owned())
     }
 }
 
 pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
-    let Some(order) = scene.state.production().thermal_order() else {
-        return;
-    };
-    let name = scene
-        .registries
-        .production()
-        .get_process(order.process())
-        .expect("authored process")
-        .name();
-    let icon = Icon::Recipe(order.process());
-    let status = if order.is_finished() {
-        "complete".to_owned()
-    } else if let Some(job) = order.active_job() {
-        format!("job {}", job.value())
-    } else if !scene.state.control_tick().is_simulation_boundary() {
-        "B settle".to_owned()
-    } else {
-        match validate_resume_thermal_order(&scene.registries, &scene.state) {
-            Ok(()) => "ready to resume".to_owned(),
-            Err(error) => error.to_string(),
-        }
-    };
-    rows.push(CraftRow {
-        label: format!(
-            "Thermal order {}/{} x {} | {name} | {status}",
-            order.completed(),
-            order.total(),
-            grams(order.batch_mass())
-        ),
-        icon,
-        action: None,
-    });
-    if !order.is_finished() && order.active_job().is_none() {
+    let multiple = scene.state.production().thermal_orders().count() > 1;
+    for order in scene.state.production().thermal_orders() {
+        let first_row = rows.len();
+        let name = scene
+            .registries
+            .production()
+            .get_process(order.process())
+            .expect("authored process")
+            .name();
+        let icon = Icon::Recipe(order.process());
+        let status = if order.is_finished() {
+            "complete".to_owned()
+        } else if let Some(job) = order.active_job() {
+            format!("job {}", job.value())
+        } else if !scene.state.control_tick().is_simulation_boundary() {
+            "B settle".to_owned()
+        } else {
+            match validate_resume_thermal_order(&scene.registries, &scene.state, Some(order.id())) {
+                Ok(()) => "ready to resume".to_owned(),
+                Err(error) => error.to_string(),
+            }
+        };
         rows.push(CraftRow {
-            label: "Resume thermal order".to_owned(),
+            label: format!(
+                "Thermal order {}/{} x {} | {name} | {status}",
+                order.completed(),
+                order.total(),
+                grams(order.batch_mass())
+            ),
+            icon,
+            action: None,
+        });
+        if !order.is_finished() && order.active_job().is_none() {
+            rows.push(CraftRow {
+                label: "Resume thermal order".to_owned(),
+                icon,
+                action: Some(Action::Thermal(ThermalAction::ControlOrder(
+                    Box::new(order.clone()),
+                    true,
+                ))),
+            });
+        }
+        rows.push(CraftRow {
+            label: "Clear thermal order (keeps admitted batch)".to_owned(),
             icon,
             action: Some(Action::Thermal(ThermalAction::ControlOrder(
                 Box::new(order.clone()),
-                true,
+                false,
             ))),
         });
+        if multiple {
+            for row in &mut rows[first_row..] {
+                row.label = format!(
+                    "#{} E{} | {}",
+                    order.id().value(),
+                    order.equipment().value(),
+                    row.label
+                );
+            }
+        }
     }
-    rows.push(CraftRow {
-        label: "Clear thermal order (keeps admitted batch)".to_owned(),
-        icon,
-        action: Some(Action::Thermal(ThermalAction::ControlOrder(
-            Box::new(order.clone()),
-            false,
-        ))),
-    });
 }

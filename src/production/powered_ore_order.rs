@@ -24,8 +24,10 @@ pub fn powered_ore_order_feed_limit(
 ) -> u8 {
     if state
         .production()
-        .powered_ore_order()
-        .is_some_and(|order| !order.is_finished())
+        .local_orders
+        .powered_ore
+        .check_assign(option.equipment())
+        .is_err()
         || mass > option.maximum_mass()
         || !local_stationary_route(
             state,
@@ -53,13 +55,11 @@ pub fn start_powered_ore_order(
     if !(1..=MAX_ORDER_BATCHES).contains(&count) {
         return Err(E::InvalidCount);
     }
-    if state
+    state
         .production()
-        .powered_ore_order()
-        .is_some_and(|order| !order.is_finished())
-    {
-        return Err(E::AlreadyAssigned);
-    }
+        .local_orders
+        .powered_ore
+        .check_assign(option.equipment())?;
     let mut order = SingleFeedOrder {
         process: option.process(),
         source: option.source(),
@@ -68,7 +68,10 @@ pub fn start_powered_ore_order(
         primary: option.destination(),
         secondary,
         batch_mass: mass,
-        progress: OrderProgress::new(count),
+        progress: OrderProgress::new(
+            count,
+            ProductionJobId::new(state.production().next_job_id()),
+        ),
         feed: None,
     };
     let feed = prepare_feed(&order, state, option.feed_stack())?;
@@ -76,7 +79,11 @@ pub fn start_powered_ore_order(
         validate_start_player_powered_ore_option_routed(registries, state, option, mass, secondary)
             .map_err(E::Ore)?;
     let id = PreparedBatch { start, feed }.commit(state, &mut order)?;
-    state.production_state_mut().local_orders.powered_ore = Some(order);
+    state
+        .production_state_mut()
+        .local_orders
+        .powered_ore
+        .assign(order);
     Ok(id)
 }
 
@@ -108,35 +115,37 @@ fn prepare_resume(
 pub fn validate_resume_powered_ore_order(
     registries: &Registries,
     state: &AppState,
+    order_id: Option<ProductionJobId>,
 ) -> Result<(), LocalOrderError> {
-    let order = state
-        .production()
-        .powered_ore_order()
-        .ok_or(LocalOrderError::NoOrder)?;
+    let order = state.production().powered_ore_order(order_id)?;
     prepare_resume(registries, state, order).map(|_| ())
 }
 
 pub fn resume_powered_ore_order(
     registries: &Registries,
     state: &mut AppState,
+    order_id: Option<ProductionJobId>,
 ) -> Result<ProductionJobId, LocalOrderError> {
-    let mut order = state
-        .production()
-        .powered_ore_order()
-        .ok_or(LocalOrderError::NoOrder)?
-        .clone();
+    let mut order = state.production().powered_ore_order(order_id)?.clone();
     let id = prepare_resume(registries, state, &order)?.commit(state, &mut order)?;
-    state.production_state_mut().local_orders.powered_ore = Some(order);
+    state
+        .production_state_mut()
+        .local_orders
+        .powered_ore
+        .replace(order);
     Ok(id)
 }
 
 /// Cancels intent only; already admitted physical work keeps its obligations.
-pub fn cancel_powered_ore_order(state: &mut AppState) -> bool {
-    if state.production().powered_ore_order().is_none() {
-        return false;
-    }
-    state.production_state_mut().local_orders.powered_ore = None;
-    true
+pub fn cancel_powered_ore_order(
+    state: &mut AppState,
+    order_id: Option<ProductionJobId>,
+) -> Result<(), LocalOrderError> {
+    state
+        .production_state_mut()
+        .local_orders
+        .powered_ore
+        .remove(order_id)
 }
 
 pub(super) fn validate_loaded_powered_ore_order(

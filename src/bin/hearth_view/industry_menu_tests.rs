@@ -1069,7 +1069,7 @@ fn graphical_powered_fabrication_reinvests_gathered_materials_and_routes_residue
         scene
             .state
             .production()
-            .powered_craft_order()
+            .powered_craft_order(None)
             .unwrap()
             .is_finished()
     );
@@ -1112,7 +1112,7 @@ fn graphical_powered_fabrication_reinvests_gathered_materials_and_routes_residue
     select(&mut live, &mut scene, KeyCode::KeyU, |row| {
         row == "Clear machine order (keeps admitted batch)"
     });
-    assert!(scene.state.production().powered_craft_order().is_none());
+    assert!(scene.state.production().powered_craft_order(None).is_err());
     assert_eq!(
         calculate_matter_accounting(&scene.state).unwrap().total(),
         conserved

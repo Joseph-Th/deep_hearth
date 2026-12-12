@@ -166,7 +166,7 @@ fn queued_firing_reuses_exact_local_greenware_across_saved_batches() {
     assert!(
         primitive_command(&mut session, "thermal-order cancel").contains("Cleared thermal order")
     );
-    assert!(session.state.production().thermal_order().is_none());
+    assert!(session.state.production().thermal_order(None).is_err());
 }
 
 #[test]

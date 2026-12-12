@@ -239,6 +239,236 @@ fn separate_ore_stacks_share_provider_limits_without_merging_choices_or_custody(
 }
 
 #[test]
+fn independent_crusher_orders_contend_for_real_capacity_and_keep_stable_ids() {
+    use crate::logistics::validate_transfer_local_stack;
+    use crate::matter::calculate_matter_accounting;
+    use crate::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use crate::production::{
+        LocalOrderError, cancel_powered_ore_order, resume_powered_ore_order,
+        start_powered_ore_order, validate_resume_powered_ore_order,
+    };
+    use crate::simulation::advance_control_tick;
+
+    let reg = build_registries();
+    let mut state = AppState::new();
+    let at = VoxelCoord::new(0, 0, 0);
+    let temperature = Temperature::from_millikelvin(293_150);
+    let profile = reg
+        .equipment()
+        .get_equipment(EQUIPMENT_STONE_CRUSHER)
+        .unwrap()
+        .assembly_profile()
+        .unwrap();
+    let mut stations = Vec::new();
+    for _ in 0..2 {
+        let assembly = add_solid_stockpile_for_test(&mut state, profile.input_mass()).unwrap();
+        for component in profile.inputs() {
+            deposit_lot_for_test(
+                &reg,
+                &mut state,
+                assembly,
+                component.commodity(),
+                component.mass(),
+                temperature,
+            )
+            .unwrap();
+        }
+        let id = validate_assemble_equipment(&reg, &state, EQUIPMENT_STONE_CRUSHER, assembly)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        place_equipment_for_fixture(&mut state, id, at);
+        stations.push(id);
+    }
+    let powers = [0, 1].map(|_| {
+        let power = add_energy_store_with_initial_for_fixture(
+            &reg,
+            &mut state,
+            ENERGY_MECHANICAL_SMALL_DRIVE,
+            Energy::from_nanojoules(500_000_000_000),
+        )
+        .unwrap();
+        place_energy_store_for_fixture(&mut state, power, at);
+        power
+    });
+    let mut feeds = Vec::new();
+    for material in [MATERIAL_GALENA, MATERIAL_CASSITERITE] {
+        let source =
+            add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(100_000)).unwrap();
+        deposit_lot_for_test(
+            &reg,
+            &mut state,
+            source,
+            CommodityKey::new(material, FORM_ORE),
+            Mass::from_milligrams(100_000),
+            temperature,
+        )
+        .unwrap();
+        validate_place_ground_stockpile(&state, source, at)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+        feeds.push(source);
+    }
+    let output = add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(150_000)).unwrap();
+    let overflow = add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(50_000)).unwrap();
+    for pile in [output, overflow] {
+        validate_place_ground_stockpile(&state, pile, at)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+    }
+    validate_admit_player(&reg, &state, at)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let conserved = calculate_matter_accounting(&state).unwrap().total();
+    let batch = Mass::from_milligrams(50_000);
+    let mut ids = Vec::new();
+    for ((station, source), power) in stations.into_iter().zip(feeds).zip(powers) {
+        let choices =
+            player_local_powered_ore_options(&reg, &state, PlayerPoweredOreOperation::Comminution)
+                .unwrap();
+        let option = choices
+            .iter()
+            .find(|c| {
+                c.process() == PROCESS_CRUSH_ORE
+                    && c.equipment() == station
+                    && c.source() == source
+                    && c.destination() == output
+                    && c.energy_store() == power
+            })
+            .unwrap();
+        ids.push(start_powered_ore_order(&reg, &mut state, option, batch, None, 2).unwrap());
+        let before = state.clone();
+        assert_eq!(
+            start_powered_ore_order(&reg, &mut state, option, batch, None, 2),
+            Err(LocalOrderError::AlreadyAssigned)
+        );
+        assert_eq!(state, before);
+    }
+    let [first, second] = [ids[0], ids[1]];
+    assert!(first < second);
+    assert_eq!(
+        state
+            .production()
+            .powered_ore_orders()
+            .map(|o| o.id())
+            .collect::<Vec<_>>(),
+        ids
+    );
+    let before = state.clone();
+    assert_eq!(
+        resume_powered_ore_order(&reg, &mut state, None),
+        Err(LocalOrderError::AmbiguousOrder)
+    );
+    assert_eq!(
+        cancel_powered_ore_order(&mut state, None),
+        Err(LocalOrderError::AmbiguousOrder)
+    );
+    assert_eq!(state, before);
+    let save = serde_json::to_value(SaveEnvelope::new(&reg, &state)).unwrap();
+    for mutation in 0..3 {
+        let mut forged = save.clone();
+        let orders = forged["state"]["systems"]["production"]["local_orders"]["powered_ore"]
+            .as_array_mut()
+            .unwrap();
+        match mutation {
+            0 => orders[1]["progress"]["id"] = serde_json::json!(first.value()),
+            1 => orders.swap(0, 1),
+            _ => orders[0]["progress"]["id"] = serde_json::json!(0),
+        }
+        assert!(
+            serde_json::from_value::<LoadedSaveEnvelope>(forged)
+                .unwrap()
+                .into_state(&reg)
+                .is_err()
+        );
+    }
+    let mut replay = serde_json::from_value::<LoadedSaveEnvelope>(save)
+        .unwrap()
+        .into_state(&reg)
+        .unwrap();
+    for _ in 0..10_000 {
+        if state.production().jobs().next().is_none() {
+            break;
+        }
+        let _ = advance_control_tick(&reg, &mut state).unwrap();
+        let _ = advance_control_tick(&reg, &mut replay).unwrap();
+    }
+    assert_eq!(state, replay);
+    let a = state.production().powered_ore_order(Some(first)).unwrap();
+    let b = state.production().powered_ore_order(Some(second)).unwrap();
+    assert!(a.is_finished());
+    assert_eq!((b.completed(), b.active_job()), (1, None));
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(output)
+            .unwrap()
+            .stored_mass(),
+        Mass::from_milligrams(150_000)
+    );
+    let before = state.clone();
+    assert!(validate_resume_powered_ore_order(&reg, &state, Some(second)).is_err());
+    assert_eq!(state, before);
+    let stack = project_material_stacks(&reg, &state, output)
+        .unwrap()
+        .remove(0);
+    validate_transfer_local_stack(&reg, &state, &stack, overflow, batch)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let resumed = resume_powered_ore_order(&reg, &mut state, Some(second)).unwrap();
+    assert!(resumed > second);
+    assert_eq!(
+        state
+            .production()
+            .powered_ore_order(Some(second))
+            .unwrap()
+            .id(),
+        second
+    );
+    cancel_powered_ore_order(&mut state, Some(first)).unwrap();
+    assert_eq!(state.production().powered_ore_orders().count(), 1);
+    assert!(state.production().get_job(resumed).is_some());
+    for _ in 0..10_000 {
+        if state.production().jobs().next().is_none() {
+            break;
+        }
+        let _ = advance_control_tick(&reg, &mut state).unwrap();
+    }
+    assert!(
+        state
+            .production()
+            .powered_ore_order(Some(second))
+            .unwrap()
+            .is_finished()
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(output)
+            .unwrap()
+            .stored_mass(),
+        Mass::from_milligrams(150_000)
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(overflow)
+            .unwrap()
+            .stored_mass(),
+        batch
+    );
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(validate_loaded_state(&reg, &state), Ok(()));
+}
+
+#[test]
 fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() {
     use crate::content::{
         EQUIPMENT_TIMBER_RIDDLE_SIZING_SCREEN, FORM_CRUSHED, MATERIAL_COPPER,
@@ -401,7 +631,7 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
         assert_eq!(
             queued
                 .production()
-                .powered_ore_order()
+                .powered_ore_order(None)
                 .unwrap()
                 .active_job(),
             Some(first)
@@ -420,7 +650,8 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
             ("secondary", serde_json::json!(999999)),
         ] {
             let mut invalid = snapshot.clone();
-            invalid["state"]["systems"]["production"]["local_orders"]["powered_ore"][key] = value;
+            invalid["state"]["systems"]["production"]["local_orders"]["powered_ore"][0][key] =
+                value;
             assert!(
                 serde_json::from_value::<crate::persistence::LoadedSaveEnvelope>(invalid)
                     .unwrap()
@@ -431,7 +662,7 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
         for _ in 0..10_000 {
             if queued
                 .production()
-                .powered_ore_order()
+                .powered_ore_order(None)
                 .unwrap()
                 .active_job()
                 .is_none()
@@ -442,13 +673,13 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
             let _ = advance_control_tick(&registries, &mut replay).unwrap();
         }
         assert_eq!(queued, replay);
-        let order = queued.production().powered_ore_order().unwrap();
+        let order = queued.production().powered_ore_order(None).unwrap();
         assert_eq!(order.completed(), 3);
         assert_eq!(order.active_job(), None);
         let blocked = queued.clone();
         assert_eq!(
-            validate_resume_powered_ore_order(&registries, &queued).unwrap_err(),
-            resume_powered_ore_order(&registries, &mut queued).unwrap_err()
+            validate_resume_powered_ore_order(&registries, &queued, None).unwrap_err(),
+            resume_powered_ore_order(&registries, &mut queued, None).unwrap_err()
         );
         assert_eq!(queued, blocked);
         let coarse_stack = project_material_stacks(&registries, &queued, coarse)
@@ -459,12 +690,12 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
             .commit(&mut queued)
             .unwrap();
         assert_eq!(
-            validate_resume_powered_ore_order(&registries, &queued),
+            validate_resume_powered_ore_order(&registries, &queued, None),
             Ok(())
         );
-        let resumed = resume_powered_ore_order(&registries, &mut queued).unwrap();
+        let resumed = resume_powered_ore_order(&registries, &mut queued, None).unwrap();
         let mut cancelled = queued.clone();
-        assert!(cancel_powered_ore_order(&mut cancelled));
+        assert!(cancel_powered_ore_order(&mut cancelled, None).is_ok());
         assert_eq!(
             queued.production().get_job(resumed),
             cancelled.production().get_job(resumed)
@@ -472,7 +703,7 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
         for _ in 0..10_000 {
             if queued
                 .production()
-                .powered_ore_order()
+                .powered_ore_order(None)
                 .unwrap()
                 .is_finished()
             {
@@ -483,7 +714,7 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
         assert!(
             queued
                 .production()
-                .powered_ore_order()
+                .powered_ore_order(None)
                 .unwrap()
                 .is_finished()
         );

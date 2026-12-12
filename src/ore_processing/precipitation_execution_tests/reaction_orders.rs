@@ -74,7 +74,7 @@ fn assign(w: &mut Workshop) -> crate::production::ProductionJobId {
     let before = w.state.clone();
     assert_eq!(reaction_order_feed_limit(&w.reg, &w.state, request), 3);
     assert_eq!(
-        validate_resume_reaction_order(&w.reg, &w.state),
+        validate_resume_reaction_order(&w.reg, &w.state, None),
         Err(LocalOrderError::NoOrder)
     );
     let carried = w.state.logistics().player().unwrap().carried_stockpile();
@@ -104,7 +104,7 @@ fn assign(w: &mut Workshop) -> crate::production::ProductionJobId {
     let after = w.state.clone();
     assert_eq!(reaction_order_feed_limit(&w.reg, &w.state, request), 0);
     assert_eq!(
-        validate_resume_reaction_order(&w.reg, &w.state),
+        validate_resume_reaction_order(&w.reg, &w.state, None),
         Err(LocalOrderError::Running)
     );
     assert_eq!(
@@ -112,7 +112,7 @@ fn assign(w: &mut Workshop) -> crate::production::ProductionJobId {
         Err(LocalOrderError::AlreadyAssigned)
     );
     assert_eq!(
-        resume_reaction_order(&w.reg, &mut w.state),
+        resume_reaction_order(&w.reg, &mut w.state, None),
         Err(LocalOrderError::Running)
     );
     assert_eq!(w.state, after);
@@ -162,23 +162,24 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
         ("equipment", 0),
     ] {
         let mut forged = saved.clone();
-        let order = &mut forged["state"]["systems"]["production"]["local_orders"]["reaction"];
+        let order = &mut forged["state"]["systems"]["production"]["local_orders"]["reaction"][0];
         if field == "equipment" {
             order[field] = serde_json::json!(value);
         } else {
             order["progress"][field] = serde_json::json!(value);
         }
-        assert_eq!(
+        assert!(matches!(
             serde_json::from_value::<LoadedSaveEnvelope>(forged)
                 .unwrap()
                 .into_state(&w.reg),
             Err(LoadError::InvalidState(StateValidationError::Production(
                 ProductionValidationError::InvalidReactionOrder
+                    | ProductionValidationError::InvalidLocalOrderIdentity
             )))
-        );
+        ));
     }
     let mut forged = saved.clone();
-    forged["state"]["systems"]["production"]["local_orders"]["reaction"]["feed"] =
+    forged["state"]["systems"]["production"]["local_orders"]["reaction"][0]["feed"] =
         serde_json::Value::Null;
     assert!(
         serde_json::from_value::<LoadedSaveEnvelope>(forged)
@@ -188,7 +189,7 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
     );
 
     finish_banked_job_with_replay(&mut w, first);
-    let order = w.state.production().reaction_order().unwrap();
+    let order = w.state.production().reaction_order(None).unwrap();
     assert_eq!(order.completed(), 1);
     let second = order
         .active_job()
@@ -199,13 +200,13 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
         energy
     );
     finish_banked_job_with_replay(&mut w, second);
-    let order = w.state.production().reaction_order().unwrap();
+    let order = w.state.production().reaction_order(None).unwrap();
     assert_eq!(order.completed(), 2);
     assert_eq!(order.active_job(), None);
     assert!(!order.is_finished());
     let blocked = w.state.clone();
-    let preview = validate_resume_reaction_order(&w.reg, &w.state).unwrap_err();
-    let error = resume_reaction_order(&w.reg, &mut w.state).unwrap_err();
+    let preview = validate_resume_reaction_order(&w.reg, &w.state, None).unwrap_err();
+    let error = resume_reaction_order(&w.reg, &mut w.state, None).unwrap_err();
     assert_eq!(preview, error);
     assert!(error.to_string().contains("capacity"), "{error}");
     assert_eq!(w.state, blocked);
@@ -226,7 +227,11 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
     .unwrap();
     finish_banked_job_with_replay(&mut w, cooling);
     assert_eq!(
-        w.state.production().reaction_order().unwrap().active_job(),
+        w.state
+            .production()
+            .reaction_order(None)
+            .unwrap()
+            .active_job(),
         None,
         "unrelated completion must not retry a blocked order"
     );
@@ -242,7 +247,7 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
         .unwrap();
     let after_transfer = changed.clone();
     assert!(matches!(
-        resume_reaction_order(&w.reg, &mut changed),
+        resume_reaction_order(&w.reg, &mut changed, None),
         Err(LocalOrderError::Stack(_))
     ));
     assert_eq!(changed, after_transfer);
@@ -253,13 +258,22 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
     );
 
     let ready = w.state.clone();
-    assert_eq!(validate_resume_reaction_order(&w.reg, &w.state), Ok(()));
-    assert_eq!(w.state, ready);
-    let third = resume_reaction_order(&w.reg, &mut w.state).unwrap();
-    finish_banked_job_with_replay(&mut w, third);
-    assert!(w.state.production().reaction_order().unwrap().is_finished());
     assert_eq!(
-        validate_resume_reaction_order(&w.reg, &w.state),
+        validate_resume_reaction_order(&w.reg, &w.state, None),
+        Ok(())
+    );
+    assert_eq!(w.state, ready);
+    let third = resume_reaction_order(&w.reg, &mut w.state, None).unwrap();
+    finish_banked_job_with_replay(&mut w, third);
+    assert!(
+        w.state
+            .production()
+            .reaction_order(None)
+            .unwrap()
+            .is_finished()
+    );
+    assert_eq!(
+        validate_resume_reaction_order(&w.reg, &w.state, None),
         Err(LocalOrderError::Finished)
     );
     assert_eq!(
@@ -385,7 +399,7 @@ fn concurrent_local_orders_settle_matching_receipts_and_resume_in_job_order() {
         .remove("powered_craft");
     assert!(serde_json::from_value::<LoadedSaveEnvelope>(missing).is_err());
     let mut forged = saved.clone();
-    forged["state"]["systems"]["production"]["local_orders"]["thermal"]["progress"]["active"] =
+    forged["state"]["systems"]["production"]["local_orders"]["thermal"][0]["progress"]["active"] =
         serde_json::json!(reaction.value());
     assert!(
         serde_json::from_value::<LoadedSaveEnvelope>(forged)
@@ -394,7 +408,7 @@ fn concurrent_local_orders_settle_matching_receipts_and_resume_in_job_order() {
             .is_err()
     );
     let mut forged = saved.clone();
-    forged["state"]["systems"]["production"]["local_orders"]["thermal"]["progress"]["active"] =
+    forged["state"]["systems"]["production"]["local_orders"]["thermal"][0]["progress"]["active"] =
         serde_json::Value::Null;
     assert!(
         serde_json::from_value::<LoadedSaveEnvelope>(forged)
@@ -406,28 +420,48 @@ fn concurrent_local_orders_settle_matching_receipts_and_resume_in_job_order() {
     // Both real completions occur on the same boundary. The older completed
     // job gets the first new ID; neither completion advances the other slot.
     finish_banked_job_with_replay(&mut w, reaction);
-    let r = w.state.production().reaction_order().unwrap();
-    let t = w.state.production().thermal_order().unwrap();
+    let r = w.state.production().reaction_order(None).unwrap();
+    let t = w.state.production().thermal_order(None).unwrap();
     assert_eq!((r.completed(), t.completed()), (1, 1));
     let next_reaction = r.active_job().unwrap();
     let next_thermal = t.active_job().unwrap();
     assert!(next_reaction < next_thermal);
     let mut cancelled = w.state.clone();
-    assert!(cancel_thermal_order(&mut cancelled));
-    assert_eq!(cancelled.production().reaction_order(), Some(r));
+    assert!(cancel_thermal_order(&mut cancelled, None).is_ok());
+    assert_eq!(cancelled.production().reaction_order(None), Ok(r));
     assert!(cancelled.production().get_job(next_thermal).is_some());
     finish_banked_job_with_replay(&mut w, next_thermal);
-    assert!(w.state.production().thermal_order().unwrap().is_finished());
+    assert!(
+        w.state
+            .production()
+            .thermal_order(None)
+            .unwrap()
+            .is_finished()
+    );
     finish_banked_job_with_replay(&mut w, next_reaction);
     assert_eq!(
-        w.state.production().reaction_order().unwrap().completed(),
+        w.state
+            .production()
+            .reaction_order(None)
+            .unwrap()
+            .completed(),
         2
     );
     assert_eq!(
-        w.state.production().reaction_order().unwrap().active_job(),
+        w.state
+            .production()
+            .reaction_order(None)
+            .unwrap()
+            .active_job(),
         None
     );
-    assert!(w.state.production().thermal_order().unwrap().is_finished());
+    assert!(
+        w.state
+            .production()
+            .thermal_order(None)
+            .unwrap()
+            .is_finished()
+    );
     assert_eq!(
         w.state
             .inventory()
@@ -450,12 +484,15 @@ fn reaction_order_cancel_preserves_admitted_charge_but_starts_no_successor() {
     let matter = calculate_matter_accounting(&w.state).unwrap().total();
     let first = assign(&mut w);
     let before = w.state.production().get_job(first).unwrap().clone();
-    assert!(cancel_reaction_order(&mut w.state));
+    cancel_reaction_order(&mut w.state, None).unwrap();
     assert_eq!(w.state.production().get_job(first), Some(&before));
-    assert!(!cancel_reaction_order(&mut w.state));
+    assert_eq!(
+        cancel_reaction_order(&mut w.state, None),
+        Err(LocalOrderError::NoOrder)
+    );
     finish_banked_job_with_replay(&mut w, first);
     assert!(w.state.production().jobs().next().is_none());
-    assert!(w.state.production().reaction_order().is_none());
+    assert!(w.state.production().reaction_order(None).is_err());
     assert_eq!(
         w.state
             .inventory()

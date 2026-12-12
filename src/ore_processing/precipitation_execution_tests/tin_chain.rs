@@ -523,7 +523,7 @@ fn repeated_hematite_charges_retain_exact_cohorts_and_stop_at_finite_exhaust_cap
         w.cooling_bed
     );
     assert_eq!(
-        validate_resume_thermal_order(&w.reg, &w.state),
+        validate_resume_thermal_order(&w.reg, &w.state, None),
         Err(LocalOrderError::Running)
     );
     let snapshot = serde_json::to_value(SaveEnvelope::new(&w.reg, &w.state)).unwrap();
@@ -533,7 +533,7 @@ fn repeated_hematite_charges_retain_exact_cohorts_and_stop_at_finite_exhaust_cap
         ("secondary", serde_json::json!(1)),
     ] {
         let mut invalid = snapshot.clone();
-        invalid["state"]["systems"]["production"]["local_orders"]["thermal"][key] = value;
+        invalid["state"]["systems"]["production"]["local_orders"]["thermal"][0][key] = value;
         assert!(
             serde_json::from_value::<LoadedSaveEnvelope>(invalid)
                 .unwrap()
@@ -542,16 +542,22 @@ fn repeated_hematite_charges_retain_exact_cohorts_and_stop_at_finite_exhaust_cap
         );
     }
     finish_banked_job_with_replay(&mut w, job);
-    let order = w.state.production().thermal_order().unwrap();
+    let order = w.state.production().thermal_order(None).unwrap();
     assert_eq!(order.completed(), 1);
     let next = order.active_job().expect("second cooling admission");
     finish_banked_job_with_replay(&mut w, next);
-    assert!(w.state.production().thermal_order().unwrap().is_finished());
+    assert!(
+        w.state
+            .production()
+            .thermal_order(None)
+            .unwrap()
+            .is_finished()
+    );
     assert_eq!(
-        validate_resume_thermal_order(&w.reg, &w.state),
+        validate_resume_thermal_order(&w.reg, &w.state, None),
         Err(LocalOrderError::Finished)
     );
-    assert!(cancel_thermal_order(&mut w.state));
+    assert!(cancel_thermal_order(&mut w.state, None).is_ok());
     assert_eq!(
         w.state
             .inventory()

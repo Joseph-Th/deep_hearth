@@ -139,66 +139,77 @@ fn choice_row(
 }
 
 pub(super) fn order_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
-    let Some(order) = scene.state.production().reaction_order() else {
-        return;
-    };
-    let name = scene
-        .registries
-        .production()
-        .get_process(order.process())
-        .expect("authored order")
-        .name();
-    let icon = Icon::Material(
-        scene
+    let multiple = scene.state.production().reaction_orders().count() > 1;
+    for order in scene.state.production().reaction_orders() {
+        let first_row = rows.len();
+        let name = scene
             .registries
-            .ore_processing()
-            .get_chemical_reaction(order.process())
-            .expect("authored reaction")
-            .charge()
-            .ore,
-    );
-    let status = if order.is_finished() {
-        "complete".to_owned()
-    } else if let Some(job) = order.active_job() {
-        format!("job {} active", job.value())
-    } else {
-        "awaiting resume".to_owned()
-    };
-    rows.push(CraftRow {
-        label: format!(
-            "Order: {name} | {}/{} charges | {status}",
-            order.completed(),
-            order.total()
-        ),
-        icon,
-        action: None,
-    });
-    if !order.is_finished() && order.active_job().is_none() {
-        let status = if scene.state.control_tick().is_simulation_boundary() {
-            validate_resume_reaction_order(&scene.registries, &scene.state)
-                .map_or_else(|error| error.to_string(), |_| "ready".to_owned())
+            .production()
+            .get_process(order.process())
+            .expect("authored order")
+            .name();
+        let icon = Icon::Material(
+            scene
+                .registries
+                .ore_processing()
+                .get_chemical_reaction(order.process())
+                .expect("authored reaction")
+                .charge()
+                .ore,
+        );
+        let status = if order.is_finished() {
+            "complete".to_owned()
+        } else if let Some(job) = order.active_job() {
+            format!("job {} active", job.value())
         } else {
-            "B to settle".to_owned()
+            "awaiting resume".to_owned()
         };
         rows.push(CraftRow {
-            label: format!("Resume reaction order | {status}"),
+            label: format!(
+                "Order: {name} | {}/{} charges | {status}",
+                order.completed(),
+                order.total()
+            ),
             icon,
-            action: Some(Action::Thermal(ThermalAction::ResumeReaction(Box::new(
+            action: None,
+        });
+        if !order.is_finished() && order.active_job().is_none() {
+            let status = if scene.state.control_tick().is_simulation_boundary() {
+                validate_resume_reaction_order(&scene.registries, &scene.state, Some(order.id()))
+                    .map_or_else(|error| error.to_string(), |_| "ready".to_owned())
+            } else {
+                "B to settle".to_owned()
+            };
+            rows.push(CraftRow {
+                label: format!("Resume reaction order | {status}"),
+                icon,
+                action: Some(Action::Thermal(ThermalAction::ResumeReaction(Box::new(
+                    order.clone(),
+                )))),
+            });
+        }
+        rows.push(CraftRow {
+            label: if order.is_finished() {
+                "Clear completed reaction order".to_owned()
+            } else {
+                "Cancel future reaction charges (keeps active job)".to_owned()
+            },
+            icon,
+            action: Some(Action::Thermal(ThermalAction::CancelReaction(Box::new(
                 order.clone(),
             )))),
         });
+        if multiple {
+            for row in &mut rows[first_row..] {
+                row.label = format!(
+                    "#{} E{} | {}",
+                    order.id().value(),
+                    order.equipment().value(),
+                    row.label
+                );
+            }
+        }
     }
-    rows.push(CraftRow {
-        label: if order.is_finished() {
-            "Clear completed reaction order".to_owned()
-        } else {
-            "Cancel future reaction charges (keeps active job)".to_owned()
-        },
-        icon,
-        action: Some(Action::Thermal(ThermalAction::CancelReaction(Box::new(
-            order.clone(),
-        )))),
-    });
 }
 
 pub(super) fn control_order(
@@ -206,18 +217,19 @@ pub(super) fn control_order(
     expected: &ReactionOrder,
     resume: bool,
 ) -> Result<String, String> {
-    if scene.state.production().reaction_order() != Some(expected) {
+    if scene.state.production().reaction_order(Some(expected.id())) != Ok(expected) {
         return Err("Reaction order changed; refresh K".to_owned());
     }
     if resume {
-        let job = resume_reaction_order(&scene.registries, &mut scene.state)
+        let job = resume_reaction_order(&scene.registries, &mut scene.state, Some(expected.id()))
             .map_err(|error| error.to_string())?;
         Ok(format!(
             "Resumed reaction order; started job {}",
             job.value()
         ))
     } else {
-        cancel_reaction_order(&mut scene.state);
+        cancel_reaction_order(&mut scene.state, Some(expected.id()))
+            .map_err(|error| error.to_string())?;
         Ok("Cleared reaction order; admitted jobs retained".to_owned())
     }
 }

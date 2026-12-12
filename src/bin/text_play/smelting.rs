@@ -25,8 +25,9 @@ impl Session {
     pub(super) fn smelt(&mut self, args: &[&str]) -> Result<String, String> {
         match args {
             ["order"] => return Ok(order_status(&self.registries, &self.state)),
-            ["resume"] => {
-                let job = resume_reaction_order(&self.registries, &mut self.state)
+            ["resume", rest @ ..] => {
+                let id = super::command::parse_order_id(rest)?;
+                let job = resume_reaction_order(&self.registries, &mut self.state, id)
                     .map_err(|error| error.to_string())?;
                 return Ok(format!(
                     "Resumed reaction order: started job {}.\n{}",
@@ -34,12 +35,13 @@ impl Session {
                     order_status(&self.registries, &self.state)
                 ));
             }
-            ["cancel"] => {
-                return if cancel_reaction_order(&mut self.state) {
-                    Ok("Cancelled future reaction charges; any admitted job keeps its reservations.\n".to_owned())
-                } else {
-                    Err("no reaction order is assigned".to_owned())
-                };
+            ["cancel", rest @ ..] => {
+                let id = super::command::parse_order_id(rest)?;
+                cancel_reaction_order(&mut self.state, id).map_err(|error| error.to_string())?;
+                return Ok(
+                    "Cancelled future reaction charges; any admitted job keeps its reservations.\n"
+                        .to_owned(),
+                );
             }
             _ => {}
         }
@@ -117,26 +119,37 @@ impl Session {
 }
 
 pub(super) fn order_status(registries: &Registries, state: &AppState) -> String {
-    let Some(order) = state.production().reaction_order() else {
+    let mut orders = state.production().reaction_orders().peekable();
+    if orders.peek().is_none() {
         return "No assigned reaction order.\n".to_owned();
-    };
-    let name = registries
-        .production()
-        .get_process(order.process())
-        .expect("validated order process")
-        .name();
-    let status = if order.is_finished() {
-        "complete".to_owned()
-    } else if let Some(job) = order.active_job() {
-        format!("job {} active", job.value())
-    } else {
-        "awaiting resume; restore the original route, wait boundary, then 'smelt resume'".to_owned()
-    };
-    format!(
-        "Reaction order: {name} | {}/{} charges completed | {status}.\n",
-        order.completed(),
-        order.total()
-    )
+    }
+    let mut out = String::new();
+    for order in orders {
+        let name = registries
+            .production()
+            .get_process(order.process())
+            .expect("validated order process")
+            .name();
+        let status = if order.is_finished() {
+            "complete".to_owned()
+        } else if let Some(job) = order.active_job() {
+            format!("job {} active", job.value())
+        } else {
+            format!(
+                "awaiting resume; restore the original route, wait boundary, then 'smelt resume {}'",
+                order.id().value()
+            )
+        };
+        let _ = writeln!(
+            out,
+            "Reaction order: {name} | {}/{} charges completed | {status} | order #{} E{}.",
+            order.completed(),
+            order.total(),
+            order.id().value(),
+            order.equipment().value()
+        );
+    }
+    out
 }
 
 fn reaction_operands<'a>(args: &'a [&'a str]) -> (ProcessId, &'a [&'a str]) {

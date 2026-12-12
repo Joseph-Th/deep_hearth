@@ -1,4 +1,4 @@
-//! Retained single-feed order state shared by ore and thermal families.
+//! Retained single-feed order state shared by ore, thermal and fabrication.
 
 use super::local_order::{
     MAX_ORDER_BATCHES, OrderProgress, historical_route_is_valid, local_stationary_route,
@@ -33,6 +33,13 @@ pub struct SingleFeedOrder {
 }
 
 impl SingleFeedOrder {
+    pub const fn id(&self) -> ProductionJobId {
+        self.progress.id
+    }
+    pub const fn equipment(&self) -> EquipmentId {
+        self.equipment
+    }
+
     pub const fn process(&self) -> ProcessId {
         self.process
     }
@@ -64,6 +71,18 @@ impl SingleFeedOrder {
                 self.secondary.unwrap_or(self.primary),
             ],
         )
+    }
+}
+
+impl super::local_order::OrderRecord for SingleFeedOrder {
+    fn progress(&self) -> &OrderProgress {
+        &self.progress
+    }
+    fn progress_mut(&mut self) -> &mut OrderProgress {
+        &mut self.progress
+    }
+    fn equipment(&self) -> EquipmentId {
+        self.equipment
     }
 }
 

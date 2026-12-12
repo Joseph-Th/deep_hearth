@@ -998,50 +998,59 @@ impl ThermalOrder {
 }
 
 pub(super) fn order_status(registries: &Registries, state: &AppState) -> String {
-    let Some(order) = state.production().thermal_order() else {
+    let mut orders = state.production().thermal_orders().peekable();
+    if orders.peek().is_none() {
         return "No thermal order.\n".to_owned();
-    };
-    let name = registries
-        .production()
-        .get_process(order.process())
-        .expect("authored process")
-        .name();
-    let status = if order.is_finished() {
-        "complete".to_owned()
-    } else if let Some(job) = order.active_job() {
-        format!("active job {}", job.value())
-    } else if !state.control_tick().is_simulation_boundary() {
-        "awaiting resume; wait boundary".to_owned()
-    } else {
-        match validate_resume_thermal_order(registries, state) {
-            Ok(()) => "ready; thermal-order resume".to_owned(),
-            Err(error) => format!("blocked: {error}"),
-        }
-    };
-    format!(
-        "Thermal order: {name}, {} g per batch; {}/{} complete; {status}.\n",
-        view::grams(order.batch_mass()),
-        order.completed(),
-        order.total()
-    )
+    }
+    let mut out = String::new();
+    for order in orders {
+        let name = registries
+            .production()
+            .get_process(order.process())
+            .expect("authored process")
+            .name();
+        let status = if order.is_finished() {
+            "complete".to_owned()
+        } else if let Some(job) = order.active_job() {
+            format!("active job {}", job.value())
+        } else if !state.control_tick().is_simulation_boundary() {
+            "awaiting resume; wait boundary".to_owned()
+        } else {
+            match validate_resume_thermal_order(registries, state, Some(order.id())) {
+                Ok(()) => "ready; thermal-order resume".to_owned(),
+                Err(error) => format!("blocked: {error}"),
+            }
+        };
+        out.push_str(&format!(
+            "Thermal order: {name}, {} g per batch; {}/{} complete; {status} | order #{} E{}.\n",
+            view::grams(order.batch_mass()),
+            order.completed(),
+            order.total(),
+            order.id().value(),
+            order.equipment().value()
+        ));
+    }
+    out
 }
 
 pub(super) fn control(session: &mut super::Session, args: &[&str]) -> Result<String, String> {
     match args {
         [] => Ok(order_status(&session.registries, &session.state)),
-        ["resume"] => {
-            let job = resume_thermal_order(&session.registries, &mut session.state)
+        ["resume", rest @ ..] => {
+            let id = super::command::parse_order_id(rest)?;
+            let job = resume_thermal_order(&session.registries, &mut session.state, id)
                 .map_err(|error| error.to_string())?;
             Ok(format!(
                 "Resumed thermal order; started job {}.\n",
                 job.value()
             ))
         }
-        ["cancel"] if cancel_thermal_order(&mut session.state) => {
+        ["cancel", rest @ ..] => {
+            let id = super::command::parse_order_id(rest)?;
+            cancel_thermal_order(&mut session.state, id).map_err(|error| error.to_string())?;
             Ok("Cleared thermal order; admitted work retained.\n".to_owned())
         }
-        ["cancel"] => Err("No thermal order.".to_owned()),
-        _ => Err("usage: thermal-order [resume|cancel]".to_owned()),
+        _ => Err("usage: thermal-order [resume|cancel [ORDER_ID]]".to_owned()),
     }
 }
 
