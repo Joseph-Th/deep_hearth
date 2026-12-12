@@ -17,6 +17,111 @@ use crate::ore_processing::{
 use crate::simulation::advance_tick;
 
 #[test]
+fn full_pack_excavated_ore_stages_locally_without_losing_grade() {
+    use crate::surface::{
+        player_surface_gathering_options, validate_start_player_surface_gathering_option,
+    };
+
+    let (registries, mut state, pick, target) = generated_excavation_fixture();
+    set_generated_block_for_test(
+        registries.world(),
+        &mut state,
+        target,
+        BLOCK_STATE_GRADED_GALENA_ORE,
+    );
+    let player = state.logistics().player().unwrap();
+    let carried = player.carried_stockpile();
+    let position = player.position();
+    let free = state
+        .inventory()
+        .get_stockpile(carried)
+        .unwrap()
+        .available_capacity();
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        carried,
+        CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE),
+        free,
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let bin = add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(100_000)).unwrap();
+    validate_place_ground_stockpile(&state, bin, position)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let total = calculate_matter_accounting(&state).unwrap().total();
+    let batch = Mass::from_milligrams(100_000);
+    let mining = validate_start_player_block_excavation(
+        &registries,
+        &state,
+        BlockExcavationRequest::new(positive_x_view(), MINING_METHOD_HAND_PICK, pick, batch),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let mut output = None;
+    while state.control_tick() < mining.completes_at() {
+        let tick = advance_control_tick(&registries, &mut state).unwrap();
+        if let Some(outcome) = tick.block_excavation() {
+            output = Some(outcome.output());
+        }
+    }
+    let Some(BlockExcavationOutputReceipt::Surface { resource }) = output else {
+        panic!("full pack must leave the extracted ore on the ground");
+    };
+    let drop = state.surface().get(resource).unwrap();
+    let grade = drop.composition().clone();
+    let provenance = drop.material_provenance();
+    assert_eq!(grade.parts_per_million(MATERIAL_GALENA), 800_000);
+    let option = player_surface_gathering_options(&registries, &state)
+        .unwrap()
+        .into_iter()
+        .find(|option| option.resource() == resource)
+        .expect("full-pack overflow should be exposed for direct staging");
+    assert_eq!(option.maximum_mass_at(&state), Mass::ZERO);
+    let routed = option.to_stockpile(bin);
+    assert_eq!(routed.maximum_mass_at(&state), batch);
+    let before = state.clone();
+    assert!(
+        validate_start_player_surface_gathering_option(
+            &registries,
+            &state,
+            routed,
+            Mass::from_milligrams(100_001),
+        )
+        .is_err()
+    );
+    assert_eq!(state, before);
+    validate_start_player_surface_gathering_option(&registries, &state, routed, batch)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    while state.player_work().active().is_some() {
+        let _ = advance_tick(&registries, &mut state).unwrap();
+        let _ = advance_tick(&registries, &mut replay).unwrap();
+    }
+    assert_eq!(state, replay);
+    let lot = state.inventory().lot_ids(bin).next().unwrap();
+    let staged = state.inventory().get_lot(lot).unwrap();
+    assert_eq!(staged.mass(), batch);
+    assert_eq!(staged.composition(), &grade);
+    assert_eq!(staged.provenance(), provenance);
+    assert_eq!(
+        state.surface().get(resource).unwrap().remaining_mass(),
+        Mass::ZERO
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), total);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+}
+
+#[test]
 fn generated_grade_bearing_galena_mines_into_pure_hand_picked_furnace_charge() {
     let (registries, mut state, pick, target) = generated_excavation_fixture();
     set_generated_block_for_test(

@@ -254,9 +254,10 @@ impl PlayerSurfaceGatheringOption {
     }
 }
 
-/// Projects current exact-local natural gathering and deliberate timber loading choices.
+/// Projects current exact-local natural gathering and loose-material loading choices.
 ///
-/// Incidental drops are excluded because their ordinary path is automatic pickup. A resource
+/// Incidental drops normally use automatic pickup. When the pack has no space, expose
+/// authored gathering methods for remaining drops so the player can stage them locally. A resource
 /// with multiple authored gathering methods yields one option per method so callers can surface a
 /// real technique choice or reject ambiguity rather than silently selecting an implementation ID.
 pub fn player_surface_gathering_options(
@@ -265,9 +266,16 @@ pub fn player_surface_gathering_options(
 ) -> Result<Vec<PlayerSurfaceGatheringOption>, SurfaceGatheringError> {
     validate_gathering_player_observer(state)?;
     let expected_surface_revision = state.surface().revision();
+    let pack_full = state
+        .logistics()
+        .player()
+        .and_then(|player| state.inventory().get_stockpile(player.carried_stockpile()))
+        .is_some_and(|pack| pack.available_capacity().is_zero());
     let mut options = Vec::new();
     for resource in state.available_surface_resources().filter(|resource| {
-        resource.kind() == SurfaceResourceKind::Opportunity || requires_deliberate_pickup(resource)
+        resource.kind() == SurfaceResourceKind::Opportunity
+            || requires_deliberate_pickup(resource)
+            || (pack_full && resource.kind() == SurfaceResourceKind::Drop)
     }) {
         for definition in registries
             .labor()

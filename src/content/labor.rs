@@ -22,10 +22,12 @@ use super::equipment::{
     EQUIPMENT_TIMBER_CHANNEL_SAMPLING_FRAME, EQUIPMENT_TIMBER_TRIPOD_CORE_DRILL,
 };
 use super::{
-    FORM_CHIP, FORM_FOOD, FORM_LOG, FORM_LUMP, FORM_NATIVE_METAL, MATERIAL_BERRIES, MATERIAL_CLAY,
-    MATERIAL_COPPER, MATERIAL_EDIBLE_FUNGI, MATERIAL_FLINT, MATERIAL_GRAIN, MATERIAL_HUMUS,
-    MATERIAL_LEGUMES, MATERIAL_SPENT_HUMUS, MATERIAL_STONE, MATERIAL_WILD_NUTS,
-    MATERIAL_WILD_TUBERS, MATERIAL_WOOD,
+    FORM_CHIP, FORM_FOOD, FORM_LOG, FORM_LUMP, FORM_NATIVE_METAL, FORM_ORE, FORM_SCRAP,
+    MATERIAL_BERRIES, MATERIAL_CASSITERITE, MATERIAL_CLAY, MATERIAL_COPPER, MATERIAL_EDIBLE_FUNGI,
+    MATERIAL_FLINT, MATERIAL_GALENA, MATERIAL_GRAIN, MATERIAL_GRAPHITE, MATERIAL_HEMATITE,
+    MATERIAL_HUMUS, MATERIAL_IRON, MATERIAL_LEGUMES, MATERIAL_MAGNETITE, MATERIAL_PYRITE,
+    MATERIAL_QUARTZ, MATERIAL_SOIL, MATERIAL_SPENT_HUMUS, MATERIAL_SPHALERITE, MATERIAL_STONE,
+    MATERIAL_TIN, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS, MATERIAL_WOOD, MATERIAL_ZINC,
 };
 
 pub const MANUAL_POWER_HAND_CRANK: ManualPowerMethodId = ManualPowerMethodId::new(1);
@@ -70,6 +72,41 @@ pub const PROSPECTING_SHALLOW_CORE_SURVEY: ProspectingMethodId = ProspectingMeth
 pub const PROSPECTING_EXTENDED_CHIP_ASSAY: ProspectingMethodId = ProspectingMethodId::new(8);
 pub const STRUCTURAL_CONSTRUCTION_HAND_SET_MEMBER: StructuralConstructionMethodId =
     StructuralConstructionMethodId::new(1);
+
+/// Load material that has already been excavated, without changing its grade or form.
+/// Stable method IDs are explicit because active gathering work persists them.
+fn excavation_recovery_methods() -> impl Iterator<Item = SurfaceGatheringDefinition> {
+    [
+        (15, MATERIAL_SOIL, FORM_CHIP),
+        (16, MATERIAL_COPPER, FORM_ORE),
+        (17, MATERIAL_HEMATITE, FORM_ORE),
+        (18, MATERIAL_CASSITERITE, FORM_ORE),
+        (19, MATERIAL_SPHALERITE, FORM_ORE),
+        (20, MATERIAL_MAGNETITE, FORM_ORE),
+        (21, MATERIAL_GALENA, FORM_ORE),
+        (22, MATERIAL_PYRITE, FORM_ORE),
+        (23, MATERIAL_GRAPHITE, FORM_ORE),
+        (24, MATERIAL_QUARTZ, FORM_ORE),
+        (25, MATERIAL_COPPER, FORM_SCRAP),
+        (26, MATERIAL_TIN, FORM_SCRAP),
+        (27, MATERIAL_IRON, FORM_SCRAP),
+        (28, MATERIAL_ZINC, FORM_SCRAP),
+    ]
+    .into_iter()
+    .map(|(id, material, form)| {
+        SurfaceGatheringDefinition::new(
+            SurfaceGatheringMethodId::new(id),
+            CommodityKey::new(material, form),
+            Mass::from_milligrams(5_000_000),
+            Mass::from_milligrams(1_000_000),
+            TickSpan::new(20),
+            SurvivalExertion::new(
+                Energy::from_nanojoules(1_000_000_000_000),
+                Volume::from_microliters(250),
+            ),
+        )
+    })
+}
 
 pub(crate) fn build_labor_registry() -> LaborRegistry {
     LaborRegistry::new(
@@ -246,7 +283,9 @@ pub(crate) fn build_labor_registry() -> LaborRegistry {
                     Volume::from_microliters(180),
                 ),
             ),
-        ],
+        ]
+        .into_iter()
+        .chain(excavation_recovery_methods()),
         [
             ManualPowerDefinition::new(
                 MANUAL_POWER_HAND_CRANK,
