@@ -9,6 +9,9 @@ use super::ProductionValidationError;
 impl Display for ProductionValidationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::InvalidThermalHandoff => {
+                formatter.write_str("invalid persisted thermal handoff or job association")
+            }
             Self::InvalidLocalOrderIdentity => {
                 formatter.write_str("invalid local order identity, station, or bounded collection")
             }

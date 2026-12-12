@@ -35,6 +35,11 @@ pub struct PlayerThermalRecipe {
 }
 
 impl PlayerThermalRecipe {
+    pub(crate) fn matches_output_spec(&self, spec: &crate::material::MaterialLotSpec) -> bool {
+        self.inputs.contains(&spec.commodity())
+            && (!self.require_hotter || spec.temperature() > self.target)
+    }
+
     pub fn matches(&self, stack: &MaterialStackProjection) -> bool {
         self.inputs.contains(&stack.commodity())
             && (!self.require_hotter || stack.temperature() > self.target)

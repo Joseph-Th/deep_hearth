@@ -31,6 +31,8 @@ mod smelting_menu;
 #[path = "sensible_heat_menu.rs"]
 mod sensible_heat_menu;
 
+#[path = "thermal_handoff_menu.rs"]
+mod thermal_handoff_menu;
 #[path = "thermal_order_menu.rs"]
 mod thermal_order_menu;
 
@@ -41,6 +43,8 @@ pub(super) enum ThermalAction {
     SensibleHeat(Box<sensible_heat_menu::Order>),
     Queue(Box<thermal_order_menu::Queue>),
     ControlOrder(Box<SingleFeedOrder>, bool),
+    AssignHandoff(deep_hearth::production::ThermalHandoffRequest),
+    ControlHandoff(Box<deep_hearth::production::ThermalHandoff>, bool),
     Build(EnergyStoreDefinitionId, StockpileId),
     WatchCooling(StockpileId),
     Fuel {
@@ -148,6 +152,7 @@ impl ThermalAction {
                 | Self::ResumeReaction(_)
                 | Self::Queue(_)
                 | Self::ControlOrder(_, true)
+                | Self::ControlHandoff(_, true)
         )
     }
     pub(super) fn keeps_menu_open(&self) -> bool {
@@ -165,6 +170,10 @@ impl ThermalAction {
             Self::Queue(_) => Err("X enters batch grams and count".to_owned()),
             Self::ControlOrder(order, resume) => {
                 thermal_order_menu::control_order(scene, order, *resume)
+            }
+            Self::AssignHandoff(request) => thermal_handoff_menu::assign(scene, *request),
+            Self::ControlHandoff(entry, resume) => {
+                thermal_handoff_menu::control(scene, entry, *resume)
             }
             Self::Build(id, source) => {
                 let store = validate_assemble_energy_store(reg, state, *id, *source)
@@ -804,6 +813,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let mut rows = Vec::new();
     smelting_menu::order_rows(scene, &mut rows);
     thermal_order_menu::rows(scene, &mut rows);
+    thermal_handoff_menu::rows(scene, &mut rows);
     schedule_rows(scene, &mut rows);
     ambient_cooling_rows(scene, &inventory, &mut rows);
     local_rows(scene, &inventory, &mut rows);

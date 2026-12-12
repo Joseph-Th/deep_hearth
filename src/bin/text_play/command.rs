@@ -704,6 +704,7 @@ impl Session {
                 thermal::fuel(&self.registries, &mut self.state, args)?
             }
             "thermal-order" => thermal::control(self, args)?,
+            "handoff" => thermal::handoff_control(self, args)?,
             "heat" => thermal::start(&self.registries, &mut self.state, args)?,
             "drop" if let [stack, amount] = args => {
                 storage::drop_loose(&self.registries, &mut self.state, stack, amount)?

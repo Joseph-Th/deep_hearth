@@ -15,6 +15,7 @@ mod site;
 mod state;
 #[cfg(test)]
 mod test_support;
+mod thermal_handoff;
 mod thermal_order;
 
 pub use definitions::{ProcessDefinition, ProcessId, ProductionRegistry};
@@ -56,6 +57,11 @@ pub(crate) use site::{
 pub use state::{
     ProductionJobId, ProductionJobRecord, ProductionOccupancyRelease, ProductionOutputStream,
     ProductionState, ProductionSuspension, ProductionSuspensionReason, ProductionValidationError,
+};
+pub use thermal_handoff::{
+    ThermalHandoff, ThermalHandoffError, ThermalHandoffRequest, ThermalHandoffStatus,
+    assign_thermal_handoff, cancel_thermal_handoff, resume_thermal_handoff,
+    thermal_handoff_candidates, validate_assign_thermal_handoff, validate_resume_thermal_handoff,
 };
 pub use thermal_order::{
     ThermalOrderRequest, cancel_thermal_order, resume_thermal_order, start_thermal_order,

@@ -155,6 +155,7 @@ pub(super) struct LocalProductionOrders {
     pub(super) powered_ore: OrderSet<SingleFeedOrder>,
     pub(super) thermal: OrderSet<SingleFeedOrder>,
     pub(super) powered_craft: OrderSet<SingleFeedOrder>,
+    pub(super) handoffs: Vec<super::thermal_handoff::ThermalHandoff>,
 }
 
 impl LocalProductionOrders {
@@ -164,6 +165,7 @@ impl LocalProductionOrders {
             powered_ore: OrderSet::new(),
             thermal: OrderSet::new(),
             powered_craft: OrderSet::new(),
+            handoffs: Vec::new(),
         }
     }
 }
@@ -338,6 +340,9 @@ pub(crate) fn continue_local_production_order(
     orders
         .powered_craft
         .settle(completions, &mut ready, super::resume_powered_craft_order);
+    // Handoffs observe landed parcels before ordinary repeating successors
+    // can alter custody. They receive first admission opportunity.
+    super::thermal_handoff::continue_handoffs(registries, state, completions);
     ready.sort_unstable_by_key(|(job, _, _)| *job);
     for (_, id, resume) in ready {
         let _ = resume(registries, state, Some(id));
@@ -376,7 +381,7 @@ pub(crate) fn validate_loaded_local_order(
     for order in orders.powered_craft.iter() {
         super::powered_craft_order::validate_loaded_powered_craft_order(registries, state, order)?;
     }
-    Ok(())
+    super::thermal_handoff::validate_loaded_handoffs(registries, state, &mut active)
 }
 
 #[derive(Debug, PartialEq, Eq)]

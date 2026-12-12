@@ -23,6 +23,7 @@ pub enum ProductionValidationError {
     InvalidThermalOrder,
     InvalidPoweredCraftOrder,
     InvalidLocalOrderIdentity,
+    InvalidThermalHandoff,
     DuplicateLocalOrderJob {
         job: ProductionJobId,
     },

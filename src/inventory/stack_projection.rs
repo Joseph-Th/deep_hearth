@@ -201,6 +201,39 @@ impl RetainedMaterialStack {
             .is_ok()
     }
 
+    /// Compare a retained whole cohort with the exact physical contribution
+    /// promised by the producing job, not just its commodity name.
+    pub(crate) fn matches_spec(&self, spec: &crate::material::MaterialLotSpec) -> bool {
+        self.selections.len() == 1
+            && self.profile == MaterialLotProfile::from_spec(spec)
+            && self.mass() == Some(spec.mass())
+    }
+
+    /// Receipt-only capture. The entire projected stack must be exactly the
+    /// one landed parcel. Merging with pre-existing or simultaneous output is
+    /// not authorization to take any arbitrary share of that stack.
+    pub(crate) fn from_landing(
+        registries: &Registries,
+        state: &AppState,
+        stockpile: StockpileId,
+        lot: super::MaterialLotId,
+        spec: &crate::material::MaterialLotSpec,
+    ) -> Option<Self> {
+        let stack = project_material_stacks(registries, state, stockpile)
+            .ok()?
+            .into_iter()
+            .find(|stack| {
+                stack.profile == MaterialLotProfile::from_spec(spec)
+                    && stack.selections == [MaterialLotSelection::new(lot, spec.mass())]
+                    && stack.mass == spec.mass()
+            })?;
+        Some(Self {
+            stockpile,
+            profile: stack.profile,
+            selections: stack.selections,
+        })
+    }
+
     pub(crate) fn reobserve(
         &self,
         registries: &Registries,

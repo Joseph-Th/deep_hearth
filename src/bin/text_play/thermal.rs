@@ -1054,6 +1054,10 @@ pub(super) fn control(session: &mut super::Session, args: &[&str]) -> Result<Str
     }
 }
 
+#[path = "thermal_handoff.rs"]
+mod handoff;
+pub(super) use handoff::{handoff_control, handoff_status};
+
 #[cfg(test)]
 #[path = "thermal_feedback_tests.rs"]
 mod feedback_tests;

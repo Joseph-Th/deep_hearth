@@ -175,6 +175,9 @@ pub(super) fn local_production_report(registries: &Registries, state: &AppState)
     if state.production().powered_craft_orders().next().is_some() {
         output.push_str(&super::workshop::order_status(registries, state));
     }
+    if state.production().thermal_handoffs().next().is_some() {
+        output.push_str(&super::thermal::handoff_status(registries, state));
+    }
     for job in project_player_local_production_jobs(state) {
         if state.player_work().active() == Some(PlayerWork::ManualProduction { job: job.job }) {
             continue;

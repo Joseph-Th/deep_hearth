@@ -120,6 +120,250 @@ fn assign(w: &mut Workshop) -> crate::production::ProductionJobId {
 }
 
 #[test]
+fn thermal_handoff_follows_exact_receipt_and_rejects_merged_or_blocked_feed() {
+    use crate::production::{
+        ProcessOutputStreamId, ThermalHandoffError, ThermalHandoffRequest, ThermalHandoffStatus,
+        assign_thermal_handoff, cancel_thermal_handoff, resume_thermal_handoff,
+        thermal_handoff_candidates, validate_resume_thermal_handoff,
+    };
+    let mut w = order_workshop();
+    let charge = ChemicalReactionKind::HematiteReduction.charge();
+    let profile = w
+        .reg
+        .storage()
+        .get(STORAGE_COOLED_EXHAUST_BANK)
+        .unwrap()
+        .assembly_profile();
+    for input in profile.inputs() {
+        deposit_lot_for_test(
+            &w.reg,
+            &mut w.state,
+            w.parts,
+            input.commodity(),
+            input.mass(),
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    let bank =
+        validate_place_player_storage_from(&w.reg, &w.state, STORAGE_COOLED_EXHAUST_BANK, w.parts)
+            .unwrap()
+            .commit(&mut w.state)
+            .unwrap();
+    let output = add_solid_stockpile_for_test(&mut w.state, charge.primary_mass).unwrap();
+    validate_place_ground_stockpile(&w.state, output, VoxelCoord::new(0, 0, 0))
+        .unwrap()
+        .commit(&mut w.state)
+        .unwrap();
+    deposit_lot_for_test(
+        &w.reg,
+        &mut w.state,
+        output,
+        CommodityKey::new(crate::content::MATERIAL_STONE, crate::content::FORM_LUMP),
+        charge.primary_mass,
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    let matter = calculate_matter_accounting(&w.state).unwrap().total();
+    let parent = assign(&mut w);
+    cancel_reaction_order(&mut w.state, Some(parent)).unwrap();
+    let base = w.state.clone();
+    let request = ThermalHandoffRequest {
+        parent,
+        stream: ProcessOutputStreamId::RESIDUE,
+        process: PROCESS_COOL_CAPTURED_EXHAUST,
+        equipment: w.furnace,
+        energy: w.cooling_bed,
+        destination: bank,
+    };
+    assert!(
+        thermal_handoff_candidates(&w.reg, &w.state)
+            .iter()
+            .any(|entry| entry.request() == request)
+    );
+    assert_eq!(w.state, base);
+    assert_eq!(
+        assign_thermal_handoff(
+            &w.reg,
+            &mut w.state,
+            ThermalHandoffRequest {
+                stream: ProcessOutputStreamId::PRIMARY,
+                ..request
+            }
+        ),
+        Err(ThermalHandoffError::UnsupportedRecipe)
+    );
+    assert_eq!(w.state, base);
+    assign_thermal_handoff(&w.reg, &mut w.state, request).unwrap();
+    let armed = w.state.clone();
+    assert_eq!(
+        assign_thermal_handoff(&w.reg, &mut w.state, request),
+        Err(ThermalHandoffError::AlreadyAssigned)
+    );
+    assert_eq!(w.state, armed);
+    let saved = serde_json::to_value(SaveEnvelope::new(&w.reg, &w.state)).unwrap();
+    for (field, bad) in [
+        ("parent", serde_json::json!(999999)),
+        ("stream", serde_json::json!(1)),
+        ("process", serde_json::json!(17)),
+    ] {
+        let mut forged = saved.clone();
+        forged["state"]["systems"]["production"]["local_orders"]["handoffs"][0]["request"][field] =
+            bad;
+        assert!(
+            serde_json::from_value::<LoadedSaveEnvelope>(forged)
+                .unwrap()
+                .into_state(&w.reg)
+                .is_err()
+        );
+    }
+    finish_banked_job_with_replay(&mut w, parent);
+    let ThermalHandoffStatus::Running(child) = w
+        .state
+        .production()
+        .thermal_handoff(parent)
+        .unwrap()
+        .status()
+    else {
+        panic!(
+            "expected automatic child: {:?}",
+            w.state.production().thermal_handoff(parent)
+        );
+    };
+    assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(w.exhaust)
+            .unwrap()
+            .stored_mass(),
+        Mass::ZERO
+    );
+    finish_banked_job_with_replay(&mut w, child);
+    assert_eq!(
+        w.state
+            .production()
+            .thermal_handoff(parent)
+            .unwrap()
+            .status(),
+        ThermalHandoffStatus::Complete(child)
+    );
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(bank)
+            .unwrap()
+            .stored_mass(),
+        charge.residue_mass
+    );
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        matter
+    );
+
+    // An occupied output bin blocks the follow-up without consuming the
+    // landed bloom. Free it at the same boundary, then explicitly resume.
+    w.state = base.clone();
+    let bloom = ThermalHandoffRequest {
+        stream: ProcessOutputStreamId::PRIMARY,
+        process: PROCESS_COOL_IRON_BLOOM,
+        equipment: w.cooling_mold,
+        destination: output,
+        ..request
+    };
+    assign_thermal_handoff(&w.reg, &mut w.state, bloom).unwrap();
+    finish_banked_job_with_replay(&mut w, parent);
+    assert_eq!(
+        w.state
+            .production()
+            .thermal_handoff(parent)
+            .unwrap()
+            .status(),
+        ThermalHandoffStatus::AwaitingResume
+    );
+    let blocked = w.state.clone();
+    assert!(
+        validate_resume_thermal_handoff(&w.reg, &w.state, parent)
+            .unwrap_err()
+            .to_string()
+            .contains("capacity")
+    );
+    assert!(resume_thermal_handoff(&w.reg, &mut w.state, parent).is_err());
+    assert_eq!(w.state, blocked);
+    let serialized = serde_json::to_vec(&SaveEnvelope::new(&w.reg, &w.state)).unwrap();
+    w.state = serde_json::from_slice::<LoadedSaveEnvelope>(&serialized)
+        .unwrap()
+        .into_state(&w.reg)
+        .unwrap();
+    let stone = project_material_stacks(&w.reg, &w.state, output)
+        .unwrap()
+        .remove(0);
+    validate_transfer_local_stack(&w.reg, &w.state, &stone, w.parts, stone.mass())
+        .unwrap()
+        .commit(&mut w.state)
+        .unwrap();
+    let child = resume_thermal_handoff(&w.reg, &mut w.state, parent).unwrap();
+    let mut cancelled = w.state.clone();
+    cancel_thermal_handoff(&mut cancelled, parent).unwrap();
+    assert_eq!(
+        cancelled.production().get_job(child),
+        w.state.production().get_job(child)
+    );
+    finish_banked_job_with_replay(&mut w, child);
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        matter
+    );
+
+    // The same commodity and temperature do not identify the receipt's
+    // contribution once it coalesces with an unrelated pre-existing lot.
+    w.state = base;
+    let spec = w
+        .state
+        .production()
+        .get_job(parent)
+        .unwrap()
+        .output_streams()
+        .iter()
+        .find(|stream| stream.id() == ProcessOutputStreamId::RESIDUE)
+        .unwrap()
+        .outputs()[0]
+        .clone();
+    deposit_lot_spec_for_test(&w.reg, &mut w.state, w.exhaust, spec).unwrap();
+    let matter = calculate_matter_accounting(&w.state).unwrap().total();
+    assign_thermal_handoff(&w.reg, &mut w.state, request).unwrap();
+    finish_banked_job_with_replay(&mut w, parent);
+    assert_eq!(
+        w.state
+            .production()
+            .thermal_handoff(parent)
+            .unwrap()
+            .status(),
+        ThermalHandoffStatus::ChangedLanding
+    );
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(w.exhaust)
+            .unwrap()
+            .stored_mass()
+            .milligrams(),
+        2 * charge.residue_mass.milligrams()
+    );
+    let before = w.state.clone();
+    assert_eq!(
+        resume_thermal_handoff(&w.reg, &mut w.state, parent),
+        Err(ThermalHandoffError::ChangedLanding)
+    );
+    assert_eq!(w.state, before);
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        matter
+    );
+    assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+}
+
+#[test]
 fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
     let mut w = order_workshop();
     let charge = ChemicalReactionKind::HematiteReduction.charge();
