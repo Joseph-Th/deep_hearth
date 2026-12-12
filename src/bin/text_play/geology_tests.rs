@@ -2155,6 +2155,33 @@ fn powered_ore_menus_discover_missing_authored_infrastructure_without_mutation()
         );
         assert_eq!(snapshot(&session), before);
     }
+    let grind = run(&mut session, "crush find grind crushed ore");
+    assert!(
+        grind.contains("stone rotary quern (assemble 18)"),
+        "{grind}"
+    );
+    assert!(
+        !grind.contains("stone toggle crusher (assemble 10)"),
+        "{grind}"
+    );
+    let screen = run(&mut session, "screen find hematite");
+    assert!(
+        screen.contains("timber riddle sizing screen (assemble 26)"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("Possible feed preparation: 'crush find grind crushed ore'"),
+        "{screen}"
+    );
+    for command in [
+        "crush find unavailable nonsense",
+        "screen find unavailable nonsense",
+    ] {
+        let report = run(&mut session, command);
+        assert!(!report.contains("Missing local equipment"), "{report}");
+        assert!(!report.contains("Possible feed preparation"), "{report}");
+    }
+    assert_eq!(snapshot(&session), before);
 }
 
 #[test]
@@ -2489,6 +2516,16 @@ fn player_built_crank_and_flywheel_power_real_crushing_and_separation() {
     let menu = run(&mut session, "crush");
     assert!(menu.contains("stone toggle crusher"), "{menu}");
     assert!(menu.contains("copper ore, 200 g"), "{menu}");
+    let grind = run(&mut session, "crush find grind crushed ore");
+    assert!(
+        grind.contains("No matching feasible local powered batch"),
+        "{grind}"
+    );
+    assert!(
+        grind.contains("stone rotary quern (assemble 18)"),
+        "{grind}"
+    );
+    assert!(!grind.contains("stone toggle crusher"), "{grind}");
     assert_eq!(snapshot(&session), before);
     assert!(session.command("crush 1 999999").is_err());
     assert_eq!(snapshot(&session), before);

@@ -12,8 +12,8 @@ use deep_hearth::ore_processing::{
     player_local_powered_ore_options, resolve_representable_screening_mass,
     validate_start_player_powered_ore_option_routed,
 };
-use deep_hearth::production::ProductionJobId;
-use deep_hearth::registry::ProcessExecutionFamily;
+use deep_hearth::production::{ProcessId, ProductionJobId};
+use deep_hearth::registry::{CommodityUse, ProcessExecutionFamily};
 use deep_hearth::{AppState, Registries};
 
 use super::{
@@ -186,10 +186,6 @@ fn catalog(
     }
     if options.is_empty() {
         out.push_str("  No currently feasible local powered batch. Check ore feed, compatible assembled gear, charged power stores, and destination headroom. Use 'gear', 'power' and 'inventory'.\n");
-        describe_missing_powered_infrastructure(registries, state, operation, &mut out);
-        if operation == PlayerPoweredOreOperation::Screening {
-            describe_screen_feed(registries, &inventory, &mut out);
-        }
         if stores.is_empty() {
             out.push_str("  No local mechanical or electrical power store; inspect 'power' for construction options.\n");
         }
@@ -215,6 +211,27 @@ fn catalog(
         }
     } else if matches == 0 {
         out.push_str("  No matching feasible local powered batch.\n");
+    }
+    if matches == 0 {
+        let matching = query
+            .as_deref()
+            .map(|query| matching_authored_processes(registries, query));
+        describe_missing_powered_infrastructure(
+            registries,
+            state,
+            operation,
+            matching.as_ref(),
+            &mut out,
+        );
+        if operation == PlayerPoweredOreOperation::Screening {
+            describe_screen_feed(
+                registries,
+                &inventory,
+                query.as_deref(),
+                matching.as_ref(),
+                &mut out,
+            );
+        }
     }
     append_charge_needs(
         registries,
@@ -285,9 +302,14 @@ fn append_charge_needs(
 fn describe_screen_feed(
     registries: &Registries,
     inventory: &PlayerInventoryProjection,
+    query: Option<&str>,
+    matching: Option<&BTreeSet<ProcessId>>,
     out: &mut String,
 ) {
     for definition in registries.ore_processing().screening_definitions() {
+        if matching.is_some_and(|processes| !processes.contains(&definition.process())) {
+            continue;
+        }
         let name = registries
             .production()
             .get_process(definition.process())
@@ -301,6 +323,15 @@ fn describe_screen_feed(
         for (index, stack) in storage::stacks(inventory)
             .filter(|(_, stack)| stack.commodity().form() == definition.input_form())
         {
+            let feed = registries
+                .materials()
+                .commodity_name(stack.commodity())
+                .unwrap_or("material");
+            if query.is_some_and(|q| {
+                !name.to_lowercase().contains(q) && !feed.to_lowercase().contains(q)
+            }) {
+                continue;
+            }
             let result = stack
                 .particle_size_distribution()
                 .ok_or(ScreeningBatchError::MissingParticleSize)
@@ -314,13 +345,9 @@ fn describe_screen_feed(
                 Ok(_) => "size partition compatible; other admission checks still apply".to_owned(),
                 Err(error) => error.to_string(),
             };
-            let name = registries
-                .materials()
-                .commodity_name(stack.commodity())
-                .unwrap_or("material");
             let _ = writeln!(
                 out,
-                "     Stack {index}: {name} | {} g{} | {status}",
+                "     Stack {index}: {feed} | {} g{} | {status}",
                 view::grams(stack.mass()),
                 view::particle_size_hint(stack)
             );
@@ -355,12 +382,37 @@ fn describe_screen_feed(
     }
 }
 
+/// Nominal input relationships include absent feed, not only admitted local choices.
+fn matching_authored_processes(registries: &Registries, query: &str) -> BTreeSet<ProcessId> {
+    let mut processes = registries
+        .production()
+        .definitions()
+        .filter(|process| process.name().to_lowercase().contains(query))
+        .map(|process| process.id())
+        .collect::<BTreeSet<_>>();
+    for commodity in registries.materials().commodities().filter(|&commodity| {
+        registries
+            .materials()
+            .commodity_name(commodity)
+            .is_some_and(|name| name.to_lowercase().contains(query))
+    }) {
+        if let Some(entry) = registries.commodity_handbook_entry(commodity) {
+            processes.extend(entry.uses().iter().filter_map(|usage| match usage {
+                CommodityUse::OreProcessing { process } => Some(*process),
+                _ => None,
+            }));
+        }
+    }
+    processes
+}
+
 /// Nominal topology for missing routes is useful before the player has the
 /// feed, machinery, or charge needed to produce an admitted option.
 fn describe_missing_powered_infrastructure(
     registries: &Registries,
     state: &AppState,
     operation: PlayerPoweredOreOperation,
+    matching: Option<&BTreeSet<ProcessId>>,
     out: &mut String,
 ) {
     let family = match operation {
@@ -379,6 +431,9 @@ fn describe_missing_powered_infrastructure(
     let mut missing_equipment = BTreeSet::new();
     let mut missing_stores = BTreeSet::new();
     for process in registries.production().definitions() {
+        if matching.is_some_and(|processes| !processes.contains(&process.id())) {
+            continue;
+        }
         let Some(topology) = registries.process_topology(process.id()) else {
             continue;
         };
