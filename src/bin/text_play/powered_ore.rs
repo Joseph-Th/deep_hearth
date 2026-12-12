@@ -12,7 +12,10 @@ use deep_hearth::ore_processing::{
     player_local_powered_ore_options, resolve_representable_screening_mass,
     validate_start_player_powered_ore_option_routed,
 };
-use deep_hearth::production::{ProcessId, ProductionJobId};
+use deep_hearth::production::{
+    ProcessId, ProductionJobId, cancel_powered_ore_order, resume_powered_ore_order,
+    start_powered_ore_order, validate_resume_powered_ore_order,
+};
 use deep_hearth::registry::{CommodityUse, ProcessExecutionFamily};
 use deep_hearth::{AppState, Registries};
 
@@ -102,7 +105,7 @@ fn catalog(
     let stations = equipment::local_stationary(state);
     let stores = power::stores(registries, state);
     let mut out = format!(
-        "Powered {} ({} OPTION [grams]{} [repeat COUNT]):\n",
+        "Powered {} ({} OPTION [grams]{} [repeat COUNT | queue COUNT]):\n",
         match operation {
             PlayerPoweredOreOperation::Comminution => "comminution",
             PlayerPoweredOreOperation::Separation => "constituent separation",
@@ -526,6 +529,7 @@ pub(super) struct PoweredOreOrder {
     mass: Mass,
     secondary: Option<StockpileId>,
     repetitions: Option<usize>,
+    queued: Option<u8>,
 }
 
 pub(super) fn resolve_order(
@@ -534,9 +538,14 @@ pub(super) fn resolve_order(
     args: &[&str],
     operation: PlayerPoweredOreOperation,
 ) -> Result<PoweredOreOrder, String> {
-    let (args, repetitions) = match args {
-        [operands @ .., "repeat", count] => (operands, Some(parse_repeat_count(count)?)),
-        _ => (args, None),
+    let (args, repetitions, queued) = match args {
+        [operands @ .., "repeat", count] => (operands, Some(parse_repeat_count(count)?), None),
+        [operands @ .., "queue", count] => (
+            operands,
+            None,
+            Some(u8::try_from(parse_repeat_count(count)?).expect("bounded count")),
+        ),
+        _ => (args, None, None),
     };
     if args.is_empty() || args[0] == "find" {
         return Err(format!(
@@ -573,6 +582,7 @@ pub(super) fn resolve_order(
         mass,
         secondary,
         repetitions,
+        queued,
     })
 }
 
@@ -655,6 +665,22 @@ impl Session {
         &mut self,
         mut order: PoweredOreOrder,
     ) -> Result<String, String> {
+        if let Some(count) = order.queued {
+            let job = start_powered_ore_order(
+                &self.registries,
+                &mut self.state,
+                &order.option,
+                order.mass,
+                order.secondary,
+                count,
+            )
+            .map_err(order_blocker)?;
+            return Ok(format!(
+                "Queued {count} powered ore batches; started job {}.\n{}",
+                job.value(),
+                order_status(&self.registries, &self.state)
+            ));
+        }
         let Some(count) = order.repetitions else {
             return order
                 .start_batch(&self.registries, &mut self.state)
@@ -714,6 +740,61 @@ impl Session {
         let _ = writeln!(output, "Powered repeat: {completed} batches completed.");
         output.push_str(&view::look(&self.registries, &self.state, None));
         Ok(output)
+    }
+}
+
+fn order_blocker(error: deep_hearth::production::LocalOrderError) -> String {
+    match error {
+        deep_hearth::production::LocalOrderError::Ore(error) => batch_blocker(error),
+        other => other.to_string(),
+    }
+}
+
+pub(super) fn order_status(registries: &Registries, state: &AppState) -> String {
+    let Some(order) = state.production().powered_ore_order() else {
+        return "No powered ore order.\n".to_owned();
+    };
+    let name = registries
+        .production()
+        .get_process(order.process())
+        .expect("authored process")
+        .name();
+    let status = if order.is_finished() {
+        "complete".to_owned()
+    } else if let Some(job) = order.active_job() {
+        format!("active job {}", job.value())
+    } else if !state.control_tick().is_simulation_boundary() {
+        "awaiting resume; wait boundary".to_owned()
+    } else {
+        match validate_resume_powered_ore_order(registries, state) {
+            Ok(()) => "ready; ore-order resume".to_owned(),
+            Err(error) => format!("blocked: {}", order_blocker(error)),
+        }
+    };
+    format!(
+        "Powered ore order: {name}, {} g per batch; {}/{} complete; {status}.\n",
+        view::grams(order.batch_mass()),
+        order.completed(),
+        order.total()
+    )
+}
+
+pub(super) fn control(session: &mut Session, args: &[&str]) -> Result<String, String> {
+    match args {
+        [] => Ok(order_status(&session.registries, &session.state)),
+        ["resume"] => {
+            let job = resume_powered_ore_order(&session.registries, &mut session.state)
+                .map_err(order_blocker)?;
+            Ok(format!("Resumed ore order; started job {}.\n", job.value()))
+        }
+        ["cancel"] => {
+            if cancel_powered_ore_order(&mut session.state) {
+                Ok("Cleared ore order; admitted work retains its obligations.\n".to_owned())
+            } else {
+                Err("No powered ore order.".to_owned())
+            }
+        }
+        _ => Err("usage: ore-order [resume|cancel]".to_owned()),
     }
 }
 

@@ -160,7 +160,7 @@ failure, inspection, and recovery rather than generic store-to-store mutation.
 
 Workers, animals, schedules, and automation should consume the same observable tasks, production legality, world
 movement, and physical costs as direct player action. Delegation should change who supplies attention and how
-work is organized, not create a second simulation path. Extend the bounded local reaction order to other solved
+work is organized, not create a second simulation path. Extend bounded local production orders to other solved
 production loops, physically delegated remote admission, and multiple routed stages. Keep per-batch resolution,
 observable progress and recovery from real input, output, maintenance, power or occupancy constraints. Persist
 continuation without introducing a second owner of physical stocks.

@@ -45,7 +45,7 @@ impl EnergyState {
     }
 
     #[must_use]
-    pub(super) const fn next_store_id(&self) -> u64 {
+    pub(crate) const fn next_store_id(&self) -> u64 {
         self.next_store_id
     }
 

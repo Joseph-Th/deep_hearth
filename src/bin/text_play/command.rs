@@ -669,6 +669,7 @@ impl Session {
                 };
                 powered_ore::command(self, args, operation)?
             }
+            "ore-order" => powered_ore::control(self, args)?,
             "smelt" => self.smelt(args)?,
             "thermal" if args.is_empty() => thermal::catalog(&self.registries, &self.state, None)?,
             "thermal" if args.first() == Some(&"find") && args.len() > 1 => {

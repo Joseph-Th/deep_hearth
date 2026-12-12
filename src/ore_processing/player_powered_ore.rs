@@ -561,16 +561,7 @@ pub fn validate_start_player_powered_ore_option_routed(
     mass: Mass,
     secondary: Option<StockpileId>,
 ) -> Result<ValidatedStartProcess, PlayerPoweredOreOptionError> {
-    // An observed menu row is not an authorization. Recheck the living actor
-    // before exposing its quantity limit or the private inventory revision.
-    validate_player_action(state).map_err(|error| {
-        PlayerPoweredOreOptionError::Start(match error {
-            PlayerActionValidationError::PlayerNotAdmitted => {
-                StartPlayerProcessError::PlayerNotAdmitted
-            }
-            PlayerActionValidationError::PlayerDead => StartPlayerProcessError::PlayerDead,
-        })
-    })?;
+    validate_powered_ore_actor(state)?;
     if mass.is_zero() {
         return Err(PlayerPoweredOreOptionError::ZeroMass);
     }
@@ -580,29 +571,82 @@ pub fn validate_start_player_powered_ore_option_routed(
             maximum: option.maximum_mass,
         });
     }
-    let selections = option
-        .stack
-        .selections_for_mass(state, option.source(), mass)
+    validate_exact_powered_ore_batch(
+        registries,
+        state,
+        &option.stack,
+        mass,
+        ExactPoweredOreRoute {
+            process: option.process,
+            equipment: option.equipment,
+            store: option.store,
+            destination: option.destination,
+            secondary,
+        },
+    )
+}
+
+fn validate_powered_ore_actor(state: &AppState) -> Result<(), PlayerPoweredOreOptionError> {
+    // Recheck the living actor before revealing quantity or lot revision errors.
+    validate_player_action(state)
+        .map_err(|error| {
+            PlayerPoweredOreOptionError::Start(match error {
+                PlayerActionValidationError::PlayerNotAdmitted => {
+                    StartPlayerProcessError::PlayerNotAdmitted
+                }
+                PlayerActionValidationError::PlayerDead => StartPlayerProcessError::PlayerDead,
+            })
+        })
+        .map(|_| ())
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ExactPoweredOreRoute {
+    pub process: ProcessId,
+    pub equipment: EquipmentId,
+    pub store: EnergyStoreId,
+    pub destination: StockpileId,
+    pub secondary: Option<StockpileId>,
+}
+
+/// Resolve a fresh exact-stack batch through the same physical resolver and
+/// routed start as a menu option. Durable orders have already bound the
+/// originally selected row's conservative mass limit; future admissions
+/// revalidate actual split destinations rather than rediscover a row.
+pub(crate) fn validate_exact_powered_ore_batch(
+    registries: &Registries,
+    state: &AppState,
+    stack: &MaterialStackProjection,
+    mass: Mass,
+    route: ExactPoweredOreRoute,
+) -> Result<ValidatedStartProcess, PlayerPoweredOreOptionError> {
+    validate_powered_ore_actor(state)?;
+    if mass.is_zero() {
+        return Err(PlayerPoweredOreOptionError::ZeroMass);
+    }
+    let source = stack.stockpile();
+    let selections = stack
+        .selections_for_mass(state, source, mass)
         .map_err(PlayerPoweredOreOptionError::Stack)?;
     let resolved = resolve_batch(
         registries,
         state,
-        option.process,
-        option.source(),
+        route.process,
+        source,
         &selections,
-        option.equipment,
-        option.store,
+        route.equipment,
+        route.store,
     )?;
-    if secondary.is_some() && resolved.secondary_stream().is_none() {
+    if route.secondary.is_some() && resolved.secondary_stream().is_none() {
         return Err(PlayerPoweredOreOptionError::SecondaryOutputNotAvailable);
     }
     resolved
         .validate_start(
             registries,
             state,
-            option.source(),
-            option.destination,
-            secondary,
+            source,
+            route.destination,
+            route.secondary,
         )
         .map_err(PlayerPoweredOreOptionError::Start)
 }

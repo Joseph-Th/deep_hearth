@@ -150,6 +150,10 @@ impl RetainedMaterialStack {
         self.profile.commodity()
     }
 
+    pub(crate) fn is_pure(&self) -> bool {
+        self.profile.composition().pure_material() == Some(self.commodity().material())
+    }
+
     pub(crate) fn mass(&self) -> Option<Mass> {
         self.selections
             .iter()
@@ -177,7 +181,11 @@ impl RetainedMaterialStack {
             && self.mass().is_some()
             && materials.has_commodity(self.commodity())
             && self.profile.composition().validate().is_ok()
-            && self.profile.composition().pure_material() == Some(self.commodity().material())
+            && self
+                .profile
+                .composition()
+                .parts_per_million(self.commodity().material())
+                > 0
             && crate::material::validate_material_phase_state(
                 materials,
                 self.commodity(),

@@ -377,6 +377,146 @@ fn screening_catalog_floors_exact_partition_and_retains_distinct_size_cohorts() 
         ));
         assert_eq!(state, before);
     }
+    // Exercise a durable, split-output order from the exact same observed row.
+    {
+        use crate::logistics::validate_transfer_local_stack;
+        use crate::production::{
+            LocalOrderError, cancel_powered_ore_order, powered_ore_order_feed_limit,
+            resume_powered_ore_order, start_powered_ore_order, validate_resume_powered_ore_order,
+        };
+        let mut queued = state.clone();
+        let batch = Mass::from_milligrams(20_000);
+        assert_eq!(
+            powered_ore_order_feed_limit(&queued, option, batch, Some(coarse)),
+            5
+        );
+        assert_eq!(
+            start_powered_ore_order(&registries, &mut queued, option, batch, Some(coarse), 6),
+            Err(LocalOrderError::InsufficientSelectedFeed)
+        );
+        assert_eq!(queued, state);
+        let first =
+            start_powered_ore_order(&registries, &mut queued, option, batch, Some(coarse), 5)
+                .unwrap();
+        assert_eq!(
+            queued
+                .production()
+                .powered_ore_order()
+                .unwrap()
+                .active_job(),
+            Some(first)
+        );
+        let snapshot =
+            serde_json::to_value(crate::persistence::SaveEnvelope::new(&registries, &queued))
+                .unwrap();
+        let mut replay =
+            serde_json::from_value::<crate::persistence::LoadedSaveEnvelope>(snapshot.clone())
+                .unwrap()
+                .into_state(&registries)
+                .unwrap();
+        for (key, value) in [
+            ("batch_mass", serde_json::json!(0)),
+            ("equipment", serde_json::json!(999999)),
+            ("secondary", serde_json::json!(999999)),
+        ] {
+            let mut invalid = snapshot.clone();
+            invalid["state"]["systems"]["production"]["local_order"]["order"][key] = value;
+            assert!(
+                serde_json::from_value::<crate::persistence::LoadedSaveEnvelope>(invalid)
+                    .unwrap()
+                    .into_state(&registries)
+                    .is_err()
+            );
+        }
+        for _ in 0..10_000 {
+            if queued
+                .production()
+                .powered_ore_order()
+                .unwrap()
+                .active_job()
+                .is_none()
+            {
+                break;
+            }
+            let _ = advance_control_tick(&registries, &mut queued).unwrap();
+            let _ = advance_control_tick(&registries, &mut replay).unwrap();
+        }
+        assert_eq!(queued, replay);
+        let order = queued.production().powered_ore_order().unwrap();
+        assert_eq!(order.completed(), 3);
+        assert_eq!(order.active_job(), None);
+        let blocked = queued.clone();
+        assert_eq!(
+            validate_resume_powered_ore_order(&registries, &queued).unwrap_err(),
+            resume_powered_ore_order(&registries, &mut queued).unwrap_err()
+        );
+        assert_eq!(queued, blocked);
+        let coarse_stack = project_material_stacks(&registries, &queued, coarse)
+            .unwrap()
+            .remove(0);
+        validate_transfer_local_stack(&registries, &queued, &coarse_stack, too_small, batch)
+            .unwrap()
+            .commit(&mut queued)
+            .unwrap();
+        assert_eq!(
+            validate_resume_powered_ore_order(&registries, &queued),
+            Ok(())
+        );
+        let resumed = resume_powered_ore_order(&registries, &mut queued).unwrap();
+        let mut cancelled = queued.clone();
+        assert!(cancel_powered_ore_order(&mut cancelled));
+        assert_eq!(
+            queued.production().get_job(resumed),
+            cancelled.production().get_job(resumed)
+        );
+        for _ in 0..10_000 {
+            if queued
+                .production()
+                .powered_ore_order()
+                .unwrap()
+                .is_finished()
+            {
+                break;
+            }
+            let _ = advance_control_tick(&registries, &mut queued).unwrap();
+        }
+        assert!(
+            queued
+                .production()
+                .powered_ore_order()
+                .unwrap()
+                .is_finished()
+        );
+        assert_eq!(
+            queued
+                .inventory()
+                .get_stockpile(destination)
+                .unwrap()
+                .stored_mass(),
+            Mass::from_milligrams(50_000)
+        );
+        assert_eq!(
+            queued
+                .inventory()
+                .get_stockpile(coarse)
+                .unwrap()
+                .stored_mass(),
+            Mass::from_milligrams(30_000)
+        );
+        assert_eq!(
+            queued
+                .inventory()
+                .get_stockpile(too_small)
+                .unwrap()
+                .stored_mass(),
+            batch
+        );
+        assert_eq!(
+            calculate_matter_accounting(&queued).unwrap().total(),
+            conserved
+        );
+        assert_eq!(validate_loaded_state(&registries, &queued), Ok(()));
+    }
     let job = validate_start_player_powered_ore_option_routed(
         &registries,
         &state,

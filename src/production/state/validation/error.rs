@@ -19,6 +19,7 @@ mod display;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProductionValidationError {
     InvalidReactionOrder,
+    InvalidPoweredOreOrder,
     ZeroNextJobId,
     ZeroJobId,
     NextIdNotAfterExisting {

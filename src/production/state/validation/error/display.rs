@@ -9,6 +9,8 @@ use super::ProductionValidationError;
 impl Display for ProductionValidationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::InvalidPoweredOreOrder => formatter
+                .write_str("invalid persisted powered ore order or active batch association"),
             Self::InvalidReactionOrder => {
                 formatter.write_str("invalid persisted reaction order or active charge association")
             }

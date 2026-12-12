@@ -1,8 +1,10 @@
 //! Owns timed material-processing definitions, resolution, durable jobs, and canonical execution.
 
 mod definitions;
+mod local_order;
 mod player_pause;
 mod player_view;
+mod powered_ore_order;
 mod production_execution;
 mod reaction_order;
 mod resolution;
@@ -13,11 +15,17 @@ mod state;
 mod test_support;
 
 pub use definitions::{ProcessDefinition, ProcessId, ProductionRegistry};
+pub use local_order::LocalOrderError;
+pub(crate) use local_order::{continue_local_production_order, validate_loaded_local_order};
 pub(crate) use player_pause::pause_active_manual_production;
 pub use player_pause::{
     PlayerProductionResumeError, resume_player_production, validate_player_production_resume,
 };
 pub use player_view::{PlayerProductionJobProjection, project_player_local_production_jobs};
+pub use powered_ore_order::{
+    PoweredOreOrder, cancel_powered_ore_order, powered_ore_order_feed_limit,
+    resume_powered_ore_order, start_powered_ore_order, validate_resume_powered_ore_order,
+};
 pub use production_execution::{
     ProcessCompletion, ProcessOutputLanding, ProcessOutputRoute, ProcessParcelLanding,
     ProductionAvailabilityChange, StartPlayerProcessError, StartProcessCommitError,
@@ -25,10 +33,9 @@ pub use production_execution::{
     validate_start_player_process_routed, validate_start_process, validate_start_process_routed,
 };
 pub use reaction_order::{
-    ReactionOrder, ReactionOrderError, cancel_reaction_order, reaction_order_feed_limit,
-    resume_reaction_order, start_reaction_order, validate_resume_reaction_order,
+    ReactionOrder, cancel_reaction_order, reaction_order_feed_limit, resume_reaction_order,
+    start_reaction_order, validate_resume_reaction_order,
 };
-pub(crate) use reaction_order::{continue_reaction_order, validate_loaded_reaction_order};
 pub use resolution::{
     ProcessInputError, ProcessOutputStream, ProcessOutputStreamId, ProcessResolution,
     ProcessResolutionError,

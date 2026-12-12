@@ -73,7 +73,7 @@ impl InventoryState {
         self.support_revision
     }
 
-    pub(super) const fn next_stockpile_id(&self) -> u32 {
+    pub(crate) const fn next_stockpile_id(&self) -> u32 {
         self.next_stockpile_id
     }
 

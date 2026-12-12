@@ -128,6 +128,8 @@ enum Action {
     Ore(OreAction),
     Power(PowerAction),
     PoweredOre(powered_ore_menu::Order),
+    PoweredOreQueue(Box<powered_ore_menu::Queue>),
+    ControlOreOrder(Box<deep_hearth::production::PoweredOreOrder>, bool),
     PoweredCraft(powered_craft_menu::Order),
     Member(structure_menu::MemberAction),
 }
@@ -722,6 +724,7 @@ pub enum ExactQuantity {
     Milliliters,
     TargetJoules,
     TargetKelvin,
+    OrderBatchGrams,
     Batches,
 }
 
@@ -729,6 +732,7 @@ impl ExactQuantity {
     pub fn label(self) -> &'static str {
         match self {
             Self::Grams => "Grams",
+            Self::OrderBatchGrams => "Batch grams",
             Self::Milliliters => "mL",
             Self::TargetJoules => "Target J",
             Self::TargetKelvin => "Target K",
@@ -759,6 +763,13 @@ impl CraftRow {
         }
     }
 
+    pub fn select_order_mass(&mut self, scene: &Scene, value: u128) -> Result<String, String> {
+        match &mut self.action {
+            Some(Action::PoweredOreQueue(queue)) => queue.select_mass(scene, value),
+            _ => Err("Select a queued ore route".to_owned()),
+        }
+    }
+
     pub fn exact_quantity(&self) -> Option<ExactQuantity> {
         match &self.action {
             Some(Action::Storage(action)) if action.supports_exact_mass() => {
@@ -777,6 +788,11 @@ impl CraftRow {
                 Some(ExactQuantity::Batches)
             }
             Some(Action::PoweredOre(_)) => Some(ExactQuantity::Grams),
+            Some(Action::PoweredOreQueue(queue)) => Some(if queue.has_mass() {
+                ExactQuantity::Batches
+            } else {
+                ExactQuantity::OrderBatchGrams
+            }),
             Some(Action::Provision(action)) => action.exact_quantity(),
             Some(Action::Gather(..) | Action::Ore(_)) => Some(ExactQuantity::Grams),
             Some(Action::Geology(action)) if action.supports_exact_mass() => {
@@ -816,6 +832,9 @@ impl CraftRow {
             (Some(Action::Thermal(action)), Some(ExactQuantity::Batches)) => {
                 action.execute_queue(scene, value)
             }
+            (Some(Action::PoweredOreQueue(queue)), Some(ExactQuantity::Batches)) => {
+                queue.execute(scene, value)
+            }
             (Some(Action::Manual(order)), Some(ExactQuantity::Batches)) => {
                 let batches = u64::try_from(value)
                     .ok()
@@ -853,7 +872,10 @@ impl CraftRow {
             Some(Action::Power(action)) => action.needs_boundary(),
             Some(Action::Gear(action)) => action.needs_boundary(),
             Some(Action::Member(action)) => action.needs_boundary(),
-            Some(Action::PoweredOre(_) | Action::PoweredCraft(_)) => true,
+            Some(Action::PoweredOre(_) | Action::PoweredCraft(_) | Action::PoweredOreQueue(_)) => {
+                true
+            }
+            Some(Action::ControlOreOrder(_, resume)) => *resume,
             Some(Action::Provision(action)) => action.needs_boundary(),
             Some(
                 Action::Manual(_)
@@ -915,6 +937,10 @@ impl CraftRow {
             Action::Power(action) => return action.execute(scene),
             Action::Gear(action) => return action.execute(scene),
             Action::PoweredOre(order) => return order.execute(scene, None),
+            Action::PoweredOreQueue(_) => return Err("X enters batch grams and count".to_owned()),
+            Action::ControlOreOrder(order, resume) => {
+                return powered_ore_menu::control_order(scene, order, *resume);
+            }
             Action::PoweredCraft(order) => return order.execute(scene),
             Action::Member(action) => return action.clone().execute(scene),
             Action::WatchCrop(..) => {

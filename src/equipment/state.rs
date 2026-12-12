@@ -69,7 +69,7 @@ impl EquipmentState {
     }
 
     #[must_use]
-    pub(super) const fn next_equipment_id(&self) -> u32 {
+    pub(crate) const fn next_equipment_id(&self) -> u32 {
         self.next_equipment_id
     }
 

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::reaction_order::ReactionOrder;
+use super::local_order::LocalProductionOrder;
 use crate::core::time::SimulationTick;
 use crate::energy::EnergyStoreId;
 use crate::equipment::EquipmentId;
@@ -38,9 +38,9 @@ pub struct ProductionState {
     next_job_id: u64,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_btree_map_no_duplicates")]
     jobs: BTreeMap<ProductionJobId, ProductionJobRecord>,
-    /// A single player-assigned local reaction order; future batches own no resources.
+    /// A single player-assigned local production order; future batches own no resources.
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
-    pub(super) reaction_order: Option<ReactionOrder>,
+    pub(super) local_order: Option<LocalProductionOrder>,
     #[serde(skip)]
     indexes: ProductionIndexes,
 }
@@ -52,7 +52,7 @@ impl ProductionState {
             revision: 0,
             next_job_id: 1,
             jobs: BTreeMap::new(),
-            reaction_order: None,
+            local_order: None,
             indexes: ProductionIndexes::new(),
         }
     }

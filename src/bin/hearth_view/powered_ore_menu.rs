@@ -11,8 +11,10 @@ use deep_hearth::ore_processing::{
     validate_start_player_powered_ore_option_routed,
 };
 use deep_hearth::production::{
-    ProductionOccupancyRelease, StartPlayerProcessError, StartProcessError, ValidatedStartProcess,
-    project_player_local_production_jobs,
+    LocalOrderError, PoweredOreOrder, ProductionOccupancyRelease, StartPlayerProcessError,
+    StartProcessError, ValidatedStartProcess, cancel_powered_ore_order,
+    powered_ore_order_feed_limit, project_player_local_production_jobs, resume_powered_ore_order,
+    start_powered_ore_order, validate_resume_powered_ore_order,
 };
 
 #[derive(Clone)]
@@ -49,6 +51,126 @@ impl Order {
             .name();
         Ok(format!("Started {name} {}g; unattended", grams(mass)))
     }
+}
+
+#[derive(Clone)]
+pub(super) struct Queue {
+    order: Order,
+    mass: Option<Mass>,
+}
+
+impl Queue {
+    pub(super) fn has_mass(&self) -> bool {
+        self.mass.is_some()
+    }
+    pub(super) fn select_mass(&mut self, scene: &Scene, value: u128) -> Result<String, String> {
+        let mass = Mass::from_milligrams(u64::try_from(value).map_err(|_| "Mass too large")?);
+        let limit = powered_ore_order_feed_limit(
+            &scene.state,
+            &self.order.option,
+            mass,
+            self.order.secondary,
+        );
+        if limit == 0 {
+            return Err("Choose positive batch grams within the route maximum; local bins and free order slot required".to_owned());
+        }
+        let _ = self
+            .order
+            .validate(scene, mass)
+            .map_err(|error| status(&error))?;
+        self.mass = Some(mass);
+        Ok(format!("{}g per batch; enter count 1-{limit}", grams(mass)))
+    }
+    pub(super) fn execute(&self, scene: &mut Scene, count: u128) -> Result<String, String> {
+        let mass = self.mass.ok_or("Enter batch grams first")?;
+        let count = u8::try_from(count).map_err(|_| "Count must be 1-32")?;
+        let job = start_powered_ore_order(
+            &scene.registries,
+            &mut scene.state,
+            &self.order.option,
+            mass,
+            self.order.secondary,
+            count,
+        )
+        .map_err(|e| order_status(&e))?;
+        Ok(format!(
+            "Queued {count} x {}g; job {}",
+            grams(mass),
+            job.value()
+        ))
+    }
+}
+
+fn order_status(error: &LocalOrderError) -> String {
+    match error {
+        LocalOrderError::Ore(error) => status(error),
+        other => other.to_string(),
+    }
+}
+
+pub(super) fn control_order(
+    scene: &mut Scene,
+    expected: &PoweredOreOrder,
+    resume: bool,
+) -> Result<String, String> {
+    if scene.state.production().powered_ore_order() != Some(expected) {
+        return Err("Ore order changed; refresh O".to_owned());
+    }
+    if resume {
+        let job = resume_powered_ore_order(&scene.registries, &mut scene.state)
+            .map_err(|error| order_status(&error))?;
+        Ok(format!("Resumed ore order; job {}", job.value()))
+    } else {
+        cancel_powered_ore_order(&mut scene.state);
+        Ok("Cleared ore order; admitted work retained".to_owned())
+    }
+}
+
+fn append_order_status(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    let Some(order) = scene.state.production().powered_ore_order() else {
+        return;
+    };
+    let name = scene
+        .registries
+        .production()
+        .get_process(order.process())
+        .expect("authored process")
+        .name();
+    let icon = Icon::Recipe(order.process());
+    let state = if order.is_finished() {
+        "complete".to_owned()
+    } else if let Some(job) = order.active_job() {
+        format!("job {}", job.value())
+    } else if !scene.state.control_tick().is_simulation_boundary() {
+        "B settle".to_owned()
+    } else {
+        match validate_resume_powered_ore_order(&scene.registries, &scene.state) {
+            Ok(()) => "ready to resume".to_owned(),
+            Err(error) => order_status(&error),
+        }
+    };
+    rows.push(CraftRow {
+        label: format!(
+            "Ore order {}/{} x {}g | {name} | {state}",
+            order.completed(),
+            order.total(),
+            grams(order.batch_mass())
+        ),
+        icon,
+        action: None,
+    });
+    if !order.is_finished() && order.active_job().is_none() {
+        rows.push(CraftRow {
+            label: "Resume ore order".to_owned(),
+            icon,
+            action: Some(Action::ControlOreOrder(Box::new(order.clone()), true)),
+        });
+    }
+    rows.push(CraftRow {
+        label: "Clear ore order (keeps admitted batch)".to_owned(),
+        icon,
+        action: Some(Action::ControlOreOrder(Box::new(order.clone()), false)),
+    });
 }
 
 fn status(error: &PlayerPoweredOreOptionError) -> String {
@@ -142,6 +264,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
         return Vec::new();
     };
     let mut rows = Vec::new();
+    append_order_status(scene, &mut rows);
     schedule_rows(scene, &mut rows);
     let mut charge_rows = Vec::new();
     for operation in [
@@ -215,7 +338,7 @@ fn append_option_rows(
     } else {
         ""
     };
-    rows.push(batch_row(scene, inventory, combined, "", boundary, true));
+    append_batch_rows(scene, inventory, combined, "", boundary, true, rows);
     let secondary_label = match operation {
         PlayerPoweredOreOperation::Comminution => return,
         PlayerPoweredOreOperation::Separation => "W",
@@ -243,9 +366,39 @@ fn append_option_rows(
             Err(error) => (format!(" | {}", status(&error)), false),
         };
         let route = format!(" {secondary_label}{}", custody(inventory, destination));
-        rows.push(batch_row(
-            scene, inventory, order, &route, &suffix, actionable,
-        ));
+        append_batch_rows(scene, inventory, order, &route, &suffix, actionable, rows);
+    }
+}
+
+fn append_batch_rows(
+    scene: &Scene,
+    inventory: &PlayerInventoryProjection,
+    order: Order,
+    route: &str,
+    status: &str,
+    actionable: bool,
+    rows: &mut Vec<CraftRow>,
+) {
+    let row = batch_row(scene, inventory, order.clone(), route, status, actionable);
+    let queue_eligible = actionable
+        && powered_ore_order_feed_limit(
+            &scene.state,
+            &order.option,
+            Mass::from_milligrams(1),
+            order.secondary,
+        ) > 0;
+    let label = format!("Queue: {} | X grams then count", row.label);
+    let icon = row.icon;
+    rows.push(row);
+    if queue_eligible {
+        rows.push(CraftRow {
+            label,
+            icon,
+            action: Some(Action::PoweredOreQueue(Box::new(Queue {
+                order,
+                mass: None,
+            }))),
+        });
     }
 }
 

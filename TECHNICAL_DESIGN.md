@@ -2216,6 +2216,8 @@ adapter exposes these through `crush`, `separate` and `screen`. The screening ow
 partition at or below the candidate mass; explicit requests still require exact representability. A selected combined route can redirect the secondary stream through canonical routed admission, retaining the
 combined-route maximum as a conservative cap rather than projecting a new split-route maximum.
 
+The production owner retains one tagged local order (reaction or powered ore), with exact remaining feed, fixed route and batch size, bounded count, completed receipt count, and optional admitted job ID. Future batches reserve nothing. Completion of the referenced job alone triggers one fresh canonical admission; a blocked successor requires explicit resume. The powered ore order reuses exact-stack physical resolution and all actual routed output checks, without recomputing a combined-menu ceiling for later split batches. Loaded orders validate progress, historical IDs, feed profile and mass bounds, and association with active job resources and routes. Cancellation clears intent, never admitted custody. Both clients expose assignment, progress, blockers and recovery.
+
 `project_powered_ore_order` projects bounded multi-batch work over immutable definitions, sequential wear,
 whole-tick timing, finite per-batch energy, and an optional declared maintenance policy. It does not claim future
 feed, replacement material, stored energy, labor/survival, support, output capacity, or authorization.

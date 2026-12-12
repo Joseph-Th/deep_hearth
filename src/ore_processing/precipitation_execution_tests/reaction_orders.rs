@@ -6,9 +6,8 @@ use crate::content::{
 };
 use crate::energy::validate_upgrade_energy_store;
 use crate::production::{
-    ProductionValidationError, ReactionOrderError, cancel_reaction_order,
-    reaction_order_feed_limit, resume_reaction_order, start_reaction_order,
-    validate_resume_reaction_order,
+    LocalOrderError, ProductionValidationError, cancel_reaction_order, reaction_order_feed_limit,
+    resume_reaction_order, start_reaction_order, validate_resume_reaction_order,
 };
 
 fn order_workshop() -> Workshop {
@@ -76,7 +75,7 @@ fn assign(w: &mut Workshop) -> crate::production::ProductionJobId {
     assert_eq!(reaction_order_feed_limit(&w.reg, &w.state, request), 3);
     assert_eq!(
         validate_resume_reaction_order(&w.reg, &w.state),
-        Err(ReactionOrderError::NoOrder)
+        Err(LocalOrderError::NoOrder)
     );
     let carried = w.state.logistics().player().unwrap().carried_stockpile();
     assert_eq!(
@@ -93,12 +92,12 @@ fn assign(w: &mut Workshop) -> crate::production::ProductionJobId {
     for count in [0, 33] {
         assert_eq!(
             start_reaction_order(&w.reg, &mut w.state, request, count),
-            Err(ReactionOrderError::InvalidCount)
+            Err(LocalOrderError::InvalidCount)
         );
     }
     assert_eq!(
         start_reaction_order(&w.reg, &mut w.state, request, 4),
-        Err(ReactionOrderError::InsufficientSelectedFeed)
+        Err(LocalOrderError::InsufficientSelectedFeed)
     );
     assert_eq!(w.state, before);
     let first = start_reaction_order(&w.reg, &mut w.state, request, 3).unwrap();
@@ -106,15 +105,15 @@ fn assign(w: &mut Workshop) -> crate::production::ProductionJobId {
     assert_eq!(reaction_order_feed_limit(&w.reg, &w.state, request), 0);
     assert_eq!(
         validate_resume_reaction_order(&w.reg, &w.state),
-        Err(ReactionOrderError::Running)
+        Err(LocalOrderError::Running)
     );
     assert_eq!(
         start_reaction_order(&w.reg, &mut w.state, request, 3),
-        Err(ReactionOrderError::AlreadyAssigned)
+        Err(LocalOrderError::AlreadyAssigned)
     );
     assert_eq!(
         resume_reaction_order(&w.reg, &mut w.state),
-        Err(ReactionOrderError::Running)
+        Err(LocalOrderError::Running)
     );
     assert_eq!(w.state, after);
     first
@@ -154,7 +153,7 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
     missing["state"]["systems"]["production"]
         .as_object_mut()
         .unwrap()
-        .remove("reaction_order");
+        .remove("local_order");
     assert!(serde_json::from_value::<LoadedSaveEnvelope>(missing).is_err());
     for (field, value) in [
         ("total", 0),
@@ -163,8 +162,12 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
         ("equipment", 0),
     ] {
         let mut forged = saved.clone();
-        forged["state"]["systems"]["production"]["reaction_order"][field] =
-            serde_json::json!(value);
+        let order = &mut forged["state"]["systems"]["production"]["local_order"]["order"];
+        if field == "equipment" {
+            order[field] = serde_json::json!(value);
+        } else {
+            order["progress"][field] = serde_json::json!(value);
+        }
         assert_eq!(
             serde_json::from_value::<LoadedSaveEnvelope>(forged)
                 .unwrap()
@@ -175,7 +178,8 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
         );
     }
     let mut forged = saved.clone();
-    forged["state"]["systems"]["production"]["reaction_order"]["feed"] = serde_json::Value::Null;
+    forged["state"]["systems"]["production"]["local_order"]["order"]["feed"] =
+        serde_json::Value::Null;
     assert!(
         serde_json::from_value::<LoadedSaveEnvelope>(forged)
             .unwrap()
@@ -239,7 +243,7 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
     let after_transfer = changed.clone();
     assert!(matches!(
         resume_reaction_order(&w.reg, &mut changed),
-        Err(ReactionOrderError::Stack(_))
+        Err(LocalOrderError::Stack(_))
     ));
     assert_eq!(changed, after_transfer);
     assert_eq!(
@@ -256,7 +260,7 @@ fn reaction_order_continues_by_receipt_and_resumes_after_exhaust_turnover() {
     assert!(w.state.production().reaction_order().unwrap().is_finished());
     assert_eq!(
         validate_resume_reaction_order(&w.reg, &w.state),
-        Err(ReactionOrderError::Finished)
+        Err(LocalOrderError::Finished)
     );
     assert_eq!(
         w.state.energy().get_store(w.store).unwrap().stored(),

@@ -1342,11 +1342,19 @@ impl Live {
                 return;
             }
             KeyCode::Enter | KeyCode::NumpadEnter
-                if matches!(kind, crafting::ExactQuantity::TargetKelvin) =>
+                if matches!(
+                    kind,
+                    crafting::ExactQuantity::TargetKelvin
+                        | crafting::ExactQuantity::OrderBatchGrams
+                ) =>
             {
-                match parse_quantity_entry(&entry, kind)
-                    .and_then(|value| row.select_temperature(value))
-                {
+                match parse_quantity_entry(&entry, kind).and_then(|value| {
+                    if matches!(kind, crafting::ExactQuantity::TargetKelvin) {
+                        row.select_temperature(value)
+                    } else {
+                        row.select_order_mass(scene, value)
+                    }
+                }) {
                     Ok(message) => {
                         self.notice = message;
                         self.quantity_entry = Some((row, String::new(), purpose));
