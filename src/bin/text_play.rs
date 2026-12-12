@@ -51,6 +51,7 @@ fn usage() -> &'static str {
      thermal [find NAME], cooling, wait cool CONTAINER, build-heat ID [from CONTAINER], feed-heat STORE STACK|C:STACK [grams], heat PROCESS STACK|C:STACK|auto STATION STORE [at K] [grams] [to CONTAINER] [queue COUNT], thermal-order [resume|cancel [ORDER_ID]], handoff [JOB STREAM PROCESS EQUIPMENT_ID ENERGY_ID STOCKPILE_ID [secondary STOCKPILE_ID] | resume JOB | cancel JOB],\n\
      n|s|e|w [ticks], trek DIRECTION [cells] [rugged] [steady|prospect|water|basin|forage|find NAME], climb DIRECTION, descend DIRECTION, sprint|sneak DIRECTION [ticks], crouch [ticks],\n\
      For a known destination, use trek DIRECTION CELLS [rugged] steady; new discoveries do not interrupt it, but hazards and residents still do.\n\
+     trek via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] follows your chosen route (32 cells total); stops at hazards or interruptions, including at turns.\n\
      jump [direction] [ticks], center, wait [ticks|work|finish|boundary|until PHASE],\n\
      use [direction|at X Y Z [top|bottom]], break [direction|at X Y Z [top|bottom]],\n\
      plan-backfill|backfill STACK|C:STACK GRAMS|max [direction|at X Y Z] (repair partially excavated terrain),\n\

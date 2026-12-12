@@ -4,6 +4,57 @@ use super::*;
 use deep_hearth::world::HabitatKind;
 
 #[test]
+fn planned_trek_route_replays_cardinal_legs_and_stops_at_obstacles() {
+    let start =
+        || Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let mut route = start();
+    let mut manual = start();
+    let before = snapshot(&route);
+    for invalid in [
+        "trek via",
+        "trek via s 4 w",
+        "trek via s 4 up 2",
+        "trek via s 0",
+        "trek via s 20 w 13",
+    ] {
+        assert!(route.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&route), before);
+    }
+    let report = route.command("trek via s 4 w 6 rugged").unwrap().0;
+    assert!(report.contains("Trekked 10 of 10 cells"), "{report}");
+    assert_eq!(report.matches("Nearby footing").count(), 1);
+    manual.command("trek s 4 rugged steady").unwrap();
+    manual.command("trek w 6 rugged steady").unwrap();
+    assert_eq!(snapshot(&route), snapshot(&manual));
+    let report = route.command("trek via s 3 w 13 e 2 rugged").unwrap().0;
+    assert!(report.contains("Rugged trek stopped"), "{report}");
+    assert!(report.contains("Trekked 4 of 18 cells"), "{report}");
+    manual.command("trek s 3 rugged steady").unwrap();
+    manual.command("trek w 13 rugged steady").unwrap();
+    assert_eq!(snapshot(&route), snapshot(&manual));
+    deep_hearth::persistence::validate_persistable_state(&route.registries, &route.state).unwrap();
+}
+
+#[test]
+fn planned_trek_route_does_not_continue_after_resident_at_turn() {
+    let mut route = Session::new(24318).unwrap();
+    let mut manual = Session::new(24318).unwrap();
+    let report = route.command("trek via e 1 s 2").unwrap().0;
+    assert!(report.contains("A resident is now visible"), "{report}");
+    assert!(report.contains("Trekked 1 of 3 cells"), "{report}");
+    manual.command("trek e 1 steady").unwrap();
+    assert_eq!(route.player_position(), manual.player_position());
+    assert_eq!(route.state.control_tick(), manual.state.control_tick());
+}
+
+#[test]
 fn resident_interruption_does_not_recommend_steady_trek() {
     let mut session = Session::new(24318).unwrap();
     let (report, _) = session.command("trek e 3 steady").unwrap();

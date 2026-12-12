@@ -2,6 +2,8 @@
 
 **Role:** Headless player interface and agent-operated gameplay review.
 
+For a known camp, spring or other destination, `trek via s 4 w 6 rugged` follows the player-selected cardinal route with a single final survey. Routes accept positive cell counts up to 32 cells total and optionally rugged terrain; they use ordinary steady travel, not automatic pathfinding. A blocked step, resident or other interruption ends the whole route, even at a turn; no remaining leg executes. Invalid routes are rejected before movement. Recheck the actual position before continuing.
+
 Terrain backfill: select a carried pure soil or stone fragment stack with `select N`, stand still and `use at X Y Z` (or `use down`) on a matching partially excavated terrain cell. Each use transfers up to 1000 g, limited by the selected stack and the cell's missing mass. The receipt identifies the mass restored and remaining deficit. Intact or completely removed cells, other materials, incompatible fragment temperatures, inaccessible targets and ambiguous carried cohorts are rejected. Backfill restores represented mass and future root support, not a new collision shape or block in air.
 
 For precise placement from an individual carried cohort or a co-located unmounted stockpile, use `plan-backfill STACK|C:STACK GRAMS|max [direction|at X Y Z]` to inspect admission, then `backfill` with the same arguments. An exact request must be positive and fit the 1000 g action limit, available stack mass and remaining terrain deficit; `max` chooses the largest admissible batch. This avoids repacking a staged supply or guessing between ambiguous carried cohorts. Mounted storage requires withdrawal first. The preview leaves state unchanged; the actual action revalidates the target and selected stack.

@@ -627,6 +627,22 @@ impl Session {
         attention: TrekAttention,
         terrain: TrekTerrain,
     ) -> Result<String, String> {
+        self.trek_path(
+            std::iter::repeat_n(movement, cells as usize),
+            attention,
+            terrain,
+        )
+    }
+
+    pub(in crate::text_play) fn trek_path(
+        &mut self,
+        movements: impl ExactSizeIterator<Item = PlayerControlInput>,
+        attention: TrekAttention,
+        terrain: TrekTerrain,
+    ) -> Result<String, String> {
+        let mut movements = movements.peekable();
+        let cells = movements.len();
+        let first = movements.peek().ok_or("trek path is empty")?;
         let body = self
             .state
             .logistics()
@@ -635,7 +651,7 @@ impl Session {
             .body();
         if self.state.player_work().active().is_some()
             || body.horizontal_velocity() != HorizontalVelocity::ZERO
-            || (!movement.climb()
+            || (!first.climb()
                 && (body.vertical_velocity() != VerticalVelocity::ZERO
                     || !player_body_is_grounded(&self.registries, &self.state)))
         {
@@ -655,7 +671,7 @@ impl Session {
         let mut observations =
             TravelObservations::capture(self, self.player_position()?, attention);
         let mut steps = 0;
-        for _ in 0..cells {
+        for movement in movements {
             let origin = self.player_position()?;
             let Some((target, climb)) = self.plan_trek_leg(origin, movement, terrain, &mut output)
             else {

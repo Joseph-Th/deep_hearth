@@ -59,6 +59,31 @@ fn parse_trek_search<'a>(
     Ok((&args[..index], TrekAttention::ResourceSearch(commodities)))
 }
 
+/// A player-selected route, never an automatic path through unseen terrain.
+fn parse_trek_path(args: &[&str]) -> Result<(Vec<PlayerControlInput>, TrekTerrain), String> {
+    let (args, terrain) = if let Some(args) = args.strip_suffix(&["rugged"]) {
+        (args, TrekTerrain::Rugged)
+    } else {
+        (args, TrekTerrain::Ordinary)
+    };
+    if args.is_empty() || args.len() % 2 != 0 {
+        return Err(
+            "usage: trek via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] (32 cells total)"
+                .to_owned(),
+        );
+    }
+    let mut path = Vec::new();
+    for leg in args.chunks_exact(2) {
+        let movement = Direction::parse(leg[0])?.movement()?;
+        let count = parse_count(Some(leg[1]), 1, 32)? as usize;
+        if path.len() + count > 32 {
+            return Err("trek via accepts at most 32 cells total".to_owned());
+        }
+        path.extend(std::iter::repeat_n(movement, count));
+    }
+    Ok((path, terrain))
+}
+
 impl Session {
     /// Only recognized valid-shape verbs are executed here; other command shapes
     /// retain the main dispatcher's unchanged error and do not advance the clock.
@@ -76,6 +101,10 @@ impl Session {
                     count,
                     true,
                 )?
+            }
+            "trek" if let Some(args) = args.strip_prefix(&["via"]) => {
+                let (path, terrain) = parse_trek_path(args)?;
+                self.trek_path(path.into_iter(), TrekAttention::Steady, terrain)?
             }
             "trek" => {
                 let (mut args, mut attention) = parse_trek_search(&self.registries, args)?;
