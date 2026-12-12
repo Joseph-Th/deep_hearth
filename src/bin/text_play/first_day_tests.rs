@@ -378,6 +378,82 @@ fn second_day_thirst_recovery(session: &mut Session) {
 }
 
 #[test]
+fn natural_gathering_can_be_abandoned_without_losing_matter_or_refunding_time() {
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::world::HabitatKind;
+
+    let mut session =
+        Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
+    for command in ["trek s 4 rugged steady", "trek w 6 rugged steady", "ground"] {
+        run(&mut session, command);
+    }
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    for command in ["begin gather 1 1000 to 1", "begin gather 1 1000"] {
+        assert!(run(&mut session, command).contains("cancel-gather"));
+        run(&mut session, "wait 73");
+        let Some(deep_hearth::labor::PlayerWork::SurfaceGathering { work }) =
+            session.state.player_work().active()
+        else {
+            panic!("expected gathering");
+        };
+        let source = session
+            .state
+            .available_surface_resources()
+            .find(|source| source.id() == work.resource())
+            .unwrap()
+            .clone();
+        let clock = session.state.control_tick();
+        let survival = session.state.survival().clone();
+        let before = snapshot(&session);
+        let mut replay = Session {
+            registries: build_registries(),
+            state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+                .unwrap()
+                .into_state(&session.registries)
+                .unwrap(),
+            seed: None,
+        };
+        let receipt = run(&mut session, "cancel-gather");
+        assert!(receipt.contains("Cancelled gathering 1000 g"));
+        assert_eq!(session.state.control_tick(), clock);
+        assert_eq!(session.state.survival(), &survival);
+        assert_eq!(
+            session
+                .state
+                .available_surface_resources()
+                .find(|source| source.id() == work.resource()),
+            Some(&source)
+        );
+        let pile = session
+            .state
+            .inventory()
+            .get_stockpile(work.destination())
+            .unwrap();
+        assert_eq!(pile.reserved_inbound(), Mass::ZERO);
+        assert_eq!(pile.stored_mass(), Mass::ZERO);
+        assert!(session.state.player_work().active().is_none());
+        assert_eq!(run(&mut replay, "cancel-gather"), receipt);
+        assert_eq!(snapshot(&session), snapshot(&replay));
+        let idle = snapshot(&session);
+        assert!(session.command("cancel-gather").is_err());
+        assert_eq!(snapshot(&session), idle);
+        deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+            .unwrap();
+        assert_eq!(
+            calculate_matter_accounting(&session.state).unwrap().total(),
+            total
+        );
+    }
+    run(&mut session, "begin gather 1 1000");
+    assert!(run(&mut session, "wait finish").contains("Gathered: 1000 g"));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+}
+
+#[test]
 fn natural_gathering_stages_directly_into_ground_and_replays() {
     use deep_hearth::content::{FORM_LUMP, MATERIAL_STONE};
     use deep_hearth::core::quantity::Mass;

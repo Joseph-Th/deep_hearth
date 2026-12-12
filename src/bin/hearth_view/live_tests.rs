@@ -340,6 +340,105 @@ fn graphical_field_sightings_guide_local_acquisition_without_remote_access() {
 }
 
 #[test]
+fn graphical_gathering_cancel_releases_capacity_and_rejects_stale_choice() {
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::persistence::SaveEnvelope;
+
+    let mut scene = opening_scene("cancel-gathering");
+    let mut live = Live::default();
+    for _ in 0..3 {
+        walk_cell(&mut scene, 1_000_000, 0);
+    }
+    let total = calculate_matter_accounting(&scene.state).unwrap().total();
+    choose(&mut live, &mut scene, KeyCode::KeyH, "stone | 1000 g");
+    step(&mut scene, 0, 0);
+    let Some(PlayerWork::SurfaceGathering { work }) = scene.state.player_work().active() else {
+        panic!("expected gathering");
+    };
+    let source = scene
+        .state
+        .available_surface_resources()
+        .find(|source| source.id() == work.resource())
+        .unwrap()
+        .clone();
+    let clock = scene.state.control_tick();
+    let snapshot = |scene: &Scene| {
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap()
+    };
+    let before = snapshot(&scene);
+    live.key(&mut scene, KeyCode::KeyH);
+    let stale = live
+        .craft_rows(&scene, Menu::Gather)
+        .into_iter()
+        .find(|row| row.label.starts_with("Cancel gathering"))
+        .unwrap();
+    assert!(!stale.needs_boundary());
+    assert_eq!(snapshot(&scene), before);
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_CANCEL_GATHER_SCREENSHOT") {
+        let camera = Camera {
+            position: Vec3::from_array(scene.spawn_eye()),
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        scene.refresh_live().unwrap();
+        geology_menu_tests::capture_structural_scene(
+            &scene,
+            &live,
+            &camera,
+            std::path::Path::new(&path),
+        );
+    }
+    select_menu_row(&mut live, &mut scene, "Cancel gathering");
+    assert!(!live.menu_open());
+    assert!(
+        live.notice.contains("Cancelled gathering 1000 g"),
+        "{}",
+        live.notice
+    );
+    assert_eq!(scene.state.control_tick(), clock);
+    assert_eq!(
+        scene
+            .state
+            .available_surface_resources()
+            .find(|source| source.id() == work.resource()),
+        Some(&source)
+    );
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(work.destination())
+            .unwrap()
+            .reserved_inbound(),
+        Mass::ZERO
+    );
+    assert!(scene.state.player_work().active().is_none());
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        total
+    );
+    choose(&mut live, &mut scene, KeyCode::KeyH, "stone | 1000 g");
+    let new_job = snapshot(&scene);
+    assert!(stale.execute(&mut scene).is_err());
+    assert_eq!(snapshot(&scene), new_job);
+    finish_work(&mut scene);
+    assert_eq!(
+        scene
+            .state
+            .inventory()
+            .get_stockpile(work.destination())
+            .unwrap()
+            .stored_mass(),
+        Mass::from_milligrams(1_000_000)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        total
+    );
+}
+
+#[test]
 fn graphical_gather_exact_mass_rejects_excess_and_stale_source() {
     use deep_hearth::content::{FORM_LUMP, MATERIAL_STONE};
     use deep_hearth::core::quantity::Mass;

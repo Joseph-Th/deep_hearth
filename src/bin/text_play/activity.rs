@@ -106,7 +106,7 @@ pub(super) fn work_warmth_notice(registries: &Registries, state: &AppState, due:
         return String::new();
     }
     format!(
-        " Warning: at current charge, a nearby fire may stop providing warmth in {} before work ends. Fuel before starting; active hand work must finish before tending fuel.",
+        " Warning: at current charge, a nearby fire may stop providing warmth in {} before work ends. Fuel before starting; free your hands before tending fuel.",
         time_label(remaining_control_ticks(state, expiry))
     )
 }
@@ -129,8 +129,13 @@ pub fn remaining_duration(registries: &Registries, state: &AppState, work: Playe
             } else {
                 work_warmth_notice(registries, state, due)
             };
+            let cancel = if matches!(work, PlayerWork::SurfaceGathering { .. }) {
+                " Use 'cancel-gather' to abandon unfinished gathering."
+            } else {
+                ""
+            };
             format!(
-                "{label}; scheduled completion in {}. Use 'wait finish' to advance until completion or interruption.{warmth}",
+                "{label}; scheduled completion in {}. Use 'wait finish' to advance until completion or interruption.{cancel}{warmth}",
                 time_label(remaining),
             )
         }

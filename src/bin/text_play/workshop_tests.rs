@@ -370,6 +370,11 @@ fn natural_wilderness_builds_first_electrical_buffer_after_tool_wear() {
         .unwrap();
 
     build_natural_electrical_foundry(&mut session);
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_HEATING_EXPORT") {
+        let bytes =
+            crate::save_loading::encode_save(&session.registries, &session.state, true).unwrap();
+        super::super::publish_new_save(std::path::Path::new(&path), &bytes).unwrap();
+    }
     verify_natural_electrical_foundry_recovery(&mut session);
     build_natural_cast_screen(&mut session);
     verify_natural_screening(&mut session);

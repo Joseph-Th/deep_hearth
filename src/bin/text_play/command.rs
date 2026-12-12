@@ -421,6 +421,15 @@ impl Session {
             }
             "parley" | "offer" | "end" | "request" => self.passage_command(verb, args)?,
             "gather" => self.gather(args)?,
+            "cancel-gather" if args.is_empty() => {
+                let work = deep_hearth::surface::cancel_player_surface_gathering(&mut self.state)
+                    .map_err(|error| error.to_string())?;
+                format!(
+                    "Cancelled gathering {} g; source and destination capacity released.\n{}",
+                    view::grams(work.gathered_mass()),
+                    view::status(&self.registries, &self.state)
+                )
+            }
             "grove" if args.is_empty() => woodland::catalog(&self.registries, &self.state)?,
             "garden" if args.is_empty() => woodland::garden(&self.registries, &self.state)?,
             "shrub" | "fungus" if args.len() == 2 => woodland::transplant_shrub(

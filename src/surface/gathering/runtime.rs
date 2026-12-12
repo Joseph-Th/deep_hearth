@@ -9,7 +9,7 @@ use crate::inventory::{
     apply_material_ingress, validate_inbound_reservation_release,
     validate_reserved_material_ingress,
 };
-use crate::labor::SurfaceGatheringWork;
+use crate::labor::{PlayerWork, SurfaceGatheringWork};
 use crate::registry::Registries;
 
 use super::super::{SurfaceResourceId, SurfaceResourceLifecycle};
@@ -95,6 +95,54 @@ pub(crate) fn apply_surface_gathering_cancellation(
     plan: SurfaceGatheringCancellationPlan,
 ) {
     plan.reservation_release.apply(state.inventory_state_mut());
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SurfaceGatheringCancellationError {
+    NotGathering,
+    InventoryRevisionExhausted,
+}
+
+impl std::fmt::Display for SurfaceGatheringCancellationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotGathering => f.write_str("No active surface gathering to cancel"),
+            Self::InventoryRevisionExhausted => {
+                f.write_str("Inventory revision space is exhausted")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SurfaceGatheringCancellationError {}
+
+/// Abandon unfinished gathering now. Source matter has not been collected;
+/// release its inbound reservation and attention together, without refunding
+/// elapsed exertion or advancing the clock.
+pub fn cancel_player_surface_gathering(
+    state: &mut AppState,
+) -> Result<SurfaceGatheringWork, SurfaceGatheringCancellationError> {
+    let Some(active @ PlayerWork::SurfaceGathering { work }) = state.player_work().active() else {
+        return Err(SurfaceGatheringCancellationError::NotGathering);
+    };
+    let revision = state.player_work().revision();
+    let next = revision
+        .checked_add(1)
+        .expect("active gathering reserved its release revision");
+    let plan =
+        decide_surface_gathering_cancellation(state.inventory(), work).map_err(
+            |error| match error {
+                SurfaceGatheringTickError::InventoryRevision => {
+                    SurfaceGatheringCancellationError::InventoryRevisionExhausted
+                }
+                _ => unreachable!("gathering cancellation only releases a reservation"),
+            },
+        )?;
+    apply_surface_gathering_cancellation(state, plan);
+    state
+        .player_work_state_mut()
+        .apply_release(revision, next, active);
+    Ok(work)
 }
 
 pub(crate) fn decide_surface_gathering_tick(

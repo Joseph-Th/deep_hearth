@@ -110,6 +110,7 @@ enum Action {
     Assemble(EquipmentDefinitionId, StockpileId),
     Gear(gear_menu::GearAction),
     Gather(PlayerSurfaceGatheringOption, Mass),
+    CancelGathering(u64),
     Storage(StorageAction),
     Shrub(PlayerShrubOption),
     WatchCrop(
@@ -554,6 +555,17 @@ fn gather(
 }
 
 fn gathering_rows(scene: &Scene) -> Vec<CraftRow> {
+    if let Some(commodity) =
+        deep_hearth::surface::active_player_surface_gathering_commodity(&scene.state)
+    {
+        return vec![CraftRow {
+            label: "Cancel gathering | leave material at source".to_owned(),
+            icon: Icon::Material(commodity),
+            action: Some(Action::CancelGathering(
+                scene.state.player_work().revision(),
+            )),
+        }];
+    }
     let Ok(options) = player_surface_gathering_options(&scene.registries, &scene.state) else {
         return Vec::new();
     };
@@ -819,6 +831,17 @@ impl CraftRow {
         match action {
             Action::Manual(order) => return order.execute(scene, order.batches),
             Action::Gather(option, mass) => return gather(scene, *option, *mass),
+            Action::CancelGathering(revision) => {
+                if state.player_work().revision() != *revision {
+                    return Err("Gathering changed; refresh H before cancelling".to_owned());
+                }
+                let work = deep_hearth::surface::cancel_player_surface_gathering(state)
+                    .map_err(|error| error.to_string())?;
+                return Ok(format!(
+                    "Cancelled gathering {} g; material remains at source",
+                    geology_menu::grams(work.gathered_mass())
+                ));
+            }
             Action::Storage(action) => return action.execute(scene),
             Action::Thermal(action) => return action.execute(scene),
             Action::Provision(action) => return action.execute(scene),

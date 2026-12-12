@@ -10,7 +10,9 @@ pub use options::{
     PlayerSurfaceFoodValue, PlayerSurfaceGatheringOption, player_surface_gathering_options,
 };
 
-pub use runtime::SurfaceGatheringOutcome;
+pub use runtime::{
+    SurfaceGatheringCancellationError, SurfaceGatheringOutcome, cancel_player_surface_gathering,
+};
 pub(crate) use runtime::{
     SurfaceGatheringCancellationPlan, SurfaceGatheringTickError, SurfaceGatheringTickPlan,
     apply_surface_gathering_cancellation, apply_surface_gathering_tick,
