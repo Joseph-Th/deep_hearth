@@ -38,6 +38,75 @@ pub(in crate::text_play) enum TrekTerrain {
     Descent,
 }
 
+fn route_command(legs: &[(&str, u128)]) -> String {
+    let mut command = String::from("trek via");
+    for (direction, cells) in legs {
+        let _ = write!(command, " {direction} {cells}");
+    }
+    command.push_str(" rugged");
+    command
+}
+
+/// Reverse the player's chosen horizontal legs without assessing unseen terrain.
+fn reverse_trek_command(path: &[PlayerControlInput]) -> Option<String> {
+    let mut legs = Vec::<(&str, u128)>::new();
+    for movement in path.iter().rev() {
+        let horizontal = movement.horizontal();
+        let direction = match (horizontal.x_ppm().signum(), horizontal.z_ppm().signum()) {
+            (1, 0) => "w",
+            (-1, 0) => "e",
+            (0, 1) => "n",
+            (0, -1) => "s",
+            _ => return None,
+        };
+        if let Some((previous, cells)) = legs.last_mut()
+            && *previous == direction
+        {
+            *cells += 1;
+        } else {
+            legs.push((direction, 1));
+        }
+    }
+    (!legs.is_empty()).then(|| route_command(&legs))
+}
+
+/// Coordinate arithmetic only: do not generate terrain or inspect a remote destination.
+fn coordinate_route(origin: VoxelCoord, target: VoxelCoord) -> String {
+    let dx = i128::from(target.x()) - i128::from(origin.x());
+    let dy = i128::from(target.y()) - i128::from(origin.y());
+    let dz = i128::from(target.z()) - i128::from(origin.z());
+    let mut legs = Vec::new();
+    if dx != 0 {
+        legs.push((if dx > 0 { "e" } else { "w" }, dx.unsigned_abs()));
+    }
+    if dz != 0 {
+        legs.push((if dz > 0 { "s" } else { "n" }, dz.unsigned_abs()));
+    }
+    let distance = dx.unsigned_abs() + dz.unsigned_abs();
+    let mut out = format!(
+        "Recorded destination: ({},{},{}) | {distance} horizontal cells | elevation difference {dy:+} m.\n",
+        target.x(),
+        target.y(),
+        target.z()
+    );
+    if legs.is_empty() {
+        out.push_str("Already in the destination column. Check actual elevation and footing.\n");
+    } else if distance > 32 {
+        let _ = writeln!(
+            out,
+            "Displacement: {dx:+} east, {dz:+} south. Beyond the 32-cell trek limit; choose an intermediate destination."
+        );
+    } else {
+        let _ = writeln!(out, "Possible cardinal route: {}", route_command(&legs));
+        if legs.len() > 1 {
+            legs.reverse();
+            let _ = writeln!(out, "Alternate leg order: {}", route_command(&legs));
+        }
+    }
+    out.push_str("Coordinate arithmetic only; no terrain, access, or elevation guarantee. Recheck footing and position during travel.\n");
+    out
+}
+
 #[derive(PartialEq, Eq)]
 pub(in crate::text_play) enum TrekAttention {
     Discoveries,
@@ -725,8 +794,24 @@ impl Session {
         attention: TrekAttention,
         terrain: TrekTerrain,
     ) -> Result<String, String> {
-        self.trek_path_report(movements, attention, terrain)
-            .map(|(output, _)| output)
+        let origin = self.player_position()?;
+        let path: Vec<_> = movements.collect();
+        let (mut output, arrived) =
+            self.trek_path_report(path.iter().copied(), attention, terrain)?;
+        if arrived && let Some(reverse) = reverse_trek_command(&path) {
+            let _ = writeln!(
+                output,
+                "Return toward ({},{},{}): {reverse} (reverse of the completed route; recheck footing).",
+                origin.x(),
+                origin.y(),
+                origin.z()
+            );
+        }
+        Ok(output)
+    }
+
+    pub(in crate::text_play) fn route_preview(&self, target: VoxelCoord) -> Result<String, String> {
+        Ok(coordinate_route(self.player_position()?, target))
     }
 
     /// A delivery caller must distinguish clean arrival from an interrupted final cell.

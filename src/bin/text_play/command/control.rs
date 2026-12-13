@@ -157,6 +157,12 @@ impl Session {
                     true,
                 )?
             }
+            "route" => {
+                let [x, y, z] = args else {
+                    return Err("usage: route X Y Z".to_owned());
+                };
+                self.route_preview(super::parse_voxel(x, y, z)?)?
+            }
             "trek" if let Some(args) = args.strip_prefix(&["via"]) => self.trek_via(args)?,
             "haul" => {
                 let via = args

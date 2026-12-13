@@ -33,6 +33,10 @@ fn planned_trek_route_replays_cardinal_legs_and_stops_at_obstacles() {
     }
     let report = route.command("trek via s 4 w 6 rugged").unwrap().0;
     assert!(report.contains("Trekked 10 of 10 cells"), "{report}");
+    assert!(
+        report.contains("trek via e 6 n 4 rugged (reverse of the completed route"),
+        "{report}"
+    );
     assert_eq!(report.matches("Nearby footing").count(), 1);
     manual.command("trek s 4 rugged steady").unwrap();
     manual.command("trek w 6 rugged steady").unwrap();
@@ -40,10 +44,53 @@ fn planned_trek_route_replays_cardinal_legs_and_stops_at_obstacles() {
     let report = route.command("trek via s 3 w 13 e 2 rugged").unwrap().0;
     assert!(report.contains("Rugged trek stopped"), "{report}");
     assert!(report.contains("Trekked 4 of 18 cells"), "{report}");
+    assert!(
+        !report.contains("reverse of the completed route"),
+        "{report}"
+    );
     manual.command("trek s 3 rugged steady").unwrap();
     manual.command("trek w 13 rugged steady").unwrap();
     assert_eq!(snapshot(&route), snapshot(&manual));
     deep_hearth::persistence::validate_persistable_state(&route.registries, &route.state).unwrap();
+}
+
+#[test]
+fn recorded_coordinate_route_is_read_only_and_reuses_ordinary_treks() {
+    let mut session =
+        Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
+    let origin = session.player_position().unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&session);
+    let command = format!("route {} {} {}", origin.x() - 6, origin.y(), origin.z() + 4);
+    let report = session.command(&command).unwrap().0;
+    assert!(report.contains("10 horizontal cells"), "{report}");
+    assert!(report.contains("trek via w 6 s 4 rugged"), "{report}");
+    assert!(report.contains("trek via s 4 w 6 rugged"), "{report}");
+    let same_column = format!("route {} {} {}", origin.x(), origin.y() + 1, origin.z());
+    let report = session.command(&same_column).unwrap().0;
+    assert!(report.contains("elevation difference +1 m"), "{report}");
+    assert!(!report.contains("trek via"), "{report}");
+    let remote = session
+        .command("route -9223372036854775808 0 9223372036854775807")
+        .unwrap()
+        .0;
+    assert!(remote.contains("Beyond the 32-cell trek limit"), "{remote}");
+    assert!(!remote.contains("trek via"), "{remote}");
+    for invalid in ["route", "route 1 2", "route 1 two 3", "route 1 2 3 extra"] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+    }
+    assert_eq!(snapshot(&session), before);
+    let report = session.command("trek via s 4 w 6 rugged").unwrap().0;
+    assert!(report.contains("Trekked 10 of 10 cells"), "{report}");
+    let end = session.player_position().unwrap();
+    assert_eq!(end.x(), origin.x() - 6);
+    assert_eq!(end.z(), origin.z() + 4);
 }
 
 #[test]
