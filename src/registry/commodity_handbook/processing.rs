@@ -88,7 +88,7 @@ pub(super) fn collect_separation_relationships(
         .ore_processing()
         .manual_constituent_separation_definitions()
     {
-        if commodity.material() == definition.target_material()
+        if commodity.material() == definition.input_host()
             && commodity.form() == definition.input_form()
         {
             uses.push(CommodityUse::OreProcessing {

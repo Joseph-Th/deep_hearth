@@ -219,6 +219,110 @@ fn mixed_stone_shelter_recovers_into_ground_when_pack_is_full() {
 }
 
 #[test]
+fn natural_copper_scavenging_recovers_residue_once_and_conserves_matter() {
+    use deep_hearth::content::{
+        FORM_CRUSHED, FORM_EXHAUSTED_TAILINGS, FORM_NATIVE_METAL, MATERIAL_STONE,
+    };
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+    let mut session = Session::new_natural(8_432_385_042_378_963_818).unwrap();
+    move_along(
+        &mut session,
+        &[
+            "trek via e 4 n 1 rugged",
+            "gather 1 max",
+            "wait finish",
+            "trek via w 4 n 9 rugged",
+            "gather 1 max",
+            "wait finish",
+            "begin craft 8",
+            "wait finish",
+            "begin craft 7",
+            "wait finish",
+            "assemble 6",
+            "take 1",
+            "trek n 20 rugged find copper ore",
+            "trek e 24 rugged find copper ore",
+            "trek s 32 rugged find copper ore",
+            "trek via n 11 e 8 rugged",
+            "begin prospect copper 4",
+            "wait finish",
+        ],
+    );
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    move_along(
+        &mut session,
+        &[
+            "mine copper 200 with 1 repeat 2",
+            "dress 15 5 100 repeat 4",
+            "build-fire",
+            "feed-fire 1 1",
+        ],
+    );
+    let before = snapshot(&session);
+    assert!(
+        session
+            .command("dress 137 5 100")
+            .unwrap_err()
+            .contains("requires stone as the primary feed material")
+    );
+    assert_eq!(snapshot(&session), before);
+    run(&mut session, "dress 13 5 200 repeat 2");
+    let pack = project_player_inventory(&session.registries, &session.state)
+        .unwrap()
+        .carried()
+        .stockpile();
+    let native = CommodityKey::new(MATERIAL_COPPER, FORM_NATIVE_METAL);
+    let crushed = CommodityKey::new(MATERIAL_STONE, FORM_CRUSHED);
+    let exhausted = CommodityKey::new(MATERIAL_STONE, FORM_EXHAUSTED_TAILINGS);
+    let mass = |session: &Session, key| {
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(key)
+    };
+    assert_eq!(mass(&session, native), Mass::from_milligrams(26_000));
+    assert_eq!(mass(&session, crushed), Mass::from_milligrams(374_000));
+    assert!(run(&mut session, "ore").contains("dress 137 6 58 | 3m 54s | ready"));
+    assert!(
+        run(&mut session, "materials crushed stone")
+            .contains("hand scavenge native copper from coarse crushed stone")
+    );
+    run(&mut session, "dress 137 6 58");
+    let pending = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(finish_work(&mut session), finish_work(&mut replay));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(mass(&session, native), Mass::from_milligrams(26_759));
+    assert_eq!(mass(&session, exhausted), Mass::from_milligrams(57_241));
+    move_along(
+        &mut session,
+        &["dress 137 6 100 repeat 3", "dress 137 6 16", "wait finish"],
+    );
+    assert_eq!(mass(&session, native), Mass::from_milligrams(30_898));
+    assert_eq!(mass(&session, crushed), Mass::ZERO);
+    assert_eq!(mass(&session, exhausted), Mass::from_milligrams(369_102));
+    let before = snapshot(&session);
+    assert!(session.command("dress 137 6 10").is_err());
+    assert_eq!(snapshot(&session), before);
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_copper_progression_unlocks_quartz_excavation_and_conserves_matter() {
     let mut session = Session::new_natural(12_646_958_650_778_695_116).unwrap();
     // Replay the observed natural route: gather stone and wood, assemble both
@@ -1869,9 +1973,10 @@ fn repeated_dressing_matches_individual_batches_and_preserves_matter() {
         catalog
             .matches(&format!("Candidate stack {crushed}: crushed copper ore"))
             .count(),
-        2,
+        3,
         "{catalog}"
     );
+    assert!(catalog.contains(&format!("dress 137 {crushed} 100 | blocked: This sorting method requires stone as the primary feed material")), "{catalog}");
     assert_eq!(snapshot(&repeated), before_catalog);
     let report = run(&mut repeated, &format!("dress 13 {crushed} 100 repeat 4"));
     assert!(

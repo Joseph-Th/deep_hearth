@@ -151,7 +151,7 @@ struct Separation {
     residue: FormId,
     recovery_ppm: u32,
     grain_size: Option<ParticleSizeRange>,
-    requires_target_host: bool,
+    required_host: Option<deep_hearth::material::MaterialId>,
 }
 
 impl Separation {
@@ -162,8 +162,13 @@ impl Separation {
             .get_material(self.target.material())
             .expect("authored target")
             .name();
-        let feed = if self.requires_target_host {
-            named_commodity(reg, CommodityKey::new(self.target.material(), self.input)).to_owned()
+        let feed = if let Some(host) = self.required_host {
+            let feed = named_commodity(reg, CommodityKey::new(host, self.input));
+            if host == self.target.material() {
+                feed.to_owned()
+            } else {
+                format!("{feed} containing {name}")
+            }
         } else {
             format!("{} containing {name}", form_name(reg, self.input))
         };
@@ -209,7 +214,7 @@ fn append_separation(reg: &Registries, query: &str, rows: &mut Vec<CraftRow>) {
             residue: definition.residue_output_form(),
             recovery_ppm: definition.target_recovery_ppm(),
             grain_size: Some(definition.input_particle_size_range()),
-            requires_target_host: true,
+            required_host: Some(definition.input_host()),
         }
         .rows(reg);
         append_matching(rows, group, query);
@@ -225,7 +230,9 @@ fn append_separation(reg: &Registries, query: &str, rows: &mut Vec<CraftRow>) {
             residue: definition.residue_output_form(),
             recovery_ppm: definition.target_recovery_ppm(),
             grain_size: definition.input_particle_size_range(),
-            requires_target_host: definition.requires_target_host(),
+            required_host: definition
+                .requires_target_host()
+                .then_some(definition.target_material()),
         }
         .rows(reg);
         append_matching(rows, group, query);

@@ -27,7 +27,7 @@ use super::capabilities::{
 use super::materials::{
     FORM_CHIP, FORM_CONCENTRATE, FORM_CRUSHED, FORM_EXHAUSTED_TAILINGS, FORM_NATIVE_METAL,
     FORM_ORE, FORM_TAILINGS, MATERIAL_CASSITERITE, MATERIAL_COPPER, MATERIAL_GALENA,
-    MATERIAL_HEMATITE, MATERIAL_MAGNETITE,
+    MATERIAL_HEMATITE, MATERIAL_MAGNETITE, MATERIAL_STONE,
 };
 use super::processes::{
     PROCESS_CLEAN_GALENA_CONCENTRATE, PROCESS_CLEAN_HEMATITE_CONCENTRATE,
@@ -35,9 +35,9 @@ use super::processes::{
     PROCESS_CONCENTRATE_COPPER, PROCESS_CRUSH_ORE, PROCESS_FINE_GRIND_SCREEN_OVERSIZE,
     PROCESS_GRIND_CRUSHED_ORE, PROCESS_HAND_BREAK_ORE, PROCESS_HAND_CRUSH_MINERAL_CHIPS,
     PROCESS_HAND_GRIND_CRUSHED_ORE, PROCESS_HAND_PICK_CASSITERITE, PROCESS_HAND_PICK_GALENA,
-    PROCESS_HAND_PICK_HEMATITE, PROCESS_HAND_SORT_NATIVE_COPPER,
-    PROCESS_MAGNETIC_CONCENTRATE_MAGNETITE, PROCESS_PRECIPITATE_LEAD_FROM_GALENA,
-    PROCESS_REDUCE_CASSITERITE, PROCESS_REDUCE_HEMATITE,
+    PROCESS_HAND_PICK_HEMATITE, PROCESS_HAND_SCAVENGE_COPPER_RESIDUE,
+    PROCESS_HAND_SORT_NATIVE_COPPER, PROCESS_MAGNETIC_CONCENTRATE_MAGNETITE,
+    PROCESS_PRECIPITATE_LEAD_FROM_GALENA, PROCESS_REDUCE_CASSITERITE, PROCESS_REDUCE_HEMATITE,
     PROCESS_REGRIND_CASSITERITE_PICKING_TAILINGS, PROCESS_REGRIND_COPPER_TAILINGS,
     PROCESS_REGRIND_GALENA_PICKING_TAILINGS, PROCESS_REGRIND_HEMATITE_PICKING_TAILINGS,
     PROCESS_SCAVENGE_CASSITERITE_TAILINGS, PROCESS_SCAVENGE_COPPER_TAILINGS,
@@ -465,6 +465,30 @@ pub(crate) fn build_ore_processing_registry() -> OreProcessingRegistry {
                     300,
                 )),
             ),
+            // A slower final pass through copper-bearing coarse gangue. The
+            // explicit stone host and terminal form prevent repeating the
+            // first picking pass or repeatedly scavenging its own residue.
+            ManualConstituentSeparationProcessDefinition::new_sorting(
+                PROCESS_HAND_SCAVENGE_COPPER_RESIDUE,
+                FORM_CRUSHED,
+                hand_sortable_particle_size,
+                CommodityKey::new(MATERIAL_COPPER, FORM_NATIVE_METAL),
+                FORM_EXHAUSTED_TAILINGS,
+                350_000,
+                ManualOreProcessProfile::new(
+                    MassFlow::from_milligrams_per_second(250),
+                    Mass::from_milligrams(100_000),
+                    SurvivalExertion::new(
+                        Energy::from_nanojoules(900_000_000_000),
+                        Volume::from_microliters(220),
+                    ),
+                )
+                .with_equipment_profile(ManualOreEquipmentProfile::new(
+                    CAPABILITY_ORE_PICKING_FLOW,
+                    300,
+                )),
+            )
+            .with_sorting_input_host(MATERIAL_STONE),
             // A slow primitive alternative: visually pick liberated SnO2 crystals from
             // coarse rock. Whole-milligram losses stay in finite tailings. This
             // cannot yield metallic tin or handle fines as a powered separator can.

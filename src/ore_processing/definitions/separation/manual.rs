@@ -52,6 +52,14 @@ impl ManualConstituentSeparationProcessDefinition {
         }
     }
 
+    /// An explicitly authored secondary picking pass accepts a different host
+    /// while retaining pure target recovery and a terminal residue form.
+    #[must_use]
+    pub const fn with_sorting_input_host(mut self, host: MaterialId) -> Self {
+        self.physics.sorting_input_host = Some(host);
+        self
+    }
+
     /// Smallest homogeneous target-constituent share that can recover the target from the feed.
     #[must_use]
     pub fn minimum_homogeneous_constituent_ppm_for_target_recovery(
@@ -74,6 +82,15 @@ impl ManualConstituentSeparationProcessDefinition {
     #[must_use]
     pub const fn input_form(self) -> FormId {
         self.physics.input_form()
+    }
+
+    /// Required primary feed host, independent of the recovered constituent.
+    #[must_use]
+    pub fn input_host(self) -> MaterialId {
+        match self.physics.sorting_input_host() {
+            Some(host) => host,
+            None => unreachable!("manual sorting requires a host"),
+        }
     }
 
     /// Complete particulate feed envelope that remains individually hand-sortable.

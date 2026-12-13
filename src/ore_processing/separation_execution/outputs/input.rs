@@ -68,10 +68,12 @@ fn validate_input_identity(
             found: profile.commodity().form(),
         });
     }
-    if definition.is_sorting() && profile.commodity().material() != definition.target_material() {
+    if let Some(host) = definition.sorting_input_host()
+        && profile.commodity().material() != host
+    {
         return Err(
             ConstituentSeparationBatchError::SortingInputHostMaterialMismatch {
-                expected: definition.target_material(),
+                expected: host,
                 found: profile.commodity().material(),
             },
         );

@@ -233,6 +233,7 @@ pub(in crate::ore_processing) struct ConstituentSeparationPhysics {
     target_material: MaterialId,
     target_output_form: FormId,
     mode: ConstituentSeparationMode,
+    sorting_input_host: Option<MaterialId>,
     residue_output_form: FormId,
     recovery: ConstituentRecoveryProfile,
 }
@@ -251,6 +252,7 @@ impl ConstituentSeparationPhysics {
             target_material,
             target_output_form,
             mode: ConstituentSeparationMode::Sorting,
+            sorting_input_host: Some(target_material),
             residue_output_form,
             recovery: ConstituentRecoveryProfile::new(target_recovery_ppm, 0),
         }
@@ -270,6 +272,7 @@ impl ConstituentSeparationPhysics {
             target_material,
             target_output_form,
             mode: ConstituentSeparationMode::Sorting,
+            sorting_input_host: Some(target_material),
             residue_output_form,
             recovery: ConstituentRecoveryProfile::new(target_recovery_ppm, 0),
         }
@@ -288,6 +291,7 @@ impl ConstituentSeparationPhysics {
             target_material: target_output.material(),
             target_output_form: target_output.form(),
             mode: ConstituentSeparationMode::Concentration,
+            sorting_input_host: None,
             residue_output_form,
             recovery,
         }
@@ -309,6 +313,10 @@ impl ConstituentSeparationPhysics {
 
     pub(in crate::ore_processing) const fn target_output_form(self) -> FormId {
         self.target_output_form
+    }
+
+    pub(in crate::ore_processing) const fn sorting_input_host(self) -> Option<MaterialId> {
+        self.sorting_input_host
     }
 
     pub(in crate::ore_processing) const fn is_sorting(self) -> bool {

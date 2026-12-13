@@ -150,6 +150,7 @@ pub const PROCESS_COOK_FUNGI: ProcessId = ProcessId::new(133);
 pub const PROCESS_SHAPE_TRAVEL_CROCK: ProcessId = ProcessId::new(134);
 pub const PROCESS_SALVAGE_TRAVEL_CROCK: ProcessId = ProcessId::new(135);
 pub const PROCESS_COOK_TRIMMED_FUNGI: ProcessId = ProcessId::new(136);
+pub const PROCESS_HAND_SCAVENGE_COPPER_RESIDUE: ProcessId = ProcessId::new(137);
 
 mod chemical;
 mod fabrication;

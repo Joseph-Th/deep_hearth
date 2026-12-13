@@ -278,6 +278,13 @@ fn validate_separation_material_references(
         "constituent-separation process {} requires liberated particulate feed",
         process.value()
     );
+    if let Some(host) = physics.sorting_input_host() {
+        assert!(
+            materials.has_commodity(CommodityKey::new(host, physics.input_form())),
+            "constituent-separation process {} requires an authored feed commodity",
+            process.value()
+        );
+    }
     let target_material = physics.target_material();
     let target_form = physics.target_output_form();
     assert!(
