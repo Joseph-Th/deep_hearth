@@ -140,7 +140,7 @@ impl<T: OrderRecord> OrderSet<T> {
 
     fn charged_successors(
         &self,
-        store: EnergyStoreId,
+        charged: &[EnergyStoreId],
         ready: &mut Vec<(ProductionJobId, ProductionJobId, ResumeOrder)>,
         resume: ResumeOrder,
     ) {
@@ -149,7 +149,7 @@ impl<T: OrderRecord> OrderSet<T> {
             if progress.resume_on_charge
                 && progress.active.is_none()
                 && !progress.is_finished()
-                && order.energy_store() == store
+                && charged.contains(&order.energy_store())
             {
                 ready.push((progress.id, progress.id, resume));
             }
@@ -261,8 +261,8 @@ impl ProductionState {
     }
 }
 
-/// Explicit local authorization to retry a retained order after direct generation
-/// deposits real energy in its original store. No further fuel or work is reserved.
+/// Explicit local authorization to retry a retained order after real energy
+/// arrives in its original store. No further fuel or work is reserved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChargeResumeSetting {
     pub id: ProductionJobId,
@@ -418,27 +418,27 @@ pub(crate) fn continue_local_production_order(
     registries: &Registries,
     state: &mut AppState,
     completions: &[ProcessCompletion],
-    charged: Option<EnergyStoreId>,
+    charged: &[EnergyStoreId],
 ) {
-    if completions.is_empty() && charged.is_none() {
+    if completions.is_empty() && charged.is_empty() {
         return;
     }
     let orders = &mut state.production_state_mut().local_orders;
     let mut ready = Vec::new();
     // Capture previously waiting orders before settling new completions.
     // A newly completed order already receives its normal successor attempt.
-    if let Some(store) = charged {
+    if !charged.is_empty() {
         orders
             .reaction
-            .charged_successors(store, &mut ready, super::resume_reaction_order);
+            .charged_successors(charged, &mut ready, super::resume_reaction_order);
         orders
             .powered_ore
-            .charged_successors(store, &mut ready, super::resume_powered_ore_order);
+            .charged_successors(charged, &mut ready, super::resume_powered_ore_order);
         orders
             .thermal
-            .charged_successors(store, &mut ready, super::resume_thermal_order);
+            .charged_successors(charged, &mut ready, super::resume_thermal_order);
         orders.powered_craft.charged_successors(
-            store,
+            charged,
             &mut ready,
             super::resume_powered_craft_order,
         );

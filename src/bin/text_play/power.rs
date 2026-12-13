@@ -22,7 +22,7 @@ use deep_hearth::{AppState, Registries};
 use super::{activity, command::parse_index, equipment, fire, storage, view};
 
 /// Explicit opt-in for retained local batch orders. The owner matches the
-/// actual generation receipt to the originally selected energy store.
+/// actual energy delivery receipt to the originally selected energy store.
 pub(super) fn order_charge(session: &mut super::Session, args: &[&str]) -> Result<String, String> {
     use deep_hearth::production::{local_charge_resume_settings, set_order_charge_resume};
     match args {
@@ -34,7 +34,7 @@ pub(super) fn order_charge(session: &mut super::Session, args: &[&str]) -> Resul
             for setting in local_charge_resume_settings(&session.state) {
                 let _ = writeln!(
                     out,
-                    "  order #{} | store H{} | resume after direct generation: {}",
+                    "  order #{} | store H{} | resume after energy ingress: {}",
                     setting.id.value(),
                     setting.store.value(),
                     if setting.enabled { "on" } else { "off" }
@@ -47,7 +47,7 @@ pub(super) fn order_charge(session: &mut super::Session, args: &[&str]) -> Resul
             let enabled = *flag == "on";
             set_order_charge_resume(&mut session.state, id, enabled).map_err(|e| e.to_string())?;
             Ok(format!(
-                "Order #{}: resume after direct generation {}.
+                "Order #{}: resume after energy ingress {}.
 ",
                 id.value(),
                 flag

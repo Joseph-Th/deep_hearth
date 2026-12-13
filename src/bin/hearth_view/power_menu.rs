@@ -374,7 +374,7 @@ impl PowerAction {
                 )
                 .map_err(|error| error.to_string())?;
                 Ok(format!(
-                    "Order #{} auto resume after generation {}",
+                    "Order #{} auto resume after energy ingress {}",
                     setting.id.value(),
                     if setting.enabled { "off" } else { "on" }
                 ))
@@ -674,7 +674,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     for setting in deep_hearth::production::local_charge_resume_settings(&scene.state) {
         rows.push(CraftRow {
             label: format!(
-                "Order #{} H{} | resume after generation: {} (toggle)",
+                "Order #{} H{} | resume after energy ingress: {} (toggle)",
                 setting.id.value(),
                 setting.store.value(),
                 if setting.enabled { "ON" } else { "OFF" }

@@ -1199,8 +1199,7 @@ fn passive_energy_watch_matches_ordinary_wait_and_preserves_recovery() {
     );
 }
 
-#[test]
-fn natural_workshop_restarts_waiting_order_after_actual_manual_charge() {
+fn natural_waiting_workshop() -> Session {
     let mut session = Session::new_natural(8_432_385_042_378_963_818).unwrap();
     for command in [
         "trek via e 4 n 1 rugged",
@@ -1260,6 +1259,12 @@ fn natural_workshop_restarts_waiting_order_after_actual_manual_charge() {
     ] {
         run(&mut session, command);
     }
+    session
+}
+
+#[test]
+fn natural_workshop_restarts_waiting_order_after_actual_manual_charge() {
+    let mut session = natural_waiting_workshop();
     let conserved = calculate_matter_accounting(&session.state).unwrap().total();
     let settings = deep_hearth::production::local_charge_resume_settings(&session.state);
     assert_eq!(settings.len(), 1);
@@ -1283,7 +1288,7 @@ fn natural_workshop_restarts_waiting_order_after_actual_manual_charge() {
     assert!(run(&mut manual, "machine-order").contains("ready; machine-order resume"));
 
     run(&mut session, "order-charge 14 on");
-    assert!(run(&mut session, "order-charge").contains("resume after direct generation: on"));
+    assert!(run(&mut session, "order-charge").contains("resume after energy ingress: on"));
     let mut disabled = replay(&session);
     run(&mut disabled, "order-charge 14 off");
     run(&mut disabled, "generate 1 1 100 at 1");
@@ -1357,6 +1362,105 @@ fn natural_workshop_restarts_waiting_order_after_actual_manual_charge() {
     );
     deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
         .unwrap();
+}
+
+#[test]
+fn natural_workshop_restarts_after_shaft_delivery_only_when_authorized() {
+    let mut session = natural_waiting_workshop();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    for command in [
+        "order-charge 14 on",
+        "withdraw 1 wood handle 400",
+        "craft 8",
+        "wait finish",
+        "craft 9 2",
+        "wait finish",
+        "trek e 2 steady",
+        "wait boundary",
+        "assemble 7",
+        "build-power 5",
+        "build-at 9 -298 -8 -149",
+        "wait finish",
+        "power shaft 1 disengage",
+        "generate 1 1 fill at 1",
+        "wait finish",
+        "trek w 2 steady",
+        "wait boundary",
+    ] {
+        run(&mut session, command);
+    }
+    let receiver = deep_hearth::energy::EnergyStoreId::new(3);
+    let sender = deep_hearth::energy::EnergyStoreId::new(4);
+    let stored = |session: &Session, id| session.state.energy().get_store(id).unwrap().stored();
+    assert_eq!(stored(&session, receiver), Energy::ZERO);
+    assert!(stored(&session, sender) > Energy::from_nanojoules(400_000_000_000));
+    assert!(session.state.production().jobs().next().is_none());
+    let mut isolated = replay(&session);
+    run(&mut isolated, "wait 72");
+    assert_eq!(stored(&isolated, receiver), Energy::ZERO);
+    assert!(isolated.state.production().jobs().next().is_none());
+    let mut disabled = replay(&session);
+    run(&mut disabled, "order-charge 14 off");
+    run(&mut disabled, "power shaft 1 engage");
+    run(&mut disabled, "wait 72");
+    assert_eq!(
+        stored(&disabled, receiver),
+        Energy::from_nanojoules(144_000_000_000)
+    );
+    assert!(disabled.state.production().jobs().next().is_none());
+    run(&mut session, "power shaft 1 engage");
+    let mut restored = replay(&session);
+    assert_eq!(run(&mut session, "wait 72"), run(&mut restored, "wait 72"));
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    let order = session
+        .state
+        .production()
+        .powered_craft_order(None)
+        .unwrap();
+    assert_eq!(order.completed(), 1);
+    assert!(order.active_job().is_some());
+    assert_eq!(
+        stored(&session, receiver),
+        Energy::from_nanojoules(44_000_000_000)
+    );
+    assert_eq!(stored(&session, sender), stored(&disabled, sender));
+    for branch in [&mut session, &mut restored] {
+        run(branch, "wait finish");
+        assert_eq!(
+            branch
+                .state
+                .production()
+                .powered_craft_order(None)
+                .unwrap()
+                .completed(),
+            2
+        );
+        // The next physical line delivery restarts the remaining batch if the
+        // receiver has enough charge after the real transfer and losses.
+        run(branch, "wait 72");
+        assert!(
+            branch
+                .state
+                .production()
+                .powered_craft_order(None)
+                .unwrap()
+                .active_job()
+                .is_some()
+        );
+        run(branch, "wait finish");
+        assert!(run(branch, "machine-order").contains("3/3 complete"));
+        assert!(deep_hearth::production::local_charge_resume_settings(&branch.state).is_empty());
+        let inventory = run(branch, "inventory");
+        assert!(inventory.contains("wood handle | 800 g"));
+        assert!(inventory.contains("wood chips | 300 g"));
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            conserved
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+    assert_eq!(snapshot(&session), snapshot(&restored));
 }
 
 #[test]

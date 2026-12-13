@@ -444,11 +444,29 @@ fn advance_simulation_tick_unstaged(
     apply_clock_advance(state, next_tick);
     // A fresh batch is an optional ordinary admission after every already-promised
     // tick mutation settled. Rejection leaves the retained order awaiting resume.
+    let charged: Vec<_> = manual_power
+        .filter(|receipt| !receipt.energy().is_zero())
+        .map(|receipt| receipt.destination())
+        .into_iter()
+        .chain(
+            mechanical_transmissions
+                .iter()
+                .chain(&electrical_transmissions)
+                .filter(|receipt| !receipt.delivered().is_zero())
+                .map(|receipt| receipt.destination()),
+        )
+        .chain(
+            conversion_flows
+                .iter()
+                .filter(|receipt| !receipt.delivered.is_zero())
+                .map(|receipt| receipt.destination),
+        )
+        .collect();
     crate::production::continue_local_production_order(
         registries,
         state,
         &production_completions,
-        manual_power.map(|receipt| receipt.destination()),
+        &charged,
     );
 
     // Residents can inflict nonlethal contact injury after basal survival settles.
