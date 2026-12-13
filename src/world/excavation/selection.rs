@@ -60,6 +60,7 @@ fn batch_size_can_resolve(error: &BlockExcavationError) -> bool {
             | BlockExcavationError::RetainedProductionSiteRequiresFloor { .. }
             // If the center has no ground for a stationary overflow pile,
             // a smaller amount can still enter the player's carried custody.
+            | BlockExcavationError::LocalDestinationCapacity
             | BlockExcavationError::OverflowOutputRequiresFixedFloor
             | BlockExcavationError::SurfaceRevisionExhausted
             | BlockExcavationError::SurfaceResourceIdExhausted
@@ -81,6 +82,7 @@ fn largest_authorized_excavation_batch(
     equipment: EquipmentId,
     method: MiningMethodId,
     maximum_mass: Mass,
+    destination: Option<crate::inventory::StockpileId>,
 ) -> Result<
     (
         DirectExcavationCandidate,
@@ -95,12 +97,11 @@ fn largest_authorized_excavation_batch(
     let mut first_rejection = None;
     loop {
         let mass = Mass::from_milligrams(trial_mass);
-        match validate_start_player_block_excavation_targeted(
-            registries,
-            state,
-            BlockExcavationRequest::new(direction, method, equipment, mass),
-            target,
-        ) {
+        let mut request = BlockExcavationRequest::new(direction, method, equipment, mass);
+        if let Some(destination) = destination {
+            request = request.to_stockpile(destination);
+        }
+        match validate_start_player_block_excavation_targeted(registries, state, request, target) {
             Ok(authorized) => {
                 let ticks = authorized
                     .work
@@ -178,6 +179,15 @@ pub(crate) fn validate_start_player_block_excavation_active(
     state: &AppState,
     direction: ViewDirection,
 ) -> Result<ValidatedPlayerBlockExcavationStart, BlockExcavationError> {
+    validate_start_player_block_excavation_routed(registries, state, direction, None)
+}
+
+pub(crate) fn validate_start_player_block_excavation_routed(
+    registries: &Registries,
+    state: &AppState,
+    direction: ViewDirection,
+    destination: Option<crate::inventory::StockpileId>,
+) -> Result<ValidatedPlayerBlockExcavationStart, BlockExcavationError> {
     let equipment = match state.logistics().active_selection() {
         Some(PlayerActiveSelection::Equipment(equipment)) => equipment,
         Some(PlayerActiveSelection::Material(commodity)) => {
@@ -242,6 +252,7 @@ pub(crate) fn validate_start_player_block_excavation_active(
             equipment,
             method.id(),
             maximum_mass,
+            destination,
         ) {
             Ok((candidate, authorized)) => {
                 if best

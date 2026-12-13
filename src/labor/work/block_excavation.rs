@@ -16,6 +16,7 @@ use crate::world::{BlockStateId, PlayerBlockTarget};
 #[serde(deny_unknown_fields)]
 pub enum BlockExcavationOutputCustody {
     Carried { stockpile: StockpileId },
+    Local { stockpile: StockpileId },
     Surface { position: VoxelCoord },
 }
 
@@ -24,6 +25,14 @@ impl BlockExcavationOutputCustody {
     pub const fn carried_stockpile(self) -> Option<StockpileId> {
         match self {
             Self::Carried { stockpile } => Some(stockpile),
+            Self::Local { .. } | Self::Surface { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn reserved_stockpile(self) -> Option<StockpileId> {
+        match self {
+            Self::Carried { stockpile } | Self::Local { stockpile } => Some(stockpile),
             Self::Surface { .. } => None,
         }
     }
@@ -32,7 +41,7 @@ impl BlockExcavationOutputCustody {
     pub const fn surface_position(self) -> Option<VoxelCoord> {
         match self {
             Self::Surface { position } => Some(position),
-            Self::Carried { .. } => None,
+            Self::Carried { .. } | Self::Local { .. } => None,
         }
     }
 }

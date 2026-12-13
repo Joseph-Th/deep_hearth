@@ -42,8 +42,16 @@ impl BlockExcavationTickPlan {
 #[must_use]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockExcavationOutputReceipt {
-    Carried { lot: MaterialLotId },
-    Surface { resource: SurfaceResourceId },
+    Carried {
+        lot: MaterialLotId,
+    },
+    Local {
+        lot: MaterialLotId,
+        stockpile: crate::inventory::StockpileId,
+    },
+    Surface {
+        resource: SurfaceResourceId,
+    },
 }
 
 #[must_use]
@@ -129,7 +137,8 @@ pub(crate) fn decide_block_excavation_completion(
     });
     let lot = excavation.fragmented_lot(work.excavated_mass());
     let settlement = match work.output() {
-        BlockExcavationOutputCustody::Carried { stockpile } => {
+        BlockExcavationOutputCustody::Carried { stockpile }
+        | BlockExcavationOutputCustody::Local { stockpile } => {
             let ingress = validate_reserved_material_ingress(
                 registries,
                 projected_inventory,
@@ -243,7 +252,12 @@ pub(crate) fn apply_block_excavation_tick(
             let lot = *lots
                 .first()
                 .unwrap_or_else(|| panic!("block excavation ingress created no material lot"));
-            BlockExcavationOutputReceipt::Carried { lot }
+            match plan.work.output() {
+                BlockExcavationOutputCustody::Local { stockpile } => {
+                    BlockExcavationOutputReceipt::Local { lot, stockpile }
+                }
+                _ => BlockExcavationOutputReceipt::Carried { lot },
+            }
         }
         BlockExcavationSettlementPlan::Surface(creation) => {
             creation.precheck(state).unwrap_or_else(|error| {
@@ -312,7 +326,7 @@ pub(crate) fn decide_block_excavation_cancellation(
     work: BlockExcavationWork,
     interrupted_at: ControlTick,
 ) -> Result<BlockExcavationCancellationPlan, BlockExcavationTickError> {
-    let reservation_release = match work.output().carried_stockpile() {
+    let reservation_release = match work.output().reserved_stockpile() {
         Some(stockpile) => Some(
             validate_inbound_reservation_release(
                 projected_inventory,

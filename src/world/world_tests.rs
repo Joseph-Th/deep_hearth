@@ -522,6 +522,9 @@ fn mine_entire_temple_device_with_direct_control(
         assert_eq!(receipt.target(), target);
         let lot = match receipt.output() {
             BlockExcavationOutputReceipt::Carried { lot } => lot,
+            BlockExcavationOutputReceipt::Local { .. } => {
+                panic!("default excavation must not select a local stockpile")
+            }
             BlockExcavationOutputReceipt::Surface { resource } => {
                 panic!("enough carried storage existed; unexpected world drop {resource:?}")
             }
@@ -1629,6 +1632,9 @@ fn player_block_excavation_conserves_partial_cell_matter_and_round_trips_active_
     );
     let lot = match completion.output() {
         BlockExcavationOutputReceipt::Carried { lot } => lot,
+        BlockExcavationOutputReceipt::Local { .. } => {
+            panic!("default excavation must not select a local stockpile")
+        }
         BlockExcavationOutputReceipt::Surface { resource } => {
             panic!(
                 "carried excavation unexpectedly produced surface resource {}",
@@ -2386,6 +2392,9 @@ fn held_primary_excavation_drops_a_full_batch_when_carried_capacity_is_short() {
     };
     let resource = match completion.output() {
         BlockExcavationOutputReceipt::Surface { resource } => resource,
+        BlockExcavationOutputReceipt::Local { .. } => {
+            panic!("default excavation must not select a local stockpile")
+        }
         BlockExcavationOutputReceipt::Carried { lot } => {
             panic!(
                 "capacity-blocked excavation unexpectedly created carried lot {}",

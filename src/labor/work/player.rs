@@ -118,7 +118,7 @@ impl PlayerWork {
     pub(in crate::labor) const fn future_inventory_revision_demand(self) -> u64 {
         match self {
             Self::SurfaceGathering { .. } => 1,
-            Self::BlockExcavation { work } if work.output().carried_stockpile().is_some() => 1,
+            Self::BlockExcavation { work } if work.output().reserved_stockpile().is_some() => 1,
             Self::StorageEnclosureDismantling { .. } => 2,
             Self::StructuralDismantling { .. } => 1,
             Self::BlockExcavation { .. }

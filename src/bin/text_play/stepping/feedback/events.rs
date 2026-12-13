@@ -22,8 +22,11 @@ pub(in super::super) fn pickup(
 pub(in super::super) fn excavation(event: deep_hearth::world::BlockExcavationOutcome) -> String {
     use deep_hearth::world::BlockExcavationOutputReceipt;
     let custody = match event.output() {
-        BlockExcavationOutputReceipt::Carried { .. } => "entered your pack",
-        BlockExcavationOutputReceipt::Surface { .. } => "landed on the ground",
+        BlockExcavationOutputReceipt::Carried { .. } => "entered your pack".to_owned(),
+        BlockExcavationOutputReceipt::Local { stockpile, .. } => {
+            format!("entered stockpile #{}", stockpile.value())
+        }
+        BlockExcavationOutputReceipt::Surface { .. } => "landed on the ground".to_owned(),
     };
     let target = event.target();
     format!(

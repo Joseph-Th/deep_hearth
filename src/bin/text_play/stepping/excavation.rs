@@ -4,21 +4,41 @@
 use std::fmt::Write as _;
 
 use super::{BatchReceipt, Session, view};
-use deep_hearth::simulation::validate_pointed_terrain_excavation;
+use deep_hearth::inventory::StockpileId;
+use deep_hearth::simulation::{
+    validate_pointed_terrain_excavation, validate_pointed_terrain_excavation_to,
+};
 use deep_hearth::spatial::ViewDirection;
 
 impl Session {
+    fn excavation_plan(
+        &self,
+        aim: ViewDirection,
+        destination: Option<StockpileId>,
+    ) -> Result<
+        Option<deep_hearth::world::ValidatedPlayerBlockExcavationStart>,
+        deep_hearth::world::BlockExcavationError,
+    > {
+        match destination {
+            Some(id) => {
+                validate_pointed_terrain_excavation_to(&self.registries, &self.state, aim, id)
+            }
+            None => validate_pointed_terrain_excavation(&self.registries, &self.state, aim),
+        }
+    }
+
     pub(in crate::text_play) fn repeat_excavation(
         &mut self,
         aim: ViewDirection,
         count: u64,
+        destination: Option<StockpileId>,
     ) -> Result<String, String> {
         // Do not turn an older queued structural gesture into a second
         // operation at the next simulation boundary.
         if self.state.logistics().has_pending_direct_action() {
             return Err("finish the queued interaction before repeating excavation".to_owned());
         }
-        let mut next = validate_pointed_terrain_excavation(&self.registries, &self.state, aim)
+        let mut next = self.excavation_plan(aim, destination)
             .map_err(|error| error.to_string())?
             .ok_or("repeat break requires a terrain target; use ordinary break for trees and structures")?;
         let original = next.work();
@@ -52,7 +72,7 @@ impl Session {
             if index + 1 == count {
                 break;
             }
-            next = match validate_pointed_terrain_excavation(&self.registries, &self.state, aim) {
+            next = match self.excavation_plan(aim, destination) {
                 Ok(Some(plan))
                     if plan.work().target() == original.target()
                         && plan.work().state() == original.state()

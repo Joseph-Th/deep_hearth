@@ -778,7 +778,8 @@ impl Session {
                 deep_hearth::world::BlockExcavationOutputReceipt::Surface { resource } => {
                     Some(resource)
                 }
-                deep_hearth::world::BlockExcavationOutputReceipt::Carried { .. } => None,
+                deep_hearth::world::BlockExcavationOutputReceipt::Carried { .. }
+                | deep_hearth::world::BlockExcavationOutputReceipt::Local { .. } => None,
             },
         });
         let mut interrupt = false;

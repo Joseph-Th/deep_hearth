@@ -29,7 +29,25 @@ pub fn validate_pointed_terrain_excavation(
     Option<crate::world::ValidatedPlayerBlockExcavationStart>,
     crate::world::BlockExcavationError,
 > {
-    direct_actions::validate_pointed_terrain_excavation(registries, state, direction)
+    direct_actions::validate_pointed_terrain_excavation(registries, state, direction, None)
+}
+
+/// Admit the same held-tool terrain cut into an explicit local stockpile.
+pub fn validate_pointed_terrain_excavation_to(
+    registries: &crate::registry::Registries,
+    state: &crate::core::state::AppState,
+    direction: crate::spatial::ViewDirection,
+    destination: crate::inventory::StockpileId,
+) -> Result<
+    Option<crate::world::ValidatedPlayerBlockExcavationStart>,
+    crate::world::BlockExcavationError,
+> {
+    direct_actions::validate_pointed_terrain_excavation(
+        registries,
+        state,
+        direction,
+        Some(destination),
+    )
 }
 
 /// An exact-cell member placement admitted by the same owners as pointed use.

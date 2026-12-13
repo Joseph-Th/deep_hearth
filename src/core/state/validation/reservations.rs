@@ -48,7 +48,7 @@ pub(super) fn validate_reserved_inbound(
         expected.add(work.destination(), work.gathered_mass())?;
     }
     if let Some(PlayerWork::BlockExcavation { work }) = state.player_work().active()
-        && let Some(stockpile) = work.output().carried_stockpile()
+        && let Some(stockpile) = work.output().reserved_stockpile()
     {
         expected.add(stockpile, work.excavated_mass())?;
     }

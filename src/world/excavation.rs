@@ -12,20 +12,26 @@ pub(crate) use runtime::{
     decide_block_excavation_completion, decide_block_excavation_tick,
 };
 pub use runtime::{BlockExcavationOutcome, BlockExcavationOutputReceipt};
-pub(crate) use selection::validate_start_player_block_excavation_active;
+pub(crate) use selection::{
+    validate_start_player_block_excavation_active, validate_start_player_block_excavation_routed,
+};
 
 use crate::core::quantity::{Mass, Volume};
 use crate::core::state::AppState;
 use crate::core::time::ControlTick;
 use crate::equipment::{EquipmentId, resolve_available_equipment_provider};
 use crate::inventory::{
-    ValidatedInboundReservation, validate_inbound_reservation, validate_stockpile_storage,
+    StockpileId, ValidatedInboundReservation, validate_inbound_reservation,
+    validate_stockpile_storage,
 };
 use crate::labor::{
     BlockExcavationOutputCustody, BlockExcavationWork, PlayerWork, ValidatedPlayerWorkStart,
     validate_player_work_start_control_rate,
 };
-use crate::logistics::{player_stationary_placement_supported, validate_player_equipment_access};
+use crate::logistics::{
+    player_stationary_placement_supported, validate_player_equipment_access,
+    validate_player_stockpile_access,
+};
 use crate::mining::{MiningMethodId, resolve_mining_physics};
 use crate::registry::Registries;
 use crate::spatial::{ViewDirection, VoxelCoord};
@@ -38,6 +44,7 @@ pub struct BlockExcavationRequest {
     method: MiningMethodId,
     equipment: EquipmentId,
     mass: Mass,
+    destination: Option<StockpileId>,
 }
 
 impl BlockExcavationRequest {
@@ -53,7 +60,14 @@ impl BlockExcavationRequest {
             method,
             equipment,
             mass,
+            destination: None,
         }
+    }
+
+    #[must_use]
+    pub const fn to_stockpile(mut self, destination: StockpileId) -> Self {
+        self.destination = Some(destination);
+        self
     }
 }
 
@@ -329,50 +343,131 @@ fn validate_start_player_block_excavation_targeted(
         .control_tick()
         .checked_add_simulation_span(physics.duration())
         .ok_or(BlockExcavationError::ScheduleOverflow)?;
-    let player = state
-        .logistics()
-        .player()
-        .copied()
-        .unwrap_or_else(|| unreachable!("targeting requires admitted player"));
     if !state.can_spend_equipment_revisions(1) {
         return Err(BlockExcavationError::EquipmentRevisionExhausted);
     }
     if !state.can_spend_world_revisions(1) {
         return Err(BlockExcavationError::WorldRevisionExhausted);
     }
+    let ExcavationOutputPlan {
+        output,
+        reservation,
+        expected_surface_revision,
+        expected_surface_resource_id,
+    } = validate_excavation_output(registries, state, request, target, source_mass, excavation)?;
+    let work = BlockExcavationWork::new(
+        target,
+        request.direction,
+        source_mass,
+        request.mass,
+        request.method,
+        output,
+        provider.validated_use().trace(),
+        physics.condition_after(),
+        state.control_tick(),
+        completes_at,
+    );
+    let player_work = validate_player_work_start_control_rate(
+        registries,
+        state,
+        PlayerWork::BlockExcavation { work },
+        physics.duration(),
+        method.exertion(),
+    )
+    .map_err(BlockExcavationError::PlayerWork)?;
+    Ok(ValidatedPlayerBlockExcavationStart {
+        expected_world_revision: state.world().revision(),
+        expected_structure_revision: (!matches!(
+            output,
+            BlockExcavationOutputCustody::Carried { .. }
+        ))
+        .then(|| state.structures().revision()),
+        expected_logistics_revision: state.logistics().revision(),
+        expected_equipment_revision: state.equipment().revision(),
+        expected_state: target.state(),
+        retained_soil_pore_capacity,
+        reservation,
+        expected_surface_revision,
+        expected_surface_resource_id,
+        work,
+        player_work,
+    })
+}
+struct ExcavationOutputPlan {
+    output: BlockExcavationOutputCustody,
+    reservation: Option<ValidatedInboundReservation>,
+    expected_surface_revision: Option<u64>,
+    expected_surface_resource_id: Option<u32>,
+}
+
+fn validate_excavation_output(
+    registries: &Registries,
+    state: &AppState,
+    request: BlockExcavationRequest,
+    target: PlayerBlockTarget,
+    source_mass: Mass,
+    excavation: super::BlockExcavationDefinition,
+) -> Result<ExcavationOutputPlan, BlockExcavationError> {
+    let player = state
+        .logistics()
+        .player()
+        .copied()
+        .unwrap_or_else(|| unreachable!("targeting requires admitted player"));
+    let destination_id = request.destination.unwrap_or(player.carried_stockpile());
+    let local = destination_id != player.carried_stockpile();
+    if local {
+        validate_local_excavation_destination(
+            registries,
+            state,
+            destination_id,
+            target.voxel(),
+            request.mass == source_mass,
+            player.position(),
+        )?;
+    }
     let destination = state
         .inventory()
-        .get_stockpile(player.carried_stockpile())
+        .get_stockpile(destination_id)
         .ok_or(BlockExcavationError::CarriedStockpileMissing)?;
     let output = excavation.fragmented_lot(request.mass);
-    let carried_storage_valid = validate_stockpile_storage(
-        registries,
-        destination,
-        player.carried_stockpile(),
-        output.commodity(),
-        output.composition(),
-        output.temperature(),
-        output.particle_size_distribution(),
-    )
-    .is_ok();
-    let reservation = (carried_storage_valid
+    let storage_valid = destination.supported_by().is_none()
+        && validate_stockpile_storage(
+            registries,
+            destination,
+            destination_id,
+            output.commodity(),
+            output.composition(),
+            output.temperature(),
+            output.particle_size_distribution(),
+        )
+        .is_ok();
+    if request.destination.is_some() && !storage_valid {
+        return Err(BlockExcavationError::LocalDestinationUnavailable);
+    }
+    let reservation = (storage_valid
         && state.can_spend_inventory_revisions(2)
         && state.has_material_lot_id_headroom_from(state.inventory().next_lot_id(), 1))
-    .then(|| {
-        validate_inbound_reservation(state.inventory(), player.carried_stockpile(), request.mass)
-            .ok()
-    })
+    .then(|| validate_inbound_reservation(state.inventory(), destination_id, request.mass).ok())
     .flatten();
     let (output, expected_surface_revision, expected_surface_resource_id) = if reservation.is_some()
     {
         (
-            BlockExcavationOutputCustody::Carried {
-                stockpile: player.carried_stockpile(),
+            if local {
+                BlockExcavationOutputCustody::Local {
+                    stockpile: destination_id,
+                }
+            } else {
+                BlockExcavationOutputCustody::Carried {
+                    stockpile: destination_id,
+                }
             },
             None,
             None,
         )
     } else {
+        if request.destination.is_some() {
+            return Err(BlockExcavationError::LocalDestinationCapacity);
+        }
         // Overflow creates stationary matter at the player's discrete voxel.
         // Support under a neighboring lip does not support the resulting drop.
         if !player_stationary_placement_supported(registries, state) {
@@ -401,38 +496,34 @@ fn validate_start_player_block_excavation_targeted(
             Some(state.surface().next_resource_id()),
         )
     };
-    let work = BlockExcavationWork::new(
-        target,
-        request.direction,
-        source_mass,
-        request.mass,
-        request.method,
+    Ok(ExcavationOutputPlan {
         output,
-        provider.validated_use().trace(),
-        physics.condition_after(),
-        state.control_tick(),
-        completes_at,
-    );
-    let player_work = validate_player_work_start_control_rate(
-        registries,
-        state,
-        PlayerWork::BlockExcavation { work },
-        physics.duration(),
-        method.exertion(),
-    )
-    .map_err(BlockExcavationError::PlayerWork)?;
-    Ok(ValidatedPlayerBlockExcavationStart {
-        expected_world_revision: state.world().revision(),
-        expected_structure_revision: matches!(output, BlockExcavationOutputCustody::Surface { .. })
-            .then(|| state.structures().revision()),
-        expected_logistics_revision: state.logistics().revision(),
-        expected_equipment_revision: state.equipment().revision(),
-        expected_state: target.state(),
-        retained_soil_pore_capacity,
         reservation,
         expected_surface_revision,
         expected_surface_resource_id,
-        work,
-        player_work,
     })
+}
+fn validate_local_excavation_destination(
+    registries: &Registries,
+    state: &AppState,
+    destination: StockpileId,
+    target: VoxelCoord,
+    full_cut: bool,
+    position: VoxelCoord,
+) -> Result<(), BlockExcavationError> {
+    if validate_player_stockpile_access(state, destination).is_err()
+        || state.logistics().stationary_stockpile_position(destination) != Some(position)
+        || !player_stationary_placement_supported(registries, state)
+    {
+        return Err(BlockExcavationError::LocalDestinationUnavailable);
+    }
+    if full_cut
+        && target
+            .y()
+            .checked_add(1)
+            .is_some_and(|y| position == VoxelCoord::new(target.x(), y, target.z()))
+    {
+        return Err(BlockExcavationError::OverflowOutputRequiresFixedFloor);
+    }
+    Ok(())
 }

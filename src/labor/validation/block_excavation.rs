@@ -210,9 +210,34 @@ fn validate_excavation_output_custody(
         .copied()
         .ok_or(PlayerWorkValidationError::BlockExcavationPlayerNotLocated)?;
     match work.output() {
-        BlockExcavationOutputCustody::Carried { stockpile } => {
-            if player.carried_stockpile() != stockpile {
+        BlockExcavationOutputCustody::Carried { stockpile }
+        | BlockExcavationOutputCustody::Local { stockpile } => {
+            if matches!(work.output(), BlockExcavationOutputCustody::Carried { .. })
+                != (player.carried_stockpile() == stockpile)
+            {
                 return Err(PlayerWorkValidationError::BlockExcavationDestinationNotCarried);
+            }
+            if matches!(work.output(), BlockExcavationOutputCustody::Local { .. }) {
+                if state.logistics().stationary_stockpile_position(stockpile)
+                    != Some(player.position())
+                {
+                    return Err(PlayerWorkValidationError::BlockExcavationDestinationNotCarried);
+                }
+                if !player_stationary_placement_supported(registries, state)
+                    || (work.excavated_mass() == work.source_mass_before()
+                        && work.target().y().checked_add(1).is_some_and(|y| {
+                            player.position()
+                                == crate::spatial::VoxelCoord::new(
+                                    work.target().x(),
+                                    y,
+                                    work.target().z(),
+                                )
+                        }))
+                {
+                    return Err(
+                        PlayerWorkValidationError::BlockExcavationSurfaceRequiresFixedFloor,
+                    );
+                }
             }
             validate_player_stockpile_access(state, stockpile)
                 .map_err(PlayerWorkValidationError::BlockExcavationDestinationAccess)?;

@@ -157,7 +157,7 @@ impl PlayerWorkState {
         if self
             .active
             .and_then(PlayerWork::block_excavation)
-            .is_some_and(|work| work.output().carried_stockpile().is_some())
+            .is_some_and(|work| work.output().reserved_stockpile().is_some())
         {
             return 1;
         }

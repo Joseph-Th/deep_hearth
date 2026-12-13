@@ -489,12 +489,7 @@ fn natural_graphite_acquisition_supplies_refractory_stock_and_recycles_chips() {
         .unwrap();
 }
 
-#[test]
-fn ordinary_quarry_fragments_supply_building_stone() {
-    use deep_hearth::content::{FORM_CHIP, FORM_LUMP, FORM_SCRAP, MATERIAL_STONE};
-    use deep_hearth::core::quantity::Mass;
-    use deep_hearth::material::CommodityKey;
-
+fn natural_quarry_worksite() -> Session {
     let mut session = Session::new_natural(32).unwrap();
     move_along(
         &mut session,
@@ -517,6 +512,166 @@ fn ordinary_quarry_fragments_supply_building_stone() {
             "trek via s 1 e 1 s 2 rugged",
         ],
     );
+    session
+}
+
+#[test]
+fn ordinary_quarry_direct_staging_conserves_and_replays() {
+    use deep_hearth::content::{FORM_CHIP, FORM_LUMP, MATERIAL_STONE};
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::simulation::validate_pointed_terrain_excavation_to;
+    use deep_hearth::spatial::ViewDirection;
+
+    let mut session = natural_quarry_worksite();
+    run(&mut session, "ground");
+    let pile = deep_hearth::logistics::player_open_ground_stockpile(&session.state).unwrap();
+    let pack = project_player_inventory(&session.registries, &session.state)
+        .unwrap()
+        .carried()
+        .stockpile();
+    let stone = CommodityKey::new(MATERIAL_STONE, FORM_CHIP);
+    let initial_pack = session
+        .state
+        .inventory()
+        .get_stockpile(pack)
+        .unwrap()
+        .get_mass(stone);
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    for invalid in [
+        "break down repeat 6 to 99",
+        "break down repeat 0 to 1",
+        "break down repeat 33 to 1",
+    ] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let restore = |bytes: &[u8]| Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(bytes)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let mut manual = restore(&before);
+    let mut canceled = restore(&before);
+    let aim = ViewDirection::new(0, -1_000_000, 0).unwrap();
+    let plan =
+        validate_pointed_terrain_excavation_to(&canceled.registries, &canceled.state, aim, pile)
+            .unwrap()
+            .unwrap();
+    let work = plan.work();
+    assert_eq!(work.output().reserved_stockpile(), Some(pile));
+    assert!(work.output().carried_stockpile().is_none());
+    let _ = plan.commit(&mut canceled.state).unwrap();
+    assert_eq!(
+        canceled
+            .state
+            .inventory()
+            .get_stockpile(pile)
+            .unwrap()
+            .reserved_inbound(),
+        work.excavated_mass()
+    );
+    let mut pending = restore(&snapshot(&canceled));
+    run(&mut canceled, "cancel-work");
+    assert_eq!(
+        canceled
+            .state
+            .inventory()
+            .get_stockpile(pile)
+            .unwrap()
+            .reserved_inbound(),
+        Mass::ZERO
+    );
+    assert_eq!(
+        canceled
+            .state
+            .inventory()
+            .get_stockpile(pile)
+            .unwrap()
+            .get_mass(stone),
+        Mass::ZERO
+    );
+    assert_eq!(
+        calculate_matter_accounting(&canceled.state)
+            .unwrap()
+            .total(),
+        total
+    );
+    finish_work(&mut pending);
+    assert_eq!(
+        pending
+            .state
+            .inventory()
+            .get_stockpile(pile)
+            .unwrap()
+            .get_mass(stone),
+        work.excavated_mass()
+    );
+    for _ in 0..7 {
+        let _ =
+            validate_pointed_terrain_excavation_to(&manual.registries, &manual.state, aim, pile)
+                .unwrap()
+                .unwrap()
+                .commit(&mut manual.state)
+                .unwrap();
+        finish_work(&mut manual);
+    }
+    let report = run(&mut session, "break down repeat 7 to 1");
+    assert!(
+        report.contains("Excavation repeat: 7 batches completed."),
+        "{report}"
+    );
+    assert_eq!(report.matches("entered stockpile #").count(), 7, "{report}");
+    assert_eq!(snapshot(&session), snapshot(&manual));
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(stone),
+        initial_pack
+    );
+    assert!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pile)
+            .unwrap()
+            .get_mass(stone)
+            >= Mass::from_milligrams(1_250_000)
+    );
+    run(&mut session, "begin craft 127 from 1:1");
+    finish_work(&mut session);
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pile)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_STONE, FORM_LUMP)),
+        Mass::from_milligrams(1_000_000)
+    );
+    run(&mut session, "build-fire from 1");
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
+fn ordinary_quarry_fragments_supply_building_stone() {
+    use deep_hearth::content::{FORM_CHIP, FORM_LUMP, FORM_SCRAP, MATERIAL_STONE};
+    use deep_hearth::core::quantity::Mass;
+    use deep_hearth::material::CommodityKey;
+
+    let mut session = natural_quarry_worksite();
     let before = snapshot(&session);
     let site = deep_hearth::world::nearest_visible_quarry_face(&session.registries, &session.state)
         .expect("natural quarry route reaches visible stone");

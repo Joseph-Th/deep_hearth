@@ -99,6 +99,8 @@ pub enum BlockExcavationError {
     SurfaceRevisionExhausted,
     SurfaceResourceIdExhausted,
     CarriedStockpileMissing,
+    LocalDestinationUnavailable,
+    LocalDestinationCapacity,
     ScheduleOverflow,
 }
 
@@ -249,6 +251,8 @@ impl Display for BlockExcavationError {
             Self::CarriedStockpileMissing => {
                 formatter.write_str("player carried stockpile disappeared before excavation start")
             }
+            Self::LocalDestinationUnavailable => formatter.write_str("select an unmounted stockpile on fixed ground at your current position that accepts the excavated material"),
+            Self::LocalDestinationCapacity => formatter.write_str("selected excavation destination has insufficient unreserved capacity"),
             Self::ScheduleOverflow => {
                 formatter.write_str("block excavation completion exceeds authoritative time")
             }
@@ -291,6 +295,8 @@ impl Error for BlockExcavationError {
             | Self::SurfaceRevisionExhausted
             | Self::SurfaceResourceIdExhausted
             | Self::CarriedStockpileMissing
+            | Self::LocalDestinationUnavailable
+            | Self::LocalDestinationCapacity
             | Self::ScheduleOverflow => None,
         }
     }

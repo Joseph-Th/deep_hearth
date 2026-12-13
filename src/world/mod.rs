@@ -52,6 +52,7 @@ pub(crate) use excavation::{
     apply_block_excavation_tick, decide_block_excavation_cancellation,
     decide_block_excavation_completion, decide_block_excavation_tick,
     full_block_excavation_reserved_at, validate_start_player_block_excavation_active,
+    validate_start_player_block_excavation_routed,
 };
 pub use excavation::{
     BlockExcavationCommitError, BlockExcavationError, BlockExcavationOutcome,

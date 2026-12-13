@@ -195,7 +195,7 @@ fn excavation_preview(registries: &Registries, state: &AppState, aim: ViewDirect
                 "ground"
             };
             format!(
-                "Excavation preview: {} g solid terrain remains; next cut {} g in {} to {destination}. At this cut size: {cuts} cuts; tool wear and reserves can change subsequent cuts. Use 'break DIRECTION repeat N' for bounded repeated cuts.\n",
+                "Excavation preview: {} g solid terrain remains; next cut {} g in {} to {destination}. At this cut size: {cuts} cuts; tool wear and reserves can change subsequent cuts. Use 'break DIRECTION repeat N [to CONTAINER]' for bounded repeated cuts.\n",
                 grams(remaining),
                 grams(mass),
                 runway_label(duration)

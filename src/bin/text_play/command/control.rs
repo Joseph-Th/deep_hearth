@@ -267,11 +267,28 @@ impl Session {
                         .with_secondary(SecondaryControlIntent::use_active(aim)),
                 )?
             }
+            "break"
+                if args.len() >= 4
+                    && args[args.len() - 4] == "repeat"
+                    && args[args.len() - 2] == "to" =>
+            {
+                let (aim, options) = args.split_at(args.len() - 4);
+                let inventory =
+                    deep_hearth::logistics::project_player_inventory(&self.registries, &self.state)
+                        .map_err(|error| error.to_string())?;
+                let destination = super::storage::destination(&inventory, options[3])?;
+                self.repeat_excavation(
+                    self.parse_aim(aim)?,
+                    parse_count(options.get(1).copied(), 1, 32)?,
+                    Some(destination),
+                )?
+            }
             "break" if args.len() >= 2 && args[args.len() - 2] == "repeat" => {
                 let (aim, repeat) = args.split_at(args.len() - 2);
                 self.repeat_excavation(
                     self.parse_aim(aim)?,
                     parse_count(repeat.get(1).copied(), 1, 32)?,
+                    None,
                 )?
             }
             "break" | "shove" | "strike" | "prepare" | "release" => {

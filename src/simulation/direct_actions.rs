@@ -34,6 +34,7 @@ pub(super) fn validate_pointed_terrain_excavation(
     registries: &Registries,
     state: &AppState,
     direction: crate::spatial::ViewDirection,
+    destination: Option<crate::inventory::StockpileId>,
 ) -> Result<
     Option<crate::world::ValidatedPlayerBlockExcavationStart>,
     crate::world::BlockExcavationError,
@@ -46,8 +47,11 @@ pub(super) fn validate_pointed_terrain_excavation(
         Err(
             structural_target::DirectStructuralTargetError::TargetUnavailable
             | structural_target::DirectStructuralTargetError::NoTarget,
-        ) => crate::world::validate_start_player_block_excavation_active(
-            registries, state, direction,
+        ) => crate::world::validate_start_player_block_excavation_routed(
+            registries,
+            state,
+            direction,
+            destination,
         )
         .map(Some),
     }
