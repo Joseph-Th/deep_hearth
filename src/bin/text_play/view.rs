@@ -599,6 +599,7 @@ fn placed_asset_report(registries: &Registries, state: &AppState, output: &mut S
             PlacedAssetKind::OpenGround => (Some("open ground stockpile"), "storage"),
             PlacedAssetKind::WaterJar => (Some("ceramic water jar"), "water"),
             PlacedAssetKind::StoneWaterJar => (Some("stone water jar"), "water"),
+            PlacedAssetKind::StoneWaterBank => (Some("stationary stone water bank"), "water"),
         };
         let Some(name) = name else {
             continue;

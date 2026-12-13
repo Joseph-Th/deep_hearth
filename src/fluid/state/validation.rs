@@ -169,17 +169,16 @@ fn validate_water_jar_body(
     state: &FluidState,
     record: &FluidStoreRecord,
 ) -> Result<(), FluidValidationError> {
-    use crate::fluid::water_jar::{WATER_JAR_CAPACITY, jar_body_mass};
+    use crate::fluid::water_jar::jar_body_mass;
     let body = record.jar_body().expect("jar body");
     let Some(key) = body.first().map(|trace| trace.profile().commodity()) else {
         return Err(FluidValidationError::InvalidWaterJar { store: record.id() });
     };
-    let Some(expected_mass) = jar_body_mass(key) else {
+    let Some(expected_mass) = jar_body_mass(key, record.capacity()) else {
         return Err(FluidValidationError::InvalidWaterJar { store: record.id() });
     };
     if state.is_natural_spring(record.id())
         || record.supported_by().is_some()
-        || record.capacity() != WATER_JAR_CAPACITY
         || crate::inventory::checked_consumed_material_mass(body) != Some(expected_mass)
         || body.iter().any(|trace| {
             trace
@@ -212,7 +211,7 @@ pub(crate) fn validate_loaded_water_jar_custody(
             || !state
                 .fluid()
                 .get_store(store)
-                .is_some_and(FluidStoreRecord::is_water_jar)
+                .is_some_and(|record| record.is_water_jar() && !record.is_stone_water_bank())
         {
             return Err(FluidValidationError::InvalidWaterJar { store });
         }

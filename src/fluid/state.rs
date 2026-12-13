@@ -96,6 +96,12 @@ impl FluidStoreRecord {
             })
     }
 
+    /// A material-backed stationary reservoir rather than a portable jar.
+    #[must_use]
+    pub fn is_stone_water_bank(&self) -> bool {
+        self.is_stone_water_jar() && self.capacity() == super::water_jar::STONE_WATER_BANK_CAPACITY
+    }
+
     pub fn jar_body_mass(&self) -> Option<Mass> {
         crate::inventory::checked_consumed_material_mass(self.jar_body()?)
     }

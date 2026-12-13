@@ -424,7 +424,9 @@ fn water_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             .get_store(source.store())
             .expect("observed water source");
         let contents = record.contents().expect("observed contents");
-        let kind = if state.logistics().carried_water_jar() == Some(source.store()) {
+        let kind = if record.is_stone_water_bank() {
+            "Stationary stone water bank"
+        } else if state.logistics().carried_water_jar() == Some(source.store()) {
             "Carried jar"
         } else if record.is_water_jar() {
             "Ground jar"

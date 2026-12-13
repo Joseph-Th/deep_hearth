@@ -7,7 +7,10 @@ use deep_hearth::content::{
     FORM_FIRED_CROCK, FORM_STONE_CROCK_BODY, MATERIAL_CLAY, MATERIAL_STONE,
 };
 use deep_hearth::core::quantity::Mass;
-use deep_hearth::fluid::{STONE_WATER_JAR_BODY_MASS, WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY};
+use deep_hearth::fluid::{
+    STONE_WATER_BANK_BODY_MASS, STONE_WATER_BANK_CAPACITY, STONE_WATER_JAR_BODY_MASS,
+    WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY,
+};
 use deep_hearth::material::{CommodityKey, MaterialAssemblyProfile, MaterialPhase};
 use deep_hearth::production::ProcessId;
 use deep_hearth::registry::{ProcessEnergyRole, ProcessEquipmentRole};
@@ -336,6 +339,30 @@ fn append_infrastructure_rows(reg: &Registries, query: &str, rows: &mut Vec<Craf
             ),
             info(
                 "  Capacity: 1000mL | hand-shaped, no kiln required".to_owned(),
+                icon,
+            ),
+        ],
+        query,
+    );
+    append_matching(
+        rows,
+        vec![
+            info(
+                "BUILD WATER: stationary stone water bank | T storage".to_owned(),
+                icon,
+            ),
+            info(
+                format!(
+                    "  Input: {}",
+                    material(reg, stone_body, STONE_WATER_BANK_BODY_MASS)
+                ),
+                icon,
+            ),
+            info(
+                format!(
+                    "  Capacity: {}mL | stationary, recover when empty",
+                    STONE_WATER_BANK_CAPACITY.microliters() / 1000
+                ),
                 icon,
             ),
         ],

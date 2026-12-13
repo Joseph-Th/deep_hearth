@@ -164,7 +164,8 @@ fn water_landmark_across_a_chunk_is_only_a_lit_sight_not_remote_drinking() {
         observed,
         vec![VisibleWaterSource {
             store: seen,
-            position: visible
+            position: visible,
+            natural_spring: false,
         }]
     );
     assert!(!observed.iter().any(|water| water.store() == hidden));

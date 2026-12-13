@@ -33,10 +33,17 @@ pub(crate) const STONE_WATER_JAR_BODY: CommodityKey =
     CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY);
 pub const STONE_WATER_JAR_BODY_MASS: Mass = crate::content::STONE_PROVISIONS_CROCK_BODY_MASS;
 
-pub(super) fn jar_body_mass(body: CommodityKey) -> Option<Mass> {
-    match body {
-        WATER_JAR_BODY => Some(WATER_JAR_BODY_MASS),
-        STONE_WATER_JAR_BODY => Some(STONE_WATER_JAR_BODY_MASS),
+/// A fixed bank of ten fitted stone crock bodies, with one shared liquid
+/// custody and one exposed collection inlet. It cannot be carried assembled.
+pub const STONE_WATER_BANK_CAPACITY: Volume = Volume::from_microliters(10_000_000);
+pub const STONE_WATER_BANK_BODY_MASS: Mass =
+    Mass::from_milligrams(10 * STONE_WATER_JAR_BODY_MASS.milligrams());
+
+pub(super) fn jar_body_mass(body: CommodityKey, capacity: Volume) -> Option<Mass> {
+    match (body, capacity) {
+        (WATER_JAR_BODY, WATER_JAR_CAPACITY) => Some(WATER_JAR_BODY_MASS),
+        (STONE_WATER_JAR_BODY, WATER_JAR_CAPACITY) => Some(STONE_WATER_JAR_BODY_MASS),
+        (STONE_WATER_JAR_BODY, STONE_WATER_BANK_CAPACITY) => Some(STONE_WATER_BANK_BODY_MASS),
         _ => None,
     }
 }
@@ -47,6 +54,8 @@ pub enum WaterJarAction {
     CreateFrom(StockpileId),
     CreateStone,
     CreateStoneFrom(StockpileId),
+    CreateBank,
+    CreateBankFrom(StockpileId),
     Pickup(FluidStoreId),
     Drop,
     Dismantle(FluidStoreId),
@@ -64,6 +73,7 @@ pub enum WaterJarError {
     NeedFixedFooting,
     AlreadyCarrying,
     NoCarriedJar,
+    StationaryBank,
     NotLocalJar,
     NotLocalStockpile,
     JarNotEmpty,
@@ -73,6 +83,9 @@ pub enum WaterJarError {
         available: Mass,
     },
     MissingStoneBody {
+        available: Mass,
+    },
+    MissingBankBodies {
         available: Mass,
     },
     HotBody {
@@ -101,6 +114,7 @@ impl Display for WaterJarError {
                 f.write_str("one water jar can be carried at a time; drop the current jar first")
             }
             Self::NoCarriedJar => f.write_str("no water jar is carried"),
+            Self::StationaryBank => f.write_str("the stone water bank is stationary; empty and dismantle it to relocate its bodies"),
             Self::NotLocalJar => {
                 f.write_str("select a water jar on the ground at your current position")
             }
@@ -114,6 +128,7 @@ impl Display for WaterJarError {
                 available.milligrams()
             ),
             Self::MissingStoneBody { available } => write!(f, "requires 2400 g of carved stone provisions crock body; {} mg available", available.milligrams()),
+            Self::MissingBankBodies { available } => write!(f, "requires {} mg of carved stone provisions crock bodies; {} mg available", STONE_WATER_BANK_BODY_MASS.milligrams(), available.milligrams()),
             Self::HotBody {
                 temperature,
                 maximum,
@@ -302,6 +317,7 @@ fn create_plan(
     state: &AppState,
     source: StockpileId,
     body: CommodityKey,
+    capacity: Volume,
 ) -> Result<(FluidStoreId, Plan), WaterJarError> {
     validate_body_custody(state, source)?;
     let selection = validate_temperature_limited_consumption_selection(
@@ -309,7 +325,7 @@ fn create_plan(
         source,
         &[MaterialInputSpec::new(
             body,
-            jar_body_mass(body).expect("authored jar body"),
+            jar_body_mass(body, capacity).expect("authored vessel body"),
         )],
         MAX_HAND_SAFE_MATERIAL_TEMPERATURE,
     )
@@ -325,7 +341,9 @@ fn create_plan(
         TemperatureLimitedSelectionError::Selection(
             ConsumptionSelectionError::InsufficientMass { available, .. },
         ) => {
-            if body == STONE_WATER_JAR_BODY {
+            if capacity == STONE_WATER_BANK_CAPACITY {
+                WaterJarError::MissingBankBodies { available }
+            } else if body == STONE_WATER_JAR_BODY {
                 WaterJarError::MissingStoneBody { available }
             } else {
                 WaterJarError::MissingBody { available }
@@ -342,7 +360,7 @@ fn create_plan(
         .ok_or(WaterJarError::IdentityExhausted)?;
     let record = FluidStoreRecord {
         id,
-        capacity: WATER_JAR_CAPACITY,
+        capacity,
         contents: None,
         supported_by: None,
         created_at: state.tick(),
@@ -392,10 +410,15 @@ fn carry_plan(
     store: FluidStoreId,
     pickup: bool,
 ) -> Result<Plan, WaterJarError> {
-    let reserved = state
+    let record = state
         .fluid()
         .get_store(store)
-        .and_then(FluidStoreRecord::jar_reserved_mass)
+        .ok_or(WaterJarError::NotLocalJar)?;
+    if record.is_stone_water_bank() {
+        return Err(WaterJarError::StationaryBank);
+    }
+    let reserved = record
+        .jar_reserved_mass()
         .ok_or(WaterJarError::NotLocalJar)?;
     let capacity = state
         .inventory()
@@ -444,6 +467,8 @@ pub fn validate_water_jar_action(
                 | WaterJarAction::CreateFrom(_)
                 | WaterJarAction::CreateStone
                 | WaterJarAction::CreateStoneFrom(_)
+                | WaterJarAction::CreateBank
+                | WaterJarAction::CreateBankFrom(_)
                 | WaterJarAction::Dismantle(_)
                 | WaterJarAction::DismantleTo(_, _)
                 | WaterJarAction::CollectRain(_)
@@ -456,12 +481,25 @@ pub fn validate_water_jar_action(
     let pack = player.carried_stockpile();
     let position = player.position();
     let (store, plan) = match request {
-        WaterJarAction::Create => create_plan(state, pack, WATER_JAR_BODY)?,
-        WaterJarAction::CreateFrom(source) => create_plan(state, source, WATER_JAR_BODY)?,
-        WaterJarAction::CreateStone => create_plan(state, pack, STONE_WATER_JAR_BODY)?,
-        WaterJarAction::CreateStoneFrom(source) => {
-            create_plan(state, source, STONE_WATER_JAR_BODY)?
+        WaterJarAction::Create => create_plan(state, pack, WATER_JAR_BODY, WATER_JAR_CAPACITY)?,
+        WaterJarAction::CreateFrom(source) => {
+            create_plan(state, source, WATER_JAR_BODY, WATER_JAR_CAPACITY)?
         }
+        WaterJarAction::CreateStone => {
+            create_plan(state, pack, STONE_WATER_JAR_BODY, WATER_JAR_CAPACITY)?
+        }
+        WaterJarAction::CreateStoneFrom(source) => {
+            create_plan(state, source, STONE_WATER_JAR_BODY, WATER_JAR_CAPACITY)?
+        }
+        WaterJarAction::CreateBank => {
+            create_plan(state, pack, STONE_WATER_JAR_BODY, STONE_WATER_BANK_CAPACITY)?
+        }
+        WaterJarAction::CreateBankFrom(source) => create_plan(
+            state,
+            source,
+            STONE_WATER_JAR_BODY,
+            STONE_WATER_BANK_CAPACITY,
+        )?,
         WaterJarAction::Pickup(id) => {
             if state.logistics().carried_water_jar().is_some() {
                 return Err(WaterJarError::AlreadyCarrying);

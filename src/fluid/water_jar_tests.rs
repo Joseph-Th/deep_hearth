@@ -41,6 +41,151 @@ fn fixture() -> (Registries, AppState, FluidStoreId) {
 }
 
 #[test]
+fn stationary_stone_bank_conserves_bodies_and_water_and_rejects_transport() {
+    let (registries, mut state, jar) = fixture();
+    let ground = crate::logistics::validate_allocate_player_ground_stockpile(
+        &registries,
+        &state,
+        STONE_WATER_BANK_BODY_MASS,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let before = state.clone();
+    assert!(matches!(
+        validate_water_jar_action(&registries, &state, WaterJarAction::CreateBankFrom(ground)),
+        Err(WaterJarError::MissingBankBodies { available }) if available.is_zero()
+    ));
+    assert_eq!(state, before);
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        ground,
+        STONE_WATER_JAR_BODY,
+        STONE_WATER_BANK_BODY_MASS,
+        ROOM,
+    )
+    .unwrap();
+    let source = add_fluid_store_with_contents_for_fixture(
+        &registries,
+        &mut state,
+        STONE_WATER_BANK_CAPACITY,
+        FLUID_WATER,
+        STONE_WATER_BANK_CAPACITY,
+        ROOM,
+    )
+    .unwrap();
+    validate_place_fluid_store(&state, source, ORIGIN)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let water = calculate_fluid_volume_accounting(&state).unwrap();
+    let create = WaterJarAction::CreateBankFrom(ground);
+    let stale = validate_water_jar_action(&registries, &state, create).unwrap();
+    let bank = validate_water_jar_action(&registries, &state, create)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let empty = state.clone();
+    assert_eq!(stale.commit(&mut state), Err(WaterJarError::StaleAction));
+    assert_eq!(state, empty);
+    let vessel = state.fluid().get_store(bank).unwrap();
+    assert!(vessel.is_stone_water_bank());
+    assert_eq!(vessel.capacity(), STONE_WATER_BANK_CAPACITY);
+    assert_eq!(vessel.stored_volume(), Volume::ZERO);
+    assert_eq!(vessel.jar_body_mass(), Some(STONE_WATER_BANK_BODY_MASS));
+    assert!(matches!(
+        validate_water_jar_action(&registries, &state, WaterJarAction::Pickup(bank)),
+        Err(WaterJarError::StationaryBank)
+    ));
+    assert_eq!(state, empty);
+
+    let _ = validate_transfer_fluid_between_local_stores(
+        &registries,
+        &state,
+        source,
+        bank,
+        STONE_WATER_BANK_CAPACITY,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let full = state.clone();
+    assert!(matches!(
+        validate_water_jar_action(
+            &registries,
+            &state,
+            WaterJarAction::DismantleTo(bank, ground)
+        ),
+        Err(WaterJarError::JarNotEmpty)
+    ));
+    assert_eq!(state, full);
+    let encoded = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
+    assert_eq!(
+        serde_json::from_value::<LoadedSaveEnvelope>(encoded.clone())
+            .unwrap()
+            .into_state(&registries)
+            .unwrap(),
+        state
+    );
+    let mut wrong_capacity = encoded;
+    wrong_capacity["state"]["systems"]["fluid"]["records"][bank.value().to_string()]["capacity"] =
+        serde_json::json!(11_000_000);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(wrong_capacity)
+            .unwrap()
+            .into_state(&registries)
+            .is_err()
+    );
+    for _ in 0..10 {
+        let _ = validate_transfer_fluid_between_local_stores(
+            &registries,
+            &state,
+            bank,
+            jar,
+            WATER_JAR_CAPACITY,
+        )
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+        let _ = validate_transfer_fluid_between_local_stores(
+            &registries,
+            &state,
+            jar,
+            source,
+            WATER_JAR_CAPACITY,
+        )
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    }
+    validate_water_jar_action(
+        &registries,
+        &state,
+        WaterJarAction::DismantleTo(bank, ground),
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    assert!(state.fluid().get_store(bank).is_none());
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(STONE_WATER_JAR_BODY),
+        STONE_WATER_BANK_BODY_MASS
+    );
+    assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+    assert_eq!(calculate_fluid_volume_accounting(&state).unwrap(), water);
+    assert_eq!(
+        crate::core::state::validate_loaded_state(&registries, &state),
+        Ok(())
+    );
+}
+
+#[test]
 fn jar_body_can_round_trip_through_local_ground_without_pack_capacity() {
     let (registries, mut state, jar) = fixture();
     let pack = state.logistics().player().unwrap().carried_stockpile();

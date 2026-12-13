@@ -8,10 +8,10 @@ use deep_hearth::content::{
 use deep_hearth::core::quantity::Volume;
 use deep_hearth::fluid::{
     FluidContents, FluidStoreId, FluidStoreRecord, FluidTransferError, IncomingWaterFeed,
-    PlayerFluidRoute, PlayerFluidTransferRoute, STONE_WATER_JAR_BODY_MASS, WATER_JAR_BODY_MASS,
-    WaterJarAction, WaterJarError, player_fluid_transfer_routes, player_gravity_channel_feeds,
-    player_incoming_water_feeds, player_water_collection_status, rain_collection_aperture_per_tick,
-    validate_water_jar_action,
+    PlayerFluidRoute, PlayerFluidTransferRoute, STONE_WATER_BANK_BODY_MASS,
+    STONE_WATER_JAR_BODY_MASS, WATER_JAR_BODY_MASS, WaterJarAction, WaterJarError,
+    player_fluid_transfer_routes, player_gravity_channel_feeds, player_incoming_water_feeds,
+    player_water_collection_status, rain_collection_aperture_per_tick, validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -95,15 +95,23 @@ impl WaterAction {
         let state = &mut scene.state;
         match self {
             Self::Jar(request) => {
-                let id = validate_water_jar_action(reg, state, *request)
-                    .map_err(|e| e.to_string())?
-                    .commit(state)
-                    .map_err(|e| e.to_string())?;
+                let plan =
+                    validate_water_jar_action(reg, state, *request).map_err(|e| e.to_string())?;
+                let bank = matches!(
+                    request,
+                    WaterJarAction::CreateBank | WaterJarAction::CreateBankFrom(_)
+                ) || state
+                    .fluid()
+                    .get_store(plan.store())
+                    .is_some_and(FluidStoreRecord::is_stone_water_bank);
+                let id = plan.commit(state).map_err(|e| e.to_string())?;
                 let verb = match request {
                     WaterJarAction::Create
                     | WaterJarAction::CreateFrom(_)
                     | WaterJarAction::CreateStone
-                    | WaterJarAction::CreateStoneFrom(_) => "Created",
+                    | WaterJarAction::CreateStoneFrom(_)
+                    | WaterJarAction::CreateBank
+                    | WaterJarAction::CreateBankFrom(_) => "Created",
                     WaterJarAction::Pickup(_) => "Took",
                     WaterJarAction::Drop => "Placed",
                     WaterJarAction::CollectRain(_) => "Enabled rain collection on",
@@ -112,7 +120,12 @@ impl WaterAction {
                         "Recovered body of"
                     }
                 };
-                Ok(format!("{verb} water jar #{}", id.value()))
+                let vessel = if bank {
+                    "stone water bank"
+                } else {
+                    "water jar"
+                };
+                Ok(format!("{verb} {vessel} #{}", id.value()))
             }
             Self::Pour { route, volume, .. } => {
                 let volume = match volume {
@@ -158,7 +171,9 @@ fn is_local_basin(scene: &Scene, store: &FluidStoreRecord) -> bool {
 }
 
 fn name(scene: &Scene, store: &FluidStoreRecord) -> String {
-    let kind = if scene.state.logistics().carried_water_jar() == Some(store.id()) {
+    let kind = if store.is_stone_water_bank() {
+        "Stationary stone water bank"
+    } else if scene.state.logistics().carried_water_jar() == Some(store.id()) {
         if store.is_stone_water_jar() {
             "Carried stone jar"
         } else {
@@ -192,6 +207,11 @@ fn handling_row(scene: &Scene, label: String, request: WaterJarAction) -> CraftR
             super::grams(*available),
             super::grams(STONE_WATER_JAR_BODY_MASS)
         ),
+        Err(WaterJarError::MissingBankBodies { available }) => format!(
+            "{} / {} g stone crock bodies | I recipe book",
+            super::grams(*available),
+            super::grams(STONE_WATER_BANK_BODY_MASS)
+        ),
         Err(error) => error.to_string(),
     };
     CraftRow {
@@ -203,9 +223,8 @@ fn handling_row(scene: &Scene, label: String, request: WaterJarAction) -> CraftR
     }
 }
 
-pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
+fn construction_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     let state = &scene.state;
-    let local = state.available_local_fluid_stores().collect::<Vec<_>>();
     let body = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
     rows.push(handling_row(
         scene,
@@ -217,11 +236,30 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         "Create 1 L stone jar".to_owned(),
         WaterJarAction::CreateStone,
     ));
+    rows.push(handling_row(
+        scene,
+        "Create stationary 10 L stone water bank".to_owned(),
+        WaterJarAction::CreateBank,
+    ));
     let stone_body = CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY);
     let inventory = project_player_inventory(&scene.registries, state).ok();
     let containers = inventory.as_ref().map_or(&[][..], |p| p.local_containers());
     for container in containers {
         let source = container.stockpile();
+        if state
+            .inventory()
+            .get_stockpile(source)
+            .is_some_and(|record| !record.get_mass(stone_body).is_zero())
+        {
+            rows.push(handling_row(
+                scene,
+                format!(
+                    "Create stationary 10 L stone water bank from #{}",
+                    source.value()
+                ),
+                WaterJarAction::CreateBankFrom(source),
+            ));
+        }
         if state
             .inventory()
             .get_stockpile(source)
@@ -245,6 +283,14 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             ));
         }
     }
+}
+
+pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    let state = &scene.state;
+    let local = state.available_local_fluid_stores().collect::<Vec<_>>();
+    let inventory = project_player_inventory(&scene.registries, state).ok();
+    let containers = inventory.as_ref().map_or(&[][..], |p| p.local_containers());
+    construction_rows(scene, rows);
     channel_feed_rows(scene, rows);
     lift_pump_rows(scene, rows);
     if !local

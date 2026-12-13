@@ -190,6 +190,10 @@ fn asset_rows(scene: &Scene, menu: Menu, from: VoxelCoord, rows: &mut Vec<CraftR
                 "ceramic water jar",
                 Icon::Material(CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK)),
             ),
+            PlacedAssetKind::StoneWaterBank if menu == Menu::Storage => (
+                "stationary stone water bank",
+                Icon::Material(CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY)),
+            ),
             PlacedAssetKind::StoneWaterJar if menu == Menu::Storage => (
                 "stone water jar",
                 Icon::Material(CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY)),
