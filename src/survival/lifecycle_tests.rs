@@ -153,7 +153,7 @@ fn active_work_turns_paid_metabolic_effort_into_bounded_warmth() {
             super::SurvivalTickEnvironment {
                 local_heat: Energy::ZERO,
                 thermal_exposure: exposure,
-                precipitation: crate::world::Precipitation::Dry,
+                body_wetting_ppm: 0,
                 fall_vitality_loss_ppm: 0,
             },
         )
@@ -276,7 +276,7 @@ fn zero_cooling_weather_does_not_injure_an_already_cold_player() {
             super::SurvivalTickEnvironment {
                 local_heat: Energy::ZERO,
                 thermal_exposure: exposure,
-                precipitation: crate::world::Precipitation::Dry,
+                body_wetting_ppm: 0,
                 fall_vitality_loss_ppm: 0,
             },
         )
@@ -300,7 +300,7 @@ fn zero_cooling_weather_does_not_injure_an_already_cold_player() {
         super::SurvivalTickEnvironment {
             local_heat: Energy::ZERO,
             thermal_exposure: ThermalExposure::Open,
-            precipitation: crate::world::Precipitation::Dry,
+            body_wetting_ppm: 0,
             fall_vitality_loss_ppm: 0,
         },
     )
@@ -350,7 +350,7 @@ fn cold_player_needs_net_warming_to_stop_cold_injury() {
             super::SurvivalTickEnvironment {
                 local_heat: heat,
                 thermal_exposure: ThermalExposure::Open,
-                precipitation: crate::world::Precipitation::Dry,
+                body_wetting_ppm: 0,
                 fall_vitality_loss_ppm: 0,
             },
         )

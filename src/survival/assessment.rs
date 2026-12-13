@@ -267,17 +267,13 @@ fn unheated_comfort_runway(
             _ => None,
         })
         .map(|duration| (local_sleep_surface(state), duration));
-    let runway = |covered, cooling| {
+    let runway = |covered, cooling, incoming| {
         super::wetness::unheated_runway(
             comfort,
             player.thermal_comfort_ppm(),
             player.wetness_ppm(),
             ThermalExposure::from_local_conditions(covered, cooling),
-            weather
-                .filter(|_| !covered)
-                .map_or(crate::world::Precipitation::Dry, |weather| {
-                    weather.precipitation()
-                }),
+            incoming,
             sleep,
         )
     };
@@ -285,19 +281,19 @@ fn unheated_comfort_runway(
         weather.map(|weather| weather.projected_cooling_multiplier_ppm(registries, state, true));
     let covered_cooling =
         weather.map(|weather| weather.projected_cooling_multiplier_ppm(registries, state, false));
-    let if_open = runway(false, open_cooling);
-    let if_covered = runway(true, covered_cooling);
-    let actual_cooling = weather.zip(sheltered_levels).map(|(weather, levels)| {
-        weather.cooling_multiplier_for_sheltered_levels(
-            levels,
-            cover != PlayerOverheadCoverAssessment::Covered,
-        )
+    let if_open = runway(
+        false,
+        open_cooling,
+        weather.map_or(0, |w| w.precipitation().body_wetting_ppm()),
+    );
+    let if_covered = runway(true, covered_cooling, 0);
+    let actual_cooling = weather.map(|w| w.felt_cooling_multiplier_ppm(registries, state));
+    let incoming = weather.map_or(0, |w| {
+        w.body_wetting_ppm_at(registries, state, state.tick())
     });
     let current = match cover {
-        PlayerOverheadCoverAssessment::Open if actual_cooling == open_cooling => if_open,
-        PlayerOverheadCoverAssessment::Covered if actual_cooling == covered_cooling => if_covered,
-        PlayerOverheadCoverAssessment::Open => runway(false, actual_cooling),
-        PlayerOverheadCoverAssessment::Covered => runway(true, actual_cooling),
+        PlayerOverheadCoverAssessment::Open => runway(false, actual_cooling, incoming),
+        PlayerOverheadCoverAssessment::Covered => runway(true, actual_cooling, incoming),
         PlayerOverheadCoverAssessment::WorldUnavailable => None,
     };
     Some(PlayerUnheatedComfortRunway {

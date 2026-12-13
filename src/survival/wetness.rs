@@ -4,7 +4,6 @@ use crate::core::arithmetic::{NORMALIZED_PARTS_PER_MILLION, scaled_ratio_floor_s
 use crate::core::quantity::Energy;
 use crate::core::time::TickSpan;
 use crate::labor::SleepSurface;
-use crate::world::Precipitation;
 
 use super::{ThermalComfortDefinition, ThermalExposure};
 
@@ -17,16 +16,10 @@ const MAX_FIRE_DRYING_PER_TICK: u32 = 4_500;
 /// Heat is the same finite, distance-attenuated heat used by survival.
 pub(super) fn settle_wetness(
     before: u32,
-    precipitation: Precipitation,
+    incoming: u32,
     local_heat: Energy,
     thermal: ThermalComfortDefinition,
 ) -> u32 {
-    let incoming = match precipitation {
-        Precipitation::Dry => 0,
-        Precipitation::Rain => 1_000,
-        Precipitation::Downpour => 2_500,
-        Precipitation::Snow => 500,
-    };
     let maximum = thermal.local_heat_for_maximum_gain().nanojoules();
     let fire_drying = if local_heat.is_zero() {
         0
@@ -85,7 +78,7 @@ pub(super) fn unheated_runway(
     mut comfort: u32,
     mut wetness: u32,
     exposure: ThermalExposure,
-    precipitation: Precipitation,
+    incoming: u32,
     sleep: Option<(SleepSurface, TickSpan)>,
 ) -> Option<TickSpan> {
     let floor = thermal.warning_below_ppm().max(1);
@@ -110,7 +103,7 @@ pub(super) fn unheated_runway(
                 SleepSurface::Ground
             },
         );
-        let next = settle_wetness(wetness, precipitation, Energy::ZERO, thermal);
+        let next = settle_wetness(wetness, incoming, Energy::ZERO, thermal);
         if wetness == next && !sleeping {
             return thermal
                 .ticks_until_unheated_discomfort(comfort, adjusted)

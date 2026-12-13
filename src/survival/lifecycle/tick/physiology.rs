@@ -243,7 +243,7 @@ fn resolve_vitality(
 pub(crate) struct SurvivalTickEnvironment {
     pub(crate) local_heat: Energy,
     pub(crate) thermal_exposure: crate::survival::ThermalExposure,
-    pub(crate) precipitation: crate::world::Precipitation,
+    pub(crate) body_wetting_ppm: u32,
     pub(crate) fall_vitality_loss_ppm: u32,
 }
 
@@ -258,7 +258,7 @@ pub(super) fn resolve_live_player_tick(
     let SurvivalTickEnvironment {
         local_heat,
         thermal_exposure,
-        precipitation,
+        body_wetting_ppm,
         fall_vitality_loss_ppm,
     } = exposure;
     let physiology = registries.survival().physiology();
@@ -325,7 +325,7 @@ pub(super) fn resolve_live_player_tick(
     .with_wake_debt(wake_debt)
     .with_wetness(crate::survival::wetness::settle_wetness(
         before.wetness_ppm(),
-        precipitation,
+        body_wetting_ppm,
         local_heat,
         physiology.thermal_comfort(),
     ));

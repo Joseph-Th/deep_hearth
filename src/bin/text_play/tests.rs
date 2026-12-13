@@ -35,6 +35,89 @@ fn snapshot(session: &Session) -> Vec<u8> {
 }
 
 #[test]
+fn natural_rain_refuge_under_living_canopy_reduces_but_does_not_stop_wetting() {
+    use deep_hearth::logistics::{PlayerOverheadCoverAssessment, assess_player_overhead_cover};
+    use deep_hearth::world::{Precipitation, assess_player_weather};
+    let mut session = Session::new_natural(8_204_581_432_056_463_438).unwrap();
+    let weather = assess_player_weather(&session.registries, &session.state).unwrap();
+    assert_eq!(weather.precipitation(), Precipitation::Rain);
+    assert_eq!(
+        weather.precipitation_interception_ppm(&session.registries, &session.state),
+        0
+    );
+    let open_before = session.state.survival().player().unwrap().wetness_ppm();
+    session.command("wait 720").unwrap();
+    assert_eq!(
+        session.state.survival().player().unwrap().wetness_ppm() - open_before,
+        10_000
+    );
+    // Recreate the same natural opening and walk to a visible pinyon crown.
+    let mut session = Session::new_natural(8_204_581_432_056_463_438).unwrap();
+    for command in [
+        "trek via w 3 s 8 rugged",
+        "trek w 1 rugged steady",
+        "wait boundary",
+    ] {
+        session
+            .command(command)
+            .unwrap_or_else(|e| panic!("{command}: {e}"));
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(-149, -1, -149)
+    );
+    assert_eq!(
+        assess_player_overhead_cover(&session.registries, &session.state),
+        Some(PlayerOverheadCoverAssessment::Open)
+    );
+    let weather = assess_player_weather(&session.registries, &session.state).unwrap();
+    assert_eq!(weather.precipitation(), Precipitation::Rain);
+    assert_eq!(
+        weather.precipitation_interception_ppm(&session.registries, &session.state),
+        100_000
+    );
+    assert!(
+        weather.felt_cooling_multiplier_ppm(&session.registries, &session.state)
+            < weather.projected_cooling_multiplier_ppm(&session.registries, &session.state, true)
+    );
+    let checkpoint = snapshot(&session);
+    assert!(
+        session
+            .command("look")
+            .unwrap()
+            .0
+            .contains("Living canopy: 10% precipitation intercepted; partial refuge")
+    );
+    assert_eq!(snapshot(&session), checkpoint);
+    let before = session.state.survival().player().unwrap().wetness_ppm();
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let receipt = session.command("wait 720").unwrap().0;
+    assert_eq!(
+        session.state.survival().player().unwrap().wetness_ppm() - before,
+        9_000
+    );
+    assert_eq!(receipt, replay.command("wait 720").unwrap().0);
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+    // Leaving the crown restores full precipitation exposure.
+    session.command("trek e 1 rugged steady").unwrap();
+    assert_eq!(
+        assess_player_weather(&session.registries, &session.state)
+            .unwrap()
+            .precipitation_interception_ppm(&session.registries, &session.state),
+        0
+    );
+}
+
+#[test]
 fn natural_sleep_receipt_warns_of_unheated_cold_within_requested_rest() {
     use deep_hearth::world::HabitatKind;
 

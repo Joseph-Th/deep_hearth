@@ -84,6 +84,15 @@ impl Precipitation {
         }
     }
 
+    pub(crate) const fn body_wetting_ppm(self) -> u32 {
+        match self {
+            Self::Dry => 0,
+            Self::Rain => 1_000,
+            Self::Downpour => 2_500,
+            Self::Snow => 500,
+        }
+    }
+
     fn cooling_ppm(self, celsius: i32) -> u32 {
         let maximum = match self {
             Self::Dry => 0,
@@ -270,20 +279,65 @@ impl PlayerWeather {
             .count() as u8
     }
 
-    /// Ambient temperature remains unchanged by local shelter. Only the
-    /// convective wind surcharge is reduced, by half per sheltered body sample;
-    /// both the survival tick and the player's forecast use this same rule.
+    /// Ambient temperature remains unchanged by local shelter. Wind cooling
+    /// falls by half per sheltered body sample; precipitation cooling falls
+    /// by the actual overhead interception fraction. Forecast and settlement
+    /// use this same rule.
     #[must_use]
     pub fn felt_cooling_multiplier_ppm(self, registries: &Registries, state: &AppState) -> u32 {
-        let exposed = self.precipitation != Precipitation::Dry
-            && !matches!(
-                crate::logistics::assess_player_overhead_cover(registries, state),
-                Some(crate::logistics::PlayerOverheadCoverAssessment::Covered)
-            );
+        self.felt_cooling_multiplier_ppm_at(registries, state, state.tick())
+    }
+
+    /// Fraction of falling precipitation intercepted by actual cover (100% for
+    /// a solid roof, at most 60% for seasonal diffuse crowns).
+    #[must_use]
+    pub fn precipitation_interception_ppm(self, registries: &Registries, state: &AppState) -> u32 {
+        self.precipitation_interception_ppm_at(registries, state, state.tick())
+    }
+
+    pub(crate) fn precipitation_interception_ppm_at(
+        self,
+        registries: &Registries,
+        state: &AppState,
+        at: SimulationTick,
+    ) -> u32 {
+        if self.precipitation == Precipitation::Dry {
+            return 0;
+        }
+        if matches!(
+            crate::logistics::assess_player_overhead_cover(registries, state),
+            Some(crate::logistics::PlayerOverheadCoverAssessment::Covered)
+        ) {
+            return 1_000_000;
+        }
+        crate::logistics::project_player_overhead_cover_footprint(registries, state)
+            .map_or(0, |footprint| {
+                footprint.canopy_interception_ppm(registries, state, at)
+            })
+    }
+
+    pub(crate) fn felt_cooling_multiplier_ppm_at(
+        self,
+        registries: &Registries,
+        state: &AppState,
+        at: SimulationTick,
+    ) -> u32 {
+        let exposed = 1_000_000 - self.precipitation_interception_ppm_at(registries, state, at);
         self.cooling_multiplier_for_sheltered_levels(
             self.sheltered_body_levels(registries, state),
             exposed,
         )
+    }
+
+    pub(crate) fn body_wetting_ppm_at(
+        self,
+        registries: &Registries,
+        state: &AppState,
+        at: SimulationTick,
+    ) -> u32 {
+        self.precipitation.body_wetting_ppm()
+            * (1_000_000 - self.precipitation_interception_ppm_at(registries, state, at))
+            / 1_000_000
     }
 
     /// Counterfactual sky above the two body samples, retaining the actual
@@ -297,14 +351,14 @@ impl PlayerWeather {
     ) -> u32 {
         self.cooling_multiplier_for_sheltered_levels(
             self.sheltered_body_levels_with_sky(registries, state, Some(open_sky)),
-            open_sky,
+            if open_sky { 1_000_000 } else { 0 },
         )
     }
 
     pub(crate) fn cooling_multiplier_for_sheltered_levels(
         self,
         sheltered_levels: u8,
-        precipitation_exposed: bool,
+        precipitation_exposed_ppm: u32,
     ) -> u32 {
         let wind = wind_cooling_ppm(self.wind);
         let exposed_levels = 2 - u32::from(sheltered_levels);
@@ -312,13 +366,10 @@ impl PlayerWeather {
         let celsius =
             i32::try_from(celsius).expect("authored weather temperature fits i32 Celsius");
         let cooling = air_cooling_multiplier_ppm(celsius, wind * exposed_levels / 2);
-        if precipitation_exposed {
-            cooling
-                .saturating_add(self.precipitation.cooling_ppm(celsius))
-                .min(MAXIMUM_COOLING_PPM)
-        } else {
-            cooling
-        }
+        let surcharge = (u64::from(self.precipitation.cooling_ppm(celsius))
+            * u64::from(precipitation_exposed_ppm)
+            / 1_000_000) as u32;
+        cooling.saturating_add(surcharge).min(MAXIMUM_COOLING_PPM)
     }
 
     /// Earliest possible change from a new regional weather front or day phase.

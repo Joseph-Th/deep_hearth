@@ -71,7 +71,7 @@ pub(crate) fn decide_survival_tick(
         SurvivalTickEnvironment {
             local_heat: Energy::ZERO,
             thermal_exposure: crate::survival::ThermalExposure::Open,
-            precipitation: crate::world::Precipitation::Dry,
+            body_wetting_ppm: 0,
             fall_vitality_loss_ppm: 0,
         },
     )

@@ -45,6 +45,29 @@ pub enum PlayerPanelCoverRelation {
 }
 
 impl PlayerOverheadCoverFootprint {
+    /// Conservative crown interception across the entire physical body footprint.
+    /// Diffuse foliage is never an opaque roof; even overlapping crowns leak rain.
+    pub(crate) fn canopy_interception_ppm(
+        self,
+        registries: &Registries,
+        state: &AppState,
+        at: crate::core::time::SimulationTick,
+    ) -> u32 {
+        let mut shade = 15;
+        for z in self.min_z..=self.max_z {
+            for x in self.min_x..=self.max_x {
+                let column = VoxelCoord::new(x, self.minimum_y, z);
+                if !state.world().has_generated_terrain_at(column) {
+                    return 0;
+                }
+                shade = shade.min(crate::world::living_canopy_shade_at(
+                    registries, state, column, at,
+                ));
+            }
+        }
+        (u32::from(shade) * 100_000).min(600_000)
+    }
+
     /// Classify a proposed panel using the same footprint as actual cover.
     #[must_use]
     pub const fn panel_relation(self, position: VoxelCoord) -> PlayerPanelCoverRelation {

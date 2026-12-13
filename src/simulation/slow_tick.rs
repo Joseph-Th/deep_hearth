@@ -216,13 +216,11 @@ fn advance_simulation_tick_unstaged(
     let weather = assess_player_weather_at(registries, state, next_tick);
     let thermal_exposure = ThermalExposure::from_local_conditions(
         covered,
-        weather.map(|weather| weather.felt_cooling_multiplier_ppm(registries, state)),
+        weather.map(|weather| weather.felt_cooling_multiplier_ppm_at(registries, state, next_tick)),
     );
-    let precipitation = weather
-        .filter(|_| !covered)
-        .map_or(crate::world::Precipitation::Dry, |weather| {
-            weather.precipitation()
-        });
+    let body_wetting_ppm = weather.map_or(0, |weather| {
+        weather.body_wetting_ppm_at(registries, state, next_tick)
+    });
     let survival_plan = decide_survival_tick_with_local_heat(
         registries,
         state,
@@ -231,7 +229,7 @@ fn advance_simulation_tick_unstaged(
         SurvivalTickEnvironment {
             local_heat: local_warmth,
             thermal_exposure,
-            precipitation,
+            body_wetting_ppm,
             fall_vitality_loss_ppm,
         },
     )?;

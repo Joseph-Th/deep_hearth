@@ -1,6 +1,7 @@
 //! Exact dampness settlement and conditional warmth projection tests.
 
 use super::*;
+use crate::world::Precipitation;
 
 #[test]
 fn dampness_runway_matches_canonical_settlement_at_warning() {
@@ -12,18 +13,24 @@ fn dampness_runway_matches_canonical_settlement_at_warning() {
     };
     let reg = crate::content::build_registries();
     let thermal = reg.survival().physiology().thermal_comfort();
-    for (exposure, precipitation) in [
+    for (exposure, incoming) in [
         (
             ThermalExposure::GeneratedOpen {
                 cooling_multiplier_ppm: 1_200_000,
             },
-            Precipitation::Rain,
+            Precipitation::Rain.body_wetting_ppm(),
+        ),
+        (
+            ThermalExposure::GeneratedOpen {
+                cooling_multiplier_ppm: 1_100_000,
+            },
+            500, // half the precipitation reaches the body under a crown
         ),
         (
             ThermalExposure::GeneratedOverheadCover {
                 cooling_multiplier_ppm: 2_100_000,
             },
-            Precipitation::Dry,
+            0,
         ),
     ] {
         let mut state = AppState::new();
@@ -39,7 +46,7 @@ fn dampness_runway_matches_canonical_settlement_at_warning() {
             initial.thermal_comfort_ppm(),
             initial.wetness_ppm(),
             exposure,
-            precipitation,
+            incoming,
             None,
         );
         let mut observed = None;
@@ -53,7 +60,7 @@ fn dampness_runway_matches_canonical_settlement_at_warning() {
                 SurvivalTickEnvironment {
                     local_heat: Energy::ZERO,
                     thermal_exposure: exposure,
-                    precipitation,
+                    body_wetting_ppm: incoming,
                     fall_vitality_loss_ppm: 0,
                 },
             )
@@ -75,31 +82,66 @@ fn dampness_has_bounded_accumulation_and_heat_dependent_drying() {
     let thermal = reg.survival().physiology().thermal_comfort();
     let maximum = thermal.local_heat_for_maximum_gain();
     assert_eq!(
-        settle_wetness(0, Precipitation::Rain, Energy::ZERO, thermal),
+        settle_wetness(
+            0,
+            Precipitation::Rain.body_wetting_ppm(),
+            Energy::ZERO,
+            thermal
+        ),
         1_000
     );
     assert_eq!(
-        settle_wetness(999_000, Precipitation::Downpour, Energy::ZERO, thermal),
+        settle_wetness(
+            999_000,
+            Precipitation::Downpour.body_wetting_ppm(),
+            Energy::ZERO,
+            thermal
+        ),
         SCALE
     );
     assert_eq!(
-        settle_wetness(500_000, Precipitation::Snow, Energy::ZERO, thermal),
+        settle_wetness(
+            500_000,
+            Precipitation::Snow.body_wetting_ppm(),
+            Energy::ZERO,
+            thermal
+        ),
         500_500
     );
     assert_eq!(
-        settle_wetness(500_000, Precipitation::Dry, Energy::ZERO, thermal),
+        settle_wetness(
+            500_000,
+            Precipitation::Dry.body_wetting_ppm(),
+            Energy::ZERO,
+            thermal
+        ),
         498_500
     );
     assert_eq!(
-        settle_wetness(500_000, Precipitation::Dry, maximum, thermal),
+        settle_wetness(
+            500_000,
+            Precipitation::Dry.body_wetting_ppm(),
+            maximum,
+            thermal
+        ),
         494_000
     );
     assert_eq!(
-        settle_wetness(1_000, Precipitation::Dry, maximum, thermal),
+        settle_wetness(
+            1_000,
+            Precipitation::Dry.body_wetting_ppm(),
+            maximum,
+            thermal
+        ),
         0
     );
     assert_eq!(
-        settle_wetness(500_000, Precipitation::Rain, maximum, thermal),
+        settle_wetness(
+            500_000,
+            Precipitation::Rain.body_wetting_ppm(),
+            maximum,
+            thermal
+        ),
         496_500
     );
     assert_eq!(
@@ -224,7 +266,7 @@ fn bedding_runway_matches_physiology_through_scheduled_waking() {
             initial.thermal_comfort_ppm(),
             initial_wetness,
             exposure,
-            precipitation,
+            precipitation.body_wetting_ppm(),
             Some((SleepSurface::BeddedPlatform, duration)),
         );
         let settle = |state: &mut AppState, elapsed| {
@@ -237,7 +279,7 @@ fn bedding_runway_matches_physiology_through_scheduled_waking() {
                 SurvivalTickEnvironment {
                     local_heat: Energy::ZERO,
                     thermal_exposure: exposure,
-                    precipitation,
+                    body_wetting_ppm: precipitation.body_wetting_ppm(),
                     fall_vitality_loss_ppm: 0,
                 },
             )

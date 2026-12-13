@@ -207,6 +207,14 @@ pub fn status(registries: &Registries, state: &AppState) -> String {
     }
     if let Some(weather) = assess_player_weather(registries, state) {
         let _ = writeln!(output, "Weather: {}", sensory::weather(weather));
+        let interception = weather.precipitation_interception_ppm(registries, state);
+        if (1..1_000_000).contains(&interception) {
+            let _ = writeln!(
+                output,
+                "Living canopy: {}% precipitation intercepted; partial refuge, not a dry roof",
+                interception / 10_000
+            );
+        }
     }
     if let Some(traction) = deep_hearth::logistics::assess_player_ground_traction(registries, state)
         && traction != deep_hearth::logistics::GroundTraction::Firm

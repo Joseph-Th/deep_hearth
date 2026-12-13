@@ -560,6 +560,19 @@ fn sleep_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             action: None,
         });
     }
+    if let Some(weather) = deep_hearth::world::assess_player_weather(&scene.registries, state) {
+        let interception = weather.precipitation_interception_ppm(&scene.registries, state);
+        if (1..1_000_000).contains(&interception) {
+            rows.push(CraftRow {
+                label: format!(
+                    "Living canopy: {}% rain/snow intercepted | partial refuge",
+                    interception / 10_000
+                ),
+                icon,
+                action: None,
+            });
+        }
+    }
     let fire_horizon = project_player_nearby_warmth_loss_horizon(&scene.registries, state);
     let provisions = assess_player_resting_provision_runway(&scene.registries, state);
     // A shorter sleep shares the same thermal trajectory until its end.
