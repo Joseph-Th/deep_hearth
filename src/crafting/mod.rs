@@ -49,6 +49,7 @@ pub use personal::{
     validate_start_player_manual_craft_from_stack_with_residue_destination,
     validate_start_player_manual_craft_option,
     validate_start_player_manual_craft_with_residue_destination,
+    validate_start_player_routed_manual_craft,
 };
 pub(crate) use physics::resolve_manual_craft_equipment_physics;
 pub use powered::{

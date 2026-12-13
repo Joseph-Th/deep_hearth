@@ -9,10 +9,7 @@ use deep_hearth::core::quantity::Mass;
 use deep_hearth::crafting::{
     ManualCraftError, ManualCraftInputMode, ManualCraftInputPlanError, PlayerManualCraftError,
     StartManualCraftError, player_manual_craft_options, project_manual_craft_equipment,
-    project_manual_craft_hand_work, validate_start_player_local_manual_craft_from_stack,
-    validate_start_player_manual_craft, validate_start_player_manual_craft_from_stack,
-    validate_start_player_manual_craft_from_stack_with_residue_destination,
-    validate_start_player_manual_craft_with_residue_destination,
+    project_manual_craft_hand_work, validate_start_player_routed_manual_craft,
 };
 use deep_hearth::equipment::{EquipmentId, resolve_available_equipment_provider};
 use deep_hearth::inventory::MaterialStackProjection;
@@ -504,6 +501,7 @@ struct CraftOrder {
     local_stack: Option<String>,
     tool_choice: Option<CraftTool>,
     waste_index: Option<usize>,
+    destination: Option<String>,
 }
 
 fn parse_order(args: &[&str]) -> Result<CraftOrder, String> {
@@ -534,6 +532,7 @@ fn parse_order(args: &[&str]) -> Result<CraftOrder, String> {
     let mut local_stack = None;
     let mut tool_choice = None;
     let mut waste_index = None;
+    let mut destination = None;
     while next < args.len() {
         let key = args[next];
         let value = args
@@ -542,6 +541,13 @@ fn parse_order(args: &[&str]) -> Result<CraftOrder, String> {
         if key == "from" && value.contains(':') {
             if stack_index.is_some() || local_stack.replace((*value).to_owned()).is_some() {
                 return Err("repeated craft source".to_owned());
+            }
+            next += 2;
+            continue;
+        }
+        if key == "to" {
+            if destination.replace((*value).to_owned()).is_some() {
+                return Err("repeated craft destination".to_owned());
             }
             next += 2;
             continue;
@@ -568,6 +574,7 @@ fn parse_order(args: &[&str]) -> Result<CraftOrder, String> {
         local_stack,
         tool_choice,
         waste_index,
+        destination,
     })
 }
 
@@ -591,6 +598,7 @@ pub(super) struct ResolvedCraftOrder {
     feed: CraftFeed,
     equipment: Option<EquipmentId>,
     waste: Option<deep_hearth::inventory::StockpileId>,
+    destination: Option<deep_hearth::inventory::StockpileId>,
 }
 
 pub(super) fn resolve_craft_order(
@@ -605,6 +613,7 @@ pub(super) fn resolve_craft_order(
         local_stack,
         tool_choice,
         waste_index,
+        destination,
     } = parse_order(args)?;
     let id = process.value();
     let options = player_manual_craft_options(registries, state).map_err(|e| e.to_string())?;
@@ -670,6 +679,10 @@ pub(super) fn resolve_craft_order(
                 .ok_or_else(|| format!("local container index {index} does not exist"))
         })
         .transpose()?;
+    let destination = destination
+        .as_deref()
+        .map(|choice| super::storage::destination(&projection, choice))
+        .transpose()?;
     let feed = if let Some(index) = local_stack {
         CraftFeed::Local(super::storage::stack(&projection, &index)?.clone())
     } else {
@@ -703,6 +716,7 @@ pub(super) fn resolve_craft_order(
         feed,
         equipment,
         waste,
+        destination,
     })
 }
 
@@ -732,41 +746,28 @@ impl ResolvedCraftOrder {
             feed,
             equipment,
             waste,
+            destination,
         } = self;
-        let candidate = match feed {
-            CraftFeed::Local(stack) => validate_start_player_local_manual_craft_from_stack(
-                registries, state, process, batches, &stack, equipment, waste,
-            ),
-            CraftFeed::Automatic => match waste {
-                Some(destination) => validate_start_player_manual_craft_with_residue_destination(
-                    registries,
-                    state,
-                    process,
-                    batches,
-                    equipment,
-                    destination,
-                ),
-                None => validate_start_player_manual_craft(
-                    registries, state, process, batches, equipment,
-                ),
-            },
-            CraftFeed::Carried(stack) => match waste {
-                Some(destination) => {
-                    validate_start_player_manual_craft_from_stack_with_residue_destination(
-                        registries,
-                        state,
-                        process,
-                        batches,
-                        &stack,
-                        equipment,
-                        destination,
-                    )
-                }
-                None => validate_start_player_manual_craft_from_stack(
-                    registries, state, process, batches, &stack, equipment,
-                ),
-            },
-        }
+        let stack = match &feed {
+            CraftFeed::Automatic => None,
+            CraftFeed::Carried(stack) | CraftFeed::Local(stack) => Some(stack),
+        };
+        let source = state
+            .logistics()
+            .player()
+            .ok_or("no player admitted")?
+            .carried_stockpile();
+        let destination =
+            destination.unwrap_or_else(|| stack.map_or(source, |stack| stack.stockpile()));
+        let candidate = validate_start_player_routed_manual_craft(
+            registries,
+            state,
+            process,
+            batches,
+            stack,
+            equipment,
+            (destination, waste),
+        )
         .map_err(|error| craft_error(registries, state, error))?;
         let job = candidate.commit(state).map_err(|e| e.to_string())?;
         let process_name = registries

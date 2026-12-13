@@ -230,7 +230,7 @@ pub fn validate_start_player_local_manual_craft_from_stack(
         batches,
         stack,
         equipment,
-        residue_destination,
+        (source, residue_destination),
         source,
     )
 }
@@ -252,9 +252,53 @@ fn start_from_stack(
         batches,
         stack,
         equipment,
-        residue_destination,
+        (carried, residue_destination),
         carried,
     )
+}
+
+/// Route useful output and optional residue into explicitly selected local custody.
+/// Automatic input comes from the pack; an explicit stack may be carried or local.
+pub fn validate_start_player_routed_manual_craft(
+    registries: &Registries,
+    state: &AppState,
+    process: ProcessId,
+    batches: NonZeroU64,
+    stack: Option<&MaterialStackProjection>,
+    equipment: Option<EquipmentId>,
+    routes: (StockpileId, Option<StockpileId>),
+) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
+    let carried = carried_stockpile(state)?;
+    if let Some(stack) = stack {
+        let source = stack.stockpile();
+        crate::logistics::validate_player_stockpile_access(state, source)
+            .map_err(StartManualCraftError::StockpileAccess)
+            .map_err(PlayerManualCraftError::Start)?;
+        return start_from_source(
+            registries, state, process, batches, stack, equipment, routes, source,
+        );
+    }
+    let craft = plan_manual_craft_from_stockpile(registries, state, process, carried, batches)
+        .map_err(PlayerManualCraftError::InputPlan)?;
+    start_routed(
+        registries,
+        state,
+        with_optional_equipment(craft, equipment),
+        routes,
+    )
+}
+
+fn start_routed(
+    registries: &Registries,
+    state: &AppState,
+    craft: ManualCraftRequest,
+    (destination, residue): (StockpileId, Option<StockpileId>),
+) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
+    let mut request = ManualCraftStartRequest::new(craft, destination);
+    if let Some(residue) = residue {
+        request = request.with_residue_destination(residue);
+    }
+    validate_start_manual_craft(registries, state, request).map_err(PlayerManualCraftError::Start)
 }
 
 fn start_from_source(
@@ -264,7 +308,7 @@ fn start_from_source(
     batches: NonZeroU64,
     stack: &MaterialStackProjection,
     equipment: Option<EquipmentId>,
-    residue_destination: Option<StockpileId>,
+    routes: (StockpileId, Option<StockpileId>),
     source: StockpileId,
 ) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
     let definition = registries.crafting().get_manual(process).ok_or({
@@ -296,11 +340,7 @@ fn start_from_source(
         ManualCraftRequest::new(process, source, selections),
         equipment,
     );
-    let mut request = ManualCraftStartRequest::in_place(craft);
-    if let Some(destination) = residue_destination {
-        request = request.with_residue_destination(destination);
-    }
-    validate_start_manual_craft(registries, state, request).map_err(PlayerManualCraftError::Start)
+    start_routed(registries, state, craft, routes)
 }
 
 #[cfg(test)]

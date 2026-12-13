@@ -151,6 +151,7 @@ struct ManualOrder {
     equipment: Option<EquipmentId>,
     batches: NonZeroU64,
     residue: Option<StockpileId>,
+    destination: Option<StockpileId>,
 }
 
 impl ManualOrder {
@@ -160,7 +161,17 @@ impl ManualOrder {
         state: &deep_hearth::AppState,
         batches: NonZeroU64,
     ) -> Result<ValidatedManualCraftStart, PlayerManualCraftError> {
-        if let Some(stack) = &self.stack {
+        if let Some(destination) = self.destination {
+            deep_hearth::crafting::validate_start_player_routed_manual_craft(
+                registries,
+                state,
+                self.option.process(),
+                batches,
+                self.stack.as_ref(),
+                self.equipment,
+                (destination, self.residue),
+            )
+        } else if let Some(stack) = &self.stack {
             validate_start_player_local_manual_craft_from_stack(
                 registries,
                 state,
@@ -408,6 +419,7 @@ fn recipe_rows(scene: &Scene) -> Vec<CraftRow> {
                     equipment: *equipment,
                     batches: NonZeroU64::MIN,
                     residue: None,
+                    destination: None,
                 };
                 append_recipe_routes(
                     scene,
@@ -470,6 +482,7 @@ fn append_recipe_routes(
     rows: &mut Vec<CraftRow>,
 ) {
     append_manual_route(scene, &order, maximum, labels, "", rows);
+    append_product_routes(scene, inventory, &order, maximum, labels, rows);
     let definition = scene
         .registries
         .crafting()
@@ -512,6 +525,71 @@ fn append_recipe_routes(
             ..order.clone()
         };
         append_manual_route(scene, &split, maximum, labels, &route, rows);
+    }
+}
+
+/// Direct product destinations use the same admission as in-place recipes.
+fn append_product_routes(
+    scene: &Scene,
+    inventory: &deep_hearth::logistics::PlayerInventoryProjection,
+    order: &ManualOrder,
+    maximum: u64,
+    labels: (&str, &str, &str),
+    rows: &mut Vec<CraftRow>,
+) {
+    let pack = inventory.carried().stockpile();
+    let source = order.stack.as_ref().map_or(pack, |stack| stack.stockpile());
+    let definition = scene
+        .registries
+        .crafting()
+        .get_manual(order.option.process())
+        .expect("authored recipe");
+    let residual = |output: &deep_hearth::crafting::ManualCraftOutput| {
+        scene
+            .registries
+            .materials()
+            .is_residual_commodity(output.commodity())
+    };
+    let split = definition.outputs().iter().any(residual)
+        && definition.outputs().iter().any(|out| !residual(out));
+    for pile in std::iter::once(inventory.carried()).chain(inventory.local_containers()) {
+        let destination = pile.stockpile();
+        if destination == source
+            || !scene
+                .state
+                .inventory()
+                .get_stockpile(destination)
+                .is_some_and(|p| {
+                    p.storage_profile()
+                        .can_store_phase(deep_hearth::material::MaterialPhase::Solid)
+                })
+        {
+            continue;
+        }
+        let route = if destination == pack {
+            " | to pack".to_owned()
+        } else {
+            format!(" | to #{}", destination.value())
+        };
+        let routed = ManualOrder {
+            destination: Some(destination),
+            ..order.clone()
+        };
+        append_manual_route(scene, &routed, maximum, labels, &route, rows);
+        if split {
+            let routed = ManualOrder {
+                residue: Some(source),
+                ..routed
+            };
+            append_manual_route(
+                scene,
+                &routed,
+                maximum,
+                labels,
+                &format!("{route} | W source"),
+                rows,
+            );
+        }
     }
 }
 
