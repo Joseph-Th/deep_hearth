@@ -1261,12 +1261,75 @@ fn ordinary_ore_bin_accepts_mined_feed_but_requires_separate_product_custody() {
             .get_mass(crushed),
         Mass::from_milligrams(600_000)
     );
-    // Recover a feed batch into the pack and dress it there.
-    run(&mut session, &format!("withdraw 1 {index} 200"));
-    let crushed_index = carried_stack(&session, "crushed copper ore");
-    run(&mut session, &format!("dress 13 {crushed_index} 200"));
-    finish_work(&mut session);
-    assert!(run(&mut session, "inventory").contains("native copper"));
+    // Route directly out of the ore bin without handling the feed twice.
+    run(&mut session, "ground");
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let bin_index = inventory
+        .local_containers()
+        .iter()
+        .position(|c| c.stockpile() == bin)
+        .unwrap()
+        + 1;
+    let ground_index = inventory
+        .local_containers()
+        .iter()
+        .position(|c| c.stockpile() != bin)
+        .unwrap()
+        + 1;
+    let ground = inventory.local_containers()[ground_index - 1].stockpile();
+    let pack = inventory.carried().stockpile();
+    let source = format!("{bin_index}:{index}");
+    let native = CommodityKey::new(MATERIAL_COPPER, deep_hearth::content::FORM_NATIVE_METAL);
+    let residue = CommodityKey::new(deep_hearth::content::MATERIAL_STONE, FORM_CRUSHED);
+    let before = snapshot(&session);
+    let catalog = run(&mut session, "ore");
+    assert!(
+        catalog.contains(&format!("dress 13 {source} 200 to {ground_index} |")),
+        "{catalog}"
+    );
+    for invalid in [
+        format!("dress 13 {source} 200 to {bin_index} waste {ground_index}"),
+        format!("dress 13 {source} 200 to pack waste 999"),
+        format!("dress 15 {source} 100 waste {ground_index}"),
+    ] {
+        assert!(session.command(&invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let command = format!("dress 13 {source} 200 to pack waste {ground_index}");
+    run(&mut session, &command);
+    let pending = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert_eq!(finish_work(&mut session), finish_work(&mut replay));
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    let report = run(&mut session, &format!("{command} repeat 2"));
+    assert!(
+        report.contains("Dressing repeat: 2 batches completed."),
+        "{report}"
+    );
+    let inventory = session.state.inventory();
+    assert_eq!(
+        inventory.get_stockpile(bin).unwrap().get_mass(crushed),
+        Mass::ZERO
+    );
+    assert_eq!(
+        inventory.get_stockpile(pack).unwrap().get_mass(native),
+        Mass::from_milligrams(39_000)
+    );
+    assert_eq!(
+        inventory.get_stockpile(ground).unwrap().get_mass(residue),
+        Mass::from_milligrams(561_000)
+    );
+    assert_eq!(
+        inventory.get_stockpile(pack).unwrap().get_mass(crushed),
+        Mass::ZERO
+    );
     assert_eq!(
         calculate_matter_accounting(&session.state).unwrap().total(),
         conserved

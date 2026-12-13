@@ -7,7 +7,7 @@ use super::{Session, activity, quantity, stepping, view};
 
 use deep_hearth::core::quantity::Mass;
 use deep_hearth::equipment::EquipmentId;
-use deep_hearth::inventory::MaterialStackProjection;
+use deep_hearth::inventory::{MaterialStackProjection, StockpileId};
 use deep_hearth::logistics::{PlayerInventoryProjection, project_player_inventory};
 use deep_hearth::maintenance::ActiveConditionDurationError;
 use deep_hearth::material::{FormId, MaterialId};
@@ -72,7 +72,8 @@ fn append_candidate_stacks(
         );
         let mut hand_duration = None;
         for (suffix, equipment) in routes {
-            let full = prepare_batch(registries, state, process, stack, mass, equipment);
+            let options = DressingOptions::in_place(stack.stockpile(), equipment);
+            let full = prepare_batch(registries, state, process, stack, mass, options);
             let ready_duration = full
                 .as_ref()
                 .ok()
@@ -103,6 +104,18 @@ fn append_candidate_stacks(
                 Err(error) => format!("blocked: {error}"),
             };
             let _ = writeln!(output, "       {command}{suffix} | {preview}");
+            append_alternative_destinations(
+                output,
+                registries,
+                state,
+                inventory,
+                process,
+                stack,
+                mass,
+                equipment,
+                &format!("{command}{suffix}"),
+                ready_duration,
+            );
             if let Some((smaller, duration)) = smaller_ready_batch(
                 registries,
                 state,
@@ -128,6 +141,52 @@ fn append_candidate_stacks(
     }
 }
 
+fn append_alternative_destinations(
+    output: &mut String,
+    registries: &Registries,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    process: ProcessId,
+    stack: &MaterialStackProjection,
+    mass: Mass,
+    equipment: Option<EquipmentId>,
+    command: &str,
+    ready_duration: Option<u64>,
+) {
+    if ready_duration.is_some() {
+        return;
+    }
+    let destinations = std::iter::once(("pack".to_owned(), inventory.carried().stockpile())).chain(
+        inventory
+            .local_containers()
+            .iter()
+            .enumerate()
+            .map(|(index, container)| ((index + 1).to_string(), container.stockpile())),
+    );
+    for (label, destination) in destinations {
+        if destination == stack.stockpile() {
+            continue;
+        }
+        let Ok(batch) = prepare_batch(
+            registries,
+            state,
+            process,
+            stack,
+            mass,
+            DressingOptions::in_place(destination, equipment),
+        ) else {
+            continue;
+        };
+        if batch.admission.is_ok() {
+            let _ = writeln!(
+                output,
+                "       {command} to {label} | {} | ready",
+                view::runway_label(Some(batch.duration))
+            );
+        }
+    }
+}
+
 /// A smaller validated option lets a player limit the time committed to one
 /// batch, or recover from a maximum-size admission failure. Do not imply
 /// that the smaller batch is optimal or safe against future weather changes.
@@ -144,7 +203,15 @@ fn smaller_ready_batch(
     if smaller.is_zero() {
         return None;
     }
-    let batch = prepare_batch(registries, state, process, stack, smaller, equipment).ok()?;
+    let batch = prepare_batch(
+        registries,
+        state,
+        process,
+        stack,
+        smaller,
+        DressingOptions::in_place(stack.stockpile(), equipment),
+    )
+    .ok()?;
     if batch.admission.is_err() || ready_duration.is_some_and(|full| batch.duration >= full) {
         return None;
     }
@@ -257,7 +324,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
     let inventory =
         project_player_inventory(registries, state).map_err(|error| error.to_string())?;
     let mut output = String::from(
-        "Hand ore processing (dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [repeat COUNT]):\n",
+        "Hand ore processing (dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [to CONTAINER|pack] [waste CONTAINER|pack] [repeat COUNT]):\n",
     );
     for definition in registries.ore_processing().manual_comminution_definitions() {
         let _ = writeln!(
@@ -307,15 +374,32 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             (definition.input_form(), Some(definition.target_material())),
         );
     }
-    output.push_str("Previewed batches use the current selected stack, up to the process maximum. A ready smaller batch offers less work time or an alternative to a blocked maximum-size batch; it is not a safety forecast or a guaranteed maximum. Composition, particle-size, temperature, capacity and work admission are rechecked at execution. Outputs return to the selected source stockpile.\n");
+    output.push_str("Previewed batches use the current selected stack, up to the process maximum. A ready smaller batch offers less work time or an alternative to a blocked maximum-size batch; it is not a safety forecast or a guaranteed maximum. Composition, particle-size, temperature, capacity and work admission are rechecked at execution. Outputs default to the selected source stockpile. Use 'to CONTAINER|pack' to route outputs elsewhere; sorting also accepts 'waste CONTAINER|pack' for a separate residue destination. Without 'waste', residue follows the product.\n");
     Ok(output)
+}
+
+#[derive(Clone, Copy)]
+struct DressingOptions {
+    equipment: Option<EquipmentId>,
+    product: StockpileId,
+    waste: StockpileId,
+}
+
+impl DressingOptions {
+    fn in_place(destination: StockpileId, equipment: Option<EquipmentId>) -> Self {
+        Self {
+            equipment,
+            product: destination,
+            waste: destination,
+        }
+    }
 }
 
 pub(super) struct DressingOrder {
     process: ProcessId,
     stack: MaterialStackProjection,
     mass: Mass,
-    equipment: Option<EquipmentId>,
+    options: DressingOptions,
     repetitions: Option<usize>,
 }
 
@@ -340,16 +424,22 @@ pub(super) fn resolve_dressing_order(
         [order @ .., "repeat", count] => (order, Some(super::command::parse_repeat_count(count)?)),
         _ => (args, None),
     };
-    let (process, stack_index, grams, tool) = match args {
-        [process, stack, grams] => (process, stack, grams, None),
-        [process, stack, grams, kind @ ("with" | "at"), index] => {
-            (process, stack, grams, Some((*kind, *index)))
-        }
-        _ => {
-            return Err(
-                "usage: dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION]".to_owned(),
-            );
-        }
+    let usage = "usage: dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [to CONTAINER|pack] [waste CONTAINER|pack] [repeat COUNT]";
+    let [process, stack_index, grams, rest @ ..] = args else {
+        return Err(usage.to_owned());
+    };
+    let (tool, rest) = match rest {
+        [kind @ ("with" | "at"), index, rest @ ..] => (Some((*kind, *index)), rest),
+        _ => (None, rest),
+    };
+    let (product, rest) = match rest {
+        ["to", destination, rest @ ..] => (Some(*destination), rest),
+        _ => (None, rest),
+    };
+    let waste = match rest {
+        [] => None,
+        ["waste", destination] => Some(*destination),
+        _ => return Err(usage.to_owned()),
     };
     let process = process
         .parse::<u32>()
@@ -377,11 +467,31 @@ pub(super) fn resolve_dressing_order(
         }
         None => None,
     };
+    if waste.is_some()
+        && registries
+            .ore_processing()
+            .get_manual_constituent_separation(process)
+            .is_none()
+    {
+        return Err("A separate waste destination is only supported for hand sorting.".to_owned());
+    }
+    let product = product
+        .map(|choice| super::storage::destination(&inventory, choice))
+        .transpose()?
+        .unwrap_or(stack.stockpile());
+    let waste = waste
+        .map(|choice| super::storage::destination(&inventory, choice))
+        .transpose()?
+        .unwrap_or(product);
     Ok(DressingOrder {
         process,
         stack: stack.clone(),
         mass,
-        equipment,
+        options: DressingOptions {
+            equipment,
+            product,
+            waste,
+        },
         repetitions,
     })
 }
@@ -415,7 +525,7 @@ fn prepare_batch(
     process: ProcessId,
     stack: &MaterialStackProjection,
     mass: Mass,
-    equipment: Option<EquipmentId>,
+    options: DressingOptions,
 ) -> Result<PreparedDressing, String> {
     let source = stack.stockpile();
     let (admission, duration, product) = if registries
@@ -424,14 +534,24 @@ fn prepare_batch(
         .is_some()
     {
         let resolved = resolve_manual_comminution_from_stack(
-            registries, state, process, stack, mass, equipment,
+            registries,
+            state,
+            process,
+            stack,
+            mass,
+            options.equipment,
         )
         .map_err(|error| resolution_blocker(registries, error))?;
         let duration = resolved.duration().value();
-        let admission =
-            validate_start_manual_comminution(registries, state, &resolved, source, source)
-                .map(DressingAdmission::Comminution)
-                .map_err(super::errors::work_start_error);
+        let admission = validate_start_manual_comminution(
+            registries,
+            state,
+            &resolved,
+            source,
+            options.product,
+        )
+        .map(DressingAdmission::Comminution)
+        .map_err(super::errors::work_start_error);
         (admission, duration, "crushed material")
     } else if registries
         .ore_processing()
@@ -439,12 +559,22 @@ fn prepare_batch(
         .is_some()
     {
         let resolved = resolve_manual_constituent_separation_from_stack(
-            registries, state, process, stack, mass, equipment,
+            registries,
+            state,
+            process,
+            stack,
+            mass,
+            options.equipment,
         )
         .map_err(|error| resolution_blocker(registries, error))?;
         let duration = resolved.duration().value();
         let admission = validate_start_manual_constituent_separation(
-            registries, state, &resolved, source, source, source,
+            registries,
+            state,
+            &resolved,
+            source,
+            options.product,
+            options.waste,
         )
         .map(DressingAdmission::Separation)
         .map_err(super::errors::work_start_error);
@@ -465,9 +595,9 @@ fn start_batch(
     process: ProcessId,
     stack: &MaterialStackProjection,
     mass: Mass,
-    equipment: Option<EquipmentId>,
+    options: DressingOptions,
 ) -> Result<(ProductionJobId, String), String> {
-    let batch = prepare_batch(registries, state, process, stack, mass, equipment)?;
+    let batch = prepare_batch(registries, state, process, stack, mass, options)?;
     let job = batch.admission?.commit(state)?;
     Ok((
         job,
@@ -491,7 +621,7 @@ impl Session {
             process,
             mut stack,
             mass,
-            equipment,
+            options,
             repetitions,
         } = order;
         let Some(count) = repetitions else {
@@ -501,7 +631,7 @@ impl Session {
                 process,
                 &stack,
                 mass,
-                equipment,
+                options,
             )?;
             report.push_str("Use 'wait finish' to await completion.\n");
             report.push_str(&view::status(&self.registries, &self.state));
@@ -516,7 +646,7 @@ impl Session {
                 process,
                 &stack,
                 mass,
-                equipment,
+                options,
             ) {
                 Ok(started) => started,
                 Err(error) if completed == 0 => return Err(error),

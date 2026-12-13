@@ -381,6 +381,295 @@ fn natural_mining_haul_matches_manual_trips_and_carries_exact_remainder() {
     }
 }
 
+fn mixed_quarry_camp() -> Session {
+    let mut session = Session::new_natural_in_habitat(
+        16_216_835_878_702_485_712,
+        Some(HabitatKind::MixedWoodland),
+    )
+    .unwrap();
+    for command in [
+        "trek via e 7 s 8 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via n 10 w 12 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via e 8 n 8 rugged",
+        "gather 1 max",
+        "wait finish",
+        "build-fire",
+        "feed-fire 1 2 1000",
+        "begin craft 7",
+        "wait finish",
+        "begin craft 8 2",
+        "wait finish",
+        "assemble 6",
+        "take 1",
+        "ground",
+        "stash 1 stone chips",
+        "equip 1",
+    ] {
+        run(&mut session, command);
+    }
+    assert!(run(&mut session, "look at -255 2 -240").contains("next cut 200 g"));
+    session
+}
+
+fn quarry_remaining(session: &Session, target: deep_hearth::spatial::VoxelCoord) -> Mass {
+    let aim = deep_hearth::world::aim_player_at_voxel(&session.registries, &session.state, target)
+        .unwrap();
+    let plan = deep_hearth::simulation::validate_pointed_terrain_excavation(
+        &session.registries,
+        &session.state,
+        aim,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(plan.work().target(), target);
+    plan.work().source_mass_before()
+}
+
+#[test]
+fn natural_quarry_mass_order_matches_exact_owner_cuts_and_capacity_stops() {
+    use deep_hearth::content::{FORM_CHIP, MINING_METHOD_HAND_PICK};
+    use deep_hearth::inventory::StockpileId;
+    use deep_hearth::logistics::PlayerActiveSelection;
+    use deep_hearth::spatial::VoxelCoord;
+    use deep_hearth::world::{
+        BlockExcavationRequest, aim_player_at_voxel, validate_start_player_block_excavation,
+    };
+
+    let mut player = mixed_quarry_camp();
+    let mut manual = replay(&player);
+    let mut limited = replay(&player);
+    let before = snapshot(&player);
+    let matter = calculate_matter_accounting(&player.state).unwrap().total();
+    let chip = CommodityKey::new(MATERIAL_STONE, FORM_CHIP);
+    let pile = StockpileId::new(2);
+    let target = VoxelCoord::new(-255, 2, -240);
+    let source_mass = quarry_remaining(&player, target);
+    for invalid in [
+        "break at -255 2 -240 mass 0 to 1",
+        "break at -255 2 -240 mass 1.0001 to 1",
+        "break at -255 2 -240 mass 1000 to 99",
+    ] {
+        assert!(player.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&player), before);
+    }
+    let report = run(&mut player, "break at -255 2 -240 mass 1250.125 to 1");
+    assert!(
+        report.contains("Excavation: 1250.125 of 1250.125 g settled."),
+        "{report}"
+    );
+    assert!(
+        report.contains("Excavation repeat: 7 batches completed."),
+        "{report}"
+    );
+    let Some(PlayerActiveSelection::Equipment(pick)) = manual.state.logistics().active_selection()
+    else {
+        panic!("expected held stone pick");
+    };
+    let aim = aim_player_at_voxel(&manual.registries, &manual.state, target).unwrap();
+    for milligrams in [200_000, 200_000, 200_000, 200_000, 200_000, 200_000, 50_125] {
+        let request = BlockExcavationRequest::new(
+            aim,
+            MINING_METHOD_HAND_PICK,
+            pick,
+            Mass::from_milligrams(milligrams),
+        )
+        .to_stockpile(pile);
+        let _outcome =
+            validate_start_player_block_excavation(&manual.registries, &manual.state, request)
+                .unwrap()
+                .commit(&mut manual.state)
+                .unwrap();
+        run(&mut manual, "wait finish");
+    }
+    assert_eq!(snapshot(&player), snapshot(&manual));
+    assert_eq!(
+        Some(quarry_remaining(&player, target)),
+        source_mass.checked_sub(Mass::from_milligrams(1_250_125))
+    );
+    assert_eq!(
+        player
+            .state
+            .inventory()
+            .get_stockpile(pile)
+            .unwrap()
+            .get_mass(chip),
+        Mass::from_milligrams(1_450_125)
+    );
+
+    let report = run(&mut limited, "break at -255 2 -240 mass 15000 to 1");
+    assert!(
+        report.contains("Excavation: 6400 of 15000 g settled."),
+        "{report}"
+    );
+    assert!(
+        report.contains("Excavation stopped at its batch limit."),
+        "{report}"
+    );
+    let report = run(&mut limited, "break at -255 2 -240 mass 5000 to 1");
+    assert!(
+        report.contains("Excavation: 3400 of 5000 g settled."),
+        "{report}"
+    );
+    assert_eq!(
+        limited
+            .state
+            .inventory()
+            .get_stockpile(pile)
+            .unwrap()
+            .get_mass(chip),
+        Mass::from_milligrams(10_000_000)
+    );
+    let pack = limited
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    assert_eq!(
+        limited
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(chip),
+        Mass::ZERO
+    );
+    for branch in [&player, &limited] {
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            matter
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+}
+
+#[test]
+fn natural_quarry_haul_retains_target_and_matches_manual_trips() {
+    use deep_hearth::content::FORM_CHIP;
+    use deep_hearth::inventory::StockpileId;
+    use deep_hearth::spatial::VoxelCoord;
+
+    let mut player = mixed_quarry_camp();
+    run(&mut player, "trek n 1 rugged steady");
+    let mut manual = replay(&player);
+    let mut wrong = replay(&player);
+    let mut preloaded = replay(&player);
+    let before = snapshot(&player);
+    let matter = calculate_matter_accounting(&player.state).unwrap().total();
+    let chip = CommodityKey::new(MATERIAL_STONE, FORM_CHIP);
+    let target = VoxelCoord::new(-255, 2, -240);
+    let source_mass = quarry_remaining(&player, target);
+    let pack = player
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    let destination = StockpileId::new(2);
+    for invalid in [
+        "haul quarry at -255 2 -240 0 1250 to 2 via s 1 rugged",
+        "haul quarry at -255 2 -240 1000 0 to 2 via s 1 rugged",
+        "haul quarry at -255 2 -240 1000 1000 to 1 via s 1 rugged",
+        "haul quarry at -255 1 -240 1000 1000 to 2 via s 1 rugged",
+        "haul quarry at -255 2 -240 3000000 1000 to 2 via s 1 rugged",
+    ] {
+        assert!(player.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&player), before);
+    }
+    run(&mut preloaded, "break at -255 2 -240 mass 200 to pack");
+    let preloaded_before = snapshot(&preloaded);
+    assert!(
+        preloaded
+            .command("haul quarry at -255 2 -240 1000 1000 to 2 via s 1 rugged")
+            .unwrap_err()
+            .contains("pack already contains")
+    );
+    assert_eq!(snapshot(&preloaded), preloaded_before);
+    let report = run(
+        &mut player,
+        "haul quarry at -255 2 -240 2500.125 1250 to 2 via s 1 rugged",
+    );
+    assert!(
+        report.contains("Haul: 2500.125 of 2500.125 g delivered in 3 completed trips."),
+        "{report}"
+    );
+    assert_eq!(report.matches("Excavated: 200 g excavated").count(), 12);
+    assert_eq!(report.matches("Excavated: 50 g excavated").count(), 2);
+    assert!(report.contains("Excavated: 0.125 g excavated"), "{report}");
+    for command in [
+        "break at -255 2 -240 mass 1250 to pack",
+        "trek via s 1 rugged",
+        "stash 1 stone chips 1250",
+        "trek via n 1 rugged",
+        "break at -255 2 -240 mass 1250 to pack",
+        "trek via s 1 rugged",
+        "stash 1 stone chips 1250",
+        "trek via n 1 rugged",
+        "break at -255 2 -240 mass 0.125 to pack",
+        "trek via s 1 rugged",
+        "stash 1 stone chips 0.125",
+    ] {
+        run(&mut manual, command);
+    }
+    assert_eq!(snapshot(&player), snapshot(&manual));
+    assert_eq!(
+        Some(quarry_remaining(&player, target)),
+        source_mass.checked_sub(Mass::from_milligrams(2_500_125))
+    );
+    assert_eq!(
+        player
+            .state
+            .inventory()
+            .get_stockpile(destination)
+            .unwrap()
+            .get_mass(chip),
+        Mass::from_milligrams(2_700_125)
+    );
+    assert_eq!(
+        player
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(chip),
+        Mass::ZERO
+    );
+    let report = run(
+        &mut wrong,
+        "haul quarry at -255 2 -240 1000 1000 to 999 via s 1 rugged",
+    );
+    assert!(
+        report.contains("destination stockpile is not at the route endpoint"),
+        "{report}"
+    );
+    assert!(
+        report.contains("Haul: 0 of 1000 g delivered in 0 completed trips."),
+        "{report}"
+    );
+    assert_eq!(
+        wrong
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(chip),
+        Mass::from_milligrams(1_000_000)
+    );
+    for branch in [&player, &wrong] {
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            matter
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+}
+
 #[test]
 fn natural_source_haul_gathers_and_delivers_without_source_storage() {
     let mut player = stone_source();

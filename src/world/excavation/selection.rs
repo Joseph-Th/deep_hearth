@@ -179,7 +179,7 @@ pub(crate) fn validate_start_player_block_excavation_active(
     state: &AppState,
     direction: ViewDirection,
 ) -> Result<ValidatedPlayerBlockExcavationStart, BlockExcavationError> {
-    validate_start_player_block_excavation_routed(registries, state, direction, None)
+    validate_start_player_block_excavation_routed(registries, state, direction, None, None)
 }
 
 pub(crate) fn validate_start_player_block_excavation_routed(
@@ -187,7 +187,11 @@ pub(crate) fn validate_start_player_block_excavation_routed(
     state: &AppState,
     direction: ViewDirection,
     destination: Option<crate::inventory::StockpileId>,
+    limit: Option<Mass>,
 ) -> Result<ValidatedPlayerBlockExcavationStart, BlockExcavationError> {
+    if limit.is_some_and(|mass| mass.is_zero()) {
+        return Err(BlockExcavationError::ZeroMass);
+    }
     let equipment = match state.logistics().active_selection() {
         Some(PlayerActiveSelection::Equipment(equipment)) => equipment,
         Some(PlayerActiveSelection::Material(commodity)) => {
@@ -241,7 +245,9 @@ pub(crate) fn validate_start_player_block_excavation_routed(
         if flow.is_zero() || maximum_batch.is_zero() || maximum_hardness.is_zero() {
             continue;
         }
-        let maximum_mass = std::cmp::min(maximum_batch, source_mass);
+        let maximum_mass = maximum_batch
+            .min(source_mass)
+            .min(limit.unwrap_or(source_mass));
         // Resolve current batch feasibility without inventing a separate physical or labor
         // model. Only amount-dependent failures cause a bounded search for a smaller batch.
         match largest_authorized_excavation_batch(

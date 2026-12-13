@@ -130,6 +130,24 @@ fn parse_cardinal_path(args: &[&str]) -> Result<Vec<PlayerControlInput>, String>
 }
 
 impl Session {
+    fn bounded_excavation_command(
+        &mut self,
+        aim: &[&str],
+        options: &[&str],
+        destination: Option<deep_hearth::inventory::StockpileId>,
+    ) -> Result<String, String> {
+        let (count, limit) = if options[0] == "mass" {
+            let mass = super::super::quantity::parse_decimal_grams(options[1], "excavation mass")?;
+            if mass.is_zero() {
+                return Err("excavation mass must be positive".to_owned());
+            }
+            (32, Some(mass))
+        } else {
+            (parse_count(Some(options[1]), 1, 32)?, None)
+        };
+        self.repeat_excavation(self.parse_aim(aim)?, count, destination, limit)
+    }
+
     fn trek_via(&mut self, args: &[&str]) -> Result<String, String> {
         let (args, attention, terrain) = parse_trek_options(&self.registries, args)?;
         let path = parse_cardinal_path(args)?;
@@ -275,7 +293,7 @@ impl Session {
             }
             "break"
                 if args.len() >= 4
-                    && args[args.len() - 4] == "repeat"
+                    && matches!(args[args.len() - 4], "repeat" | "mass")
                     && args[args.len() - 2] == "to" =>
             {
                 let (aim, options) = args.split_at(args.len() - 4);
@@ -283,19 +301,11 @@ impl Session {
                     deep_hearth::logistics::project_player_inventory(&self.registries, &self.state)
                         .map_err(|error| error.to_string())?;
                 let destination = super::storage::destination(&inventory, options[3])?;
-                self.repeat_excavation(
-                    self.parse_aim(aim)?,
-                    parse_count(options.get(1).copied(), 1, 32)?,
-                    Some(destination),
-                )?
+                self.bounded_excavation_command(aim, &options[..2], Some(destination))?
             }
-            "break" if args.len() >= 2 && args[args.len() - 2] == "repeat" => {
-                let (aim, repeat) = args.split_at(args.len() - 2);
-                self.repeat_excavation(
-                    self.parse_aim(aim)?,
-                    parse_count(repeat.get(1).copied(), 1, 32)?,
-                    None,
-                )?
+            "break" if args.len() >= 2 && matches!(args[args.len() - 2], "repeat" | "mass") => {
+                let (aim, options) = args.split_at(args.len() - 2);
+                self.bounded_excavation_command(aim, options, None)?
             }
             "break" | "shove" | "strike" | "prepare" | "release" => {
                 let aim = self.parse_aim(args)?;

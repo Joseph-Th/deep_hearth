@@ -35,6 +35,7 @@ pub(super) fn validate_pointed_terrain_excavation(
     state: &AppState,
     direction: crate::spatial::ViewDirection,
     destination: Option<crate::inventory::StockpileId>,
+    limit: Option<crate::core::quantity::Mass>,
 ) -> Result<
     Option<crate::world::ValidatedPlayerBlockExcavationStart>,
     crate::world::BlockExcavationError,
@@ -52,6 +53,7 @@ pub(super) fn validate_pointed_terrain_excavation(
             state,
             direction,
             destination,
+            limit,
         )
         .map(Some),
     }

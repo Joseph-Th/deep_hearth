@@ -29,7 +29,7 @@ pub fn validate_pointed_terrain_excavation(
     Option<crate::world::ValidatedPlayerBlockExcavationStart>,
     crate::world::BlockExcavationError,
 > {
-    direct_actions::validate_pointed_terrain_excavation(registries, state, direction, None)
+    direct_actions::validate_pointed_terrain_excavation(registries, state, direction, None, None)
 }
 
 /// Admit the same held-tool terrain cut into an explicit local stockpile.
@@ -47,6 +47,29 @@ pub fn validate_pointed_terrain_excavation_to(
         state,
         direction,
         Some(destination),
+        None,
+    )
+}
+
+/// Authorize a held-tool terrain cut no larger than a caller's outstanding
+/// material requirement. The same ray, equipment, custody and work checks
+/// apply, including the ordinary smaller-feasible-cut search.
+pub fn validate_pointed_terrain_excavation_limited(
+    registries: &crate::registry::Registries,
+    state: &crate::core::state::AppState,
+    direction: crate::spatial::ViewDirection,
+    destination: Option<crate::inventory::StockpileId>,
+    limit: crate::core::quantity::Mass,
+) -> Result<
+    Option<crate::world::ValidatedPlayerBlockExcavationStart>,
+    crate::world::BlockExcavationError,
+> {
+    direct_actions::validate_pointed_terrain_excavation(
+        registries,
+        state,
+        direction,
+        destination,
+        Some(limit),
     )
 }
 

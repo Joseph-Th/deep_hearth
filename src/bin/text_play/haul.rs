@@ -2,11 +2,11 @@
 
 use super::{
     Session,
-    command::parse_index,
+    command::{parse_index, parse_voxel},
     gathering::GatherBatchProgress,
     geology::{MiningOrder, resolve_mining_order},
     quantity::{parse_decimal_grams, parse_decimal_ml},
-    stepping::{TimedStop, TimedWaitMode, TrekAttention, TrekTerrain},
+    stepping::{QuarryOrder, TimedStop, TimedWaitMode, TrekAttention, TrekTerrain},
     storage, view,
 };
 use deep_hearth::content::FLUID_WATER;
@@ -98,6 +98,7 @@ enum ShuttleSource {
     Stored(MaterialStackProjection),
     Gather(PlayerSurfaceGatheringOption),
     Mine { order: MiningOrder, exhausted: bool },
+    Quarry { order: QuarryOrder, exhausted: bool },
 }
 
 impl ShuttleSource {
@@ -106,6 +107,7 @@ impl ShuttleSource {
             Self::Stored(stack) => stack.commodity(),
             Self::Gather(option) => option.commodity(),
             Self::Mine { order, .. } => order.haul_ore_hint(),
+            Self::Quarry { order, .. } => order.commodity(),
         }
     }
 
@@ -114,6 +116,7 @@ impl ShuttleSource {
             Self::Stored(stack) => Some(stack.mass()),
             Self::Gather(option) => Some(option.source_mass()),
             Self::Mine { .. } => None,
+            Self::Quarry { order, .. } => Some(order.source_mass()),
         }
     }
 
@@ -121,6 +124,9 @@ impl ShuttleSource {
         matches!(
             self,
             Self::Mine {
+                exhausted: true,
+                ..
+            } | Self::Quarry {
                 exhausted: true,
                 ..
             }
@@ -151,6 +157,23 @@ impl ShuttleSource {
                 let (carried, short) = mining_load(session, pack, order, limit, out)?;
                 *exhausted = short;
                 carried
+            }
+            Self::Quarry { order, exhausted } => {
+                let (mass, cleared) = order.load(
+                    session,
+                    pack,
+                    limit,
+                    MAX_SOURCE_BATCHES_PER_LOAD as u64,
+                    out,
+                )?;
+                *exhausted = cleared;
+                load_stack(
+                    session,
+                    pack,
+                    order.commodity(),
+                    Some(order.composition()),
+                    mass,
+                )?
             }
         };
         let _ = writeln!(
@@ -455,7 +478,7 @@ impl Shuttle {
             }
             let _ = writeln!(out, "Haul stopped: {reason}.");
         } else if delivered < self.total && self.source.exhausted() {
-            out.push_str("Haul stopped after a short extraction; the delivered partial load remains at the destination.\n");
+            out.push_str("Haul stopped after a short extraction or source clearance; the delivered partial load remains at the destination.\n");
         } else if delivered < self.total {
             out.push_str(
                 "Haul stopped at its eight-trip limit; inspect custody before another command.\n",
@@ -693,7 +716,7 @@ pub(super) fn execute(
         return execute_water(session, args, path, terrain);
     }
     let [source_args @ .., total, load, "to", target] = args else {
-        return Err("usage: haul C:STACK|gather N|mine MATERIAL BATCH_GRAMS with TOOL [using METHOD] total TOTAL_GRAMS LOAD_GRAMS to STOCKPILE_ID via DIRECTION CELLS ... [rugged]".to_owned());
+        return Err("usage: haul C:STACK|gather N|quarry at X Y Z|mine MATERIAL BATCH_GRAMS with TOOL [using METHOD] total TOTAL_GRAMS LOAD_GRAMS to STOCKPILE_ID via DIRECTION CELLS ... [rugged]".to_owned());
     };
     let total = parse_decimal_grams(total, "total haul mass")?;
     let load = parse_decimal_grams(load, "haul load limit")?;
@@ -721,8 +744,12 @@ pub(super) fn execute(
             order.validate_haul_source(pack)?;
             ShuttleSource::Mine { order, exhausted: false }
         }
+        ["quarry", "at", x, y, z] => {
+            let order = QuarryOrder::resolve(session, parse_voxel(x, y, z)?, pack, total.min(load))?;
+            ShuttleSource::Quarry { order, exhausted: false }
+        }
         [choice] if choice.contains(':') => ShuttleSource::Stored(storage::stack(&inventory, choice)?.clone()),
-        _ => return Err("haul requires a local container stack C:STACK, gather N, or mine MATERIAL BATCH_GRAMS with TOOL [using METHOD] total".to_owned()),
+        _ => return Err("haul requires a local container stack C:STACK, gather N, quarry at X Y Z, or mine MATERIAL BATCH_GRAMS with TOOL [using METHOD] total".to_owned()),
     };
     if matches!(&source, ShuttleSource::Stored(stack) if stack.stockpile() == destination)
         || pack == destination

@@ -6,6 +6,7 @@ use super::{Session, activity, view};
 mod construction;
 #[path = "stepping/excavation.rs"]
 mod excavation;
+pub(super) use excavation::QuarryOrder;
 mod feedback;
 #[path = "stepping/settlement.rs"]
 mod settlement;

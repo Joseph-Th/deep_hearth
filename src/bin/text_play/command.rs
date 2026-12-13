@@ -1070,7 +1070,7 @@ impl AlignedOrder {
     }
 }
 
-fn parse_voxel(x: &str, y: &str, z: &str) -> Result<VoxelCoord, String> {
+pub(super) fn parse_voxel(x: &str, y: &str, z: &str) -> Result<VoxelCoord, String> {
     let coordinate = |value: &str| {
         value
             .parse::<i64>()
