@@ -281,17 +281,35 @@ fn unheated_comfort_runway(
         weather.map(|weather| weather.projected_cooling_multiplier_ppm(registries, state, true));
     let covered_cooling =
         weather.map(|weather| weather.projected_cooling_multiplier_ppm(registries, state, false));
-    let if_open = runway(
-        false,
-        open_cooling,
-        weather.map_or(0, |w| w.precipitation().body_wetting_ppm()),
-    );
+    let open_incoming = weather.map_or(0, |w| w.precipitation().body_wetting_ppm());
+    let if_open = runway(false, open_cooling, open_incoming);
     let if_covered = runway(true, covered_cooling, 0);
-    let actual_cooling = weather.map(|w| w.felt_cooling_multiplier_ppm(registries, state));
-    let incoming = weather.map_or(0, |w| {
-        w.body_wetting_ppm_at(registries, state, state.tick())
-    });
+    let (actual_cooling, incoming) =
+        weather
+            .zip(sheltered_levels)
+            .map_or((None, 0), |(w, levels)| {
+                let (cooling, wetting) = w.body_conditions_at(
+                    registries,
+                    state,
+                    state.tick(),
+                    cover == PlayerOverheadCoverAssessment::Covered,
+                    levels,
+                );
+                (Some(cooling), wetting)
+            });
+    // Identical physical exposure and wetting have identical runways,
+    // including any sleeping interval. Do not simulate that transient twice.
     let current = match cover {
+        PlayerOverheadCoverAssessment::Open
+            if actual_cooling == open_cooling && incoming == open_incoming =>
+        {
+            if_open
+        }
+        PlayerOverheadCoverAssessment::Covered
+            if actual_cooling == covered_cooling && incoming == 0 =>
+        {
+            if_covered
+        }
         PlayerOverheadCoverAssessment::Open => runway(false, actual_cooling, incoming),
         PlayerOverheadCoverAssessment::Covered => runway(true, actual_cooling, incoming),
         PlayerOverheadCoverAssessment::WorldUnavailable => None,

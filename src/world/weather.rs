@@ -285,29 +285,43 @@ impl PlayerWeather {
     /// use this same rule.
     #[must_use]
     pub fn felt_cooling_multiplier_ppm(self, registries: &Registries, state: &AppState) -> u32 {
-        self.felt_cooling_multiplier_ppm_at(registries, state, state.tick())
+        let sheltered_levels = self.sheltered_body_levels(registries, state);
+        if self.precipitation == Precipitation::Dry {
+            return self.cooling_multiplier_for_sheltered_levels(sheltered_levels, 1_000_000);
+        }
+        let covered = matches!(
+            crate::logistics::assess_player_overhead_cover(registries, state),
+            Some(crate::logistics::PlayerOverheadCoverAssessment::Covered)
+        );
+        self.body_conditions_at(registries, state, state.tick(), covered, sheltered_levels)
+            .0
     }
 
     /// Fraction of falling precipitation intercepted by actual cover (100% for
     /// a solid roof, at most 60% for seasonal diffuse crowns).
     #[must_use]
     pub fn precipitation_interception_ppm(self, registries: &Registries, state: &AppState) -> u32 {
-        self.precipitation_interception_ppm_at(registries, state, state.tick())
+        if self.precipitation == Precipitation::Dry {
+            return 0;
+        }
+        let covered = matches!(
+            crate::logistics::assess_player_overhead_cover(registries, state),
+            Some(crate::logistics::PlayerOverheadCoverAssessment::Covered)
+        );
+        self.precipitation_interception_ppm_at(registries, state, state.tick(), covered)
     }
 
-    pub(crate) fn precipitation_interception_ppm_at(
+    fn precipitation_interception_ppm_at(
         self,
         registries: &Registries,
         state: &AppState,
         at: SimulationTick,
+        covered: bool,
     ) -> u32 {
         if self.precipitation == Precipitation::Dry {
             return 0;
         }
-        if matches!(
-            crate::logistics::assess_player_overhead_cover(registries, state),
-            Some(crate::logistics::PlayerOverheadCoverAssessment::Covered)
-        ) {
+        if covered {
             return 1_000_000;
         }
         crate::logistics::project_player_overhead_cover_footprint(registries, state)
@@ -316,28 +330,23 @@ impl PlayerWeather {
             })
     }
 
-    pub(crate) fn felt_cooling_multiplier_ppm_at(
+    /// Cooling multiplier and incoming dampness from the same physical body
+    /// exposure. Callers supply cover and wind samples from this same state
+    /// so neither canopy nor opaque-cover queries are repeated for wetting.
+    pub(crate) fn body_conditions_at(
         self,
         registries: &Registries,
         state: &AppState,
         at: SimulationTick,
-    ) -> u32 {
-        let exposed = 1_000_000 - self.precipitation_interception_ppm_at(registries, state, at);
-        self.cooling_multiplier_for_sheltered_levels(
-            self.sheltered_body_levels(registries, state),
-            exposed,
+        covered: bool,
+        sheltered_levels: u8,
+    ) -> (u32, u32) {
+        let exposed =
+            1_000_000 - self.precipitation_interception_ppm_at(registries, state, at, covered);
+        (
+            self.cooling_multiplier_for_sheltered_levels(sheltered_levels, exposed),
+            self.precipitation.body_wetting_ppm() * exposed / 1_000_000,
         )
-    }
-
-    pub(crate) fn body_wetting_ppm_at(
-        self,
-        registries: &Registries,
-        state: &AppState,
-        at: SimulationTick,
-    ) -> u32 {
-        self.precipitation.body_wetting_ppm()
-            * (1_000_000 - self.precipitation_interception_ppm_at(registries, state, at))
-            / 1_000_000
     }
 
     /// Counterfactual sky above the two body samples, retaining the actual

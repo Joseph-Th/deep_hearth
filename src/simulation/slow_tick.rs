@@ -214,13 +214,17 @@ fn advance_simulation_tick_unstaged(
         Some(PlayerOverheadCoverAssessment::Covered)
     );
     let weather = assess_player_weather_at(registries, state, next_tick);
-    let thermal_exposure = ThermalExposure::from_local_conditions(
-        covered,
-        weather.map(|weather| weather.felt_cooling_multiplier_ppm_at(registries, state, next_tick)),
-    );
-    let body_wetting_ppm = weather.map_or(0, |weather| {
-        weather.body_wetting_ppm_at(registries, state, next_tick)
+    let (cooling, body_wetting_ppm) = weather.map_or((None, 0), |weather| {
+        let (cooling, wetting) = weather.body_conditions_at(
+            registries,
+            state,
+            next_tick,
+            covered,
+            weather.sheltered_body_levels(registries, state),
+        );
+        (Some(cooling), wetting)
     });
+    let thermal_exposure = ThermalExposure::from_local_conditions(covered, cooling);
     let survival_plan = decide_survival_tick_with_local_heat(
         registries,
         state,

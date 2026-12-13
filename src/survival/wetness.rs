@@ -111,10 +111,17 @@ pub(super) fn unheated_runway(
         }
         let loss = thermal.exposure_loss_ppm_per_tick(adjusted);
         let gain = thermal.resting_warmth_gain_ppm_per_tick(adjusted, comfort);
-        comfort = comfort
+        let next_comfort = comfort
             .saturating_sub(loss)
             .saturating_add(gain.saturating_sub(loss.saturating_sub(comfort)))
             .min(SCALE);
+        if sleeping && next == wetness && next_comfort == comfort {
+            // The constant-weather recurrence reached an exact fixed point.
+            // No sleeping tick can change either value until insulation ends.
+            elapsed = sleep_ticks;
+            continue;
+        }
+        comfort = next_comfort;
         wetness = next;
         elapsed += 1;
     }

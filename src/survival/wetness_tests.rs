@@ -191,6 +191,38 @@ fn sleep_insulation_is_bounded_by_surface_and_dampness() {
 }
 
 #[test]
+fn stationary_bedding_equilibrium_preserves_the_exact_warning_after_waking() {
+    let registries = crate::content::build_registries();
+    let thermal = registries.survival().physiology().thermal_comfort();
+    let exposure = ThermalExposure::GeneratedOverheadCover {
+        cooling_multiplier_ppm: 800_000,
+    };
+    let initial = 820_000;
+    let insulated = body_exposure(exposure, 0, SleepSurface::BeddedPlatform);
+    assert_eq!(thermal.exposure_loss_ppm_per_tick(insulated), 180);
+    assert_eq!(
+        thermal.resting_warmth_gain_ppm_per_tick(insulated, initial),
+        180
+    );
+    let awake = thermal
+        .ticks_until_unheated_discomfort(initial, exposure)
+        .unwrap();
+    for duration in [0, 1, 8_000, 100_000_000] {
+        assert_eq!(
+            unheated_runway(
+                thermal,
+                initial,
+                0,
+                exposure,
+                0,
+                Some((SleepSurface::BeddedPlatform, TickSpan::new(duration)))
+            ),
+            Some(TickSpan::new(duration + awake.value()))
+        );
+    }
+}
+
+#[test]
 fn bedding_runway_matches_physiology_through_scheduled_waking() {
     use crate::content::{EQUIPMENT_BEDDED_SLEEP_PLATFORM, build_registries};
     use crate::core::quantity::Temperature;
