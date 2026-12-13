@@ -2,8 +2,9 @@
 
 use std::fmt::Write as _;
 
-use super::{quantity, storage, view};
+use super::{Session, quantity, storage, view};
 use deep_hearth::content::ENERGY_STONE_RING_CAMPFIRE;
+use deep_hearth::core::quantity::{Energy, Mass};
 use deep_hearth::energy::{
     CombustionError, EnergyStoreAssemblyError, EnergyStoreDefinition, EnergyStoreId,
     ValidatedCombustion, validate_assemble_energy_store, validate_combust_stack_fuel,
@@ -338,6 +339,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
     }
     if count > 0 {
         output.push_str("Use 'plan-feed-fire FIRE STACK|C:STACK [grams]' to preview a fuel charge without burning it. Forecasts assume no further fuel or energy transfers; they do not guarantee comfort.\n");
+        output.push_str("Use 'tend-fire FIRE STACK|C:STACK MINUTES' for an awake, stationary fire watch (1-60 minutes); it adds ordinary charges at or below one-quarter capacity and stops for interruptions or insufficient fuel.\n");
         output.push_str("Use 'recover-energy' to inspect recovery readiness and 'wait empty ID' to watch passive emptying; use stable store IDs, not fire row numbers.\n");
     }
     if count == 0 {
@@ -479,6 +481,175 @@ pub(super) fn validate_fuel_charge(
         None => validate_combust_stack_fuel(registries, state, store, stack.stockpile(), stack),
     };
     charge.map_err(|error| fuel_blocker(registries, error))
+}
+
+/// Explicit local attention, not autonomous combustion. The chosen physical
+/// stack and fire ID survive row changes, and each charge uses owner admission.
+struct FireWatch {
+    store: EnergyStoreId,
+    reserve: Energy,
+    fuel: Option<MaterialStackProjection>,
+    burned: Mass,
+    charges: usize,
+}
+
+impl FireWatch {
+    fn stored(&self, session: &Session) -> Result<Energy, String> {
+        session
+            .state
+            .available_local_energy_stores()
+            .find(|record| record.id() == self.store)
+            .map(|record| record.stored())
+            .ok_or_else(|| "selected fire is no longer local".to_owned())
+    }
+
+    fn charge(&mut self, session: &mut Session, output: &mut String) -> Result<(), String> {
+        let original = self.fuel.as_ref().ok_or("selected fuel is exhausted")?;
+        let stack = original
+            .refreshed(&session.registries, &session.state)
+            .map_err(|e| format!("selected fuel changed: {e}"))?;
+        let charge = validate_combust_stack_fuel_fitting(
+            &session.registries,
+            &session.state,
+            self.store,
+            stack.stockpile(),
+            &stack,
+        )
+        .map_err(|e| fuel_blocker(&session.registries, e))?;
+        let mass = charge.consumed_mass();
+        let next_mass = self.burned.checked_add(mass).ok_or("fuel total overflow")?;
+        charge
+            .commit(&mut session.state)
+            .map_err(|e| e.to_string())?;
+        self.burned = next_mass;
+        self.charges += 1;
+        let _ = writeln!(
+            output,
+            "Tended fire: burned {} g; now holds {}.",
+            view::grams(mass),
+            energy_label(self.stored(session)?)
+        );
+        self.fuel = stack
+            .remainder_after_consumption(&session.registries, &session.state, mass)
+            .map_err(|e| format!("selected fuel changed after charging: {e}"))?;
+        Ok(())
+    }
+
+    fn run(
+        &mut self,
+        session: &mut Session,
+        duration: u64,
+        output: &mut String,
+    ) -> Result<(), String> {
+        use super::stepping::{TimedStop, TimedWaitMode};
+        use deep_hearth::simulation::PlayerDirectControlInput;
+
+        let start = session.state.control_tick().value();
+        loop {
+            let elapsed = session.state.control_tick().value() - start;
+            if elapsed >= duration {
+                return Ok(());
+            }
+            if self.stored(session)? <= self.reserve {
+                if self.charges >= 32 {
+                    return Err("32-charge attention limit reached".to_owned());
+                }
+                self.charge(session, output)?;
+                continue;
+            }
+            let report = session.advance_many_with_report(
+                PlayerDirectControlInput::NEUTRAL,
+                duration - elapsed,
+                false,
+                TimedWaitMode::EnergyAtMost(self.store, self.reserve),
+            )?;
+            output.push_str(&report.output);
+            if report.stop == TimedStop::Interrupted {
+                return Err(
+                    "local watch interrupted; reassess surroundings and survival".to_owned(),
+                );
+            }
+        }
+    }
+}
+
+pub(super) fn tend(session: &mut Session, args: &[&str]) -> Result<String, String> {
+    let [fire, fuel, minutes] = args else {
+        return Err("usage: tend-fire FIRE STACK|C:STACK MINUTES (1-60)".to_owned());
+    };
+    let duration = minutes
+        .parse::<u64>()
+        .ok()
+        .filter(|n| (1..=60).contains(n))
+        .ok_or("fire watch requires 1-60 whole minutes")?
+        * 1200;
+    let fires = campfires(&session.state, &session.registries);
+    let store = fires[super::command::parse_index(fire, fires.len())? - 1];
+    let state = &session.state;
+    let reg = &session.registries;
+    if state.player_work().active().is_some()
+        || state.logistics().has_pending_direct_action()
+        || !deep_hearth::logistics::player_body_is_grounded(reg, state)
+        || state.logistics().player().is_none_or(|player| {
+            player.body().horizontal_velocity() != deep_hearth::spatial::HorizontalVelocity::ZERO
+                || player.body().vertical_velocity() != deep_hearth::spatial::VerticalVelocity::ZERO
+        })
+    {
+        return Err(
+            "finish work, lower prepared weapons and settle on fixed ground before tending fire"
+                .to_owned(),
+        );
+    }
+    if view::urgency(reg, state).is_none_or(view::Urgency::requires_provisions_or_warmth) {
+        return Err("resolve current survival warnings before tending fire".to_owned());
+    }
+    let inventory = project_player_inventory(reg, state).map_err(|e| e.to_string())?;
+    let stack = storage::stack(&inventory, fuel)?.clone();
+    let record = state.energy().get_store(store).expect("local fire");
+    let definition = reg
+        .energy()
+        .get_store(record.definition())
+        .expect("authored fire");
+    if definition
+        .combustion_profile_for(stack.commodity())
+        .is_none()
+    {
+        return Err("selected stack is not fuel for this fire".to_owned());
+    }
+    if stack.composition().pure_material() != Some(stack.commodity().material())
+        || stack.temperature() > deep_hearth::material::MAX_HAND_SAFE_MATERIAL_TEMPERATURE
+    {
+        return Err("selected fuel must be pure and hand-safe".to_owned());
+    }
+    // Owner admission catches work, weapon preparation, access and other
+    // blockers before we advance time. A full fire can legitimately wait.
+    match validate_combust_stack_fuel_fitting(reg, state, store, stack.stockpile(), &stack) {
+        Ok(_) | Err(CombustionError::InsufficientThermalCapacity { .. }) => {}
+        Err(error) => return Err(fuel_blocker(reg, error)),
+    }
+    let mut watch = FireWatch {
+        store,
+        reserve: Energy::from_nanojoules(definition.capacity().nanojoules() / 4),
+        fuel: Some(stack),
+        burned: Mass::ZERO,
+        charges: 0,
+    };
+    let mut output = String::new();
+    let result = watch.run(session, duration, &mut output);
+    match result {
+        Ok(()) => output.push_str("Fire watch reached its time limit.\n"),
+        Err(reason) if output.is_empty() => return Err(reason),
+        Err(reason) => {
+            let _ = writeln!(output, "Fire watch stopped: {reason}.");
+        }
+    }
+    let _ = writeln!(
+        output,
+        "Fire watch: {} g burned in {} charges.",
+        view::grams(watch.burned),
+        watch.charges
+    );
+    Ok(output)
 }
 
 #[cfg(test)]

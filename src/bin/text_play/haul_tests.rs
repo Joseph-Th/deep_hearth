@@ -81,6 +81,80 @@ fn felled_alder_worksite() -> Session {
 }
 
 #[test]
+fn natural_felled_alder_fire_watch_refuels_from_local_rack() {
+    use crate::text_play::stepping::{TimedStop, TimedWaitMode};
+    use deep_hearth::core::quantity::Energy;
+    use deep_hearth::simulation::PlayerDirectControlInput;
+
+    let mut player = felled_alder_worksite();
+    run(&mut player, "haul gather 1 12000 12000 to 2 via w 1 rugged");
+    run(&mut player, "build-fire");
+    let mut manual = replay(&player);
+    let matter = calculate_matter_accounting(&player.state).unwrap().total();
+    let before = snapshot(&player);
+    for invalid in [
+        "tend-fire 1 1:1 0",
+        "tend-fire 1 1:1 61",
+        "tend-fire 99 1:1 1",
+        "tend-fire 1 1 1",
+    ] {
+        assert!(player.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&player), before);
+    }
+    let start = player.state.control_tick().value();
+    let store = player
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap()
+        .id();
+    let reserve = Energy::from_nanojoules(6_000_000_000_000_000);
+    let report = run(&mut player, "tend-fire 1 1:1 60");
+    assert!(
+        report.contains("Fire watch reached its time limit."),
+        "{report}"
+    );
+    assert!(
+        report.contains("Fire watch: 2000 g burned in 2 charges."),
+        "{report}"
+    );
+    assert_eq!(player.state.control_tick().value() - start, 72_000);
+    run(&mut manual, "feed-fire 1 1:1");
+    let wait = manual
+        .advance_many_with_report(
+            PlayerDirectControlInput::NEUTRAL,
+            72_000,
+            false,
+            TimedWaitMode::EnergyAtMost(store, reserve),
+        )
+        .unwrap();
+    assert!(wait.stop == TimedStop::HorizonReached);
+    let heat = manual.state.energy().get_store(store).unwrap().stored();
+    assert!(heat <= reserve);
+    assert!(heat > Energy::from_nanojoules(5_989_200_000_000_000));
+    let elapsed = manual.state.control_tick().value() - start;
+    assert!(elapsed < 72_000);
+    run(&mut manual, "feed-fire 1 1:1");
+    let wait = manual
+        .advance_many_with_report(
+            PlayerDirectControlInput::NEUTRAL,
+            72_000 - elapsed,
+            false,
+            TimedWaitMode::EnergyAtMost(store, reserve),
+        )
+        .unwrap();
+    assert!(wait.stop == TimedStop::HorizonReached);
+    assert_eq!(snapshot(&player), snapshot(&manual));
+    assert!(run(&mut player, "storage").contains("10133.721 g / 150000 g"));
+    assert_eq!(
+        calculate_matter_accounting(&player.state).unwrap().total(),
+        matter
+    );
+    deep_hearth::persistence::validate_persistable_state(&player.registries, &player.state)
+        .unwrap();
+}
+
+#[test]
 fn natural_felled_alder_haul_loads_multiple_batches_per_trip() {
     use deep_hearth::content::{FORM_LOG, MATERIAL_WOOD};
     let mut player = felled_alder_worksite();

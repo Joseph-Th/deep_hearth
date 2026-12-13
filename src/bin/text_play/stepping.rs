@@ -126,7 +126,10 @@ pub(super) enum TimedWaitMode {
     Work,
     Production,
     QueuedAdmission,
-    EnergyEmpty(deep_hearth::energy::EnergyStoreId),
+    EnergyAtMost(
+        deep_hearth::energy::EnergyStoreId,
+        deep_hearth::core::quantity::Energy,
+    ),
     LineCharge(
         deep_hearth::energy::EnergyStoreId,
         deep_hearth::core::quantity::Energy,
@@ -143,7 +146,7 @@ impl TimedWaitMode {
     fn is_local_watch(self) -> bool {
         matches!(
             self,
-            Self::EnergyEmpty(_)
+            Self::EnergyAtMost(..)
                 | Self::LineCharge(..)
                 | Self::AmbientCooling(_)
                 | Self::Crop(..)
@@ -517,7 +520,7 @@ impl Session {
                 .then(|| self.line_charge_watch_stop(store, target))
                 .flatten());
         }
-        if let TimedWaitMode::EnergyEmpty(store) = mode {
+        if let TimedWaitMode::EnergyAtMost(store, target) = mode {
             let Some(record) = self
                 .state
                 .available_local_energy_stores()
@@ -525,7 +528,7 @@ impl Session {
             else {
                 return Ok(Some(TimedStop::Interrupted));
             };
-            if record.stored().is_zero() {
+            if record.stored() <= target {
                 return Ok(Some(TimedStop::HorizonReached));
             }
         }
@@ -673,7 +676,7 @@ impl Session {
             | TimedWaitMode::AmbientCooling(_)
             | TimedWaitMode::Crop(..)
             | TimedWaitMode::LineCharge(..)
-            | TimedWaitMode::EnergyEmpty(_) => {
+            | TimedWaitMode::EnergyAtMost(..) => {
                 previous.watch_attention(&current, self.player_position()?)
             }
             TimedWaitMode::Work | TimedWaitMode::QueuedAdmission => {

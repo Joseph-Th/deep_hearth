@@ -243,7 +243,7 @@ pub(super) fn wait_empty(session: &mut super::Session, id: &str) -> Result<Strin
         PlayerDirectControlInput::NEUTRAL,
         activity::COMPLETION_WAIT_LIMIT,
         false,
-        TimedWaitMode::EnergyEmpty(store),
+        TimedWaitMode::EnergyAtMost(store, Energy::ZERO),
     )?;
     let mut output = report.output;
     if let Some(record) = session

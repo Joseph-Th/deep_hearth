@@ -662,6 +662,7 @@ impl Session {
                 args.get(2).copied(),
                 verb == "plan-feed-fire",
             )?,
+            "tend-fire" => fire::tend(self, args)?,
             "recover-energy" if args.is_empty() => {
                 power::recovery_catalog(&self.registries, &self.state)?
             }
