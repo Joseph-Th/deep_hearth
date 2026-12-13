@@ -21,6 +21,14 @@ use crate::world::{
     set_generated_block_for_test, validate_generate_chunk,
 };
 
+fn potentially_scented_forage_nearby(
+    registries: &Registries,
+    state: &AppState,
+    observer: VoxelCoord,
+) -> bool {
+    scent_candidates(registries, state, observer).is_none_or(|positions| !positions.is_empty())
+}
+
 fn berry_patch_with_profile(
     temperature: Temperature,
     composition: MaterialComposition,
@@ -77,6 +85,121 @@ fn berry_patch_with_profile(
         .unwrap();
     assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
     (registries, state, site)
+}
+
+#[test]
+fn sparse_source_pruning_matches_full_bounded_search_with_detours_and_multiple_sources() {
+    let (registries, original, site) = single_real_berry_patch();
+    let (mut world, observer) = find_downwind_witness(&registries, &original, site);
+    let nuts = SurfaceResourceSpec::new(
+        SurfaceResourceKind::Opportunity,
+        observer,
+        CommodityKey::new(MATERIAL_WILD_NUTS, FORM_FOOD),
+        Mass::from_milligrams(100_000),
+        Temperature::from_millikelvin(293_150),
+        MaterialComposition::pure(MATERIAL_WILD_NUTS),
+    )
+    .unwrap();
+    validate_create_surface_resources(&registries, &world, [nuts])
+        .unwrap()
+        .commit(&mut world)
+        .unwrap();
+    let mut obstructed = world.clone();
+    let (dx, dz) = assess_player_weather(&registries, &world)
+        .unwrap()
+        .wind_direction()
+        .unwrap()
+        .delta();
+    let barrier = VoxelCoord::new(site.x() + dx, site.y(), site.z() + dz);
+    if passable_air(&registries, &obstructed, barrier) {
+        set_generated_block_for_test(
+            registries.world(),
+            &mut obstructed,
+            barrier,
+            BLOCK_STATE_STONE,
+        );
+    }
+    for mut branch in [world, obstructed] {
+        let start_at = branch.tick();
+        for front in 0..6 {
+            apply_clock_advance(
+                &mut branch,
+                SimulationTick::new(start_at.value() + front * 200),
+            );
+            for start in [
+                site,
+                observer,
+                VoxelCoord::new(site.x() + dx, site.y() + 1, site.z() + dz),
+            ] {
+                if !passable_air(&registries, &branch, start) {
+                    continue;
+                }
+                let candidates = scent_candidates(&registries, &branch, start);
+                assert!(candidates.is_some(), "sparse case must exercise pruning");
+                for reach in 0..=MAX_AIR_STEPS {
+                    assert_eq!(
+                        search_air(&registries, &branch, start, reach, candidates.clone()),
+                        search_air(&registries, &branch, start, reach, None),
+                        "source pruning must preserve full air search at {start:?}, {reach} steps, front {front}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(!can_reach_candidate(
+        Some(&[VoxelCoord::new(i64::MAX, 0, i64::MAX)]),
+        VoxelCoord::new(i64::MIN, 0, i64::MIN),
+        MAX_AIR_STEPS
+    ));
+}
+
+#[test]
+fn dense_food_patches_fall_back_to_exact_air_search_without_losing_categories() {
+    let (registries, mut state, site) = single_real_berry_patch();
+    let positions: Vec<_> = (-4..=4)
+        .flat_map(|dx| (-4..=4).map(move |dz| (dx, dz)))
+        .filter_map(|(dx, dz)| {
+            if dx == 0 && dz == 0 {
+                return None;
+            }
+            (-2..=2).find_map(|dy| {
+                let position = VoxelCoord::new(site.x() + dx, site.y() + dy, site.z() + dz);
+                (passable_air(&registries, &state, position)
+                    && !crate::world::generated_position_lacks_fixed_footing(
+                        &registries,
+                        &state,
+                        position,
+                    ))
+                .then_some(position)
+            })
+        })
+        .take(MAX_PRUNED_SOURCES)
+        .collect();
+    assert_eq!(positions.len(), MAX_PRUNED_SOURCES);
+    let specs = positions.into_iter().map(|position| {
+        SurfaceResourceSpec::new(
+            SurfaceResourceKind::Opportunity,
+            position,
+            CommodityKey::new(MATERIAL_WILD_NUTS, FORM_FOOD),
+            Mass::from_milligrams(300_000),
+            Temperature::from_millikelvin(293_150),
+            MaterialComposition::pure(MATERIAL_WILD_NUTS),
+        )
+        .unwrap()
+    });
+    validate_create_surface_resources(&registries, &state, specs)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    assert!(scent_candidates(&registries, &state, site).is_none());
+    let before = state.clone();
+    let cues = assess_player_forage_scents(&registries, &state);
+    assert!(
+        cues.iter()
+            .any(|cue| cue.kind() == ForageScentKind::SweetFruit)
+    );
+    assert_eq!(state, before);
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
 }
 
 #[test]

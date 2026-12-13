@@ -16,6 +16,8 @@ use super::weather::{REGION_SIDE_VOXELS, local_airflow_at};
 use super::{BlockCollisionShape, WindCondition, WindDirection, assess_player_weather};
 
 const MAX_AIR_STEPS: u8 = 8;
+// Bound candidate checks per traversed edge, independently of the physical reach.
+const MAX_PRUNED_SOURCES: usize = 8;
 const CALM_AIR_STEPS: u8 = 3;
 /// Odor immediately around a source disperses through open air even upwind.
 /// Beyond this local envelope, only the directional wind plume is detectable.
@@ -76,15 +78,34 @@ fn passable_air(registries: &Registries, state: &AppState, at: VoxelCoord) -> bo
             .is_some_and(|block| block.collision() == BlockCollisionShape::Empty)
 }
 
-/// Avoid searching air corridors when no edible, fresh indexed source lies
-/// within the maximum eight-step smell envelope. This is the same freshness
-/// gate as actual scent emission, not a second classification policy.
-/// Coordinate-bound failures must not conceal a legitimate scent near the edge.
-fn potentially_scented_forage_nearby(
+fn fresh_scent_kind(
+    registries: &Registries,
+    state: &AppState,
+    resource: &crate::surface::SurfaceResourceRecord,
+) -> Option<ForageScentKind> {
+    if resource.kind() != SurfaceResourceKind::Opportunity {
+        return None;
+    }
+    let kind = match resource.commodity().material() {
+        MATERIAL_BERRIES => ForageScentKind::SweetFruit,
+        MATERIAL_WILD_NUTS => ForageScentKind::WildNuts,
+        _ => return None,
+    };
+    matches!(
+        assess_surface_food_freshness(registries, resource, state.tick()),
+        Some(FoodFreshness::Fresh { .. })
+    )
+    .then_some(kind)
+}
+
+/// Collect only indexed fresh sources inside the maximum search envelope.
+/// A dense source set or unrepresentable half-open box retains the unrestricted
+/// bounded air search; neither can conceal a possible scent.
+fn scent_candidates(
     registries: &Registries,
     state: &AppState,
     observer: VoxelCoord,
-) -> bool {
+) -> Option<Vec<VoxelCoord>> {
     let radius = i64::from(MAX_AIR_STEPS);
     let vertical = MAX_VERTICAL_DEVIATION as i64;
     let limits = (
@@ -97,28 +118,47 @@ fn potentially_scented_forage_nearby(
     );
     let (Some(min_x), Some(min_y), Some(min_z), Some(max_x), Some(max_y), Some(max_z)) = limits
     else {
-        return true;
+        return None;
     };
-    let Ok(bounds) = VoxelBounds::new(
+    let bounds = VoxelBounds::new(
         VoxelCoord::new(min_x, min_y, min_z),
         VoxelCoord::new(max_x, max_y, max_z),
-    ) else {
-        return true;
-    };
-    state
-        .surface()
-        .available_resources_in_bounds(bounds)
-        .any(|resource| {
-            resource.kind() == SurfaceResourceKind::Opportunity
-                && matches!(
-                    resource.commodity().material(),
-                    MATERIAL_BERRIES | MATERIAL_WILD_NUTS
-                )
-                && matches!(
-                    assess_surface_food_freshness(registries, resource, state.tick()),
-                    Some(FoodFreshness::Fresh { .. })
-                )
+    )
+    .ok()?;
+    let mut positions = Vec::new();
+    for resource in state.surface().available_resources_in_bounds(bounds) {
+        if positions.contains(&resource.position())
+            || fresh_scent_kind(registries, state, resource).is_none()
+        {
+            continue;
+        }
+        // Sparse sources benefit most from pruning. Do not collect or sort
+        // every patch in a dense garden just to fall back to ordinary search.
+        if positions.len() == MAX_PRUNED_SOURCES {
+            return None;
+        }
+        positions.push(resource.position());
+    }
+    Some(positions)
+}
+
+/// A face-connected route cannot be shorter than its Manhattan distance.
+/// The bound only discards impossible paths; it never establishes visibility.
+fn can_reach_candidate(
+    candidates: Option<&[VoxelCoord]>,
+    position: VoxelCoord,
+    remaining: u8,
+) -> bool {
+    candidates.is_none_or(|positions| {
+        positions.iter().any(|target| {
+            position
+                .x()
+                .abs_diff(target.x())
+                .saturating_add(position.y().abs_diff(target.y()))
+                .saturating_add(position.z().abs_diff(target.z()))
+                <= u64::from(remaining)
         })
+    })
 }
 
 fn scent_reaches_player(
@@ -159,29 +199,21 @@ fn live_food_scent(
         .surface()
         .available_resources_at(Some(position))
         .filter_map(move |resource| {
-            if resource.kind() != SurfaceResourceKind::Opportunity {
-                return None;
-            }
-            let kind = match resource.commodity().material() {
-                MATERIAL_BERRIES => ForageScentKind::SweetFruit,
-                MATERIAL_WILD_NUTS => ForageScentKind::WildNuts,
-                _ => return None,
-            };
-            if !matches!(
-                assess_surface_food_freshness(registries, resource, state.tick()),
-                Some(FoodFreshness::Fresh { .. })
-            ) {
-                return None;
-            }
-            // Real sky exposure or an unobstructed upwind inlet can carry
-            // the regional plume. A sheltered source retains only the shorter
-            // local diffusion envelope; calm outdoor air has a wider reach.
-            let (reach, direction) = local_airflow_at(registries, state, position, state.tick())
-                .map_or((LOCAL_DIFFUSION_STEPS, None), |weather| {
-                    (scent_reach(weather.wind()), weather.wind_direction())
-                });
-            if distance > reach || !scent_reaches_player(position, observer, direction, distance) {
-                return None;
+            let kind = fresh_scent_kind(registries, state, resource)?;
+            // Every source can diffuse through the first two open steps,
+            // regardless of its weather or sky exposure. Only longer routes
+            // need to resolve the source-local wind and its upwind inlet.
+            if distance > LOCAL_DIFFUSION_STEPS {
+                let (reach, direction) =
+                    local_airflow_at(registries, state, position, state.tick())
+                        .map_or((LOCAL_DIFFUSION_STEPS, None), |weather| {
+                            (scent_reach(weather.wind()), weather.wind_direction())
+                        });
+                if distance > reach
+                    || !scent_reaches_player(position, observer, direction, distance)
+                {
+                    return None;
+                }
             }
             Some(ForageScent {
                 kind,
@@ -218,7 +250,8 @@ pub fn assess_player_forage_scents(registries: &Registries, state: &AppState) ->
     }
     let start = player.position();
     // Empty clearings need neither a weather lookup nor bounded air traversal.
-    if !potentially_scented_forage_nearby(registries, state, start) {
+    let candidates = scent_candidates(registries, state, start);
+    if candidates.as_ref().is_some_and(Vec::is_empty) {
         return Vec::new();
     }
     let Some(weather) = assess_player_weather(registries, state) else {
@@ -239,20 +272,50 @@ pub fn assess_player_forage_scents(registries: &Registries, state: &AppState) ->
     } else {
         scent_reach(weather.wind())
     };
+    search_air(registries, state, start, reach, candidates)
+}
+
+fn search_air(
+    registries: &Registries,
+    state: &AppState,
+    start: VoxelCoord,
+    reach: u8,
+    mut candidates: Option<Vec<VoxelCoord>>,
+) -> Vec<ForageScent> {
     let mut visited = BTreeSet::from([start]);
     let mut queue = VecDeque::from([(start, 0u8)]);
     let mut best: [Option<ForageScentIntensity>; 2] = [None, None];
     while let Some((voxel, steps)) = queue.pop_front() {
-        for scent in live_food_scent(registries, state, voxel, steps, start) {
-            let index = match scent.kind {
-                ForageScentKind::SweetFruit => 0,
-                ForageScentKind::WildNuts => 1,
-            };
-            best[index] = Some(best[index].map_or(scent.intensity, |old| old.max(scent.intensity)));
+        if !can_reach_candidate(candidates.as_deref(), voxel, reach - steps) {
+            continue;
+        }
+        // BFS reaches a source on its shortest open route. A longer path
+        // cannot improve its wind admission or strength. Remove the source
+        // from future search bounds once its actual scent has been assessed.
+        let at_source = candidates.as_mut().is_none_or(|positions| {
+            if let Some(index) = positions.iter().position(|&position| position == voxel) {
+                positions.swap_remove(index);
+                true
+            } else {
+                false
+            }
+        });
+        if at_source {
+            for scent in live_food_scent(registries, state, voxel, steps, start) {
+                let index = match scent.kind {
+                    ForageScentKind::SweetFruit => 0,
+                    ForageScentKind::WildNuts => 1,
+                };
+                best[index] =
+                    Some(best[index].map_or(scent.intensity, |old| old.max(scent.intensity)));
+            }
         }
         // Both source categories already have the strongest possible cue.
         // Further air traversal cannot improve either player-facing observation.
         if best == [Some(ForageScentIntensity::Distinct); 2] {
+            break;
+        }
+        if candidates.as_ref().is_some_and(Vec::is_empty) {
             break;
         }
         if steps == reach {
@@ -275,12 +338,12 @@ pub fn assess_player_forage_scents(registries: &Registries, state: &AppState) ->
             };
             let neighbor = VoxelCoord::new(x, y, z);
             if start.y().abs_diff(y) > MAX_VERTICAL_DEVIATION
-                || visited.contains(&neighbor)
+                || !can_reach_candidate(candidates.as_deref(), neighbor, reach - steps - 1)
+                || !visited.insert(neighbor)
                 || !passable_air(registries, state, neighbor)
             {
                 continue;
             }
-            visited.insert(neighbor);
             queue.push_back((neighbor, steps + 1));
         }
     }
