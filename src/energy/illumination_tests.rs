@@ -27,6 +27,65 @@ use crate::world::{
 use super::{assess_local_illumination, project_local_light_sources, voxel_transmits_light};
 
 #[test]
+fn clear_generated_light_routes_match_detour_search() {
+    let registries = build_registries();
+    let mut state = AppState::new();
+    validate_generate_chunk(
+        &registries,
+        &state,
+        WorldGenerationSeed::new(41),
+        ChunkCoord::new(0, 0),
+        BLOCK_STATE_STONE,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    // This is a kernel fixture, not a new floating energy-store admission.
+    // Query a generated, open volume safely above the terrain and tree crowns.
+    let origin = VoxelCoord::new(8, 100, 8);
+    let source = super::LocalLightSourceProjection {
+        store: crate::energy::EnergyStoreId::new(1),
+        position: origin,
+        level: 7,
+    };
+    let mut targets = Vec::new();
+    for dx in -3..=3 {
+        for dy in -3..=3 {
+            for dz in -3..=3 {
+                let target = VoxelCoord::new(origin.x() + dx, origin.y() + dy, origin.z() + dz);
+                let distance = super::manhattan_distance(origin, target);
+                if distance > 0 && distance < u128::from(source.level()) {
+                    assert!(super::clear_shortest_light_route(
+                        &registries,
+                        &state,
+                        origin,
+                        target,
+                        true
+                    ));
+                    targets.push((target, source.level() - distance as u8));
+                }
+            }
+        }
+    }
+    // Compare the prior graph-search kernel with its allocation-free fast
+    // path on the same inputs without introducing wall-clock dependencies.
+    let reference: Vec<_> = targets
+        .iter()
+        .map(|&(target, _)| super::search_light_detours(&registries, &state, source, target, true))
+        .collect();
+    let optimized: Vec<_> = targets
+        .iter()
+        .map(|&(target, _)| super::propagated_light_level(&registries, &state, source, target))
+        .collect();
+    assert_eq!(reference, optimized);
+    assert_eq!(
+        optimized,
+        targets.iter().map(|&(_, level)| level).collect::<Vec<_>>()
+    );
+    assert_eq!(targets.len(), 262);
+}
+
+#[test]
 fn finite_local_light_cannot_pass_through_a_living_tree_trunk() {
     let registries = build_registries();
     let mut state = AppState::new();

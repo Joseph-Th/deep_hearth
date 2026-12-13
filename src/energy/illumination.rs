@@ -146,6 +146,8 @@ pub fn project_local_light_sources(
 /// terrain on a locally generated route stop propagation; ungenerated opening space
 /// remains traversable until terrain is actually generated there. Materialized
 /// full-footprint structural walls block both kinds of routes.
+/// A verified clear shortest route needs no flood search; an obstructed probe
+/// falls back to the exact bounded graph search, including alternate routes.
 /// Overlapping sources use the strongest current contribution; equal
 /// contributions retain the lowest stable store ID because logistics iterates locations in
 /// store-ID order.
@@ -234,6 +236,66 @@ fn propagated_light_level(
             - u8::try_from(distance).expect("distance is below bounded source light level");
     }
 
+    // A physically clear Manhattan-shortest route already attains the
+    // maximum possible contribution. Open air needs no graph allocation.
+    // A failed probe proves nothing: alternate shortest paths and longer
+    // detours must still be searched with exactly the same occlusion rules.
+    if clear_shortest_light_route(
+        registries,
+        state,
+        source.position(),
+        target,
+        locally_generated,
+    ) {
+        return source.level()
+            - u8::try_from(distance).expect("distance is below bounded source light level");
+    }
+    search_light_detours(registries, state, source, target, locally_generated)
+}
+
+/// Check one shortest route without guessing that the rest of the box is
+/// transparent. Moving toward the target cannot overflow a coordinate.
+fn clear_shortest_light_route(
+    registries: &Registries,
+    state: &AppState,
+    mut position: VoxelCoord,
+    target: VoxelCoord,
+    locally_generated: bool,
+) -> bool {
+    while position != target {
+        let toward = |a: i64, b: i64| {
+            a + match a.cmp(&b) {
+                std::cmp::Ordering::Less => 1,
+                std::cmp::Ordering::Equal => 0,
+                std::cmp::Ordering::Greater => -1,
+            }
+        };
+        let adjacent = if position.y() != target.y() {
+            VoxelCoord::new(position.x(), toward(position.y(), target.y()), position.z())
+        } else if position.x() != target.x() {
+            VoxelCoord::new(toward(position.x(), target.x()), position.y(), position.z())
+        } else {
+            VoxelCoord::new(position.x(), position.y(), toward(position.z(), target.z()))
+        };
+        if state
+            .structures()
+            .blocks_gate_center_edge(position, adjacent)
+            || !voxel_transmits_light_on_route(registries, state, adjacent, locally_generated)
+        {
+            return false;
+        }
+        position = adjacent;
+    }
+    true
+}
+
+fn search_light_detours(
+    registries: &Registries,
+    state: &AppState,
+    source: LocalLightSourceProjection,
+    target: VoxelCoord,
+    locally_generated: bool,
+) -> u8 {
     // Breadth-first discovery visits each cell by its shortest path, hence its
     // strongest contribution. No per-cell level map or repeat relaxation is needed.
     let mut visited = BTreeSet::from([source.position()]);

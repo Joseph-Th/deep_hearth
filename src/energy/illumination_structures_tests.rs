@@ -321,6 +321,34 @@ fn built_wall_shades_the_far_side_until_an_actual_air_bypass_opens() {
         "opening a gallery must not allow light to pass through the installed wall"
     );
     assert_light_matches_unpruned_paths(&registries, &state, source, brightness);
+    // The direct probe cannot pass the wall, but an alternate monotone
+    // path reaches a diagonal target with the full shortest-path brightness.
+    assert!(!super::clear_shortest_light_route(
+        &registries,
+        &state,
+        source,
+        shaded,
+        true
+    ));
+    let diagonal = VoxelCoord::new(10, -10, 9);
+    assert!(!super::clear_shortest_light_route(
+        &registries,
+        &state,
+        source,
+        diagonal,
+        true
+    ));
+    assert_eq!(
+        assess_local_illumination(&registries, &state, diagonal).level(),
+        brightness - 3
+    );
+    assert!(super::clear_shortest_light_route(
+        &registries,
+        &state,
+        source,
+        VoxelCoord::new(7, -10, 9),
+        true
+    ));
     let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
     let restored = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
         .unwrap()
