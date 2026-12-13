@@ -585,9 +585,7 @@ fn placed_asset_report(registries: &Registries, state: &AppState, output: &mut S
                 let Some(definition) = registries.energy().get_store(id) else {
                     continue;
                 };
-                let command = if definition.is_local_warmth_source()
-                    && definition.combustion_profile().is_some()
-                {
+                let command = if definition.is_warmth_only_fire() {
                     "fire"
                 } else if definition.carrier() == deep_hearth::energy::EnergyCarrier::Thermal {
                     "thermal"

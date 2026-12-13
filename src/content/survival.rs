@@ -15,9 +15,9 @@ use crate::survival::{
 };
 
 use super::{
-    DEFAULT_TICKS_PER_DAY, FLUID_WATER, FORM_COOKED_FOOD, FORM_FOOD, FORM_SORTED_FORAGE,
-    FORM_WINTER_PROVISIONS, MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI, MATERIAL_GRAIN,
-    MATERIAL_LEGUMES, MATERIAL_MEAT, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
+    DEFAULT_TICKS_PER_DAY, FLUID_WATER, FORM_COOKED_FOOD, FORM_COOKED_SORTED_FORAGE, FORM_FOOD,
+    FORM_SORTED_FORAGE, FORM_WINTER_PROVISIONS, MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI,
+    MATERIAL_GRAIN, MATERIAL_LEGUMES, MATERIAL_MEAT, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
 };
 
 const MINIMUM_CONSUMPTION_TEMPERATURE_MK: u32 = 273_150;
@@ -139,7 +139,7 @@ fn physiology() -> PhysiologyDefinition {
     )
 }
 
-fn foods() -> [FoodDefinition; 15] {
+fn foods() -> [FoodDefinition; 16] {
     [
         // Covered cooking improves usable food energy without adding matter or resetting age.
         FoodDefinition::new(
@@ -156,6 +156,14 @@ fn foods() -> [FoodDefinition; 15] {
             MassSpecificEnergy::from_nanojoules_per_milligram(1_300_000_000),
             900_000,
             TickSpan::new(DEFAULT_TICKS_PER_DAY * 2),
+            direct_consumption_temperature(),
+        ),
+        FoodDefinition::new(
+            CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_COOKED_SORTED_FORAGE),
+            FoodCategory::Protein,
+            MassSpecificEnergy::from_nanojoules_per_milligram(1_300_000_000),
+            900_000,
+            TickSpan::new(DEFAULT_TICKS_PER_DAY * 3),
             direct_consumption_temperature(),
         ),
         FoodDefinition::new(

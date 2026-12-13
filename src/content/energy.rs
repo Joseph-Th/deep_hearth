@@ -101,9 +101,9 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
             CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
             Mass::from_milligrams(1_000_000),
         )])),
-        // Unlike a campfire's radiated warmth, a covered kiln has a bounded
-        // thermal extraction port. Combustion consumes real timber; heat lost
-        // passively cannot be used for firing or recovered as work energy.
+        // The covered kiln has a bounded thermal extraction port. Its ordinary
+        // passive loss also warms nearby air; that heat is not available for
+        // firing or recovered as work energy.
         EnergyStoreDefinition::new_with_transfer_limits(
             ENERGY_STONE_PIT_KILN_HEARTH,
             "fueled stone pit-kiln hearth",
@@ -128,6 +128,7 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
             CAMPFIRE_BOARD_FUEL_THERMAL_ENERGY,
         ))
         .with_passive_dissipation_power(Power::from_microwatts(3_000_000_000))
+        .with_local_warmth_source()
         .with_assembly_profile(MaterialAssemblyProfile::new(vec![
             MaterialInputSpec::pure(
                 CommodityKey::new(MATERIAL_STONE, FORM_LUMP),

@@ -104,6 +104,7 @@ pub const FORM_BEDDING_TRAY: FormId = FormId::new(44);
 pub const FORM_SORTED_FORAGE: FormId = FormId::new(45);
 pub const FORM_COOKED_FOOD: FormId = FormId::new(46);
 pub const FORM_TRAVEL_CROCK_BODY: FormId = FormId::new(47);
+pub const FORM_COOKED_SORTED_FORAGE: FormId = FormId::new(48);
 
 fn consolidated_form(id: FormId, name: &'static str) -> FormDefinition {
     FormDefinition::new(
@@ -162,6 +163,12 @@ fn register_forms(registry: &mut MaterialRegistry) {
         loose_form(
             FORM_COOKED_FOOD,
             "cooked food",
+            MaterialPhase::Solid,
+            ParticleSizeStatePolicy::Untracked,
+        ),
+        loose_form(
+            FORM_COOKED_SORTED_FORAGE,
+            "cooked sorted forage",
             MaterialPhase::Solid,
             ParticleSizeStatePolicy::Untracked,
         ),
@@ -827,6 +834,10 @@ fn register_commodities(registry: &mut MaterialRegistry) {
         (
             CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_COOKED_FOOD),
             "cooked woodland fungi",
+        ),
+        (
+            CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_COOKED_SORTED_FORAGE),
+            "cooked trimmed woodland fungi",
         ),
         (
             CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_SORTED_FORAGE),

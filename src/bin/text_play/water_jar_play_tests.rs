@@ -797,6 +797,24 @@ fn natural_camp_collects_and_drinks_rain_from_a_crafted_jar() {
             .unwrap(),
         seed: None,
     };
+    let kiln_expires = session.state.tick().value()
+        + deep_hearth::energy::project_player_nearby_warmth_loss_horizon(
+            &session.registries,
+            &session.state,
+        )
+        .unwrap()
+        .value();
+    let interrupted = primitive_command(&mut session, "wait collect 1 10");
+    assert!(
+        interrupted.contains("a nearby fire stopped providing warmth"),
+        "{interrupted}"
+    );
+    assert_eq!(session.state.tick().value(), kiln_expires);
+    assert_eq!(
+        interrupted,
+        primitive_command(&mut replay, "wait collect 1 10")
+    );
+    assert_eq!(snapshot(&session), snapshot(&replay));
     let output = primitive_command(&mut session, "wait collect 1 10");
     assert!(
         output.contains("Rain collector: 10 / 10 mL (target reached)"),
@@ -952,6 +970,7 @@ fn damp_grove_collection_watch_preserves_warmth_and_discloses_finite_yield() {
         }
     };
     let mut long = restore(&checkpoint);
+    primitive_command(&mut long, "feed-heat 1 2");
     primitive_command(&mut long, "feed-fire 1 2");
     let start = long.state.control_tick().value();
     let receipt = primitive_command(&mut long, "wait collect 1 fill");
@@ -964,7 +983,10 @@ fn damp_grove_collection_watch_preserves_warmth_and_discloses_finite_yield() {
         crate::text_play::activity::COMPLETION_WAIT_LIMIT
     );
     primitive_command(&mut session, "feed-fire 1 2 50");
-    let fire = project_player_nearby_warmth_sources(&session.registries, &session.state)[0];
+    let fire = project_player_nearby_warmth_sources(&session.registries, &session.state)
+        .into_iter()
+        .find(|source| source.definition() == deep_hearth::content::ENERGY_STONE_RING_CAMPFIRE)
+        .unwrap();
     let runway = passive_dissipation_ticks_until_empty(
         &session.registries,
         fire.definition(),

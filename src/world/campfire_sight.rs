@@ -42,8 +42,7 @@ pub fn available_visible_campfires(
             }
             let store = state.energy().get_store(id)?;
             let definition = registries.energy().get_store(store.definition())?;
-            if !definition.is_local_warmth_source()
-                || definition.combustion_profile().is_none()
+            if !definition.is_warmth_only_fire()
                 || !super::targeting::player_can_see_distant_cell(registries, state, position)
             {
                 return None;

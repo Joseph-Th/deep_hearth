@@ -62,7 +62,10 @@ fn natural_cooling_and_energy_watches_stop_at_real_boundaries() {
         .unwrap()
         .local_containers()[0]
         .stockpile();
-    let fire = project_player_nearby_warmth_sources(&session.registries, &session.state)[0];
+    let fire = project_player_nearby_warmth_sources(&session.registries, &session.state)
+        .into_iter()
+        .find(|source| source.definition() == deep_hearth::content::ENERGY_STONE_RING_CAMPFIRE)
+        .unwrap();
     let expires = session.state.tick().value()
         + passive_dissipation_ticks_until_empty(
             &session.registries,
@@ -141,6 +144,9 @@ fn natural_cooling_and_energy_watches_stop_at_real_boundaries() {
     // With sufficient real fuel, one hour is the limit even though the
     // hottest solid still needs more cooling. Re-arm until the real threshold.
     primitive_command(&mut session, cooling);
+    // The workshop now radiates its own finite warmth. Keep both emitters
+    // charged for the hour-limit branch, rather than ignoring its expiry.
+    primitive_command(&mut session, "feed-heat 1 2");
     primitive_command(&mut session, "feed-fire 1 2");
     primitive_command(&mut session, "feed-fire 1 2");
     let before = session.state.control_tick().value();

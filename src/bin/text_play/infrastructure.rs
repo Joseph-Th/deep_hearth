@@ -110,14 +110,13 @@ pub(super) fn append_build_search_matches(registries: &Registries, query: &str, 
         if !definition.name().to_ascii_lowercase().contains(query) {
             continue;
         }
-        let catalog =
-            if definition.is_local_warmth_source() && definition.combustion_profile().is_some() {
-                "fire"
-            } else if definition.carrier() == EnergyCarrier::Thermal {
-                "thermal"
-            } else {
-                "power"
-            };
+        let catalog = if definition.is_warmth_only_fire() {
+            "fire"
+        } else if definition.carrier() == EnergyCarrier::Thermal {
+            "thermal"
+        } else {
+            "power"
+        };
         let _ = writeln!(
             out,
             "Matching energy-store construction: {}. Inspect '{catalog}' for current readiness.",

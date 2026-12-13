@@ -52,9 +52,7 @@ fn campfires(state: &AppState, registries: &Registries) -> Vec<EnergyStoreId> {
             registries
                 .energy()
                 .get_store(store.definition())
-                .is_some_and(|definition| {
-                    definition.combustion_profile().is_some() && definition.is_local_warmth_source()
-                })
+                .is_some_and(|definition| definition.is_warmth_only_fire())
         })
         .map(|store| store.id())
         .collect()

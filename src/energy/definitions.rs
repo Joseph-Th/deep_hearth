@@ -331,6 +331,15 @@ impl EnergyStoreDefinition {
         self.local_warmth_source
     }
 
+    /// A warmth-only combustion store belongs to campfire controls, rather
+    /// than the thermal workshop's transferable heat stores.
+    #[must_use]
+    pub const fn is_warmth_only_fire(&self) -> bool {
+        self.is_local_warmth_source()
+            && self.max_input_power().is_zero()
+            && self.max_output_power().is_zero()
+    }
+
     /// Returns the authored source light level, or zero when this store is not luminous.
     #[must_use]
     pub const fn local_light_level(&self) -> u8 {

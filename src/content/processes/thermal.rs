@@ -10,15 +10,16 @@ use super::super::capabilities::{
 
 use super::{
     PROCESS_CAST_IRON_INGOT, PROCESS_CAST_LEAD_INGOT, PROCESS_CAST_PURE_COPPER,
-    PROCESS_CAST_TIN_INGOT, PROCESS_CAST_ZINC_INGOT, PROCESS_COOK_FUNGI, PROCESS_COOK_TUBERS,
-    PROCESS_COOL_CAPTURED_EXHAUST, PROCESS_COOL_FIRED_CLAY_CROCK,
-    PROCESS_COOL_FIRED_CLAY_INGOT_MOLD, PROCESS_COOL_IRON_BLOOM, PROCESS_FIRE_CLAY_CROCK,
-    PROCESS_FIRE_CLAY_INGOT_MOLD, PROCESS_HEAT_MATERIAL_BATCH, PROCESS_MELT_FUELED_COPPER,
-    PROCESS_MELT_PURE_COPPER, PROCESS_MELT_RECYCLED_IRON, PROCESS_MELT_RECYCLED_LEAD,
-    PROCESS_MELT_RECYCLED_TIN, PROCESS_MELT_RECYCLED_ZINC, thermal_resolver_requirements,
+    PROCESS_CAST_TIN_INGOT, PROCESS_CAST_ZINC_INGOT, PROCESS_COOK_FUNGI,
+    PROCESS_COOK_TRIMMED_FUNGI, PROCESS_COOK_TUBERS, PROCESS_COOL_CAPTURED_EXHAUST,
+    PROCESS_COOL_FIRED_CLAY_CROCK, PROCESS_COOL_FIRED_CLAY_INGOT_MOLD, PROCESS_COOL_IRON_BLOOM,
+    PROCESS_FIRE_CLAY_CROCK, PROCESS_FIRE_CLAY_INGOT_MOLD, PROCESS_HEAT_MATERIAL_BATCH,
+    PROCESS_MELT_FUELED_COPPER, PROCESS_MELT_PURE_COPPER, PROCESS_MELT_RECYCLED_IRON,
+    PROCESS_MELT_RECYCLED_LEAD, PROCESS_MELT_RECYCLED_TIN, PROCESS_MELT_RECYCLED_ZINC,
+    thermal_resolver_requirements,
 };
 
-pub(super) fn definitions() -> [ProcessDefinition; 20] {
+pub(super) fn definitions() -> [ProcessDefinition; 21] {
     [
         ProcessDefinition::new(
             PROCESS_COOK_TUBERS,
@@ -28,6 +29,11 @@ pub(super) fn definitions() -> [ProcessDefinition; 20] {
         ProcessDefinition::new(
             PROCESS_COOK_FUNGI,
             "cook woodland fungi on covered stone",
+            thermal_resolver_requirements(CAPABILITY_COOKING_POWER),
+        ),
+        ProcessDefinition::new(
+            PROCESS_COOK_TRIMMED_FUNGI,
+            "cook trimmed woodland fungi on covered stone",
             thermal_resolver_requirements(CAPABILITY_COOKING_POWER),
         ),
         ProcessDefinition::new(

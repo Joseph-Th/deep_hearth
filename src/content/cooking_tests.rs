@@ -24,12 +24,28 @@ use crate::thermal::{
 #[test]
 fn cooking_requires_fresh_food_and_persists_original_age_for_both_materials() {
     let registries = build_registries();
-    for (material, process) in [
-        (MATERIAL_WILD_TUBERS, PROCESS_COOK_TUBERS),
-        (MATERIAL_EDIBLE_FUNGI, PROCESS_COOK_FUNGI),
+    for (material, process, input, output) in [
+        (
+            MATERIAL_WILD_TUBERS,
+            PROCESS_COOK_TUBERS,
+            FORM_FOOD,
+            FORM_COOKED_FOOD,
+        ),
+        (
+            MATERIAL_EDIBLE_FUNGI,
+            PROCESS_COOK_FUNGI,
+            FORM_FOOD,
+            FORM_COOKED_FOOD,
+        ),
+        (
+            MATERIAL_EDIBLE_FUNGI,
+            PROCESS_COOK_TRIMMED_FUNGI,
+            FORM_SORTED_FORAGE,
+            FORM_COOKED_SORTED_FORAGE,
+        ),
     ] {
-        let raw = CommodityKey::new(material, FORM_FOOD);
-        let cooked = CommodityKey::new(material, FORM_COOKED_FOOD);
+        let raw = CommodityKey::new(material, input);
+        let cooked = CommodityKey::new(material, output);
         let raw_food = registries.survival().get_food(raw).unwrap();
         let cooked_food = registries.survival().get_food(cooked).unwrap();
         assert_eq!(raw_food.shelf_life(), cooked_food.shelf_life());

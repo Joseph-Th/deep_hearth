@@ -164,10 +164,16 @@ fn warmth_requires_authoritative_air_across_a_generated_boundary() {
 
 #[test]
 fn visible_nearby_fire_matches_physical_heat_without_granting_remote_access() {
-    use crate::content::{
-        CAMPFIRE_FUEL_MASS, ENERGY_STONE_RING_CAMPFIRE, FORM_LOG, FORM_LUMP, MATERIAL_STONE,
-        MATERIAL_WOOD, build_registries,
-    };
+    check_visible_nearby_heat(crate::content::ENERGY_STONE_RING_CAMPFIRE);
+}
+
+#[test]
+fn pit_kiln_passive_heat_warms_local_air_without_a_second_energy_withdrawal() {
+    check_visible_nearby_heat(crate::content::ENERGY_STONE_PIT_KILN_HEARTH);
+}
+
+fn check_visible_nearby_heat(definition_id: EnergyStoreDefinitionId) {
+    use crate::content::{CAMPFIRE_FUEL_MASS, FORM_LOG, MATERIAL_WOOD, build_registries};
     use crate::energy::{validate_assemble_energy_store, validate_combust_fuel};
     use crate::inventory::deposit_bulk_for_test;
     use crate::logistics::relocate_player_for_test;
@@ -185,23 +191,29 @@ fn visible_nearby_fire_matches_physical_heat_without_granting_remote_access() {
         .commit(&mut state)
         .unwrap()
         .carried_stockpile();
-    for (commodity, mass) in [
-        (
-            CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
-            crate::core::quantity::Mass::from_milligrams(1_000_000),
-        ),
-        (
-            CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
-            CAMPFIRE_FUEL_MASS,
-        ),
-    ] {
-        deposit_bulk_for_test(&registries, &mut state, carried, commodity, mass).unwrap();
+    let definition = registries.energy().get_store(definition_id).unwrap();
+    for input in definition.assembly_profile().unwrap().inputs() {
+        deposit_bulk_for_test(
+            &registries,
+            &mut state,
+            carried,
+            input.commodity(),
+            input.mass(),
+        )
+        .unwrap();
     }
-    let fire =
-        validate_assemble_energy_store(&registries, &state, ENERGY_STONE_RING_CAMPFIRE, carried)
-            .unwrap()
-            .commit(&mut state)
-            .unwrap();
+    deposit_bulk_for_test(
+        &registries,
+        &mut state,
+        carried,
+        CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
+        CAMPFIRE_FUEL_MASS,
+    )
+    .unwrap();
+    let fire = validate_assemble_energy_store(&registries, &state, definition_id, carried)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
     assert!(project_player_nearby_warmth_sources(&registries, &state).is_empty());
     validate_combust_fuel(&registries, &state, fire, carried)
         .unwrap()
@@ -212,7 +224,7 @@ fn visible_nearby_fire_matches_physical_heat_without_granting_remote_access() {
     assert_eq!(projection.len(), 1);
     assert_eq!(projection[0].store(), fire);
     assert_eq!(projection[0].position(), at_fire);
-    assert_eq!(projection[0].definition(), ENERGY_STONE_RING_CAMPFIRE);
+    assert_eq!(projection[0].definition(), definition_id);
     assert_eq!(
         projection[0].stored(),
         state.energy().get_store(fire).unwrap().stored()
@@ -227,6 +239,12 @@ fn visible_nearby_fire_matches_physical_heat_without_granting_remote_access() {
         Energy::from_nanojoules(u128::MAX),
     );
     assert!(!full.is_zero());
+    assert_eq!(full, passive.dissipated_for_store(fire));
+    assert_eq!(
+        state.energy().get_store(fire).unwrap().stored(),
+        projection[0].stored(),
+        "exposure does not draw an additional heat charge"
+    );
     relocate_player_for_test(&mut state, beside_fire);
     assert_eq!(
         project_player_nearby_warmth_sources(&registries, &state),
