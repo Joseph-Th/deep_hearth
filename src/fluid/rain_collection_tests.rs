@@ -34,6 +34,134 @@ fn action(reg: &Registries, state: &mut AppState, request: WaterJarAction) -> Fl
 }
 
 #[test]
+fn wide_basin_collects_first_and_preserves_exact_custody_on_replay() {
+    use crate::fluid::validate_transfer_fluid_between_local_stores;
+    use crate::fluid::water_jar::RAIN_BASIN_BODY;
+    use crate::fluid::{RAIN_BASIN_BODY_MASS, RAIN_BASIN_CAPACITY};
+
+    let reg = build_registries();
+    let (mut state, spawn) =
+        generate_natural_world_start(&reg, WorldGenerationSeed::new(4), None).unwrap();
+    let pack = validate_admit_player(&reg, &state, spawn)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap()
+        .carried_stockpile();
+    assert!(has_open_sky(&reg, &state, spawn));
+    let front = (0..40)
+        .map(|index| SimulationTick::new(index * WEATHER_FRONT_TICKS))
+        .find(|&at| {
+            generated_air_at(&reg, &state, spawn, at)
+                .unwrap()
+                .precipitation()
+                == Precipitation::Rain
+        })
+        .unwrap();
+    apply_clock_advance(&mut state, front);
+    for (body, mass) in [
+        (WATER_JAR_BODY, WATER_JAR_BODY_MASS),
+        (RAIN_BASIN_BODY, RAIN_BASIN_BODY_MASS),
+    ] {
+        deposit_lot_for_test(
+            &reg,
+            &mut state,
+            pack,
+            body,
+            mass,
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    let small = action(&reg, &mut state, WaterJarAction::Create);
+    let basin = action(&reg, &mut state, WaterJarAction::CreateRainBasin);
+    let record = state.fluid().get_store(basin).unwrap();
+    assert!(record.is_rain_basin());
+    assert_eq!(record.capacity(), RAIN_BASIN_CAPACITY);
+    assert_eq!(record.jar_body_mass(), Some(RAIN_BASIN_BODY_MASS));
+    assert_eq!(
+        rain_collection_aperture_per_tick(record, Precipitation::Rain).microliters(),
+        1000
+    );
+    assert_eq!(
+        rain_collection_aperture_per_tick(record, Precipitation::Downpour).microliters(),
+        5000
+    );
+    assert!(matches!(
+        validate_water_jar_action(&reg, &state, WaterJarAction::Pickup(basin)),
+        Err(WaterJarError::StationaryRainBasin)
+    ));
+    assert!(matches!(
+        validate_water_jar_action(&reg, &state, WaterJarAction::Extend(basin)),
+        Err(WaterJarError::NotStoneVessel)
+    ));
+    action(&reg, &mut state, WaterJarAction::CollectRain(small));
+    action(&reg, &mut state, WaterJarAction::CollectRain(basin));
+    let before = calculate_fluid_volume_accounting(&state).unwrap().total();
+    advance(&reg, &mut state, 10);
+    let volume = |state: &AppState, id| {
+        state
+            .fluid()
+            .get_store(id)
+            .unwrap()
+            .stored_volume()
+            .microliters()
+    };
+    assert_eq!(volume(&state, basin), 10_000);
+    assert_eq!(volume(&state, small), 0);
+    assert_eq!(state.fluid().rainwater_received_ul(), 10_000);
+    assert!(matches!(
+        validate_water_jar_action(&reg, &state, WaterJarAction::Dismantle(basin)),
+        Err(WaterJarError::JarNotEmpty)
+    ));
+    let saved = serde_json::to_value(SaveEnvelope::new(&reg, &state)).unwrap();
+    let mut replay = serde_json::from_value::<LoadedSaveEnvelope>(saved)
+        .unwrap()
+        .into_state(&reg)
+        .unwrap();
+    for branch in [&mut state, &mut replay] {
+        action(&reg, branch, WaterJarAction::StopRain(basin));
+        advance(&reg, branch, 5);
+        assert_eq!(volume(branch, basin), 10_000);
+        assert_eq!(volume(branch, small), 500);
+        let roof = VoxelCoord::new(spawn.x(), spawn.y() + 3, spawn.z());
+        set_generated_block_for_test(reg.world(), branch, roof, BLOCK_STATE_STONE);
+        action(&reg, branch, WaterJarAction::CollectRain(basin));
+        advance(&reg, branch, 5);
+        assert_eq!(branch.fluid().rainwater_received_ul(), 10_500);
+        let _ = validate_transfer_fluid_between_local_stores(
+            &reg,
+            branch,
+            basin,
+            small,
+            Volume::from_microliters(10_000),
+        )
+        .unwrap()
+        .commit(branch)
+        .unwrap();
+        action(&reg, branch, WaterJarAction::Dismantle(basin));
+        assert!(branch.fluid().get_store(basin).is_none());
+        assert!(!branch.fluid().collects_rain(basin));
+        assert_eq!(
+            branch
+                .inventory()
+                .get_stockpile(pack)
+                .unwrap()
+                .get_mass(RAIN_BASIN_BODY),
+            RAIN_BASIN_BODY_MASS
+        );
+        assert_eq!(
+            calculate_fluid_volume_accounting(branch)
+                .unwrap()
+                .total()
+                .microliters(),
+            before.microliters() + 10_500
+        );
+        crate::persistence::validate_persistable_state(&reg, branch).unwrap();
+    }
+    assert_eq!(state, replay);
+}
+
+#[test]
 fn captured_rain_is_exactly_accounted_and_respects_custody_and_cover() {
     let reg = build_registries();
     let (mut state, spawn) =

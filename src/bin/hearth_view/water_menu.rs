@@ -3,12 +3,13 @@ use super::{Action, CraftRow, StorageAction};
 use crate::icons::Icon;
 use crate::scene::Scene;
 use deep_hearth::content::{
-    FORM_FIRED_CROCK, FORM_STONE_CROCK_BODY, FORM_TRAVEL_CROCK_BODY, MATERIAL_CLAY, MATERIAL_STONE,
+    FORM_FIRED_CROCK, FORM_RAIN_BASIN_BODY, FORM_STONE_CROCK_BODY, FORM_TRAVEL_CROCK_BODY,
+    MATERIAL_CLAY, MATERIAL_STONE,
 };
 use deep_hearth::core::quantity::Volume;
 use deep_hearth::fluid::{
     FluidContents, FluidStoreId, FluidStoreRecord, FluidTransferError, IncomingWaterFeed,
-    PlayerFluidRoute, PlayerFluidTransferRoute, STONE_WATER_BANK_BODY_MASS,
+    PlayerFluidRoute, PlayerFluidTransferRoute, RAIN_BASIN_BODY_MASS, STONE_WATER_BANK_BODY_MASS,
     STONE_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_BODY_MASS, WATER_JAR_BODY_MASS, WaterJarAction,
     WaterJarError, player_fluid_transfer_routes, player_gravity_channel_feeds,
     player_incoming_water_feeds, player_water_collection_status, rain_collection_aperture_per_tick,
@@ -98,6 +99,13 @@ impl WaterAction {
             Self::Jar(request) => {
                 let plan =
                     validate_water_jar_action(reg, state, *request).map_err(|e| e.to_string())?;
+                let basin = matches!(
+                    request,
+                    WaterJarAction::CreateRainBasin | WaterJarAction::CreateRainBasinFrom(_)
+                ) || state
+                    .fluid()
+                    .get_store(plan.store())
+                    .is_some_and(FluidStoreRecord::is_rain_basin);
                 let bank = matches!(
                     request,
                     WaterJarAction::CreateBank
@@ -116,6 +124,8 @@ impl WaterAction {
                     | WaterJarAction::CreateStoneFrom(_)
                     | WaterJarAction::CreateTravel
                     | WaterJarAction::CreateTravelFrom(_)
+                    | WaterJarAction::CreateRainBasin
+                    | WaterJarAction::CreateRainBasinFrom(_)
                     | WaterJarAction::CreateBank
                     | WaterJarAction::CreateBankFrom(_) => "Created",
                     WaterJarAction::Extend(_) | WaterJarAction::ExtendFrom(_, _) => "Extended",
@@ -128,7 +138,9 @@ impl WaterAction {
                         "Recovered body of"
                     }
                 };
-                let vessel = if bank {
+                let vessel = if basin {
+                    "stone rain basin"
+                } else if bank {
                     "stone water bank"
                 } else {
                     "water jar"
@@ -179,7 +191,9 @@ fn is_local_basin(scene: &Scene, store: &FluidStoreRecord) -> bool {
 }
 
 fn name(scene: &Scene, store: &FluidStoreRecord) -> String {
-    let kind = if store.is_stone_water_bank() {
+    let kind = if store.is_rain_basin() {
+        "Stationary stone rain basin"
+    } else if store.is_stone_water_bank() {
         "Stationary stone water bank"
     } else if scene.state.logistics().carried_water_jar() == Some(store.id()) {
         if store.is_travel_water_jar() {
@@ -218,6 +232,11 @@ fn handling_row(scene: &Scene, label: String, request: WaterJarAction) -> CraftR
             "{} / {} travel crock body | I recipe book",
             super::grams(*available),
             super::grams(TRAVEL_WATER_JAR_BODY_MASS)
+        ),
+        Err(WaterJarError::MissingRainBasinBody { available }) => format!(
+            "{} / {} rain basin body | I recipe book",
+            super::grams(*available),
+            super::grams(RAIN_BASIN_BODY_MASS)
         ),
         Err(WaterJarError::MissingStoneBody { available }) => format!(
             "{} / {} stone crock body | I recipe book",
@@ -263,12 +282,32 @@ fn construction_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         "Create stationary 10 L stone water bank".to_owned(),
         WaterJarAction::CreateBank,
     ));
+    rows.push(handling_row(
+        scene,
+        "Create stationary 4 L wide-mouth stone rain basin".to_owned(),
+        WaterJarAction::CreateRainBasin,
+    ));
+    let basin_body = CommodityKey::new(MATERIAL_STONE, FORM_RAIN_BASIN_BODY);
     let stone_body = CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY);
     let travel_body = CommodityKey::new(MATERIAL_STONE, FORM_TRAVEL_CROCK_BODY);
     let inventory = project_player_inventory(&scene.registries, state).ok();
     let containers = inventory.as_ref().map_or(&[][..], |p| p.local_containers());
     for container in containers {
         let source = container.stockpile();
+        if state
+            .inventory()
+            .get_stockpile(source)
+            .is_some_and(|record| !record.get_mass(basin_body).is_zero())
+        {
+            rows.push(handling_row(
+                scene,
+                format!(
+                    "Create stationary 4 L stone rain basin from #{}",
+                    source.value()
+                ),
+                WaterJarAction::CreateRainBasinFrom(source),
+            ));
+        }
         if state
             .inventory()
             .get_stockpile(source)
@@ -503,8 +542,11 @@ fn collection_rows(scene: &Scene, rows: &mut Vec<CraftRow>, jar: FluidStoreId) {
         return;
     }
     if status.exposed_rain {
-        let rain = rain_collection_aperture_per_tick(Precipitation::Rain);
-        let downpour = rain_collection_aperture_per_tick(Precipitation::Downpour);
+        let Some(record) = scene.state.fluid().get_store(jar) else {
+            return;
+        };
+        let rain = rain_collection_aperture_per_tick(record, Precipitation::Rain);
+        let downpour = rain_collection_aperture_per_tick(record, Precipitation::Downpour);
         rows.push(CraftRow {
             label: format!(
                 "Rain #{}: up to {}/{} mL/h rain/downpour",
@@ -520,7 +562,10 @@ fn collection_rows(scene: &Scene, rows: &mut Vec<CraftRow>, jar: FluidStoreId) {
                 label: format!(
                     "{} now: up to {} mL/3.6s, not a forecast",
                     weather.precipitation().name(),
-                    ml(rain_collection_aperture_per_tick(weather.precipitation())),
+                    ml(rain_collection_aperture_per_tick(
+                        record,
+                        weather.precipitation()
+                    )),
                 ),
                 icon: icon(),
                 action: None,

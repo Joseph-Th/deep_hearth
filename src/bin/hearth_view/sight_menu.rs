@@ -3,8 +3,8 @@
 use crate::crafting::{CraftRow, Menu};
 use crate::{icons::Icon, scene::Scene};
 use deep_hearth::content::{
-    FORM_FIRED_CROCK, FORM_LOG, FORM_LUMP, FORM_STONE_CROCK_BODY, FORM_TRAVEL_CROCK_BODY,
-    MATERIAL_CLAY, MATERIAL_STONE, MATERIAL_WOOD,
+    FORM_FIRED_CROCK, FORM_LOG, FORM_LUMP, FORM_RAIN_BASIN_BODY, FORM_STONE_CROCK_BODY,
+    FORM_TRAVEL_CROCK_BODY, MATERIAL_CLAY, MATERIAL_STONE, MATERIAL_WOOD,
 };
 use deep_hearth::energy::EnergyCarrier;
 use deep_hearth::material::CommodityKey;
@@ -189,6 +189,10 @@ fn asset_rows(scene: &Scene, menu: Menu, from: VoxelCoord, rows: &mut Vec<CraftR
             PlacedAssetKind::WaterJar if menu == Menu::Storage => (
                 "ceramic water jar",
                 Icon::Material(CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK)),
+            ),
+            PlacedAssetKind::RainBasin if menu == Menu::Storage => (
+                "stationary stone rain basin",
+                Icon::Material(CommodityKey::new(MATERIAL_STONE, FORM_RAIN_BASIN_BODY)),
             ),
             PlacedAssetKind::StoneWaterBank if menu == Menu::Storage => (
                 "stationary stone water bank",

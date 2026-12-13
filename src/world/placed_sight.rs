@@ -19,6 +19,7 @@ pub enum PlacedAssetKind {
     StoneWaterJar,
     TravelWaterJar,
     StoneWaterBank,
+    RainBasin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,7 +110,9 @@ pub fn available_placed_assets(registries: &Registries, state: &AppState) -> Vec
             (record.is_water_jar() && observable(registries, state, from, position)).then_some(
                 PlacedAsset {
                     position,
-                    kind: if record.is_stone_water_bank() {
+                    kind: if record.is_rain_basin() {
+                        PlacedAssetKind::RainBasin
+                    } else if record.is_stone_water_bank() {
                         PlacedAssetKind::StoneWaterBank
                     } else if record.is_travel_water_jar() {
                         PlacedAssetKind::TravelWaterJar

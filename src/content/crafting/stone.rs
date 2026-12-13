@@ -16,24 +16,27 @@ use crate::content::crafted_parts::{
 };
 use crate::content::materials::{
     FORM_BLOCK, FORM_CHIP, FORM_CRUSHER_BLOCK, FORM_CRUSHER_JAW_FACE, FORM_DRAWPLATE,
-    FORM_DRILL_BIT, FORM_FLYWHEEL, FORM_GRINDSTONE_WHEEL, FORM_LUMP, FORM_ORE, FORM_SCRAP,
-    FORM_STONE_CROCK_BODY, FORM_TOOL, FORM_TRAVEL_CROCK_BODY, MATERIAL_FLINT, MATERIAL_GRAPHITE,
-    MATERIAL_STONE,
+    FORM_DRILL_BIT, FORM_FLYWHEEL, FORM_GRINDSTONE_WHEEL, FORM_LUMP, FORM_ORE,
+    FORM_RAIN_BASIN_BODY, FORM_SCRAP, FORM_STONE_CROCK_BODY, FORM_TOOL, FORM_TRAVEL_CROCK_BODY,
+    MATERIAL_FLINT, MATERIAL_GRAPHITE, MATERIAL_STONE,
 };
 use crate::content::processes::{
     PROCESS_CHISEL_STONE_PROVISIONS_CROCK, PROCESS_DRESS_STONE_CHIP_DRILL_BIT,
     PROCESS_GRIND_STONE_SCRAP_DRILL_BIT, PROCESS_GRIND_STONE_SCRAP_TOOL,
     PROCESS_KNAP_FLINT_CUTTING_HEAD, PROCESS_KNAP_STONE_CRUSHER_JAW_FACE,
     PROCESS_KNAP_STONE_DRILL_BIT, PROCESS_KNAP_STONE_TOOL, PROCESS_REKNAP_STONE_SCRAP_TOOL,
-    PROCESS_SALVAGE_GRAPHITE_REFRACTORY_BLOCK, PROCESS_SALVAGE_STONE_PROVISIONS_CROCK_BODY,
-    PROCESS_SALVAGE_TRAVEL_CROCK, PROCESS_SHAPE_GRAPHITE_REFRACTORY_BLOCK,
+    PROCESS_SALVAGE_GRAPHITE_REFRACTORY_BLOCK, PROCESS_SALVAGE_RAIN_BASIN,
+    PROCESS_SALVAGE_STONE_PROVISIONS_CROCK_BODY, PROCESS_SALVAGE_TRAVEL_CROCK,
+    PROCESS_SHAPE_GRAPHITE_REFRACTORY_BLOCK, PROCESS_SHAPE_RAIN_BASIN,
     PROCESS_SHAPE_STONE_CRUSHER_BLOCK, PROCESS_SHAPE_STONE_DRAWPLATE, PROCESS_SHAPE_STONE_FLYWHEEL,
     PROCESS_SHAPE_STONE_GRINDSTONE_WHEEL, PROCESS_SHAPE_STONE_PROVISIONS_CROCK,
     PROCESS_SHAPE_TRAVEL_CROCK, PROCESS_SORT_AND_KNAP_STONE_CHIP_TOOL, PROCESS_SORT_QUARRY_STONE,
 };
 
-pub(super) fn definitions() -> [ManualCraftDefinition; 21] {
+pub(super) fn definitions() -> [ManualCraftDefinition; 23] {
     [
+        shape_rain_basin(),
+        salvage_rain_basin(),
         shape_travel_crock(),
         salvage_travel_crock(),
         knap_stone_tool(),
@@ -402,6 +405,40 @@ fn shape_travel_crock() -> ManualCraftDefinition {
                 Mass::from_milligrams(300_000),
             ),
         ],
+    )
+}
+
+fn shape_rain_basin() -> ManualCraftDefinition {
+    ManualCraftDefinition::new(
+        PROCESS_SHAPE_RAIN_BASIN,
+        CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+        Mass::from_milligrams(6_000_000),
+        TickSpan::new(360),
+        stone_exertion(),
+        vec![
+            ManualCraftOutput::new(
+                CommodityKey::new(MATERIAL_STONE, FORM_RAIN_BASIN_BODY),
+                crate::fluid::RAIN_BASIN_BODY_MASS,
+            ),
+            ManualCraftOutput::new(
+                CommodityKey::new(MATERIAL_STONE, FORM_CHIP),
+                Mass::from_milligrams(1_200_000),
+            ),
+        ],
+    )
+}
+
+fn salvage_rain_basin() -> ManualCraftDefinition {
+    ManualCraftDefinition::new(
+        PROCESS_SALVAGE_RAIN_BASIN,
+        CommodityKey::new(MATERIAL_STONE, FORM_RAIN_BASIN_BODY),
+        crate::fluid::RAIN_BASIN_BODY_MASS,
+        TickSpan::new(140),
+        stone_exertion(),
+        vec![ManualCraftOutput::new(
+            CommodityKey::new(MATERIAL_STONE, FORM_SCRAP),
+            crate::fluid::RAIN_BASIN_BODY_MASS,
+        )],
     )
 }
 

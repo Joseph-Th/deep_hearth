@@ -105,6 +105,7 @@ pub const FORM_SORTED_FORAGE: FormId = FormId::new(45);
 pub const FORM_COOKED_FOOD: FormId = FormId::new(46);
 pub const FORM_TRAVEL_CROCK_BODY: FormId = FormId::new(47);
 pub const FORM_COOKED_SORTED_FORAGE: FormId = FormId::new(48);
+pub const FORM_RAIN_BASIN_BODY: FormId = FormId::new(49);
 
 fn consolidated_form(id: FormId, name: &'static str) -> FormDefinition {
     FormDefinition::new(
@@ -190,6 +191,7 @@ fn register_forms(registry: &mut MaterialRegistry) {
         consolidated_form(FORM_ROUGH_BOX_BODY, "rough timber field box body"),
         consolidated_form(FORM_STONE_CROCK_BODY, "carved stone provisions crock body"),
         consolidated_form(FORM_TRAVEL_CROCK_BODY, "carved stone travel crock body"),
+        consolidated_form(FORM_RAIN_BASIN_BODY, "carved stone rain basin body"),
         consolidated_form(FORM_GREENWARE_CROCK, "dry clay greenware crock"),
         consolidated_form(FORM_FIRED_CROCK, "fired ceramic crock"),
         consolidated_form(FORM_GREENWARE_INGOT_MOLD, "dry clay ingot-mold greenware"),
@@ -888,6 +890,10 @@ fn register_commodities(registry: &mut MaterialRegistry) {
         (
             CommodityKey::new(MATERIAL_STONE, FORM_TRAVEL_CROCK_BODY),
             "carved stone travel crock body",
+        ),
+        (
+            CommodityKey::new(MATERIAL_STONE, FORM_RAIN_BASIN_BODY),
+            "carved stone rain basin body",
         ),
         (
             CommodityKey::new(MATERIAL_STONE, FORM_TOOL),

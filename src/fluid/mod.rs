@@ -48,10 +48,10 @@ pub use transfer::{
     validate_player_fluid_transfer_option, validate_transfer_fluid_between_local_stores,
 };
 pub use water_jar::{
-    STONE_WATER_BANK_BODY_MASS, STONE_WATER_BANK_CAPACITY, STONE_WATER_JAR_BODY_MASS,
-    TRAVEL_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_CAPACITY, ValidatedWaterJarAction,
-    WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY, WATER_JAR_RESERVED_MASS, WaterJarAction,
-    WaterJarError, validate_water_jar_action,
+    RAIN_BASIN_BODY_MASS, RAIN_BASIN_CAPACITY, STONE_WATER_BANK_BODY_MASS,
+    STONE_WATER_BANK_CAPACITY, STONE_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_BODY_MASS,
+    TRAVEL_WATER_JAR_CAPACITY, ValidatedWaterJarAction, WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY,
+    WATER_JAR_RESERVED_MASS, WaterJarAction, WaterJarError, validate_water_jar_action,
 };
 
 pub(crate) use catchment::{RootWaterAllocation, root_water_sources};

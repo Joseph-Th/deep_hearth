@@ -105,6 +105,13 @@ impl FluidStoreRecord {
             })
     }
 
+    /// Wide-mouth stationary stone vessel, distinct from the extendable bank.
+    pub fn is_rain_basin(&self) -> bool {
+        self.jar_body()
+            .and_then(|body| body.first())
+            .is_some_and(|trace| trace.profile().commodity() == super::water_jar::RAIN_BASIN_BODY)
+    }
+
     /// A material-backed stationary reservoir rather than a portable jar.
     #[must_use]
     pub fn is_stone_water_bank(&self) -> bool {

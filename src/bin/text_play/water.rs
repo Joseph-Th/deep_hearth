@@ -3,16 +3,18 @@
 use std::fmt::Write as _;
 
 use deep_hearth::content::{
-    FORM_FIRED_CROCK, FORM_STONE_CROCK_BODY, FORM_TRAVEL_CROCK_BODY, MATERIAL_CLAY, MATERIAL_STONE,
+    FORM_FIRED_CROCK, FORM_RAIN_BASIN_BODY, FORM_STONE_CROCK_BODY, FORM_TRAVEL_CROCK_BODY,
+    MATERIAL_CLAY, MATERIAL_STONE,
 };
 use deep_hearth::fluid::{
     FluidStoreRecord, FluidTransferError, IncomingWaterFeed, PlayerFluidRoute,
-    PlayerFluidTransferRoute, STONE_WATER_BANK_BODY_MASS, STONE_WATER_BANK_CAPACITY,
-    STONE_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_CAPACITY,
-    WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY, WaterJarAction, WaterJarError,
-    player_fluid_transfer_routes, player_gravity_channel_feeds, player_incoming_water_feeds,
-    rain_collection_aperture_per_tick, validate_fill_fluid_between_local_stores,
-    validate_transfer_fluid_between_local_stores, validate_water_jar_action,
+    PlayerFluidTransferRoute, RAIN_BASIN_BODY_MASS, RAIN_BASIN_CAPACITY,
+    STONE_WATER_BANK_BODY_MASS, STONE_WATER_BANK_CAPACITY, STONE_WATER_JAR_BODY_MASS,
+    TRAVEL_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_CAPACITY, WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY,
+    WaterJarAction, WaterJarError, player_fluid_transfer_routes, player_gravity_channel_feeds,
+    player_incoming_water_feeds, rain_collection_aperture_per_tick,
+    validate_fill_fluid_between_local_stores, validate_transfer_fluid_between_local_stores,
+    validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -35,7 +37,9 @@ pub(super) fn name(
     record: &FluidStoreRecord,
     natural_basin: bool,
 ) -> &'static str {
-    if record.is_stone_water_bank() {
+    if record.is_rain_basin() {
+        "stationary stone rain basin"
+    } else if record.is_stone_water_bank() {
         "stationary stone water bank"
     } else if state.logistics().carried_water_jar() == Some(record.id()) {
         if record.is_travel_water_jar() {
@@ -70,6 +74,15 @@ pub(super) fn append_jar_search_match(registries: &Registries, query: &str, out:
             registries,
             CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK),
             WATER_JAR_BODY_MASS,
+            out,
+        );
+    }
+    if "stone rain basin".contains(query) {
+        out.push_str("Matching water vessel construction: stationary 4 L stone rain basin (jar create basin). Inspect 'water' for wide-mouth rain collection.\n");
+        super::infrastructure::append_requirement(
+            registries,
+            CommodityKey::new(MATERIAL_STONE, FORM_RAIN_BASIN_BODY),
+            RAIN_BASIN_BODY_MASS,
             out,
         );
     }
@@ -131,6 +144,11 @@ fn jar_blocker(registries: &Registries, error: WaterJarError) -> String {
             view::grams(TRAVEL_WATER_JAR_BODY_MASS),
             view::grams(available)
         ),
+        WaterJarError::MissingRainBasinBody { available } => format!(
+            "requires {} g carved stone rain basin body; {} g available. Use 'recipes find rain basin'.",
+            view::grams(RAIN_BASIN_BODY_MASS),
+            view::grams(available)
+        ),
         WaterJarError::MissingStoneBody { available } => format!(
             "requires {} g carved stone provisions crock body; {} g available. Use 'recipes find crock' to shape a body by hand.",
             view::grams(STONE_WATER_JAR_BODY_MASS),
@@ -153,6 +171,40 @@ fn jar_blocker(registries: &Registries, error: WaterJarError) -> String {
             "Finish the current task with 'wait finish' before starting another.".to_owned()
         }
         other => other.to_string(),
+    }
+}
+
+fn append_rain_basin_construction(registries: &Registries, state: &AppState, out: &mut String) {
+    let status = |request| {
+        validate_water_jar_action(registries, state, request).map_or_else(
+            |error| jar_blocker(registries, error),
+            |_| "ready".to_owned(),
+        )
+    };
+    let _ = writeln!(
+        out,
+        "  jar create basin: {} g carved stone rain basin body -> {} mL stationary rain basin (wide mouth) | {}",
+        view::grams(RAIN_BASIN_BODY_MASS),
+        view::milliliters(RAIN_BASIN_CAPACITY),
+        status(WaterJarAction::CreateRainBasin)
+    );
+    if let Ok(inventory) = project_player_inventory(registries, state) {
+        let key = CommodityKey::new(MATERIAL_STONE, FORM_RAIN_BASIN_BODY);
+        for (index, container) in inventory.local_containers().iter().enumerate() {
+            let source = container.stockpile();
+            if state
+                .inventory()
+                .get_stockpile(source)
+                .is_some_and(|record| !record.get_mass(key).is_zero())
+            {
+                let _ = writeln!(
+                    out,
+                    "  jar create basin from {} | {}",
+                    index + 1,
+                    status(WaterJarAction::CreateRainBasinFrom(source))
+                );
+            }
+        }
     }
 }
 
@@ -248,7 +300,7 @@ fn append_bank_resize(
 
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
     let mut output = String::from(
-        "Water logistics (jar create [stone|travel|bank] [from CONTAINER]; jar extend N [from CONTAINER]; jar reduce N [to CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; wait collect N ML|fill; water gate ID open|close; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
+        "Water logistics (jar create [stone|travel|bank|basin] [from CONTAINER]; jar extend N [from CONTAINER]; jar reduce N [to CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; wait collect N ML|fill; water gate ID open|close; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
     );
     let readiness = validate_water_jar_action(registries, state, WaterJarAction::Create);
     let _ = writeln!(
@@ -282,6 +334,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
         validate_water_jar_action(registries, state, WaterJarAction::CreateTravel)
             .map_or_else(|e| jar_blocker(registries, e), |_| "ready".to_owned())
     );
+    append_rain_basin_construction(registries, state, &mut output);
     append_bank_construction(registries, state, &mut output);
     for (index, container) in containers.iter().enumerate() {
         let source = container.stockpile();
@@ -598,21 +651,21 @@ fn append_rain_aperture(
         .capacity()
         .checked_sub(record.stored_volume())
         .unwrap();
-    let rain = rain_collection_aperture_per_tick(Precipitation::Rain);
-    let downpour = rain_collection_aperture_per_tick(Precipitation::Downpour);
+    let rain = rain_collection_aperture_per_tick(record, Precipitation::Rain);
+    let downpour = rain_collection_aperture_per_tick(record, Precipitation::Downpour);
     let fill_time = |rate: deep_hearth::core::quantity::Volume| {
         view::runway_label(Some(remaining.microliters().div_ceil(rate.microliters())))
     };
     let _ = writeln!(
         output,
-        "     Aperture ceiling: {} mL/3.6 s in rain, {} mL/3.6 s in downpour. Filling this jar needs at least about {} of continuous rain or {} of continuous downpour.",
+        "     Aperture ceiling: {} mL/3.6 s in rain, {} mL/3.6 s in downpour. Filling this vessel needs at least about {} of continuous rain or {} of continuous downpour.",
         view::milliliters(rain),
         view::milliliters(downpour),
         fill_time(rain),
         fill_time(downpour),
     );
     if let Some(weather) = assess_player_weather(registries, state) {
-        let current = rain_collection_aperture_per_tick(weather.precipitation());
+        let current = rain_collection_aperture_per_tick(record, weather.precipitation());
         let _ = writeln!(
             output,
             "     Current weather: {} | up to {} mL/3.6 s. Changing weather, shared apertures and exact mixing may reduce capture; not a fill forecast.",
@@ -785,7 +838,9 @@ fn append_downhill_routes(registries: &Registries, state: &AppState, output: &mu
         let Some(pos) = state.logistics().fluid_store_position(route.destination()) else {
             continue;
         };
-        let kind = if dest.is_stone_water_bank() {
+        let kind = if dest.is_rain_basin() {
+            "stationary stone rain basin"
+        } else if dest.is_stone_water_bank() {
             "stationary stone water bank"
         } else if dest.is_travel_water_jar() {
             "ground stone travel jar"
@@ -901,6 +956,12 @@ pub(super) fn jar(
         ["create", "stone"] => WaterJarAction::CreateStone,
         ["create", "travel"] => WaterJarAction::CreateTravel,
         ["create", "bank"] => WaterJarAction::CreateBank,
+        ["create", "basin"] => WaterJarAction::CreateRainBasin,
+        ["create", "basin", "from", source] => {
+            let inventory =
+                project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+            WaterJarAction::CreateRainBasinFrom(storage::destination(&inventory, source)?)
+        }
         ["create", "bank", "from", source] => {
             let inventory =
                 project_player_inventory(registries, state).map_err(|e| e.to_string())?;
@@ -958,7 +1019,7 @@ pub(super) fn jar(
         }
         _ => {
             return Err(
-                "usage: jar create [stone|travel|bank] [from CONTAINER]|extend N [from CONTAINER]|reduce N [to CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N"
+                "usage: jar create [stone|travel|bank|basin] [from CONTAINER]|extend N [from CONTAINER]|reduce N [to CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N"
                     .to_owned(),
             );
         }
@@ -969,6 +1030,7 @@ pub(super) fn jar(
         }
         _ => None,
     };
+    let recovered_basin = selected.is_some_and(FluidStoreRecord::is_rain_basin);
     let recovered_travel = selected.is_some_and(FluidStoreRecord::is_travel_water_jar);
     let recovered_stone = selected.is_some_and(FluidStoreRecord::is_stone_water_jar);
     let recovered_mass = selected.and_then(FluidStoreRecord::jar_body_mass);
@@ -985,6 +1047,9 @@ pub(super) fn jar(
         }
         WaterJarAction::CreateTravel | WaterJarAction::CreateTravelFrom(_) => {
             "Created empty stone travel water jar on the ground".to_owned()
+        }
+        WaterJarAction::CreateRainBasin | WaterJarAction::CreateRainBasinFrom(_) => {
+            "Created empty stationary 4 L stone rain basin".to_owned()
         }
         WaterJarAction::CreateBank | WaterJarAction::CreateBankFrom(_) => {
             "Created empty stationary 10 L stone water bank".to_owned()
@@ -1044,7 +1109,9 @@ pub(super) fn jar(
         WaterJarAction::Dismantle(_) | WaterJarAction::DismantleTo(_, _) => format!(
             "Recovered {} g {}",
             view::grams(recovered_mass.expect("validated vessel body")),
-            if recovered_travel {
+            if recovered_basin {
+                "carved stone rain basin body"
+            } else if recovered_travel {
                 "carved stone travel crock body"
             } else if recovered_stone {
                 "carved stone provisions crock body"

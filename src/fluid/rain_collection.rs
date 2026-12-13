@@ -16,7 +16,9 @@ use super::physics::exact_mixed_temperature;
 use super::{FluidContents, FluidStoreId, FluidStoreRecord};
 
 /// A 0.02 m² mouth intercepts 5 or 25 mm/hour over a 3.6-second tick.
-pub(super) const MAX_RAIN_PER_TICK_UL: u64 = 500;
+const MAX_RAIN_PER_TICK_UL: u64 = 500;
+const RAIN_BASIN_APERTURE_FACTOR: u64 = 10;
+pub(super) const MAX_JAR_RAIN_PER_TICK_UL: u64 = MAX_RAIN_PER_TICK_UL * RAIN_BASIN_APERTURE_FACTOR;
 
 pub(super) fn rate(kind: Precipitation) -> u64 {
     match kind {
@@ -30,8 +32,16 @@ pub(super) fn rate(kind: Precipitation) -> u64 {
 /// Actual capture can be less because of finite capacity, exact temperature
 /// mixing, and competition with other eligible jars in the same column.
 #[must_use]
-pub fn rain_collection_aperture_per_tick(kind: Precipitation) -> Volume {
-    Volume::from_microliters(rate(kind))
+pub fn rain_collection_aperture_per_tick(store: &FluidStoreRecord, kind: Precipitation) -> Volume {
+    Volume::from_microliters(rate(kind) * aperture_factor(store))
+}
+
+fn aperture_factor(store: &FluidStoreRecord) -> u64 {
+    if store.is_rain_basin() {
+        RAIN_BASIN_APERTURE_FACTOR
+    } else {
+        1
+    }
 }
 
 fn capture(
@@ -75,9 +85,18 @@ pub(super) fn decide_rainfall(
         received: fluid.rainwater_received_ul(),
     };
     // The coarse collection aperture is allocated to at most one eligible
-    // jar per horizontal column per tick, in stable store identity order.
+    // vessel per horizontal column per tick. Prefer a wider physical mouth;
+    // ties use stable store identity. Full or otherwise blocked vessels do not claim it.
+    let mut collectors: Vec<_> = fluid
+        .rain_collectors
+        .iter()
+        .filter_map(|(&id, &activated)| Some((fluid.get_store(id)?, activated)))
+        .collect();
+    collectors
+        .sort_unstable_by_key(|(store, _)| (std::cmp::Reverse(aperture_factor(store)), store.id()));
     let mut used = BTreeSet::new();
-    for (&id, &activated) in &fluid.rain_collectors {
+    for (store, activated) in collectors {
+        let id = store.id();
         if at <= activated {
             continue;
         }
@@ -91,13 +110,11 @@ pub(super) fn decide_rainfall(
         let Some(weather) = generated_air_at(registries, state, position, at) else {
             continue;
         };
-        let maximum = rain_collection_aperture_per_tick(weather.precipitation()).microliters();
+        let maximum =
+            rain_collection_aperture_per_tick(store, weather.precipitation()).microliters();
         if maximum == 0 || !has_open_sky(registries, state, position) {
             continue;
         }
-        let Some(store) = fluid.get_store(id) else {
-            continue;
-        };
         let headroom = (u128::MAX - plan.received).min(u128::from(maximum)) as u64;
         if let Some((contents, amount)) = capture(
             store,

@@ -43,7 +43,7 @@ pub(crate) fn validate_loaded_fluid(
     let bound = u128::from(current.value())
         .saturating_mul(u128::from(state.next_store_id().saturating_sub(1)))
         .saturating_mul(u128::from(
-            super::super::rain_collection::MAX_RAIN_PER_TICK_UL,
+            super::super::rain_collection::MAX_JAR_RAIN_PER_TICK_UL,
         ));
     if state.rainwater_received_ul() > bound {
         return Err(FluidValidationError::InvalidRainwaterReceipt);
@@ -236,10 +236,9 @@ pub(crate) fn validate_loaded_water_jar_custody(
     let carried = state.logistics().carried_water_jar();
     if let Some(store) = carried {
         if state.logistics().player().is_none()
-            || !state
-                .fluid()
-                .get_store(store)
-                .is_some_and(|record| record.is_water_jar() && !record.is_stone_water_bank())
+            || !state.fluid().get_store(store).is_some_and(|record| {
+                record.is_water_jar() && !record.is_stone_water_bank() && !record.is_rain_basin()
+            })
         {
             return Err(FluidValidationError::InvalidWaterJar { store });
         }

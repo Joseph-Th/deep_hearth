@@ -23,6 +23,12 @@ use crate::spatial::VoxelCoord;
 
 use super::{FluidStoreId, FluidStoreRecord};
 
+/// A shallow, stationary 4 L rain basin with a distinct wide-mouth stone body.
+pub const RAIN_BASIN_BODY_MASS: Mass = Mass::from_milligrams(4_800_000);
+pub const RAIN_BASIN_CAPACITY: Volume = Volume::from_microliters(4_000_000);
+pub(super) const RAIN_BASIN_BODY: CommodityKey =
+    CommodityKey::new(MATERIAL_STONE, crate::content::FORM_RAIN_BASIN_BODY);
+
 pub const TRAVEL_WATER_JAR_BODY_MASS: Mass = Mass::from_milligrams(1_200_000);
 pub const TRAVEL_WATER_JAR_CAPACITY: Volume = Volume::from_microliters(500_000);
 pub(crate) const TRAVEL_WATER_JAR_BODY: CommodityKey =
@@ -48,6 +54,7 @@ pub(super) fn jar_body_mass(body: CommodityKey, capacity: Volume) -> Option<Mass
     match (body, capacity) {
         (WATER_JAR_BODY, WATER_JAR_CAPACITY) => Some(WATER_JAR_BODY_MASS),
         (TRAVEL_WATER_JAR_BODY, TRAVEL_WATER_JAR_CAPACITY) => Some(TRAVEL_WATER_JAR_BODY_MASS),
+        (RAIN_BASIN_BODY, RAIN_BASIN_CAPACITY) => Some(RAIN_BASIN_BODY_MASS),
         (STONE_WATER_JAR_BODY, capacity)
             if capacity >= WATER_JAR_CAPACITY
                 && capacity <= STONE_WATER_BANK_CAPACITY
@@ -72,6 +79,8 @@ pub enum WaterJarAction {
     CreateStoneFrom(StockpileId),
     CreateTravel,
     CreateTravelFrom(StockpileId),
+    CreateRainBasin,
+    CreateRainBasinFrom(StockpileId),
     CreateBank,
     CreateBankFrom(StockpileId),
     Extend(FluidStoreId),
@@ -96,6 +105,7 @@ pub enum WaterJarError {
     AlreadyCarrying,
     NoCarriedJar,
     StationaryBank,
+    StationaryRainBasin,
     NotStoneVessel,
     BankAtLimit,
     NotStoneBank,
@@ -109,6 +119,9 @@ pub enum WaterJarError {
         available: Mass,
     },
     MissingTravelBody {
+        available: Mass,
+    },
+    MissingRainBasinBody {
         available: Mass,
     },
     MissingStoneBody {
@@ -144,6 +157,7 @@ impl Display for WaterJarError {
             }
             Self::NoCarriedJar => f.write_str("no water jar is carried"),
             Self::StationaryBank => f.write_str("the stone water bank is stationary; reduce it to a portable jar or empty and dismantle it"),
+            Self::StationaryRainBasin => f.write_str("the rain basin is stationary; empty and dismantle it to relocate"),
             Self::NotStoneVessel => f.write_str("only a stationary stone water vessel can be extended"),
             Self::BankAtLimit => f.write_str("the stone water bank is already at its 10 L capacity limit"),
             Self::NotStoneBank => f.write_str("only a stationary stone water bank above 1 L can be reduced"),
@@ -161,6 +175,7 @@ impl Display for WaterJarError {
                 available.milligrams()
             ),
             Self::MissingTravelBody { available } => write!(f, "requires 1200 g of carved stone travel crock body; {} mg available", available.milligrams()),
+            Self::MissingRainBasinBody { available } => write!(f, "requires 4800 g carved stone rain basin body; {} mg available", available.milligrams()),
             Self::MissingStoneBody { available } => write!(f, "requires 2400 g of carved stone provisions crock body; {} mg available", available.milligrams()),
             Self::MissingBankBodies { available } => write!(f, "requires {} mg of carved stone provisions crock bodies; {} mg available", STONE_WATER_BANK_BODY_MASS.milligrams(), available.milligrams()),
             Self::HotBody {
@@ -411,6 +426,8 @@ fn body_egress(
         ) => {
             if capacity == STONE_WATER_BANK_CAPACITY {
                 WaterJarError::MissingBankBodies { available }
+            } else if body == RAIN_BASIN_BODY {
+                WaterJarError::MissingRainBasinBody { available }
             } else if body == TRAVEL_WATER_JAR_BODY {
                 WaterJarError::MissingTravelBody { available }
             } else if body == STONE_WATER_JAR_BODY {
@@ -564,6 +581,9 @@ fn carry_plan(
         .fluid()
         .get_store(store)
         .ok_or(WaterJarError::NotLocalJar)?;
+    if record.is_rain_basin() {
+        return Err(WaterJarError::StationaryRainBasin);
+    }
     if record.is_stone_water_bank() {
         return Err(WaterJarError::StationaryBank);
     }
@@ -619,6 +639,8 @@ pub fn validate_water_jar_action(
                 | WaterJarAction::CreateStoneFrom(_)
                 | WaterJarAction::CreateTravel
                 | WaterJarAction::CreateTravelFrom(_)
+                | WaterJarAction::CreateRainBasin
+                | WaterJarAction::CreateRainBasinFrom(_)
                 | WaterJarAction::CreateBank
                 | WaterJarAction::CreateBankFrom(_)
                 | WaterJarAction::Extend(_)
@@ -659,6 +681,12 @@ pub fn validate_water_jar_action(
             TRAVEL_WATER_JAR_BODY,
             TRAVEL_WATER_JAR_CAPACITY,
         )?,
+        WaterJarAction::CreateRainBasin => {
+            create_plan(state, pack, RAIN_BASIN_BODY, RAIN_BASIN_CAPACITY)?
+        }
+        WaterJarAction::CreateRainBasinFrom(source) => {
+            create_plan(state, source, RAIN_BASIN_BODY, RAIN_BASIN_CAPACITY)?
+        }
         WaterJarAction::CreateBank => {
             create_plan(state, pack, STONE_WATER_JAR_BODY, STONE_WATER_BANK_CAPACITY)?
         }

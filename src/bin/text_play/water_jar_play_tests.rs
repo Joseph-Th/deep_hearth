@@ -11,6 +11,75 @@ use deep_hearth::logistics::assess_player_carrying;
 use deep_hearth::matter::calculate_matter_accounting;
 
 #[test]
+fn natural_camp_collects_and_drinks_rain_from_a_hand_carved_basin() {
+    use deep_hearth::fluid::RAIN_BASIN_CAPACITY;
+    use deep_hearth::world::HabitatKind;
+
+    // Played from an unmodified mixed-woodland world: gather three stone
+    // exposures, establish heat, and convert carried stone into a collector.
+    let mut session = Session::new_natural_in_habitat(
+        9_145_863_455_580_656_741,
+        Some(HabitatKind::MixedWoodland),
+    )
+    .unwrap();
+    for command in [
+        "trek via w 11 s 1 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via e 2 s 14 rugged",
+        "gather 1 max",
+        "wait finish",
+        "build-fire",
+        "feed-fire 1 2 1000",
+        "begin craft 7 2",
+        "wait finish",
+        "begin craft 8",
+        "wait finish",
+        "trek via w 4 s 2 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via w 12 s 2 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via n 2 e 12 rugged",
+        "trek via n 2 e 4 rugged",
+        "feed-fire 1 2 1000",
+        "begin craft 138",
+        "wait finish",
+        "jar create basin",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let basin = session
+        .state
+        .available_local_fluid_stores()
+        .find(|store| store.is_rain_basin())
+        .unwrap();
+    let id = basin.id();
+    assert_eq!(basin.capacity(), RAIN_BASIN_CAPACITY);
+    assert_eq!(basin.stored_volume(), Volume::ZERO);
+    assert!(primitive_command(&mut session, "look").contains("Placed stationary stone rain basin"));
+    let before = snapshot(&session);
+    assert!(session.command("jar take 1").is_err());
+    assert_eq!(snapshot(&session), before);
+    let collector = primitive_command(&mut session, "jar collect 1");
+    assert!(collector.contains("1 mL/3.6 s in rain, 5 mL/3.6 s in downpour"));
+    let rain = primitive_command(&mut session, "wait collect 1 100");
+    assert!(rain.contains("100 / 100 mL (target reached)"), "{rain}");
+    assert!(
+        primitive_command(&mut session, "begin drink 1 100")
+            .contains("Drinking 100 mL from selected source")
+    );
+    // The initially empty vessel becomes drinkable again as rain continues.
+    finish_primitive_work(&mut session);
+    assert_eq!(
+        session.state.fluid().get_store(id).unwrap().stored_volume(),
+        Volume::from_microliters(3000)
+    );
+    assert!(primitive_command(&mut session, "look").contains("vitality 100%"));
+}
+
+#[test]
 fn natural_travel_jar_supports_a_lightweight_water_expedition() {
     use deep_hearth::content::{FORM_TRAVEL_CROCK_BODY, MATERIAL_STONE};
     use deep_hearth::fluid::{TRAVEL_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_CAPACITY};
