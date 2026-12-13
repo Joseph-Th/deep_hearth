@@ -906,10 +906,7 @@ fn natural_terrace_scoop_fills_a_gathered_jar_from_a_lower_spring() {
         .unwrap();
 }
 
-#[test]
-fn natural_terrace_pour_fills_a_second_gathered_jar() {
-    use deep_hearth::fluid::{PlayerFluidTransferRoute, player_fluid_transfer_routes};
-
+fn two_jar_terrace(fill: bool) -> (Session, deep_hearth::fluid::FluidStoreId) {
     let mut session = natural_ceramic_workshop();
     for command in [
         "craft 101",
@@ -927,13 +924,151 @@ fn natural_terrace_pour_fills_a_second_gathered_jar() {
         "jar create",
         "jar take 1",
         "trek n 25 rugged steady",
-        "pour 1 2 fill",
-        "trek n 1 rugged steady",
-        "jar create",
-        "trek s 1 rugged steady",
     ] {
         primitive_command(&mut session, command);
     }
+    if fill {
+        primitive_command(&mut session, "pour 1 2 fill");
+    }
+    for command in ["trek n 1 rugged steady", "jar create"] {
+        primitive_command(&mut session, command);
+    }
+    let destination = session
+        .state
+        .available_local_fluid_stores()
+        .find(|record| {
+            record.is_water_jar()
+                && Some(record.id()) != session.state.logistics().carried_water_jar()
+        })
+        .unwrap()
+        .id();
+    primitive_command(&mut session, "trek s 1 rugged steady");
+    (session, destination)
+}
+
+#[test]
+fn natural_water_haul_matches_manual_round_trips() {
+    let (mut session, destination) = two_jar_terrace(false);
+    let before = snapshot(&session);
+    let restore = || Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let mut manual = restore();
+    let mut refused = restore();
+    let jar = session.state.logistics().carried_water_jar().unwrap();
+    let source = session
+        .state
+        .available_local_fluid_stores()
+        .find(|record| !record.is_water_jar())
+        .unwrap()
+        .id();
+    let local_row = |session: &Session, id| {
+        session
+            .state
+            .available_local_fluid_stores()
+            .position(|record| record.id() == id)
+            .unwrap()
+            + 1
+    };
+    for command in [
+        "haul water 0 1000 500 to 999 via n 1 rugged",
+        "haul water 1 0 500 to 999 via n 1 rugged",
+        "haul water 1 1000 0 to 999 via n 1 rugged",
+    ] {
+        assert!(session.command(command).is_err(), "{command}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let command = format!(
+        "haul water {} 1000 500 to {} via n 1 rugged",
+        local_row(&session, source),
+        destination.value()
+    );
+    let report = primitive_command(&mut session, &command);
+    assert!(
+        report.contains("Water haul: 1000 of 1000 mL delivered in 2 completed trips."),
+        "{report}"
+    );
+    let mut after_first_load = None;
+    for trip in 0..2 {
+        let pour = format!(
+            "pour {} {} 500",
+            local_row(&manual, source),
+            local_row(&manual, jar)
+        );
+        primitive_command(&mut manual, &pour);
+        primitive_command(&mut manual, "trek via n 1 rugged");
+        if trip == 0 {
+            after_first_load = Some(snapshot(&manual));
+        }
+        let pour = format!(
+            "pour {} {} 500",
+            local_row(&manual, jar),
+            local_row(&manual, destination)
+        );
+        primitive_command(&mut manual, &pour);
+        if trip == 0 {
+            primitive_command(&mut manual, "trek via s 1 rugged");
+        }
+    }
+    assert_eq!(snapshot(&session), snapshot(&manual));
+    assert_eq!(
+        session
+            .state
+            .fluid()
+            .get_store(jar)
+            .unwrap()
+            .stored_volume(),
+        Volume::ZERO
+    );
+    assert_eq!(
+        session
+            .state
+            .fluid()
+            .get_store(destination)
+            .unwrap()
+            .stored_volume(),
+        WATER_JAR_CAPACITY
+    );
+    assert_eq!(
+        calculate_fluid_volume_accounting(&session.state).unwrap(),
+        calculate_fluid_volume_accounting(&manual.state).unwrap()
+    );
+    let command = format!(
+        "haul water {} 500 500 to 999 via n 1 rugged",
+        local_row(&refused, source)
+    );
+    let report = primitive_command(&mut refused, &command);
+    assert!(report.contains("fluid store #999 is not local"), "{report}");
+    assert!(
+        report.contains("Water haul: 0 of 500 mL delivered in 0 completed trips."),
+        "{report}"
+    );
+    assert_eq!(
+        refused
+            .state
+            .fluid()
+            .get_store(jar)
+            .unwrap()
+            .stored_volume(),
+        Volume::from_microliters(500_000)
+    );
+    assert_eq!(snapshot(&refused), after_first_load.unwrap());
+    for branch in [&session, &refused] {
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+}
+
+#[test]
+fn natural_terrace_pour_fills_a_second_gathered_jar() {
+    use deep_hearth::fluid::{PlayerFluidTransferRoute, player_fluid_transfer_routes};
+
+    let (mut session, _) = two_jar_terrace(true);
     let before = snapshot(&session);
     let routes = player_fluid_transfer_routes(&session.registries, &session.state).unwrap();
     let route = routes

@@ -200,11 +200,12 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
         );
         let _ = writeln!(
             output,
-            "  {}. {} | {} / {} mL | {contents}",
+            "  {}. {} | {} / {} mL | {contents} | fluid store #{}",
             index + 1,
             name(state, record, natural_basin),
             view::milliliters(record.stored_volume()),
-            view::milliliters(record.capacity())
+            view::milliliters(record.capacity()),
+            record.id().value(),
         );
         if record.is_water_jar() {
             append_rain_status(registries, state, &mut output, index + 1, record);

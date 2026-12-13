@@ -4,11 +4,13 @@ use super::{
     Session,
     command::parse_index,
     gathering::GatherBatchProgress,
-    quantity::parse_decimal_grams,
+    quantity::{parse_decimal_grams, parse_decimal_ml},
     stepping::{TrekAttention, TrekTerrain},
     storage, view,
 };
-use deep_hearth::core::quantity::Mass;
+use deep_hearth::content::FLUID_WATER;
+use deep_hearth::core::quantity::{Mass, Volume};
+use deep_hearth::fluid::{FluidStoreId, validate_transfer_fluid_between_local_stores};
 use deep_hearth::inventory::{MaterialStackProjection, StockpileId, project_material_stacks};
 use deep_hearth::logistics::{
     HorizontalControlInput, PlayerControlInput, player_body_is_grounded, project_player_inventory,
@@ -308,12 +310,226 @@ impl Shuttle {
     }
 }
 
+struct WaterShuttle {
+    source: FluidStoreId,
+    jar: FluidStoreId,
+    destination: FluidStoreId,
+    total: Volume,
+    load: Volume,
+    path: Vec<PlayerControlInput>,
+    terrain: TrekTerrain,
+}
+
+fn local_volume(session: &Session, store: FluidStoreId) -> Result<Volume, String> {
+    session
+        .state
+        .available_local_fluid_stores()
+        .find(|record| record.id() == store)
+        .map(|record| record.stored_volume())
+        .ok_or_else(|| format!("fluid store #{} is not local", store.value()))
+}
+
+fn transfer_water(
+    session: &mut Session,
+    source: FluidStoreId,
+    destination: FluidStoreId,
+    volume: Volume,
+) -> Result<(), String> {
+    let _ = validate_transfer_fluid_between_local_stores(
+        &session.registries,
+        &session.state,
+        source,
+        destination,
+        volume,
+    )
+    .map_err(|e| e.to_string())?
+    .commit(&mut session.state)
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+impl WaterShuttle {
+    fn load(&self, session: &mut Session, remaining: Volume) -> Result<Volume, String> {
+        if session.state.logistics().carried_water_jar() != Some(self.jar)
+            || !local_volume(session, self.jar)?.is_zero()
+        {
+            return Err("the original carried jar must be empty before loading".to_owned());
+        }
+        let source = session
+            .state
+            .available_local_fluid_stores()
+            .find(|record| record.id() == self.source)
+            .ok_or("original water source is no longer local")?;
+        if !source
+            .contents()
+            .is_some_and(|contents| contents.fluid() == FLUID_WATER)
+        {
+            return Err("original water source is empty or no longer contains water".to_owned());
+        }
+        let volume = remaining.min(self.load).min(source.stored_volume());
+        transfer_water(session, self.source, self.jar, volume)?;
+        Ok(volume)
+    }
+
+    fn deliver(
+        &self,
+        session: &mut Session,
+        volume: Volume,
+        out: &mut String,
+    ) -> Result<(), String> {
+        let (travel, arrived) = session.trek_path_report(
+            self.path.iter().copied(),
+            TrekAttention::Steady,
+            self.terrain,
+        )?;
+        out.push_str(&travel);
+        if !arrived {
+            return Err(
+                "outbound travel interrupted; undelivered water stays in the jar".to_owned(),
+            );
+        }
+        if session.state.logistics().carried_water_jar() != Some(self.jar)
+            || local_volume(session, self.jar)? != volume
+        {
+            return Err("carried water changed during travel; inspect the jar".to_owned());
+        }
+        local_volume(session, self.destination)?;
+        transfer_water(session, self.jar, self.destination, volume)
+            .map_err(|e| format!("receiver refused the load: {e}; water stays in the jar"))
+    }
+
+    fn run(self, session: &mut Session) -> Result<String, String> {
+        let origin = session.player_position()?;
+        let reverse = reverse_route(&self.path);
+        let mut delivered = Volume::ZERO;
+        let mut trips = 0;
+        let mut out = String::new();
+        let result = (|| -> Result<(), String> {
+            while delivered < self.total && trips < MAX_TRIPS {
+                let remaining = self
+                    .total
+                    .checked_sub(delivered)
+                    .expect("bounded water delivery");
+                let volume = self.load(session, remaining)?;
+                let _ = writeln!(
+                    out,
+                    "Loaded {} mL for trip {}.",
+                    view::milliliters(volume),
+                    trips + 1
+                );
+                self.deliver(session, volume, &mut out)?;
+                delivered = delivered
+                    .checked_add(volume)
+                    .expect("bounded water delivery");
+                trips += 1;
+                let _ = writeln!(
+                    out,
+                    "Delivered {} mL to fluid store #{}.",
+                    view::milliliters(volume),
+                    self.destination.value()
+                );
+                if delivered == self.total || trips == MAX_TRIPS {
+                    break;
+                }
+                let (travel, arrived) = session.trek_path_report(
+                    reverse.iter().copied(),
+                    TrekAttention::Steady,
+                    self.terrain,
+                )?;
+                out.push_str(&travel);
+                if !arrived || session.player_position()? != origin {
+                    return Err("return route interrupted or ended away from the source".to_owned());
+                }
+            }
+            Ok(())
+        })();
+        if let Err(reason) = result {
+            if out.is_empty() {
+                return Err(reason);
+            }
+            let _ = writeln!(out, "Water haul stopped: {reason}.");
+        } else if delivered < self.total {
+            out.push_str("Water haul stopped at its eight-trip limit.\n");
+        }
+        let _ = writeln!(
+            out,
+            "Water haul: {} of {} mL delivered in {} completed trips.",
+            view::milliliters(delivered),
+            view::milliliters(self.total),
+            trips
+        );
+        Ok(out)
+    }
+}
+
+fn execute_water(
+    session: &mut Session,
+    args: &[&str],
+    path: Vec<PlayerControlInput>,
+    terrain: TrekTerrain,
+) -> Result<String, String> {
+    let [choice, total, load, "to", target] = args else {
+        return Err(
+            "usage: haul water N TOTAL_ML LOAD_ML to FLUID_ID via DIRECTION CELLS ... [rugged]"
+                .to_owned(),
+        );
+    };
+    validate_shuttle_start(session)?;
+    let total = parse_decimal_ml(total, "total water haul")?;
+    let load = parse_decimal_ml(load, "water load limit")?;
+    if total.is_zero() || load.is_zero() {
+        return Err("water haul volumes must be positive".to_owned());
+    }
+    let destination = target
+        .parse::<u64>()
+        .ok()
+        .filter(|id| *id != 0)
+        .map(FluidStoreId::new)
+        .ok_or("destination requires a positive fluid store ID from water")?;
+    let local = session
+        .state
+        .available_local_fluid_stores()
+        .collect::<Vec<_>>();
+    let source = local[parse_index(choice, local.len())? - 1].id();
+    let jar = session
+        .state
+        .logistics()
+        .carried_water_jar()
+        .ok_or("water hauling requires a carried jar")?;
+    let vessel = local
+        .iter()
+        .find(|record| record.id() == jar)
+        .ok_or("carried jar is unavailable")?;
+    if source == jar || destination == jar || source == destination {
+        return Err(
+            "water hauling requires distinct source, carried jar and stationary destination"
+                .to_owned(),
+        );
+    }
+    if !vessel.stored_volume().is_zero() {
+        return Err("empty the carried jar before water hauling".to_owned());
+    }
+    WaterShuttle {
+        source,
+        jar,
+        destination,
+        total,
+        load: load.min(vessel.capacity()),
+        path,
+        terrain,
+    }
+    .run(session)
+}
+
 pub(super) fn execute(
     session: &mut Session,
     args: &[&str],
     path: Vec<PlayerControlInput>,
     terrain: TrekTerrain,
 ) -> Result<String, String> {
+    if let Some(args) = args.strip_prefix(&["water"]) {
+        return execute_water(session, args, path, terrain);
+    }
     let (gather, args) = match args.strip_prefix(&["gather"]) {
         Some(rest) => (true, rest),
         None => (false, args),
@@ -354,6 +570,20 @@ pub(super) fn execute(
     if total > source.initial_mass() {
         return Err("requested haul exceeds the selected source mass".to_owned());
     }
+    validate_shuttle_start(session)?;
+    Shuttle {
+        source,
+        destination,
+        pack,
+        total,
+        load,
+        path,
+        terrain,
+    }
+    .run(session)
+}
+
+fn validate_shuttle_start(session: &Session) -> Result<(), String> {
     let body = session
         .state
         .logistics()
@@ -371,14 +601,5 @@ pub(super) fn execute(
                 .to_owned(),
         );
     }
-    Shuttle {
-        source,
-        destination,
-        pack,
-        total,
-        load,
-        path,
-        terrain,
-    }
-    .run(session)
+    Ok(())
 }
