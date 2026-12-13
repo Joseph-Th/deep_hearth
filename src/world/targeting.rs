@@ -19,7 +19,7 @@ pub const LANDMARK_SIGHT_HORIZONTAL_RADIUS: u8 = 24;
 mod mineral_sight;
 mod traversal;
 mod uprights;
-pub use mineral_sight::available_visible_mineral_faces;
+pub use mineral_sight::{available_visible_mineral_faces, nearest_visible_quarry_face};
 use traversal::{VoxelTraceStep, targetable_full_cube, trace_generated_voxels};
 use uprights::UprightRay;
 

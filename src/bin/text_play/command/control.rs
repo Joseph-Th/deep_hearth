@@ -84,6 +84,9 @@ fn parse_trek_options<'a>(
             "spring" if attention == TrekAttention::Discoveries => {
                 attention = TrekAttention::SpringSearch;
             }
+            "quarry" if attention == TrekAttention::Discoveries => {
+                attention = TrekAttention::QuarrySearch;
+            }
             "forage" if attention == TrekAttention::Discoveries => {
                 attention = TrekAttention::ForageSearch;
             }
@@ -167,7 +170,7 @@ impl Session {
                 let (args, attention, terrain) = parse_trek_options(&self.registries, args)?;
                 if !(1..=2).contains(&args.len()) {
                     return Err(
-                        "usage: trek DIRECTION [cells] [rugged] [steady|prospect|water|basin|spring|forage|find NAME]"
+                        "usage: trek DIRECTION [cells] [rugged] [steady|prospect|water|basin|spring|quarry|forage|find NAME]"
                             .to_owned(),
                     );
                 }

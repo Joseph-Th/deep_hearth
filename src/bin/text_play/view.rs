@@ -659,6 +659,23 @@ fn water_sight_report(registries: &Registries, state: &AppState, output: &mut St
     }
 }
 
+pub(super) fn quarry_face_guidance(site: VoxelCoord) -> String {
+    format!(
+        "Visible quarry rock at {} (approach safely; 'look at {} {} {}' previews the actual target). Excavation needs suitable gear; inspect 'gear find pick'. Sort recovered stone chips with 'recipes find quarry'.",
+        pos(site),
+        site.x(),
+        site.y(),
+        site.z(),
+    )
+}
+
+pub(super) fn quarry_report(registries: &Registries, state: &AppState) -> String {
+    match deep_hearth::world::nearest_visible_quarry_face(registries, state) {
+        Some(site) => format!("{}\n", quarry_face_guidance(site)),
+        None => "No exposed quarry rock visible within the sampled sight bounds. Search with 'trek DIRECTION CELLS [rugged] quarry' or 'trek via DIRECTION CELLS ... rugged quarry'; this does not establish that nearby rock is absent.\n".to_owned(),
+    }
+}
+
 pub(super) fn mineral_sight_report(
     registries: &Registries,
     state: &AppState,

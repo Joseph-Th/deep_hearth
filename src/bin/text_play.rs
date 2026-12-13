@@ -30,7 +30,7 @@ fn usage() -> &'static str {
      --natural uses seeded ecology, without guaranteed starter resources.\n\
      --random starts a natural world with a fresh, printed seed.\n\
      --habitat chooses a real region to test a specific resource/climate challenge.\n\
-     Commands: help, look [direction], status, inventory, gather, gather N [decimal grams|max],\n\
+     Commands: help, look [direction], status, inventory, quarry, gather, gather N [decimal grams|max],\n\
      gather N [decimal grams|max] repeat COUNT (up to 32 batches; stops at interruptions), gather N max to CONTAINER (local staging), cancel-gather (abandon unfinished gathering), cancel-work (stop interruptible personal work), sleep [MINUTES], wake,\n\
      eat, eat STACK|C:STACK|NAME [grams], meal STACK GRAMS [STACK GRAMS ...], drink [SOURCE [ML]], water, jar create [stone] [from CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N, wait collect N ML|fill, pour SOURCE DEST ML|fill, pour-down ROUTE ML|fill, scoop ROUTE ML|fill, grove, transplant FROM TO (n/s/e/w optionally +1/-1), garden, plant STACK SITE, recover-seed SITE, wait crop SITE [MINUTES], shrub|fungus|tuber FROM TO (source here/n/s/e/w; cardinal directions optionally +1/-1),\n\
      materials NAME, recipes [all|find NAME], craft PROCESS_ID [batches] [from STACK|C:STACK] [with TOOL | at STATION] [to pack|CONTAINER] [waste CONTAINER], resume-work JOB_ID (after wait boundary),\n\
@@ -50,9 +50,9 @@ fn usage() -> &'static str {
      crush [find NAME | OPTION [grams] [repeat COUNT | queue COUNT]], separate [find NAME | OPTION [grams] [waste DEST] [repeat COUNT | queue COUNT]], screen [find NAME | OPTION [grams] [coarse DEST] [repeat COUNT | queue COUNT]], ore-order [resume|cancel [ORDER_ID]], workshop [find NAME], machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER] [queue COUNT], machine-order [resume|cancel [ORDER_ID]],\n\
      smelt [lead|tin|iron] [ORE_STACK REDUCTANT_STACK STATION POWER PRODUCT RESIDUE [repeat COUNT | queue COUNT]], smelt order|resume [ORDER_ID]|cancel [ORDER_ID],\n\
      thermal [find NAME], cooling, wait cool CONTAINER, build-heat ID [from CONTAINER], feed-heat STORE STACK|C:STACK [grams], heat PROCESS STACK|C:STACK|auto STATION STORE [at K] [grams] [to CONTAINER] [queue COUNT], thermal-order [resume|cancel [ORDER_ID]], handoff [JOB STREAM PROCESS EQUIPMENT_ID ENERGY_ID STOCKPILE_ID [secondary STOCKPILE_ID] | resume JOB | cancel JOB],\n\
-     n|s|e|w [ticks], trek DIRECTION [cells] [rugged] [steady|prospect|water|basin|spring|forage|find NAME], climb DIRECTION, descend DIRECTION, sprint|sneak DIRECTION [ticks], crouch [ticks],\n\
+     n|s|e|w [ticks], trek DIRECTION [cells] [rugged] [steady|prospect|water|basin|spring|quarry|forage|find NAME], climb DIRECTION, descend DIRECTION, sprint|sneak DIRECTION [ticks], crouch [ticks],\n\
      For a known destination, use trek DIRECTION CELLS [rugged] steady; new discoveries do not interrupt it, but hazards and residents still do.\n\
-     trek via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] [steady|prospect|water|basin|spring|forage|find NAME] follows your chosen route (32 cells total); defaults to steady and stops at hazards or chosen discoveries, including at turns.\n\
+     trek via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] [steady|prospect|water|basin|spring|quarry|forage|find NAME] follows your chosen route (32 cells total); defaults to steady and stops at hazards or chosen discoveries, including at turns.\n\
      jump [direction] [ticks], center, wait [ticks|work|finish|boundary|until PHASE],\n\
      use [direction|at X Y Z [top|bottom]], break [direction|at X Y Z [top|bottom]],\n\
      plan-backfill|backfill STACK|C:STACK GRAMS|max [direction|at X Y Z] (repair partially excavated terrain),\n\

@@ -125,7 +125,8 @@ pub use targeting::LANDMARK_SIGHT_HORIZONTAL_RADIUS;
 pub(crate) use targeting::player_sees_temple_service_face;
 pub use targeting::{
     PlayerBlockTarget, PlayerBlockTargetError, aim_player_at_voxel, aim_player_at_voxel_end,
-    available_visible_mineral_faces, player_eye_position, raycast_player_block,
+    available_visible_mineral_faces, nearest_visible_quarry_face, player_eye_position,
+    raycast_player_block,
 };
 pub(crate) use targeting::{player_can_see_distant_cell, player_eye_voxel};
 pub(crate) use targeting::{

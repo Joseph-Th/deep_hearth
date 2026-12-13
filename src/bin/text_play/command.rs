@@ -437,6 +437,7 @@ impl Session {
             }
             "parley" | "offer" | "end" | "request" => self.passage_command(verb, args)?,
             "gather" => self.gather(args)?,
+            "quarry" if args.is_empty() => view::quarry_report(&self.registries, &self.state),
             "cancel-work" if args.is_empty() => self.cancel_work()?,
             "resume-work" if args.len() == 1 => self.resume_work(args[0])?,
             "cancel-gather" if args.is_empty() => {

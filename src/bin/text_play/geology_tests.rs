@@ -517,6 +517,24 @@ fn ordinary_quarry_fragments_supply_building_stone() {
             "trek via s 1 e 1 s 2 rugged",
         ],
     );
+    let before = snapshot(&session);
+    let site = deep_hearth::world::nearest_visible_quarry_face(&session.registries, &session.state)
+        .expect("natural quarry route reaches visible stone");
+    let quarry = run(&mut session, "quarry");
+    assert!(quarry.contains("Visible quarry rock"), "{quarry}");
+    let aim = format!("look at {} {} {}", site.x(), site.y(), site.z());
+    assert!(quarry.contains(&aim), "{quarry}");
+    let preview = run(&mut session, &aim);
+    assert!(preview.contains("Pointed at stone terrain"), "{preview}");
+    let stopped = run(&mut session, "trek via e 2 n 1 rugged quarry");
+    assert!(
+        stopped.contains("Quarry search stopped before movement"),
+        "{stopped}"
+    );
+    assert!(stopped.contains("Trekked 0 of 3 cells"), "{stopped}");
+    assert!(session.command("trek e 1 quarry spring").is_err());
+    assert!(session.command("quarry extra").is_err());
+    assert_eq!(snapshot(&session), before);
     let preview = run(&mut session, "look down");
     assert!(preview.contains("Pointed at stone terrain"), "{preview}");
     let total = calculate_matter_accounting(&session.state).unwrap().total();

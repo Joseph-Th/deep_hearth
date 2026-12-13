@@ -1,10 +1,10 @@
 //! Bounded observation of existing, exposed mineral-bearing terrain cells.
 
-use crate::content::FORM_ORE;
+use crate::content::{FORM_CHIP, FORM_ORE, MATERIAL_STONE};
 use crate::core::state::AppState;
 use crate::material::CommodityKey;
 use crate::registry::Registries;
-use crate::spatial::{VoxelBounds, VoxelCoord};
+use crate::spatial::{CubeFace, VoxelBounds, VoxelCoord};
 use crate::survival::Vitality;
 use crate::world::{
     BlockStateId, CHUNK_SIDE, SECTION_SIDE, WORLD_MAX_Y_EXCLUSIVE, WORLD_MIN_Y, WorldChunk,
@@ -92,6 +92,73 @@ fn collect_section_minerals(
             }
         }
     }
+}
+
+/// Nearest visible terrain cell that can supply ordinary quarry fragments.
+/// This bounded query never reports a reserve, grants excavation range or
+/// treats an occluded block as an exposed face.
+pub fn nearest_visible_quarry_face(
+    registries: &Registries,
+    state: &AppState,
+) -> Option<VoxelCoord> {
+    let from = state.player_observation_position()?;
+    let bounds = sight_bounds(from)?;
+    let eye = super::player_eye_position(registries, state)?;
+    let mut candidates = quarry_candidates(registries, state, bounds);
+    candidates.sort_unstable_by_key(|site| {
+        (
+            from.x().abs_diff(site.x()) + from.y().abs_diff(site.y()) + from.z().abs_diff(site.z()),
+            *site,
+        )
+    });
+    candidates.into_iter().find(|target| {
+        clear_landmark_ray(registries, state, eye, *target, |face| {
+            face.and_then(|face| face.adjacent_voxel(*target))
+                .is_some_and(|outside| landmark_cell_is_lit(registries, state, outside))
+        })
+    })
+}
+
+fn quarry_candidates(
+    registries: &Registries,
+    state: &AppState,
+    bounds: VoxelBounds,
+) -> Vec<VoxelCoord> {
+    let min = bounds.min();
+    let max = bounds.max_exclusive();
+    let stone = CommodityKey::new(MATERIAL_STONE, FORM_CHIP);
+    let mut candidates = Vec::new();
+    for y in min.y()..max.y() {
+        for z in min.z()..max.z() {
+            for x in min.x()..max.x() {
+                let site = VoxelCoord::new(x, y, z);
+                if state
+                    .world()
+                    .block_at(site)
+                    .and_then(|block| registries.world().block_for_state(block)?.excavation())
+                    .is_some_and(|excavation| excavation.fragmented_commodity() == stone)
+                    && has_open_quarry_face(state, site)
+                {
+                    candidates.push(site);
+                }
+            }
+        }
+    }
+    candidates
+}
+
+fn has_open_quarry_face(state: &AppState, site: VoxelCoord) -> bool {
+    [
+        CubeFace::Top,
+        CubeFace::Bottom,
+        CubeFace::North,
+        CubeFace::South,
+        CubeFace::East,
+        CubeFace::West,
+    ]
+    .into_iter()
+    .filter_map(|face| face.adjacent_voxel(site))
+    .any(|outside| state.world().block_at(outside) == Some(BlockStateId::AIR))
 }
 
 /// Identify visibly illuminated ore-bearing block faces, not inferred deposits.

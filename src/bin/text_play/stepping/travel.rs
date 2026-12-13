@@ -46,6 +46,7 @@ pub(in crate::text_play) enum TrekAttention {
     WaterSearch,
     BasinSearch,
     SpringSearch,
+    QuarrySearch,
     ForageSearch,
     ResourceSearch(BTreeSet<CommodityKey>),
 }
@@ -356,6 +357,7 @@ enum DiscoveryWatch {
     Water(BTreeSet<(VoxelCoord, FluidStoreId)>),
     Basin(BTreeSet<VoxelCoord>),
     Spring(SpringWatch),
+    Quarry,
     Forage(ForageWatch),
     Resource {
         commodities: BTreeSet<CommodityKey>,
@@ -373,6 +375,7 @@ impl DiscoveryWatch {
             TrekAttention::WaterSearch => Self::Water(visible_water_sites(session)),
             TrekAttention::BasinSearch => Self::Basin(visible_dry_basins(session)),
             TrekAttention::SpringSearch => Self::Spring(SpringWatch::capture(session)),
+            TrekAttention::QuarrySearch => Self::Quarry,
             TrekAttention::ForageSearch => Self::Forage(ForageWatch::capture(session)),
             TrekAttention::ResourceSearch(commodities) => {
                 let known = matching_resource_sites(session, &commodities);
@@ -405,6 +408,9 @@ impl DiscoveryWatch {
             ),
             Self::Spring(_) => Some(
                 "Spring search complete: no newly visible natural spring (wet or dry) along the sampled route.",
+            ),
+            Self::Quarry => Some(
+                "Quarry search complete: no exposed quarry rock visible along the sampled route.",
             ),
             Self::Forage(_) => Some(
                 "Forage search complete: no newly visible food source or new forage scent along the sampled route.",
@@ -481,6 +487,10 @@ impl DiscoveryWatch {
                     .then_some("A new dry spring basin is visible; recharge is not guaranteed.")
             }
             Self::Spring(watch) => return watch.observe(session),
+            Self::Quarry => {
+                return deep_hearth::world::nearest_visible_quarry_face(&session.registries, &session.state)
+                    .map(view::quarry_face_guidance);
+            }
             Self::Forage(watch) => watch.observe(ForageWatch::capture(session)),
             Self::Resource {
                 commodities,
@@ -729,27 +739,18 @@ impl Session {
         let mut movements = movements.peekable();
         let cells = movements.len();
         let first = movements.peek().ok_or("trek path is empty")?;
-        let body = self
-            .state
-            .logistics()
-            .player()
-            .ok_or("no player admitted")?
-            .body();
-        if self.state.player_work().active().is_some()
-            || body.horizontal_velocity() != HorizontalVelocity::ZERO
-            || (!first.climb()
-                && (body.vertical_velocity() != VerticalVelocity::ZERO
-                    || !player_body_is_grounded(&self.registries, &self.state)))
+        self.validate_trek_start(first)?;
+        if attention == TrekAttention::QuarrySearch
+            && let Some(site) =
+                deep_hearth::world::nearest_visible_quarry_face(&self.registries, &self.state)
         {
-            return Err("finish active work with 'wait finish' and settle movement with 'wait 10' before trekking".to_owned());
-        }
-        if self
-            .state
-            .survival()
-            .player()
-            .is_none_or(|p| p.vitality() == Vitality::ZERO)
-        {
-            return Err("a living player is required to trek".to_owned());
+            return Ok((
+                format!(
+                    "Quarry search stopped before movement: {}\nTrekked 0 of {cells} cells in 0 control ticks.\n",
+                    view::quarry_face_guidance(site)
+                ),
+                false,
+            ));
         }
         let mut output = String::new();
         let start = self.state.control_tick().value();
@@ -804,6 +805,32 @@ impl Session {
         );
         output.push_str(&view::look(&self.registries, &self.state, None));
         Ok((output, steps == cells && !interrupted))
+    }
+
+    fn validate_trek_start(&self, first: &PlayerControlInput) -> Result<(), String> {
+        let body = self
+            .state
+            .logistics()
+            .player()
+            .ok_or("no player admitted")?
+            .body();
+        if self.state.player_work().active().is_some()
+            || body.horizontal_velocity() != HorizontalVelocity::ZERO
+            || (!first.climb()
+                && (body.vertical_velocity() != VerticalVelocity::ZERO
+                    || !player_body_is_grounded(&self.registries, &self.state)))
+        {
+            return Err("finish active work with 'wait finish' and settle movement with 'wait 10' before trekking".to_owned());
+        }
+        if self
+            .state
+            .survival()
+            .player()
+            .is_none_or(|p| p.vitality() == Vitality::ZERO)
+        {
+            return Err("a living player is required to trek".to_owned());
+        }
+        Ok(())
     }
 
     /// Choose a reachable foothold and the control maneuver appropriate to the
