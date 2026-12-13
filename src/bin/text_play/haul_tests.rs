@@ -45,6 +45,104 @@ fn replay(session: &Session) -> Session {
     }
 }
 
+fn felled_alder_worksite() -> Session {
+    let mut session = Session::new_natural(3592254663700696138).unwrap();
+    for command in [
+        "trek via w 7 n 3 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via w 1 s 1 rugged",
+        "gather 1 max",
+        "wait finish",
+        "craft 7",
+        "wait finish",
+        "craft 8",
+        "wait finish",
+        "assemble 23",
+        "take 1",
+        "equip 1",
+        "trek e 2 rugged",
+        "trek s 1 rugged",
+        "break e",
+        "wait finish",
+        "trek e 1 rugged",
+        "gather 1 1000",
+        "wait finish",
+        "craft 14 3 with 1",
+        "wait finish",
+        "trek w 1 rugged",
+        "place-store 12",
+        "stash 1 all timber log",
+        "trek e 1 rugged",
+    ] {
+        run(&mut session, command);
+    }
+    session
+}
+
+#[test]
+fn natural_felled_alder_haul_loads_multiple_batches_per_trip() {
+    use deep_hearth::content::{FORM_LOG, MATERIAL_WOOD};
+    let mut player = felled_alder_worksite();
+    let mut manual = replay(&player);
+    let mut wrong = replay(&player);
+    let matter = calculate_matter_accounting(&player.state).unwrap().total();
+    let report = run(&mut player, "haul gather 1 12000 12000 to 2 via w 1 rugged");
+    assert!(
+        report.contains("Haul: 12000 of 12000 g delivered in 1 completed trips."),
+        "{report}"
+    );
+    for command in [
+        "gather 1 5000",
+        "wait finish",
+        "gather 1 5000",
+        "wait finish",
+        "gather 1 2000",
+        "wait finish",
+        "trek via w 1 rugged",
+        "stash 1 timber log 12000",
+    ] {
+        run(&mut manual, command);
+    }
+    assert_eq!(snapshot(&player), snapshot(&manual));
+    assert!(run(&mut player, "storage").contains("12133.721 g / 150000 g"));
+    let report = run(
+        &mut wrong,
+        "haul gather 1 12000 12000 to 999 via w 1 rugged",
+    );
+    assert!(
+        report.contains("destination stockpile is not at the route endpoint"),
+        "{report}"
+    );
+    assert!(
+        report.contains("Haul: 0 of 12000 g delivered in 0 completed trips."),
+        "{report}"
+    );
+    let pack = wrong
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    assert_eq!(
+        wrong
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_WOOD, FORM_LOG)),
+        Mass::from_milligrams(12_000_000)
+    );
+    for branch in [&player, &wrong] {
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            matter
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+}
+
 #[test]
 fn natural_source_haul_gathers_and_delivers_without_source_storage() {
     let mut player = stone_source();

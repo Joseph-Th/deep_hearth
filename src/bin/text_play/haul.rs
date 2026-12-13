@@ -25,6 +25,7 @@ use deep_hearth::surface::{
 use std::fmt::Write as _;
 
 const MAX_TRIPS: usize = 8;
+const MAX_GATHER_BATCHES_PER_LOAD: usize = 32;
 
 fn transfer(
     session: &mut Session,
@@ -115,15 +116,19 @@ impl ShuttleSource {
         trip: usize,
         out: &mut String,
     ) -> Result<MaterialStackProjection, String> {
-        let (mass, composition) = match self {
+        let carried = match self {
             Self::Stored(stack) => {
                 transfer(session, stack, pack, limit)?;
-                (limit, stack.composition().clone())
+                load_stack(session, pack, self.commodity(), stack.composition(), limit)?
             }
-            Self::Gather(original) => gather_load(session, *original, limit, out)?,
+            Self::Gather(original) => gather_load(session, pack, *original, limit, out)?,
         };
-        let _ = writeln!(out, "Loaded {} g for trip {trip}.", view::grams(mass));
-        load_stack(session, pack, self.commodity(), &composition, mass)
+        let _ = writeln!(
+            out,
+            "Loaded {} g for trip {trip}.",
+            view::grams(carried.mass())
+        );
+        Ok(carried)
     }
 
     fn after_return(&mut self, session: &Session, mass: Mass) -> Result<(), String> {
@@ -137,17 +142,68 @@ impl ShuttleSource {
     }
 }
 
+/// Fill one pack load with bounded, individually admitted gathering batches.
+/// Keep the original source and reject unexpected changes to the loaded cohort.
 fn gather_load(
+    session: &mut Session,
+    pack: StockpileId,
+    original: PlayerSurfaceGatheringOption,
+    limit: Mass,
+    out: &mut String,
+) -> Result<MaterialStackProjection, String> {
+    let mut collected = Mass::ZERO;
+    let mut loaded: Option<MaterialStackProjection> = None;
+    for _ in 0..MAX_GATHER_BATCHES_PER_LOAD {
+        let remaining = limit.checked_sub(collected).expect("bounded gather load");
+        if remaining.is_zero() {
+            break;
+        }
+        let Some((mass, composition)) = gather_batch(session, original, remaining, out)? else {
+            break;
+        };
+        if loaded
+            .as_ref()
+            .is_some_and(|stack| stack.composition() != &composition)
+        {
+            return Err("source composition changed during loading; inspect the pack".to_owned());
+        }
+        collected = collected.checked_add(mass).expect("bounded gather load");
+        loaded = Some(load_stack(
+            session,
+            pack,
+            original.commodity(),
+            &composition,
+            collected,
+        )?);
+    }
+    let carried = loaded.ok_or("original source has no affordable positive batch")?;
+    if collected < limit {
+        let _ = writeln!(
+            out,
+            "Loading ended at {} of {} g (source, capacity, exertion or batch bound).",
+            view::grams(collected),
+            view::grams(limit)
+        );
+    }
+    Ok(carried)
+}
+
+fn gather_batch(
     session: &mut Session,
     original: PlayerSurfaceGatheringOption,
     limit: Mass,
     out: &mut String,
-) -> Result<(Mass, MaterialComposition), String> {
-    let option = original
+) -> Result<Option<(Mass, MaterialComposition)>, String> {
+    let Some(option) = original
         .refresh(&session.registries, &session.state)
         .map_err(|e| e.to_string())?
-        .ok_or("original gathering source unavailable")?;
+    else {
+        return Ok(None);
+    };
     let requested = limit.min(option.maximum_mass_at(&session.state));
+    if requested.is_zero() {
+        return Ok(None);
+    }
     let mass = assess_affordable_player_gathering_mass(
         &session.registries,
         &session.state,
@@ -156,7 +212,7 @@ fn gather_load(
     )
     .map_err(|e| e.to_string())?;
     if mass.is_zero() {
-        return Err("original source has no affordable positive batch".to_owned());
+        return Ok(None);
     }
     let composition = session
         .state
@@ -166,7 +222,7 @@ fn gather_load(
         .composition()
         .clone();
     match session.complete_gathering_batch(option, mass, out)? {
-        GatherBatchProgress::Completed => Ok((mass, composition)),
+        GatherBatchProgress::Completed => Ok(Some((mass, composition))),
         GatherBatchProgress::Interrupted { .. } => {
             Err("gathering interrupted; inspect active work and pack before continuing".to_owned())
         }
