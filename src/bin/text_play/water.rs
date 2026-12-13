@@ -19,13 +19,21 @@ use deep_hearth::{AppState, Registries};
 
 use super::{command::parse_index, quantity::parse_decimal_ml, storage, view};
 
-fn is_local_basin(registries: &Registries, state: &AppState, record: &FluidStoreRecord) -> bool {
+pub(super) fn is_local_basin(
+    registries: &Registries,
+    state: &AppState,
+    record: &FluidStoreRecord,
+) -> bool {
     !record.is_water_jar()
         && deep_hearth::fluid::player_water_collection_status(registries, state, record.id())
             .is_some_and(|status| status.natural_basin)
 }
 
-fn name(state: &AppState, record: &FluidStoreRecord, natural_basin: bool) -> &'static str {
+pub(super) fn name(
+    state: &AppState,
+    record: &FluidStoreRecord,
+    natural_basin: bool,
+) -> &'static str {
     if state.logistics().carried_water_jar() == Some(record.id()) {
         if record.is_stone_water_jar() {
             "carried stone water jar"

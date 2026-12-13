@@ -59,13 +59,55 @@ fn parse_trek_search<'a>(
     Ok((&args[..index], TrekAttention::ResourceSearch(commodities)))
 }
 
-/// A player-selected route, never an automatic path through unseen terrain.
+/// Parse the same explicit discovery and terrain suffixes for either a
+/// straight trek or a route with turns. Hauling remains a steady route.
+fn parse_trek_options<'a>(
+    registries: &deep_hearth::Registries,
+    args: &'a [&'a str],
+) -> Result<(&'a [&'a str], TrekAttention, TrekTerrain), String> {
+    let (mut args, mut attention) = parse_trek_search(registries, args)?;
+    let mut terrain = TrekTerrain::Ordinary;
+    while let Some((&last, rest)) = args.split_last() {
+        match last {
+            "steady" if attention == TrekAttention::Discoveries => {
+                attention = TrekAttention::Steady;
+            }
+            "prospect" if attention == TrekAttention::Discoveries => {
+                attention = TrekAttention::Prospecting;
+            }
+            "water" if attention == TrekAttention::Discoveries => {
+                attention = TrekAttention::WaterSearch;
+            }
+            "basin" if attention == TrekAttention::Discoveries => {
+                attention = TrekAttention::BasinSearch;
+            }
+            "spring" if attention == TrekAttention::Discoveries => {
+                attention = TrekAttention::SpringSearch;
+            }
+            "forage" if attention == TrekAttention::Discoveries => {
+                attention = TrekAttention::ForageSearch;
+            }
+            "rugged" if terrain == TrekTerrain::Ordinary => {
+                terrain = TrekTerrain::Rugged;
+            }
+            _ => break,
+        }
+        args = rest;
+    }
+    Ok((args, attention, terrain))
+}
+
 fn parse_trek_path(args: &[&str]) -> Result<(Vec<PlayerControlInput>, TrekTerrain), String> {
     let (args, terrain) = if let Some(args) = args.strip_suffix(&["rugged"]) {
         (args, TrekTerrain::Rugged)
     } else {
         (args, TrekTerrain::Ordinary)
     };
+    Ok((parse_cardinal_path(args)?, terrain))
+}
+
+/// A player-selected route, never an automatic path through unseen terrain.
+fn parse_cardinal_path(args: &[&str]) -> Result<Vec<PlayerControlInput>, String> {
     if args.is_empty() || args.len() % 2 != 0 {
         return Err(
             "usage: trek via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] (32 cells total)"
@@ -81,10 +123,20 @@ fn parse_trek_path(args: &[&str]) -> Result<(Vec<PlayerControlInput>, TrekTerrai
         }
         path.extend(std::iter::repeat_n(movement, count));
     }
-    Ok((path, terrain))
+    Ok(path)
 }
 
 impl Session {
+    fn trek_via(&mut self, args: &[&str]) -> Result<String, String> {
+        let (args, attention, terrain) = parse_trek_options(&self.registries, args)?;
+        let path = parse_cardinal_path(args)?;
+        let attention = match attention {
+            TrekAttention::Discoveries => TrekAttention::Steady,
+            explicit => explicit,
+        };
+        self.trek_path(path.into_iter(), attention, terrain)
+    }
+
     /// Only recognized valid-shape verbs are executed here; other command shapes
     /// retain the main dispatcher's unchanged error and do not advance the clock.
     pub(super) fn control_command(
@@ -102,10 +154,7 @@ impl Session {
                     true,
                 )?
             }
-            "trek" if let Some(args) = args.strip_prefix(&["via"]) => {
-                let (path, terrain) = parse_trek_path(args)?;
-                self.trek_path(path.into_iter(), TrekAttention::Steady, terrain)?
-            }
+            "trek" if let Some(args) = args.strip_prefix(&["via"]) => self.trek_via(args)?,
             "haul" => {
                 let via = args
                     .iter()
@@ -115,35 +164,10 @@ impl Session {
                 super::super::haul::execute(self, &args[..via], path, terrain)?
             }
             "trek" => {
-                let (mut args, mut attention) = parse_trek_search(&self.registries, args)?;
-                let mut terrain = TrekTerrain::Ordinary;
-                while let Some((&last, rest)) = args.split_last() {
-                    match last {
-                        "steady" if attention == TrekAttention::Discoveries => {
-                            attention = TrekAttention::Steady;
-                        }
-                        "prospect" if attention == TrekAttention::Discoveries => {
-                            attention = TrekAttention::Prospecting;
-                        }
-                        "water" if attention == TrekAttention::Discoveries => {
-                            attention = TrekAttention::WaterSearch;
-                        }
-                        "basin" if attention == TrekAttention::Discoveries => {
-                            attention = TrekAttention::BasinSearch;
-                        }
-                        "forage" if attention == TrekAttention::Discoveries => {
-                            attention = TrekAttention::ForageSearch;
-                        }
-                        "rugged" if terrain == TrekTerrain::Ordinary => {
-                            terrain = TrekTerrain::Rugged;
-                        }
-                        _ => break,
-                    }
-                    args = rest;
-                }
+                let (args, attention, terrain) = parse_trek_options(&self.registries, args)?;
                 if !(1..=2).contains(&args.len()) {
                     return Err(
-                        "usage: trek DIRECTION [cells] [rugged] [steady|prospect|water|basin|forage|find NAME]"
+                        "usage: trek DIRECTION [cells] [rugged] [steady|prospect|water|basin|spring|forage|find NAME]"
                             .to_owned(),
                     );
                 }

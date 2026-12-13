@@ -45,14 +45,14 @@ fn usage() -> &'static str {
      plan-at [STACK|C:STACK X Y Z [wall-x|wall-z|span-x|span-z|gate-x|gate-z]], build-at STACK|C:STACK X Y Z [wall-x|wall-z|span-x|span-z|gate-x|gate-z] (grounded or supported members),\n\
      gate ID open|close (timber gate),\n\
      structures, support N [collapse], finish-member ID, dismantle-member ID [to CONTAINER], cancel-plan ID (reachable member work),\n\
-     fire, build-fire [from CONTAINER], feed-fire FIRE STACK|C:STACK [grams],\n\
+     fire, build-fire [from CONTAINER], plan-feed-fire|feed-fire FIRE STACK|C:STACK [grams],\n\
      power, power switch ID open|close, power clutch ID engage|disengage, power shaft ID engage|disengage, build-power ID [from CONTAINER], upgrade-power STORE ID [from CONTAINER], generate METHOD STORE JOULES|fill|target JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]], wait empty ID, wait charge ID JOULES|fill,\n\
      crush [find NAME | OPTION [grams] [repeat COUNT | queue COUNT]], separate [find NAME | OPTION [grams] [waste DEST] [repeat COUNT | queue COUNT]], screen [find NAME | OPTION [grams] [coarse DEST] [repeat COUNT | queue COUNT]], ore-order [resume|cancel [ORDER_ID]], workshop [find NAME], machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER] [queue COUNT], machine-order [resume|cancel [ORDER_ID]],\n\
      smelt [lead|tin|iron] [ORE_STACK REDUCTANT_STACK STATION POWER PRODUCT RESIDUE [repeat COUNT | queue COUNT]], smelt order|resume [ORDER_ID]|cancel [ORDER_ID],\n\
      thermal [find NAME], cooling, wait cool CONTAINER, build-heat ID [from CONTAINER], feed-heat STORE STACK|C:STACK [grams], heat PROCESS STACK|C:STACK|auto STATION STORE [at K] [grams] [to CONTAINER] [queue COUNT], thermal-order [resume|cancel [ORDER_ID]], handoff [JOB STREAM PROCESS EQUIPMENT_ID ENERGY_ID STOCKPILE_ID [secondary STOCKPILE_ID] | resume JOB | cancel JOB],\n\
-     n|s|e|w [ticks], trek DIRECTION [cells] [rugged] [steady|prospect|water|basin|forage|find NAME], climb DIRECTION, descend DIRECTION, sprint|sneak DIRECTION [ticks], crouch [ticks],\n\
+     n|s|e|w [ticks], trek DIRECTION [cells] [rugged] [steady|prospect|water|basin|spring|forage|find NAME], climb DIRECTION, descend DIRECTION, sprint|sneak DIRECTION [ticks], crouch [ticks],\n\
      For a known destination, use trek DIRECTION CELLS [rugged] steady; new discoveries do not interrupt it, but hazards and residents still do.\n\
-     trek via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] follows your chosen route (32 cells total); stops at hazards or interruptions, including at turns.\n\
+     trek via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] [steady|prospect|water|basin|spring|forage|find NAME] follows your chosen route (32 cells total); defaults to steady and stops at hazards or chosen discoveries, including at turns.\n\
      jump [direction] [ticks], center, wait [ticks|work|finish|boundary|until PHASE],\n\
      use [direction|at X Y Z [top|bottom]], break [direction|at X Y Z [top|bottom]],\n\
      plan-backfill|backfill STACK|C:STACK GRAMS|max [direction|at X Y Z] (repair partially excavated terrain),\n\

@@ -23,6 +23,10 @@ fn planned_trek_route_replays_cardinal_legs_and_stops_at_obstacles() {
         "trek via s 4 up 2",
         "trek via s 0",
         "trek via s 20 w 13",
+        "trek via s 1 water basin",
+        "trek via s 1 rugged rugged",
+        "trek via s 1 spring spring",
+        "trek via s 1 find no such commodity",
     ] {
         assert!(route.command(invalid).is_err(), "{invalid}");
         assert_eq!(snapshot(&route), before);
@@ -40,6 +44,78 @@ fn planned_trek_route_replays_cardinal_legs_and_stops_at_obstacles() {
     manual.command("trek w 13 rugged steady").unwrap();
     assert_eq!(snapshot(&route), snapshot(&manual));
     deep_hearth::persistence::validate_persistable_state(&route.registries, &route.state).unwrap();
+}
+
+#[test]
+fn focused_multileg_spring_search_stops_on_the_played_valley_discovery() {
+    let seed = 15_774_629_623_822_712_642;
+    let mut watched = Session::new_natural(seed).unwrap();
+    let mut manual = Session::new_natural(seed).unwrap();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    for command in [
+        "trek n 7 rugged find timber",
+        "trek n 12 rugged steady",
+        "gather 1 max",
+        "wait work",
+        "trek via e 10 s 4 rugged",
+        "gather 1 max",
+        "wait work",
+        "build-fire",
+        "feed-fire 1 2 500",
+        "sleep 30",
+        "wait finish",
+    ] {
+        assert_eq!(
+            watched.command(command).unwrap(),
+            manual.command(command).unwrap()
+        );
+    }
+    let spring = VoxelCoord::new(325, -4, -154);
+    let mut known: BTreeSet<_> = visible_spring_sites(&manual).into_keys().collect();
+    assert!(!known.contains(&spring));
+    let mut found = None;
+    for (i, direction) in std::iter::repeat_n("e", 11)
+        .chain(std::iter::repeat_n("n", 16))
+        .enumerate()
+    {
+        let report = manual
+            .command(&format!("trek {direction} 1 rugged steady"))
+            .unwrap()
+            .0;
+        assert!(report.contains("Trekked 1 of 1 cells"), "{report}");
+        let visible = visible_spring_sites(&manual);
+        if let Some((&position, &wet)) = visible.iter().find(|entry| !known.contains(entry.0)) {
+            found = Some((i + 1, position, wet));
+            break;
+        }
+        known.extend(visible.into_keys());
+    }
+    let (steps, position, wet) = found.expect("played route reveals a natural spring");
+    assert!(steps > 11 && steps <= 27);
+    assert_eq!(position, spring);
+    assert!(wet);
+    let report = watched
+        .command("trek via e 11 n 16 rugged spring")
+        .unwrap()
+        .0;
+    assert!(
+        report.contains("A new natural spring is visible"),
+        "{report}"
+    );
+    assert!(report.contains("standing water"), "{report}");
+    assert!(
+        report.contains(&format!("Trekked {steps} of 27 cells")),
+        "{report}"
+    );
+    assert_eq!(snapshot(&watched), snapshot(&manual));
+    deep_hearth::persistence::validate_persistable_state(&watched.registries, &watched.state)
+        .unwrap();
 }
 
 #[test]

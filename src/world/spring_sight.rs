@@ -14,6 +14,7 @@ use crate::survival::Vitality;
 pub struct VisibleWaterSource {
     store: FluidStoreId,
     position: VoxelCoord,
+    natural_spring: bool,
 }
 
 impl VisibleWaterSource {
@@ -25,6 +26,12 @@ impl VisibleWaterSource {
     #[must_use]
     pub const fn position(self) -> VoxelCoord {
         self.position
+    }
+
+    /// Distinguishes a visible natural basin from a placed water vessel.
+    #[must_use]
+    pub const fn is_natural_spring(self) -> bool {
+        self.natural_spring
     }
 }
 
@@ -121,6 +128,7 @@ pub fn available_visible_generated_water(
                 nearby.push(VisibleWaterSource {
                     store,
                     position: to,
+                    natural_spring: state.fluid().is_natural_spring(store),
                 });
             }
         }
@@ -165,7 +173,11 @@ pub fn available_visible_water_landmarks(
                 .is_some_and(|contents| contents.fluid() == FLUID_WATER)
                 && super::targeting::player_can_see_distant_cell(registries, state, *to)
         })
-        .map(|(store, position)| VisibleWaterSource { store, position })
+        .map(|(store, position)| VisibleWaterSource {
+            store,
+            position,
+            natural_spring: state.fluid().is_natural_spring(store),
+        })
         .collect::<Vec<_>>();
     visible.sort_unstable_by_key(|source| source.store);
     visible

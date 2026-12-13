@@ -98,8 +98,24 @@ fn campfire_build_and_fuel_consume_local_stock_without_pack_round_trips() {
         .unwrap()
         + 1;
     let fuel = format!("feed-fire 1 1:{log_index}");
-    assert!(run(&mut session, "fire").contains(&fuel));
+    let catalog = run(&mut session, "fire");
+    assert!(catalog.contains(&fuel));
+    assert!(
+        catalog.contains("after charge: passive burn remaining ~1h 6m"),
+        "{catalog}"
+    );
     let checkpoint = snapshot(&session);
+    let plan = format!("plan-feed-fire 1 1:{log_index} 500");
+    let preview = run(&mut session, &plan);
+    assert!(
+        preview.contains("Would burn 500 g timber log, releasing 6.000 MJ"),
+        "{preview}"
+    );
+    assert!(
+        preview.contains("after charge: passive burn remaining ~33m 22s"),
+        "{preview}"
+    );
+    assert_eq!(snapshot(&session), checkpoint);
     let stone_index = inventory.local_containers()[0]
         .stacks()
         .iter()
@@ -167,6 +183,20 @@ fn campfire_build_and_fuel_consume_local_stock_without_pack_round_trips() {
             "{fuel} 249.875 (capacity-limited top-up, 2.9985 MJ)"
         )),
         "{catalog}"
+    );
+    assert_eq!(snapshot(&session), before);
+    assert!(
+        session
+            .command(&format!("plan-feed-fire 1 1:{log_index} 249.876"))
+            .is_err()
+    );
+    let preview = run(
+        &mut session,
+        &format!("plan-feed-fire 1 1:{log_index} 249.875"),
+    );
+    assert!(
+        preview.contains("after charge: passive burn remaining ~2h 13m"),
+        "{preview}"
     );
     assert_eq!(snapshot(&session), before);
     assert!(session.command(&format!("{fuel} 249.876")).is_err());

@@ -93,7 +93,7 @@ pub fn drink_options(registries: &Registries, state: &AppState) -> String {
         super::water_sight_report(registries, state, &mut output);
         output.push_str("Stand at a visible source and inspect 'drink' again, or search with 'trek DIRECTION CELLS [rugged] water'.\n");
         output.push_str(super::KNOWN_DESTINATION_GUIDANCE);
-        output.push_str("For potential recharge sites rather than standing water, use 'trek DIRECTION CELLS [rugged] basin'; dry basins do not guarantee water.\nFor portable water and rain collection under open sky, inspect 'water' or 'jar' for stone or ceramic jar construction and local collection choices.\n");
+        output.push_str("To find either wet or dry natural springs, use 'trek DIRECTION CELLS [rugged] spring' (or 'trek via DIRECTION CELLS ... rugged spring'). For dry basins only, use 'trek DIRECTION CELLS [rugged] basin'; recharge is not guaranteed.\nFor portable water and rain collection under open sky, inspect 'water' or 'jar' for stone or ceramic jar construction and local collection choices.\n");
         output
     });
     output.push_str(&natural_spring_report(registries, state));
@@ -125,23 +125,21 @@ pub(super) fn drink_sources_report(
             Ok(None) => "hydration satisfied".to_owned(),
             Err(error) => format!("unavailable: {}", errors::work_start_error(error)),
         };
+        let record = state
+            .fluid()
+            .get_store(source.store())
+            .expect("visible local drinking source");
+        let source_name = crate::text_play::water::name(
+            state,
+            record,
+            crate::text_play::water::is_local_basin(registries, state, record),
+        );
         let _ = writeln!(
             output,
-            "  {}. {} mL available | {} C{} | preview: {portion}",
+            "  {}. {} mL available | {} C | {source_name} | preview: {portion}",
             index + 1,
             milliliters(source.available_volume()),
             celsius,
-            if state.logistics().carried_water_jar() == Some(source.store()) {
-                " | carried ceramic jar"
-            } else if state
-                .fluid()
-                .get_store(source.store())
-                .is_some_and(|store| store.is_water_jar())
-            {
-                " | ground ceramic jar"
-            } else {
-                ""
-            },
         );
     }
     Some(output)

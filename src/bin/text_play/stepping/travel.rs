@@ -1,7 +1,7 @@
 //! Bounded, deliberate cardinal travel using ordinary sampled body controls.
 //! It follows only the next publicly observable foothold, never a remote route.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use super::{Session, view};
@@ -45,6 +45,7 @@ pub(in crate::text_play) enum TrekAttention {
     Prospecting,
     WaterSearch,
     BasinSearch,
+    SpringSearch,
     ForageSearch,
     ResourceSearch(BTreeSet<CommodityKey>),
 }
@@ -279,6 +280,73 @@ fn visible_dry_basins(session: &Session) -> BTreeSet<VoxelCoord> {
     sites
 }
 
+/// Natural spring geometry is visible in either water state. A change of
+/// water level at a known site is not a new landmark discovery.
+fn visible_spring_sites(session: &Session) -> BTreeMap<VoxelCoord, bool> {
+    let mut sites: BTreeMap<_, _> = visible_dry_basins(session)
+        .into_iter()
+        .map(|position| (position, false))
+        .collect();
+    sites.extend(
+        available_visible_generated_water(&session.registries, &session.state)
+            .into_iter()
+            .chain(available_visible_water_landmarks(
+                &session.registries,
+                &session.state,
+            ))
+            .filter(|source| source.is_natural_spring())
+            .map(|source| (source.position(), true)),
+    );
+    if let Some(volume) = assess_player_local_natural_spring(&session.state)
+        && let Ok(position) = session.player_position()
+    {
+        sites.insert(position, !volume.is_zero());
+    }
+    sites
+}
+
+struct SpringWatch {
+    known: BTreeSet<VoxelCoord>,
+}
+
+impl SpringWatch {
+    fn capture(session: &Session) -> Self {
+        Self {
+            known: visible_spring_sites(session).into_keys().collect(),
+        }
+    }
+
+    fn observe(&mut self, session: &Session) -> Option<String> {
+        let visible = visible_spring_sites(session);
+        let new = visible
+            .iter()
+            .find(|entry| !self.known.contains(entry.0))
+            .map(|(&position, &wet)| (position, wet));
+        self.known.extend(visible.into_keys());
+        new.map(|(position, wet)| {
+            let detail = if wet {
+                "standing water; inspect 'drink' when there"
+            } else {
+                "dry basin; recharge is not guaranteed"
+            };
+            format!(
+                "A new natural spring is visible at {} ({detail}).",
+                view::pos(position)
+            )
+        })
+    }
+}
+
+fn spring_arrival_guidance(session: &Session) -> Option<&'static str> {
+    assess_player_local_natural_spring(&session.state).map(|volume| {
+        if volume.is_zero() {
+            "A dry spring basin is at your destination; inspect 'water' for possible recharge. No standing water is available."
+        } else {
+            "A natural spring is at your destination; inspect 'drink' or 'water' for local options."
+        }
+    })
+}
+
 enum DiscoveryWatch {
     All(TravelDiscoveries),
     Prospecting {
@@ -287,6 +355,7 @@ enum DiscoveryWatch {
     },
     Water(BTreeSet<(VoxelCoord, FluidStoreId)>),
     Basin(BTreeSet<VoxelCoord>),
+    Spring(SpringWatch),
     Forage(ForageWatch),
     Resource {
         commodities: BTreeSet<CommodityKey>,
@@ -303,6 +372,7 @@ impl DiscoveryWatch {
             TrekAttention::Steady => Self::None,
             TrekAttention::WaterSearch => Self::Water(visible_water_sites(session)),
             TrekAttention::BasinSearch => Self::Basin(visible_dry_basins(session)),
+            TrekAttention::SpringSearch => Self::Spring(SpringWatch::capture(session)),
             TrekAttention::ForageSearch => Self::Forage(ForageWatch::capture(session)),
             TrekAttention::ResourceSearch(commodities) => {
                 let known = matching_resource_sites(session, &commodities);
@@ -333,6 +403,9 @@ impl DiscoveryWatch {
             Self::Basin(_) => Some(
                 "Dry basin search complete: no newly visible dry spring basin along the sampled route.",
             ),
+            Self::Spring(_) => Some(
+                "Spring search complete: no newly visible natural spring (wet or dry) along the sampled route.",
+            ),
             Self::Forage(_) => Some(
                 "Forage search complete: no newly visible food source or new forage scent along the sampled route.",
             ),
@@ -357,6 +430,7 @@ impl DiscoveryWatch {
             Self::Basin(_) if visible_dry_basins(session).contains(&target) => Some(
                 "A dry spring basin is at your destination; inspect 'water' for possible recharge. No standing water is available.",
             ),
+            Self::Spring(_) => spring_arrival_guidance(session),
             Self::Forage(_)
                 if visible_food_sites(session)
                     .iter()
@@ -406,6 +480,7 @@ impl DiscoveryWatch {
                 newly_visible
                     .then_some("A new dry spring basin is visible; recharge is not guaranteed.")
             }
+            Self::Spring(watch) => return watch.observe(session),
             Self::Forage(watch) => watch.observe(ForageWatch::capture(session)),
             Self::Resource {
                 commodities,

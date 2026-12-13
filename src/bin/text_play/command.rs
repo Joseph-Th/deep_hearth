@@ -653,17 +653,14 @@ impl Session {
                 let report = fire::build(&self.registries, &mut self.state, args)?;
                 report + &fire::catalog(&self.registries, &self.state)?
             }
-            "feed-fire" if (2..=3).contains(&args.len()) => {
-                let store = parse_index(args[0], usize::MAX)?;
-                let report = fire::fuel(
-                    &self.registries,
-                    &mut self.state,
-                    store,
-                    args[1],
-                    args.get(2).copied(),
-                )?;
-                report + &fire::catalog(&self.registries, &self.state)?
-            }
+            "feed-fire" | "plan-feed-fire" if (2..=3).contains(&args.len()) => fire::fuel(
+                &self.registries,
+                &mut self.state,
+                parse_index(args[0], usize::MAX)?,
+                args[1],
+                args.get(2).copied(),
+                verb == "plan-feed-fire",
+            )?,
             "recover-energy" if args.is_empty() => {
                 power::recovery_catalog(&self.registries, &self.state)?
             }

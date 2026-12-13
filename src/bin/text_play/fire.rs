@@ -56,6 +56,21 @@ fn campfires(state: &AppState, registries: &Registries) -> Vec<EnergyStoreId> {
         .collect()
 }
 
+fn projected_burn_label(
+    registries: &Registries,
+    state: &AppState,
+    id: EnergyStoreId,
+    charge: &ValidatedCombustion,
+) -> String {
+    let Some(store) = state.energy().get_store(id) else {
+        return "burn duration not projected".to_owned();
+    };
+    let Some(stored) = store.stored().checked_add(charge.released_energy()) else {
+        return "burn duration not projected".to_owned();
+    };
+    burn_runway_label(registries, store.definition(), stored)
+}
+
 pub(super) fn assembly_blocker(registries: &Registries, error: EnergyStoreAssemblyError) -> String {
     match error {
         EnergyStoreAssemblyError::PlayerBusy => super::errors::BUSY_WORK_GUIDANCE.to_owned(),
@@ -182,18 +197,30 @@ pub(super) fn append_fuel_choices(
                 carried.stockpile(),
                 stack,
             ) {
-                Ok(charge) if charge.consumed_mass() < stack.mass().min(profile.fuel_mass()) => {
-                    format!(
-                        "{command_prefix} {stack_index} {} (capacity-limited top-up, {})",
-                        view::grams(charge.consumed_mass()),
-                        energy_label(charge.released_energy()),
-                    )
+                Ok(charge) => {
+                    let mut choice =
+                        if charge.consumed_mass() < stack.mass().min(profile.fuel_mass()) {
+                            format!(
+                                "{command_prefix} {stack_index} {} (capacity-limited top-up, {})",
+                                view::grams(charge.consumed_mass()),
+                                energy_label(charge.released_energy()),
+                            )
+                        } else {
+                            format!(
+                                "{command_prefix} {stack_index} ({} g, {})",
+                                view::grams(charge.consumed_mass()),
+                                energy_label(charge.released_energy()),
+                            )
+                        };
+                    if definition.is_local_warmth_source() {
+                        let _ = write!(
+                            choice,
+                            " | after charge: {}",
+                            projected_burn_label(registries, state, id, &charge)
+                        );
+                    }
+                    choice
                 }
-                Ok(charge) => format!(
-                    "{command_prefix} {stack_index} ({} g, {})",
-                    view::grams(charge.consumed_mass()),
-                    energy_label(charge.released_energy()),
-                ),
                 Err(error) => format!(
                     "stack {stack_index} blocked: {}",
                     fuel_blocker(registries, error),
@@ -310,6 +337,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
         }
     }
     if count > 0 {
+        output.push_str("Use 'plan-feed-fire FIRE STACK|C:STACK [grams]' to preview a fuel charge without burning it. Forecasts assume no further fuel or energy transfers; they do not guarantee comfort.\n");
         output.push_str("Use 'recover-energy' to inspect recovery readiness and 'wait empty ID' to watch passive emptying; use stable store IDs, not fire row numbers.\n");
     }
     if count == 0 {
@@ -396,6 +424,7 @@ pub fn fuel(
     fire_index: usize,
     stack_index: &str,
     grams: Option<&str>,
+    preview: bool,
 ) -> Result<String, String> {
     let store = *campfires(state, registries)
         .get(fire_index.checked_sub(1).ok_or("fire indices start at 1")?)
@@ -411,16 +440,24 @@ pub fn fuel(
         .to_owned();
     let charge = validate_fuel_charge(registries, state, store, stack, grams)?;
     let mass = view::grams(charge.consumed_mass());
+    if preview {
+        return Ok(format!(
+            "Would burn {mass} g {material}, releasing {} | after charge: {}. No fuel consumed. Forecast assumes no further fuel or energy transfers; comfort is not guaranteed.\n",
+            energy_label(charge.released_energy()),
+            projected_burn_label(registries, state, store, &charge),
+        ));
+    }
     charge.commit(state).map_err(|error| error.to_string())?;
     let energy = state
         .energy()
         .get_store(store)
         .ok_or("campfire disappeared after fueling")?
         .stored();
-    Ok(format!(
+    let report = format!(
         "Burned {mass} g {material} in the campfire; thermal store now has {}.\n",
         energy_label(energy),
-    ))
+    );
+    Ok(report + &catalog(registries, state)?)
 }
 
 pub(super) fn validate_fuel_charge(

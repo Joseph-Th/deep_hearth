@@ -115,9 +115,25 @@ fn natural_stone_water_jar_precedes_ceramic_workshop() {
             primitive_command(branch, "inventory")
                 .contains("Carried stone water jar: 1000 / 1000 mL")
         );
+        let before = snapshot(branch);
+        let drink = primitive_command(branch, "drink");
+        assert!(drink.contains("natural spring basin"), "{drink}");
+        assert!(
+            drink.contains("1000 mL available | 20 C | carried stone water jar"),
+            "{drink}"
+        );
+        assert!(!drink.contains("ceramic"), "{drink}");
+        assert_eq!(snapshot(branch), before);
         deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
             .unwrap();
         primitive_command(branch, "jar drop");
+        let before = snapshot(branch);
+        let drink = primitive_command(branch, "drink");
+        assert!(
+            drink.contains("1000 mL available | 20 C | ground stone water jar"),
+            "{drink}"
+        );
+        assert_eq!(snapshot(branch), before);
         assert_eq!(
             branch
                 .state
@@ -242,7 +258,22 @@ fn dry_scrub_expedition_discovers_a_finite_spring_and_watches_recharge() {
     assert_eq!(snapshot(&session), remote_before);
     assert!(session.command("trek s 1 rugged water basin").is_err());
     assert_eq!(snapshot(&session), remote_before);
+    let mut combined_search = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&remote_before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let combined = primitive_command(&mut combined_search, "trek via s 1 rugged spring");
+    assert!(
+        combined.contains("Spring search complete: no newly visible natural spring")
+            && combined.contains("A dry spring basin is at your destination"),
+        "{combined}"
+    );
     let arrival = primitive_command(&mut session, "trek s 1 rugged basin");
+    assert_eq!(snapshot(&combined_search), snapshot(&session));
     assert!(
         arrival.contains("A dry spring basin is at your destination"),
         "{arrival}"
@@ -703,7 +734,7 @@ fn natural_wilderness_reaches_portable_water_without_provisioned_resources() {
     }
     let remote = primitive_command(&mut session, "drink");
     assert!(
-        remote.contains("1000 mL available | 20 C | carried ceramic jar"),
+        remote.contains("1000 mL available | 20 C | carried ceramic water jar"),
         "{remote}"
     );
     primitive_command(&mut session, "drink 1");
@@ -869,7 +900,7 @@ fn natural_terrace_scoop_fills_a_gathered_jar_from_a_lower_spring() {
     assert!(session.command("scoop 1 fill").is_err());
     assert!(
         primitive_command(&mut session, "drink")
-            .contains("1000 mL available | 20 C | carried ceramic jar")
+            .contains("1000 mL available | 20 C | carried ceramic water jar")
     );
     deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
         .unwrap();
