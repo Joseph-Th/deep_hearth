@@ -43,6 +43,7 @@ impl Session {
             batch = Some(BatchCompletion {
                 receipt: BatchReceipt::Gathered(gathered.resource()),
                 surface: Some(gathered.resource()),
+                mined: None,
             });
         }
         interrupt |= note_text(
@@ -140,6 +141,7 @@ impl Session {
                 batch = Some(BatchCompletion {
                     receipt: BatchReceipt::Mined(mining.job()),
                     surface: None,
+                    mined: Some((mining.output().commodity(), mining.output().mass())),
                 });
             } else {
                 // Settlement of an earlier job is independent of the
@@ -215,11 +217,13 @@ impl Session {
                     *batch = Some(BatchCompletion {
                         receipt: BatchReceipt::UnattendedProduced(completion.job()),
                         surface: None,
+                        mined: None,
                     });
                 } else if feedback.manual && watched_production.is_none() {
                     *batch = Some(BatchCompletion {
                         receipt: BatchReceipt::Produced(completion.job()),
                         surface: None,
+                        mined: None,
                     });
                 } else {
                     // Unattended local settlement is independent of any current

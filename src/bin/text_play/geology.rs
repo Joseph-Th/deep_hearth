@@ -810,10 +810,73 @@ pub(super) fn resolve_mining_order(
 }
 
 impl MiningOrder {
+    pub(super) fn haul_ore_hint(&self) -> deep_hearth::material::CommodityKey {
+        deep_hearth::material::CommodityKey::new(
+            self.target.material(),
+            deep_hearth::content::FORM_ORE,
+        )
+    }
+
+    pub(super) fn validate_haul_source(
+        &self,
+        pack: deep_hearth::inventory::StockpileId,
+    ) -> Result<(), String> {
+        if self.destination != pack || self.repetitions.is_some() {
+            return Err("mining haul requires a single mining batch into the pack".to_owned());
+        }
+        Ok(())
+    }
+
+    pub(super) fn haul_batch_mass(
+        &self,
+        limit: deep_hearth::core::quantity::Mass,
+    ) -> deep_hearth::core::quantity::Mass {
+        self.mass.min(limit)
+    }
+
+    pub(super) fn start_haul_batch(
+        &self,
+        session: &mut Session,
+        limit: deep_hearth::core::quantity::Mass,
+        output: &mut String,
+    ) -> Result<
+        (
+            deep_hearth::material::CommodityKey,
+            deep_hearth::core::quantity::Mass,
+        ),
+        String,
+    > {
+        let mass = self.haul_batch_mass(limit);
+        let (job, started) = self.start_mass(&session.registries, &mut session.state, mass)?;
+        output.push_str(&started);
+        let wait = activity::remaining_work_control_ticks(&session.state)
+            .ok_or("mining started without a scheduled completion")?
+            .min(activity::COMPLETION_WAIT_LIMIT);
+        let (receipt, interrupted) =
+            session.await_batch_receipt(stepping::BatchReceipt::Mined(job), wait, output)?;
+        if interrupted || receipt.is_none() {
+            return Err(
+                "mining interrupted; inspect active work and pack before continuing".to_owned(),
+            );
+        }
+        receipt
+            .and_then(|receipt| receipt.mined)
+            .ok_or("missing mining output receipt".to_owned())
+    }
+
     fn start(
         &self,
         registries: &Registries,
         state: &mut AppState,
+    ) -> Result<(deep_hearth::mining::MiningJobId, String), String> {
+        self.start_mass(registries, state, self.mass)
+    }
+
+    fn start_mass(
+        &self,
+        registries: &Registries,
+        state: &mut AppState,
+        mass: deep_hearth::core::quantity::Mass,
     ) -> Result<(deep_hearth::mining::MiningJobId, String), String> {
         let work = validate_start_mining(
             registries,
@@ -822,7 +885,7 @@ impl MiningOrder {
             self.target,
             self.destination,
             self.tool,
-            self.mass,
+            mass,
         )
         .map_err(super::errors::work_start_error)?;
         let job = work.commit(state).map_err(|error| error.to_string())?;
@@ -835,7 +898,7 @@ impl MiningOrder {
             job,
             format!(
                 "Started {} g {} extraction (job {}) with carried tool {}; scheduled work {}.\n",
-                view::grams(self.mass),
+                view::grams(mass),
                 material_name(registries, self.target.material()),
                 job.value(),
                 self.equipment_index,

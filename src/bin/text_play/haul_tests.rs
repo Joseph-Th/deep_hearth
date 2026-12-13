@@ -217,6 +217,170 @@ fn natural_felled_alder_haul_loads_multiple_batches_per_trip() {
     }
 }
 
+fn dry_scrub_copper_source() -> Session {
+    let mut session =
+        Session::new_natural_in_habitat(8_882_505_289_559_325_836, Some(HabitatKind::DryScrub))
+            .unwrap();
+    for command in [
+        "trek via e 17 s 1 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek s 8 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via w 4 s 6 rugged",
+        "gather 1 max",
+        "wait finish",
+        "build-fire",
+        "feed-fire 1 2 fill",
+        "begin craft 7 2",
+        "wait finish",
+        "begin craft 8",
+        "wait finish",
+        "ground",
+        "assemble 6",
+        "take 1",
+        "trek via e 10 n 2 rugged",
+        "begin prospect copper 4",
+        "wait finish",
+    ] {
+        run(&mut session, command);
+    }
+    assert!(run(&mut session, "mine").contains("200 with 1 using 1 | copper | ready"));
+    session
+}
+
+#[test]
+fn natural_mining_haul_matches_manual_trips_and_carries_exact_remainder() {
+    use deep_hearth::content::{FORM_ORE, MATERIAL_COPPER};
+    use deep_hearth::inventory::StockpileId;
+
+    let mut player = dry_scrub_copper_source();
+    let mut manual = replay(&player);
+    let mut wrong = replay(&player);
+    let mut preloaded = replay(&player);
+    let before = snapshot(&player);
+    let matter = calculate_matter_accounting(&player.state).unwrap().total();
+    let ore = CommodityKey::new(MATERIAL_COPPER, FORM_ORE);
+    let pack = player
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    let destination = StockpileId::new(2);
+    for invalid in [
+        "haul mine copper 200 with 1 total 0 1000 to 2 via s 2 w 10 rugged",
+        "haul mine copper 200 with 1 total 1000 0 to 2 via s 2 w 10 rugged",
+        "haul mine copper 200 with 99 total 1000 1000 to 2 via s 2 w 10 rugged",
+        "haul mine copper 200 with 1 repeat 2 total 1000 1000 to 2 via s 2 w 10 rugged",
+        "haul mine copper 200 with 1 total 1000 1000 to 1 via s 2 w 10 rugged",
+        "haul mine copper 200.001 with 1 total 1000 1000 to 2 via s 2 w 10 rugged",
+    ] {
+        assert!(player.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&player), before);
+    }
+    run(&mut preloaded, "mine copper 200 with 1 repeat 1");
+    let preloaded_before = snapshot(&preloaded);
+    assert!(
+        preloaded
+            .command("haul mine copper 200 with 1 total 1000 1000 to 2 via s 2 w 10 rugged")
+            .unwrap_err()
+            .contains("pack already contains")
+    );
+    assert_eq!(snapshot(&preloaded), preloaded_before);
+
+    let report = run(
+        &mut player,
+        "haul mine copper 200 with 1 using 1 total 2050 1000 to 2 via s 2 w 10 rugged",
+    );
+    assert!(
+        report.contains("Haul: 2050 of 2050 g delivered in 3 completed trips."),
+        "{report}"
+    );
+    assert_eq!(report.matches("Mining produced: 200 g").count(), 10);
+    assert_eq!(report.matches("Mining produced: 50 g").count(), 1);
+    assert_eq!(
+        report
+            .matches("Aligned mining to the next work boundary")
+            .count(),
+        2
+    );
+    for command in [
+        "mine copper 200 with 1 using 1 repeat 5",
+        "trek via s 2 w 10 rugged",
+        "stash 1 copper ore 1000",
+        "trek via e 10 n 2 rugged",
+        "begin mine copper 200 with 1 using 1 repeat 5",
+        "trek via s 2 w 10 rugged",
+        "stash 1 copper ore 1000",
+        "trek via e 10 n 2 rugged",
+        "begin mine copper 50 with 1 using 1 repeat 1",
+        "trek via s 2 w 10 rugged",
+        "stash 1 copper ore 50",
+    ] {
+        run(&mut manual, command);
+    }
+    assert_eq!(snapshot(&player), snapshot(&manual));
+    assert_eq!(
+        player
+            .state
+            .inventory()
+            .get_stockpile(destination)
+            .unwrap()
+            .get_mass(ore),
+        Mass::from_milligrams(2_050_000)
+    );
+    assert_eq!(
+        player
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(ore),
+        Mass::ZERO
+    );
+
+    let report = run(
+        &mut wrong,
+        "haul mine copper 200 with 1 total 1000 1000 to 999 via s 2 w 10 rugged",
+    );
+    assert!(
+        report.contains("destination stockpile is not at the route endpoint"),
+        "{report}"
+    );
+    assert!(
+        report.contains("Haul: 0 of 1000 g delivered in 0 completed trips."),
+        "{report}"
+    );
+    assert_eq!(
+        wrong
+            .state
+            .inventory()
+            .get_stockpile(destination)
+            .unwrap()
+            .get_mass(ore),
+        Mass::ZERO
+    );
+    assert_eq!(
+        wrong
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(ore),
+        Mass::from_milligrams(1_000_000)
+    );
+    for branch in [&player, &wrong] {
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            matter
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+}
+
 #[test]
 fn natural_source_haul_gathers_and_delivers_without_source_storage() {
     let mut player = stone_source();

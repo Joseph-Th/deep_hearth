@@ -38,9 +38,13 @@ pub(super) enum BatchReceipt {
 }
 
 #[derive(Clone, Copy)]
-struct BatchCompletion {
+pub(super) struct BatchCompletion {
     receipt: BatchReceipt,
     surface: Option<SurfaceResourceId>,
+    pub(super) mined: Option<(
+        deep_hearth::material::CommodityKey,
+        deep_hearth::core::quantity::Mass,
+    )>,
 }
 
 pub(super) struct StepReport {
@@ -327,6 +331,16 @@ impl Session {
         limit: u64,
         output: &mut String,
     ) -> Result<(bool, bool), String> {
+        let (receipt, interrupted) = self.await_batch_receipt(expected, limit, output)?;
+        Ok((receipt.is_some(), interrupted))
+    }
+
+    pub(super) fn await_batch_receipt(
+        &mut self,
+        expected: BatchReceipt,
+        limit: u64,
+        output: &mut String,
+    ) -> Result<(Option<BatchCompletion>, bool), String> {
         let watched_production = match expected {
             BatchReceipt::UnattendedProduced(job) => Some(job),
             _ => None,
@@ -340,7 +354,7 @@ impl Session {
         let mut visible = view::local_cues(&self.registries, &self.state);
         let watched_fires = self.watched_fires(mode);
         let mut actual = 0;
-        let mut completed = false;
+        let mut completed = None;
         let mut interrupted = false;
         while actual < limit {
             let previous = self.state.tick();
@@ -352,7 +366,7 @@ impl Session {
             )?;
             actual += elapsed;
             let matching = report.batch.filter(|batch| batch.receipt == expected);
-            completed = matching.is_some();
+            completed = matching;
             let changed = self.report_urgency_change(initial, output);
             interrupted =
                 report.other_event() || report.direct_event != DirectEvent::None || changed;
@@ -360,7 +374,7 @@ impl Session {
             // simultaneous new threat or other supply change still stops the
             // repeat, even on an off-boundary excavation completion frame.
             if !interrupted
-                && (completed || self.state.tick() != previous)
+                && (completed.is_some() || self.state.tick() != previous)
                 && let Some(description) = self.wait_attention(
                     &mut visible,
                     mode,
@@ -371,7 +385,7 @@ impl Session {
                 let _ = writeln!(output, "{description}");
                 interrupted = true;
             }
-            if completed
+            if completed.is_some()
                 || interrupted
                 || report.noteworthy
                 || match watched_production {
@@ -774,6 +788,7 @@ impl Session {
         // Off-boundary excavation instead follows physical motion.
         let mut batch = outcome.block_excavation().map(|receipt| BatchCompletion {
             receipt: BatchReceipt::Excavated(receipt.target()),
+            mined: None,
             surface: match receipt.output() {
                 deep_hearth::world::BlockExcavationOutputReceipt::Surface { resource } => {
                     Some(resource)
