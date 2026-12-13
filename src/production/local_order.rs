@@ -38,6 +38,9 @@ pub(super) trait OrderRecord {
     fn progress(&self) -> &OrderProgress;
     fn progress_mut(&mut self) -> &mut OrderProgress;
     fn equipment(&self) -> EquipmentId;
+    fn energy_store(&self) -> EnergyStoreId;
+    fn process(&self) -> super::ProcessId;
+    fn local_route(&self, state: &AppState) -> bool;
 }
 
 impl<T: OrderRecord> OrderSet<T> {
@@ -107,6 +110,48 @@ impl<T: OrderRecord> OrderSet<T> {
             let active = progress.active;
             if progress.accept_completion(completions) {
                 ready.push((active.expect("matching receipt"), progress.id, resume));
+            }
+        }
+    }
+
+    fn charge_settings<'a>(
+        &'a self,
+        state: &'a AppState,
+    ) -> impl Iterator<Item = ChargeResumeSetting> + 'a {
+        self.0
+            .iter()
+            .filter(move |order| !order.progress().is_finished() && order.local_route(state))
+            .map(|order| ChargeResumeSetting {
+                id: order.progress().id,
+                store: order.energy_store(),
+                process: order.process(),
+                enabled: order.progress().resume_on_charge,
+            })
+    }
+
+    fn set_charge_resume(&mut self, id: ProductionJobId, enabled: bool) -> bool {
+        if let Some(order) = self.0.iter_mut().find(|order| order.progress().id == id) {
+            order.progress_mut().resume_on_charge = enabled;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn charged_successors(
+        &self,
+        store: EnergyStoreId,
+        ready: &mut Vec<(ProductionJobId, ProductionJobId, ResumeOrder)>,
+        resume: ResumeOrder,
+    ) {
+        for order in &self.0 {
+            let progress = order.progress();
+            if progress.resume_on_charge
+                && progress.active.is_none()
+                && !progress.is_finished()
+                && order.energy_store() == store
+            {
+                ready.push((progress.id, progress.id, resume));
             }
         }
     }
@@ -216,12 +261,58 @@ impl ProductionState {
     }
 }
 
+/// Explicit local authorization to retry a retained order after direct generation
+/// deposits real energy in its original store. No further fuel or work is reserved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChargeResumeSetting {
+    pub id: ProductionJobId,
+    pub store: EnergyStoreId,
+    pub process: super::ProcessId,
+    pub enabled: bool,
+}
+
+/// Only currently local unfinished orders are offered for changing authorization.
+pub fn local_charge_resume_settings(state: &AppState) -> Vec<ChargeResumeSetting> {
+    let orders = &state.production().local_orders;
+    let mut settings: Vec<_> = orders
+        .reaction
+        .charge_settings(state)
+        .chain(orders.powered_ore.charge_settings(state))
+        .chain(orders.thermal.charge_settings(state))
+        .chain(orders.powered_craft.charge_settings(state))
+        .collect();
+    settings.sort_unstable_by_key(|setting| setting.id);
+    settings
+}
+
+/// Change only future retry intent, not any admitted batch or its reservations.
+pub fn set_order_charge_resume(
+    state: &mut AppState,
+    id: ProductionJobId,
+    enabled: bool,
+) -> Result<(), LocalOrderError> {
+    if !local_charge_resume_settings(state)
+        .iter()
+        .any(|setting| setting.id == id)
+    {
+        return Err(LocalOrderError::NoLocalUnfinishedOrder);
+    }
+    let orders = &mut state.production_state_mut().local_orders;
+    let found = orders.reaction.set_charge_resume(id, enabled)
+        || orders.powered_ore.set_charge_resume(id, enabled)
+        || orders.thermal.set_charge_resume(id, enabled)
+        || orders.powered_craft.set_charge_resume(id, enabled);
+    debug_assert!(found);
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct OrderProgress {
     pub(super) id: ProductionJobId,
     pub(super) total: u8,
     pub(super) completed: u8,
+    pub(super) resume_on_charge: bool,
     #[serde(deserialize_with = "crate::core::serialization::deserialize_required_optional")]
     pub(super) active: Option<ProductionJobId>,
 }
@@ -232,6 +323,7 @@ impl OrderProgress {
             id,
             total,
             completed: 0,
+            resume_on_charge: false,
             active: None,
         }
     }
@@ -243,6 +335,7 @@ impl OrderProgress {
     pub(super) fn valid(self) -> bool {
         (1..=MAX_ORDER_BATCHES).contains(&self.total)
             && self.completed <= self.total
+            && !(self.is_finished() && self.resume_on_charge)
             && !(self.active.is_some() && self.is_finished())
             && (self.active.is_some() || self.completed > 0)
     }
@@ -260,6 +353,9 @@ impl OrderProgress {
         }
         self.active = None;
         self.completed += 1;
+        if self.is_finished() {
+            self.resume_on_charge = false;
+        }
         !self.is_finished()
     }
 }
@@ -322,12 +418,31 @@ pub(crate) fn continue_local_production_order(
     registries: &Registries,
     state: &mut AppState,
     completions: &[ProcessCompletion],
+    charged: Option<EnergyStoreId>,
 ) {
-    if completions.is_empty() {
+    if completions.is_empty() && charged.is_none() {
         return;
     }
     let orders = &mut state.production_state_mut().local_orders;
     let mut ready = Vec::new();
+    // Capture previously waiting orders before settling new completions.
+    // A newly completed order already receives its normal successor attempt.
+    if let Some(store) = charged {
+        orders
+            .reaction
+            .charged_successors(store, &mut ready, super::resume_reaction_order);
+        orders
+            .powered_ore
+            .charged_successors(store, &mut ready, super::resume_powered_ore_order);
+        orders
+            .thermal
+            .charged_successors(store, &mut ready, super::resume_thermal_order);
+        orders.powered_craft.charged_successors(
+            store,
+            &mut ready,
+            super::resume_powered_craft_order,
+        );
+    }
     orders
         .reaction
         .settle(completions, &mut ready, super::resume_reaction_order);
@@ -391,6 +506,7 @@ pub enum LocalOrderError {
     AmbiguousOrder,
     OrderLimit,
     NoOrder,
+    NoLocalUnfinishedOrder,
     Running,
     Finished,
     LocalStationaryRouteRequired,
@@ -412,6 +528,7 @@ impl Display for LocalOrderError {
             Self::AmbiguousOrder => f.write_str("multiple orders match; specify the displayed order ID"),
             Self::OrderLimit => f.write_str("eight orders of this family retained; clear one before assigning another"),
             Self::NoOrder => f.write_str("no matching production order is assigned"),
+            Self::NoLocalUnfinishedOrder => f.write_str("no matching unfinished order with its stationary route here"),
             Self::Running => f.write_str("the current batch is still active"),
             Self::Finished => f.write_str("the production order is complete"),
             Self::LocalStationaryRouteRequired => f.write_str("production orders require the original stationary source and destinations at your location"),

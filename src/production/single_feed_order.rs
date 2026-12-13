@@ -84,6 +84,15 @@ impl super::local_order::OrderRecord for SingleFeedOrder {
     fn equipment(&self) -> EquipmentId {
         self.equipment
     }
+    fn energy_store(&self) -> EnergyStoreId {
+        self.energy_store
+    }
+    fn process(&self) -> ProcessId {
+        self.process
+    }
+    fn local_route(&self, state: &AppState) -> bool {
+        SingleFeedOrder::local_route(self, state)
+    }
 }
 
 pub(super) struct PreparedBatch {

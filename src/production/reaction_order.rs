@@ -98,6 +98,15 @@ impl super::local_order::OrderRecord for ReactionOrder {
     fn equipment(&self) -> EquipmentId {
         self.equipment
     }
+    fn energy_store(&self) -> EnergyStoreId {
+        self.energy_store
+    }
+    fn process(&self) -> ProcessId {
+        self.process
+    }
+    fn local_route(&self, state: &AppState) -> bool {
+        ReactionOrder::local_route(self, state)
+    }
 }
 
 /// Upper bound from selected feed and assignment eligibility only. A nonzero

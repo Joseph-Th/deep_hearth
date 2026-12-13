@@ -444,7 +444,12 @@ fn advance_simulation_tick_unstaged(
     apply_clock_advance(state, next_tick);
     // A fresh batch is an optional ordinary admission after every already-promised
     // tick mutation settled. Rejection leaves the retained order awaiting resume.
-    crate::production::continue_local_production_order(registries, state, &production_completions);
+    crate::production::continue_local_production_order(
+        registries,
+        state,
+        &production_completions,
+        manual_power.map(|receipt| receipt.destination()),
+    );
 
     // Residents can inflict nonlethal contact injury after basal survival settles.
     // Report the final authoritative vitality, not the earlier physiology plan.

@@ -21,6 +21,42 @@ use deep_hearth::{AppState, Registries};
 
 use super::{activity, command::parse_index, equipment, fire, storage, view};
 
+/// Explicit opt-in for retained local batch orders. The owner matches the
+/// actual generation receipt to the originally selected energy store.
+pub(super) fn order_charge(session: &mut super::Session, args: &[&str]) -> Result<String, String> {
+    use deep_hearth::production::{local_charge_resume_settings, set_order_charge_resume};
+    match args {
+        [] => {
+            let mut out = String::from(
+                "Local production order recharge controls (order-charge ORDER_ID on|off):
+",
+            );
+            for setting in local_charge_resume_settings(&session.state) {
+                let _ = writeln!(
+                    out,
+                    "  order #{} | store H{} | resume after direct generation: {}",
+                    setting.id.value(),
+                    setting.store.value(),
+                    if setting.enabled { "on" } else { "off" }
+                );
+            }
+            Ok(out)
+        }
+        [id, flag @ ("on" | "off")] => {
+            let id = super::command::parse_order_id(&[*id])?.expect("one ID");
+            let enabled = *flag == "on";
+            set_order_charge_resume(&mut session.state, id, enabled).map_err(|e| e.to_string())?;
+            Ok(format!(
+                "Order #{}: resume after direct generation {}.
+",
+                id.value(),
+                flag
+            ))
+        }
+        _ => Err("usage: order-charge [ORDER_ID on|off]".to_owned()),
+    }
+}
+
 /// Recovery covers all local embodied energy stores, including campfires,
 /// thermal beds and electrical buffers. Stable IDs are explicit here so the
 /// different power/fire/thermal display indexes can never be confused.

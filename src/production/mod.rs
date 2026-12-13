@@ -19,7 +19,9 @@ mod test_support;
 mod thermal_order;
 
 pub use definitions::{ProcessDefinition, ProcessId, ProductionRegistry};
-pub use local_order::LocalOrderError;
+pub use local_order::{
+    ChargeResumeSetting, LocalOrderError, local_charge_resume_settings, set_order_charge_resume,
+};
 pub(crate) use local_order::{continue_local_production_order, validate_loaded_local_order};
 pub(crate) use player_pause::pause_active_manual_production;
 pub use player_pause::{

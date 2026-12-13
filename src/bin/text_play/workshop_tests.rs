@@ -1200,6 +1200,166 @@ fn passive_energy_watch_matches_ordinary_wait_and_preserves_recovery() {
 }
 
 #[test]
+fn natural_workshop_restarts_waiting_order_after_actual_manual_charge() {
+    let mut session = Session::new_natural(8_432_385_042_378_963_818).unwrap();
+    for command in [
+        "trek via e 4 n 1 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via w 4 n 9 rugged",
+        "gather 1 max",
+        "wait finish",
+        "begin craft 8",
+        "wait finish",
+        "begin craft 7",
+        "wait finish",
+        "assemble 6",
+        "take 1",
+        "trek n 20 rugged find copper ore",
+        "trek e 24 rugged find copper ore",
+        "trek s 32 rugged find copper ore",
+        "trek via n 11 e 8 rugged",
+        "begin prospect copper 4",
+        "wait finish",
+        "mine copper 200 with 1 repeat 2",
+        "dress 15 5 100 repeat 4",
+        "build-fire",
+        "feed-fire 1 1",
+        "dress 13 5 200 repeat 2",
+        "craft 10",
+        "wait finish",
+        "trek via s 2 e 2 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via n 9 w 8 rugged",
+        "trek via n 1 w 2 s 1 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via w 12 s 1 rugged",
+        "gather 1 max",
+        "wait finish",
+        "build-fire",
+        "feed-fire 1 1",
+        "craft 14 8",
+        "wait finish",
+        "craft 73 3",
+        "wait finish",
+        "craft 9 3",
+        "wait finish",
+        "craft 7",
+        "wait finish",
+        "assemble 7",
+        "assemble 38",
+        "build-power 5",
+        "ground",
+        "stash 1 8 1500",
+        "generate 1 1 150 at 1",
+        "wait finish",
+        "machine 74 1:1 2 1 to 1 queue 3",
+        "wait finish",
+    ] {
+        run(&mut session, command);
+    }
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let settings = deep_hearth::production::local_charge_resume_settings(&session.state);
+    assert_eq!(settings.len(), 1);
+    let setting = settings[0];
+    assert!(!setting.enabled);
+    assert_eq!(setting.id.value(), 14);
+    assert_eq!(setting.store.value(), 3);
+    assert!(
+        run(&mut session, "machine-order")
+            .contains("1/3 complete; blocked: power store has 42.8 J; batch needs 100 J")
+    );
+    let before = snapshot(&session);
+    assert!(session.command("order-charge 99999 on").is_err());
+    assert_eq!(snapshot(&session), before);
+
+    // Off remains the default. A successful generation receipt alone does
+    // not start an order unless its owner opted in.
+    let mut manual = replay(&session);
+    run(&mut manual, "generate 1 1 100 at 1");
+    run(&mut manual, "wait finish");
+    assert!(run(&mut manual, "machine-order").contains("ready; machine-order resume"));
+
+    run(&mut session, "order-charge 14 on");
+    assert!(run(&mut session, "order-charge").contains("resume after direct generation: on"));
+    let mut disabled = replay(&session);
+    run(&mut disabled, "order-charge 14 off");
+    run(&mut disabled, "generate 1 1 100 at 1");
+    run(&mut disabled, "wait finish");
+    assert_eq!(snapshot(&manual), snapshot(&disabled));
+
+    // A real but insufficient charge must not reserve a new batch or spin.
+    let mut insufficient = replay(&session);
+    run(&mut insufficient, "generate 1 1 10 at 1");
+    run(&mut insufficient, "wait finish");
+    assert!(run(&mut insufficient, "machine-order").contains("1/3 complete; blocked:"));
+    assert!(insufficient.state.production().jobs().next().is_none());
+
+    // A second locally constructed store must not trigger the original order.
+    let mut unrelated = replay(&session);
+    for command in [
+        "withdraw 1 wood handle 200",
+        "craft 9",
+        "wait finish",
+        "build-power 5",
+        "generate 1 2 150 at 1",
+        "wait finish",
+    ] {
+        run(&mut unrelated, command);
+    }
+    assert!(unrelated.state.production().jobs().next().is_none());
+    assert_eq!(
+        unrelated
+            .state
+            .production()
+            .powered_craft_order(None)
+            .unwrap()
+            .completed(),
+        1
+    );
+
+    for completed in [1, 2] {
+        run(&mut session, "generate 1 1 100 at 1");
+        let mut restored = replay(&session);
+        assert_eq!(
+            run(&mut session, "wait finish"),
+            run(&mut restored, "wait finish")
+        );
+        assert_eq!(snapshot(&session), snapshot(&restored));
+        let order = session
+            .state
+            .production()
+            .powered_craft_order(None)
+            .unwrap();
+        assert_eq!(order.completed(), completed);
+        assert!(order.active_job().is_some());
+        assert!(run(&mut session, "wait finish").contains("Received 400 g wood handle"));
+        assert_eq!(
+            session
+                .state
+                .production()
+                .powered_craft_order(None)
+                .unwrap()
+                .completed(),
+            completed + 1
+        );
+    }
+    assert!(run(&mut session, "machine-order").contains("3/3 complete"));
+    assert!(deep_hearth::production::local_charge_resume_settings(&session.state).is_empty());
+    let inventory = run(&mut session, "inventory");
+    assert!(inventory.contains("wood handle | 1200 g"));
+    assert!(inventory.contains("wood chips | 300 g"));
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn queued_fabrication_preserves_split_custody_and_resumes_after_charge() {
     let mut session = build_workshop();
     let conserved = calculate_matter_accounting(&session.state).unwrap().total();

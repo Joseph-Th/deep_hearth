@@ -620,6 +620,7 @@ impl Session {
             }
             "machine" => workshop::start(&self.registries, &mut self.state, args)?,
             "machine-order" => workshop::control(self, args)?,
+            "order-charge" => power::order_charge(self, args)?,
             "enclose" => {
                 let report = storage::enclose(&self.registries, &mut self.state, args)?;
                 report + &storage::catalog(&self.registries, &self.state, false)?

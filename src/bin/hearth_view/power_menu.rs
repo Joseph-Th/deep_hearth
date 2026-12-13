@@ -26,6 +26,7 @@ pub(super) enum PowerAction {
     WatchEmpty(EnergyStoreId),
     WatchCharge(EnergyStoreId),
     Clutch(EquipmentId, bool),
+    OrderCharge(deep_hearth::production::ChargeResumeSetting),
     Generate {
         method: ManualPowerMethodId,
         gear: EquipmentId,
@@ -360,6 +361,24 @@ impl PowerAction {
                     if disengaged { "disengaged" } else { "engaged" }
                 ))
             }
+            Self::OrderCharge(setting) => {
+                if !deep_hearth::production::local_charge_resume_settings(&scene.state)
+                    .contains(&setting)
+                {
+                    return Err("Order recharge setting changed; refresh P".to_owned());
+                }
+                deep_hearth::production::set_order_charge_resume(
+                    &mut scene.state,
+                    setting.id,
+                    !setting.enabled,
+                )
+                .map_err(|error| error.to_string())?;
+                Ok(format!(
+                    "Order #{} auto resume after generation {}",
+                    setting.id.value(),
+                    if setting.enabled { "off" } else { "on" }
+                ))
+            }
             Self::Generate { .. } => unreachable!("generation handled above"),
         }
     }
@@ -652,6 +671,18 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     local_rows(scene, &inventory, &mut rows);
     line_rows(scene, &mut rows);
     conversion_rows(scene, &mut rows);
+    for setting in deep_hearth::production::local_charge_resume_settings(&scene.state) {
+        rows.push(CraftRow {
+            label: format!(
+                "Order #{} H{} | resume after generation: {} (toggle)",
+                setting.id.value(),
+                setting.store.value(),
+                if setting.enabled { "ON" } else { "OFF" }
+            ),
+            icon: Icon::Recipe(setting.process),
+            action: Some(Action::Power(PowerAction::OrderCharge(setting))),
+        });
+    }
     for definition in scene
         .registries
         .energy()
