@@ -116,6 +116,7 @@ impl WaterAction {
                     | WaterJarAction::CreateBank
                     | WaterJarAction::CreateBankFrom(_) => "Created",
                     WaterJarAction::Extend(_) | WaterJarAction::ExtendFrom(_, _) => "Extended",
+                    WaterJarAction::Reduce(_) | WaterJarAction::ReduceTo(_, _) => "Reduced",
                     WaterJarAction::Pickup(_) => "Took",
                     WaterJarAction::Drop => "Placed",
                     WaterJarAction::CollectRain(_) => "Enabled rain collection on",
@@ -323,7 +324,7 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             continue;
         }
         let id = store.id();
-        extension_rows(scene, rows, store);
+        resize_rows(scene, rows, store);
         incoming_feed_rows(scene, rows, id);
         if state.logistics().carried_water_jar() == Some(id) {
             rows.push(handling_row(
@@ -379,7 +380,7 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     pour_rows(scene, rows);
 }
 
-fn extension_rows(scene: &Scene, rows: &mut Vec<CraftRow>, store: &FluidStoreRecord) {
+fn resize_rows(scene: &Scene, rows: &mut Vec<CraftRow>, store: &FluidStoreRecord) {
     if !store.is_stone_water_jar()
         || scene.state.logistics().carried_water_jar() == Some(store.id())
     {
@@ -391,9 +392,27 @@ fn extension_rows(scene: &Scene, rows: &mut Vec<CraftRow>, store: &FluidStoreRec
         format!("Extend stone vessel #{} by 1 L", id.value()),
         WaterJarAction::Extend(id),
     ));
+    if store.is_stone_water_bank() {
+        rows.push(handling_row(
+            scene,
+            format!("Reduce stone bank #{} by 1 L; recover body", id.value()),
+            WaterJarAction::Reduce(id),
+        ));
+    }
     if let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) {
         let key = CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY);
         for container in inventory.local_containers() {
+            if store.is_stone_water_bank() {
+                rows.push(handling_row(
+                    scene,
+                    format!(
+                        "Reduce stone bank #{} by 1 L to #{}",
+                        id.value(),
+                        container.stockpile().value()
+                    ),
+                    WaterJarAction::ReduceTo(id, container.stockpile()),
+                ));
+            }
             let source = container.stockpile();
             if scene
                 .state

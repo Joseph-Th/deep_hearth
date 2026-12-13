@@ -437,6 +437,27 @@ impl FluidState {
         self.revision = next_revision;
     }
 
+    /// Detach prevalidated body stock while retaining liquid and location.
+    pub(super) fn apply_jar_reduction(
+        &mut self,
+        store: FluidStoreId,
+        capacity: Volume,
+        retained: Vec<ConsumedMaterialTrace>,
+        next_revision: u64,
+    ) {
+        assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        let record = self.records.get_mut(&store).expect("validated vessel");
+        assert!(record.is_stone_water_bank());
+        assert_eq!(
+            capacity.checked_add(super::water_jar::WATER_JAR_CAPACITY),
+            Some(record.capacity)
+        );
+        assert!(record.stored_volume() <= capacity);
+        record.capacity = capacity;
+        record.jar_body = Some(retained);
+        self.revision = next_revision;
+    }
+
     /// Remove a prevalidated empty water jar, retaining the monotonic ID cursor.
     pub(super) fn remove_empty_jar(&mut self, store: FluidStoreId, next_revision: u64) {
         assert_eq!(self.revision.checked_add(1), Some(next_revision));

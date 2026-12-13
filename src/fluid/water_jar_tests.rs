@@ -148,6 +148,68 @@ fn stationary_stone_bank_conserves_bodies_and_water_and_rejects_transport() {
         crate::core::state::validate_loaded_state(&registries, &incremental),
         Ok(())
     );
+    // Reverse all nine extensions while retaining the original filled jar.
+    for count in (1..=9).rev() {
+        let request = WaterJarAction::ReduceTo(incremental_bank, ground);
+        let stale = validate_water_jar_action(&registries, &incremental, request).unwrap();
+        validate_water_jar_action(&registries, &incremental, request)
+            .unwrap()
+            .commit(&mut incremental)
+            .unwrap();
+        let after = incremental.clone();
+        assert_eq!(
+            stale.commit(&mut incremental),
+            Err(WaterJarError::StaleAction)
+        );
+        assert_eq!(incremental, after);
+        let vessel = incremental.fluid().get_store(incremental_bank).unwrap();
+        assert_eq!(
+            vessel.capacity(),
+            Volume::from_microliters(count * 1_000_000)
+        );
+        assert_eq!(vessel.stored_volume(), WATER_JAR_CAPACITY);
+        assert_eq!(vessel.contents().unwrap().temperature(), ROOM);
+        assert_eq!(
+            vessel.jar_body_mass(),
+            Some(Mass::from_milligrams(count * 2_400_000))
+        );
+        assert_eq!(
+            calculate_matter_accounting(&incremental).unwrap().total(),
+            matter
+        );
+        assert_eq!(
+            calculate_fluid_volume_accounting(&incremental).unwrap(),
+            water
+        );
+        assert_eq!(
+            crate::core::state::validate_loaded_state(&registries, &incremental),
+            Ok(())
+        );
+    }
+    assert!(matches!(
+        validate_water_jar_action(
+            &registries,
+            &incremental,
+            WaterJarAction::Reduce(incremental_bank)
+        ),
+        Err(WaterJarError::NotStoneBank)
+    ));
+    validate_water_jar_action(
+        &registries,
+        &incremental,
+        WaterJarAction::Pickup(incremental_bank),
+    )
+    .unwrap()
+    .commit(&mut incremental)
+    .unwrap();
+    assert_eq!(
+        incremental.logistics().carried_water_jar(),
+        Some(incremental_bank)
+    );
+    assert_eq!(
+        crate::core::state::validate_loaded_state(&registries, &incremental),
+        Ok(())
+    );
     let create = WaterJarAction::CreateBankFrom(ground);
     let stale = validate_water_jar_action(&registries, &state, create).unwrap();
     let bank = validate_water_jar_action(&registries, &state, create)
@@ -179,6 +241,11 @@ fn stationary_stone_bank_conserves_bodies_and_water_and_rejects_transport() {
     .commit(&mut state)
     .unwrap();
     let full = state.clone();
+    assert!(matches!(
+        validate_water_jar_action(&registries, &state, WaterJarAction::ReduceTo(bank, ground)),
+        Err(WaterJarError::BankReductionWouldOverflow)
+    ));
+    assert_eq!(state, full);
     assert!(matches!(
         validate_water_jar_action(
             &registries,
@@ -227,15 +294,53 @@ fn stationary_stone_bank_conserves_bodies_and_water_and_rejects_transport() {
         .commit(&mut state)
         .unwrap();
     }
-    validate_water_jar_action(
-        &registries,
-        &state,
-        WaterJarAction::DismantleTo(bank, ground),
-    )
-    .unwrap()
-    .commit(&mut state)
-    .unwrap();
-    assert!(state.fluid().get_store(bank).is_none());
+    // Direct full-size assembly can contain a single 24 kg trace. Reduction
+    // must split it, not require extension-specific trace boundaries.
+    let mut reduced = state.clone();
+    for count in (1..=9).rev() {
+        validate_water_jar_action(
+            &registries,
+            &reduced,
+            WaterJarAction::ReduceTo(bank, ground),
+        )
+        .unwrap()
+        .commit(&mut reduced)
+        .unwrap();
+        let vessel = reduced.fluid().get_store(bank).unwrap();
+        assert_eq!(
+            vessel.capacity(),
+            Volume::from_microliters(count * 1_000_000)
+        );
+        assert_eq!(
+            vessel.jar_body_mass(),
+            Some(Mass::from_milligrams(count * 2_400_000))
+        );
+        assert_eq!(
+            crate::core::state::validate_loaded_state(&registries, &reduced),
+            Ok(())
+        );
+    }
+    for branch in [&mut state, &mut reduced] {
+        validate_water_jar_action(
+            &registries,
+            branch,
+            WaterJarAction::DismantleTo(bank, ground),
+        )
+        .unwrap()
+        .commit(branch)
+        .unwrap();
+        assert!(branch.fluid().get_store(bank).is_none());
+        assert_eq!(
+            branch
+                .inventory()
+                .get_stockpile(ground)
+                .unwrap()
+                .get_mass(STONE_WATER_JAR_BODY),
+            STONE_WATER_BANK_BODY_MASS
+        );
+        assert_eq!(calculate_matter_accounting(branch).unwrap().total(), matter);
+        assert_eq!(calculate_fluid_volume_accounting(branch).unwrap(), water);
+    }
     assert_eq!(
         state
             .inventory()

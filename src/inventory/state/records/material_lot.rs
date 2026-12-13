@@ -63,6 +63,21 @@ impl ConsumedMaterialTrace {
         self.provenance
     }
 
+    /// Split homogeneous embodied stock without changing its profile or provenance.
+    /// The returned parcel and remaining trace partition the original mass.
+    pub(crate) fn split_off(&mut self, mass: Mass) -> Option<Self> {
+        let remaining = self.mass.checked_sub(mass)?;
+        if mass.is_zero() || remaining.is_zero() {
+            return None;
+        }
+        self.mass = remaining;
+        Some(Self {
+            mass,
+            profile: self.profile.clone(),
+            provenance: self.provenance,
+        })
+    }
+
     /// Validates common persisted-state invariants for pure, hand-assembled embodiment traces.
     ///
     /// Equipment, energy stores, and storage enclosures all embody authored pure-material assembly

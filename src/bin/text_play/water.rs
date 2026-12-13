@@ -169,7 +169,7 @@ fn append_bank_construction(registries: &Registries, state: &AppState, out: &mut
     }
 }
 
-fn append_bank_extension(
+fn append_bank_resize(
     registries: &Registries,
     state: &AppState,
     out: &mut String,
@@ -190,9 +190,24 @@ fn append_bank_extension(
         "     jar extend {index} | add 1000 mL for 2400 g stone crock body | {}",
         status(WaterJarAction::Extend(record.id()))
     );
+    if record.is_stone_water_bank() {
+        let _ = writeln!(
+            out,
+            "     jar reduce {index} | remove 1000 mL capacity, recover 2400 g body | {}",
+            status(WaterJarAction::Reduce(record.id()))
+        );
+    }
     if let Ok(inventory) = project_player_inventory(registries, state) {
         let key = CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY);
         for (source_index, container) in inventory.local_containers().iter().enumerate() {
+            if record.is_stone_water_bank() {
+                let _ = writeln!(
+                    out,
+                    "     jar reduce {index} to {} | {}",
+                    source_index + 1,
+                    status(WaterJarAction::ReduceTo(record.id(), container.stockpile()))
+                );
+            }
             let source = container.stockpile();
             if state
                 .inventory()
@@ -212,7 +227,7 @@ fn append_bank_extension(
 
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
     let mut output = String::from(
-        "Water logistics (jar create [stone|bank] [from CONTAINER]; jar extend N [from CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; wait collect N ML|fill; water gate ID open|close; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
+        "Water logistics (jar create [stone|bank] [from CONTAINER]; jar extend N [from CONTAINER]; jar reduce N [to CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; wait collect N ML|fill; water gate ID open|close; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
     );
     let readiness = validate_water_jar_action(registries, state, WaterJarAction::Create);
     let _ = writeln!(
@@ -303,7 +318,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
             view::milliliters(record.capacity()),
             record.id().value(),
         );
-        append_bank_extension(registries, state, &mut output, index + 1, record);
+        append_bank_resize(registries, state, &mut output, index + 1, record);
         if record.is_water_jar() {
             append_rain_status(registries, state, &mut output, index + 1, record);
             append_incoming_feeds(registries, state, &mut output, index + 1, record);
@@ -858,16 +873,21 @@ pub(super) fn jar(
                 project_player_inventory(registries, state).map_err(|e| e.to_string())?;
             WaterJarAction::ExtendFrom(id, storage::destination(&inventory, source)?)
         }
-        ["recover", index, "to", target] => {
+        [verb @ ("recover" | "reduce"), index, "to", target] => {
             let local = state.available_local_fluid_stores().collect::<Vec<_>>();
             let id = local[parse_index(index, local.len())? - 1].id();
             let inventory =
                 project_player_inventory(registries, state).map_err(|e| e.to_string())?;
-            WaterJarAction::DismantleTo(id, storage::destination(&inventory, target)?)
+            let destination = storage::destination(&inventory, target)?;
+            if *verb == "reduce" {
+                WaterJarAction::ReduceTo(id, destination)
+            } else {
+                WaterJarAction::DismantleTo(id, destination)
+            }
         }
         ["drop"] => WaterJarAction::Drop,
         [
-            verb @ ("take" | "recover" | "extend" | "collect" | "stop-rain"),
+            verb @ ("take" | "recover" | "extend" | "reduce" | "collect" | "stop-rain"),
             index,
         ] => {
             let local = state.available_local_fluid_stores().collect::<Vec<_>>();
@@ -876,13 +896,14 @@ pub(super) fn jar(
                 "take" => WaterJarAction::Pickup(id),
                 "recover" => WaterJarAction::Dismantle(id),
                 "extend" => WaterJarAction::Extend(id),
+                "reduce" => WaterJarAction::Reduce(id),
                 "collect" => WaterJarAction::CollectRain(id),
                 _ => WaterJarAction::StopRain(id),
             }
         }
         _ => {
             return Err(
-                "usage: jar create [stone|bank] [from CONTAINER]|extend N [from CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N"
+                "usage: jar create [stone|bank] [from CONTAINER]|extend N [from CONTAINER]|reduce N [to CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N"
                     .to_owned(),
             );
         }
@@ -916,6 +937,16 @@ pub(super) fn jar(
                     .fluid()
                     .get_store(id)
                     .expect("extended vessel")
+                    .capacity()
+            ),
+        ),
+        WaterJarAction::Reduce(_) | WaterJarAction::ReduceTo(_, _) => format!(
+            "Reduced stone vessel to {} mL capacity; recovered 2400 g carved stone provisions crock body",
+            view::milliliters(
+                state
+                    .fluid()
+                    .get_store(id)
+                    .expect("reduced vessel")
                     .capacity()
             ),
         ),

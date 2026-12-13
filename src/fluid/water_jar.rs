@@ -9,11 +9,11 @@ use crate::core::quantity::{Mass, Temperature, Volume};
 use crate::core::state::AppState;
 use crate::core::time::ControlTick;
 use crate::inventory::{
-    ConsumptionSelectionError, MaterialIngressEntry, StockpileId, TemperatureLimitedSelectionError,
-    ValidatedMaterialEgress, ValidatedMaterialIngress, ValidatedStockpileCapacityChange,
-    apply_material_egress, apply_material_ingress, validate_material_egress_from_selection,
-    validate_material_ingress, validate_stockpile_capacity_change,
-    validate_temperature_limited_consumption_selection,
+    ConsumedMaterialTrace, ConsumptionSelectionError, MaterialIngressEntry, StockpileId,
+    TemperatureLimitedSelectionError, ValidatedMaterialEgress, ValidatedMaterialIngress,
+    ValidatedStockpileCapacityChange, apply_material_egress, apply_material_ingress,
+    validate_material_egress_from_selection, validate_material_ingress,
+    validate_stockpile_capacity_change, validate_temperature_limited_consumption_selection,
 };
 use crate::logistics::{player_stationary_placement_supported, validate_player_stockpile_access};
 use crate::material::{CommodityKey, MAX_HAND_SAFE_MATERIAL_TEMPERATURE, MaterialInputSpec};
@@ -68,6 +68,8 @@ pub enum WaterJarAction {
     CreateBankFrom(StockpileId),
     Extend(FluidStoreId),
     ExtendFrom(FluidStoreId, StockpileId),
+    Reduce(FluidStoreId),
+    ReduceTo(FluidStoreId, StockpileId),
     Pickup(FluidStoreId),
     Drop,
     Dismantle(FluidStoreId),
@@ -88,6 +90,8 @@ pub enum WaterJarError {
     StationaryBank,
     NotStoneVessel,
     BankAtLimit,
+    NotStoneBank,
+    BankReductionWouldOverflow,
     NotLocalJar,
     NotLocalStockpile,
     JarNotEmpty,
@@ -128,9 +132,11 @@ impl Display for WaterJarError {
                 f.write_str("one water jar can be carried at a time; drop the current jar first")
             }
             Self::NoCarriedJar => f.write_str("no water jar is carried"),
-            Self::StationaryBank => f.write_str("the stone water bank is stationary; empty and dismantle it to relocate its bodies"),
+            Self::StationaryBank => f.write_str("the stone water bank is stationary; reduce it to a portable jar or empty and dismantle it"),
             Self::NotStoneVessel => f.write_str("only a stationary stone water vessel can be extended"),
             Self::BankAtLimit => f.write_str("the stone water bank is already at its 10 L capacity limit"),
+            Self::NotStoneBank => f.write_str("only a stationary stone water bank above 1 L can be reduced"),
+            Self::BankReductionWouldOverflow => f.write_str("remove enough water to fit the bank after reducing its capacity by 1 L"),
             Self::NotLocalJar => {
                 f.write_str("select a water jar on the ground at your current position")
             }
@@ -209,6 +215,11 @@ enum Plan {
         capacity: Volume,
         egress: ValidatedMaterialEgress,
     },
+    Reduce {
+        capacity: Volume,
+        retained: Vec<ConsumedMaterialTrace>,
+        ingress: ValidatedMaterialIngress,
+    },
     Pickup(ValidatedStockpileCapacityChange),
     Drop(ValidatedStockpileCapacityChange),
     Dismantle(ValidatedMaterialIngress),
@@ -262,6 +273,20 @@ impl ValidatedWaterJarAction {
                     self.store,
                     capacity,
                     additions,
+                    self.expected.fluid + 1,
+                );
+            }
+            Plan::Reduce {
+                capacity,
+                retained,
+                ingress,
+            } => {
+                ingress.assert_matches_state(state.inventory());
+                let _ = apply_material_ingress(state.inventory_state_mut(), ingress);
+                state.fluid_state_mut().apply_jar_reduction(
+                    self.store,
+                    capacity,
+                    retained,
                     self.expected.fluid + 1,
                 );
             }
@@ -403,6 +428,60 @@ fn extend_plan(
     Ok(Plan::Extend { capacity, egress })
 }
 
+/// Detach one body's worth of the latest assembled stock, preserving the
+/// initial body's earlier creation bound and every recovered trace.
+fn reduce_plan(
+    registries: &Registries,
+    state: &AppState,
+    destination: StockpileId,
+    record: &FluidStoreRecord,
+) -> Result<Plan, WaterJarError> {
+    if !record.is_stone_water_bank() {
+        return Err(WaterJarError::NotStoneBank);
+    }
+    let capacity = record
+        .capacity()
+        .checked_sub(WATER_JAR_CAPACITY)
+        .expect("bank exceeds one litre");
+    if record.stored_volume() > capacity {
+        return Err(WaterJarError::BankReductionWouldOverflow);
+    }
+    validate_body_custody(state, destination)?;
+    let mut retained = record.jar_body().expect("validated bank").to_vec();
+    let mut recovered = Vec::new();
+    let mut remaining = STONE_WATER_JAR_BODY_MASS;
+    while !remaining.is_zero() {
+        let trace = retained.last_mut().expect("validated bank mass");
+        let mass = trace.mass().min(remaining);
+        let piece = if mass == trace.mass() {
+            retained.pop().expect("last trace exists")
+        } else {
+            trace.split_off(mass).expect("positive partial trace")
+        };
+        recovered.push(piece);
+        remaining = remaining.checked_sub(mass).expect("bounded reduction");
+    }
+    recovered.reverse();
+    let ingress = validate_material_ingress(
+        registries,
+        state.inventory(),
+        destination,
+        recovered
+            .iter()
+            .map(MaterialIngressEntry::from_consumed_trace),
+        state.tick(),
+    )
+    .map_err(|_| WaterJarError::InventoryCapacity)?;
+    if !state.has_material_lot_id_headroom_from(ingress.next_lot_id(), 0) {
+        return Err(WaterJarError::IdentityExhausted);
+    }
+    Ok(Plan::Reduce {
+        capacity,
+        retained,
+        ingress,
+    })
+}
+
 fn create_plan(
     state: &AppState,
     source: StockpileId,
@@ -528,6 +607,8 @@ pub fn validate_water_jar_action(
                 | WaterJarAction::CreateBankFrom(_)
                 | WaterJarAction::Extend(_)
                 | WaterJarAction::ExtendFrom(_, _)
+                | WaterJarAction::Reduce(_)
+                | WaterJarAction::ReduceTo(_, _)
                 | WaterJarAction::Dismantle(_)
                 | WaterJarAction::DismantleTo(_, _)
                 | WaterJarAction::CollectRain(_)
@@ -566,6 +647,19 @@ pub fn validate_water_jar_action(
         WaterJarAction::ExtendFrom(id, source) => (
             id,
             extend_plan(state, source, local_jar(state, id, position)?)?,
+        ),
+        WaterJarAction::Reduce(id) => (
+            id,
+            reduce_plan(registries, state, pack, local_jar(state, id, position)?)?,
+        ),
+        WaterJarAction::ReduceTo(id, destination) => (
+            id,
+            reduce_plan(
+                registries,
+                state,
+                destination,
+                local_jar(state, id, position)?,
+            )?,
         ),
         WaterJarAction::Pickup(id) => {
             if state.logistics().carried_water_jar().is_some() {

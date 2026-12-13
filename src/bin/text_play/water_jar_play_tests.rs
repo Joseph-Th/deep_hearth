@@ -106,8 +106,45 @@ fn natural_stone_water_bank_expands_from_a_filled_portable_jar() {
             branch.state.fluid().get_store(jar).unwrap().stored_volume(),
             Volume::from_microliters(2_000_000)
         );
-        primitive_command(branch, "pour 2 1 2000");
-        assert!(primitive_command(branch, "jar recover 2 to 1").contains("Recovered 4800 g"));
+        let before = snapshot(branch);
+        assert!(
+            branch
+                .command("jar reduce 2 to 1")
+                .unwrap_err()
+                .contains("remove enough water")
+        );
+        assert_eq!(snapshot(branch), before);
+        primitive_command(branch, "pour 2 1 1000");
+        let before = snapshot(branch);
+        assert!(primitive_command(branch, "water").contains("jar reduce 2 to 1 | ready"));
+        for invalid in ["jar reduce 1", "jar reduce 2 to 99"] {
+            assert!(branch.command(invalid).is_err(), "{invalid}");
+            assert_eq!(snapshot(branch), before);
+        }
+        let temperature = branch
+            .state
+            .fluid()
+            .get_store(jar)
+            .unwrap()
+            .contents()
+            .unwrap()
+            .temperature();
+        let receipt = primitive_command(branch, "jar reduce 2 to 1");
+        assert!(
+            receipt.contains("Reduced stone vessel to 1000 mL capacity; recovered 2400 g"),
+            "{receipt}"
+        );
+        let record = branch.state.fluid().get_store(jar).unwrap();
+        assert!(!record.is_stone_water_bank());
+        assert_eq!(record.capacity(), WATER_JAR_CAPACITY);
+        assert_eq!(record.stored_volume(), WATER_JAR_CAPACITY);
+        assert_eq!(record.contents().unwrap().temperature(), temperature);
+        assert!(branch.state.fluid().collects_rain(jar));
+        primitive_command(branch, "jar take 2");
+        assert_eq!(branch.state.logistics().carried_water_jar(), Some(jar));
+        primitive_command(branch, "jar drop");
+        primitive_command(branch, "pour 2 1 1000");
+        assert!(primitive_command(branch, "jar recover 2 to 1").contains("Recovered 2400 g"));
         let ground = deep_hearth::logistics::player_open_ground_stockpile(&branch.state).unwrap();
         assert_eq!(
             branch
