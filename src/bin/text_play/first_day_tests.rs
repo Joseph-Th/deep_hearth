@@ -810,6 +810,189 @@ fn natural_gathering_stages_directly_into_ground_and_replays() {
 }
 
 #[test]
+fn natural_overnight_hearth_supports_full_sleep_from_felled_timber() {
+    use deep_hearth::content::ENERGY_STONE_LINED_HEARTH;
+    use deep_hearth::core::quantity::{Energy, Mass};
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::world::HabitatKind;
+
+    let mut session =
+        Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
+    for command in [
+        "trek via s 4 w 6 rugged",
+        "gather 1 max repeat 2",
+        "trek s 16 rugged steady",
+        "gather 1 max",
+        "wait finish",
+        "trek via n 12 e 9 rugged",
+        "gather 1 max",
+        "wait finish",
+        "craft 7",
+        "wait finish",
+        "craft 8",
+        "wait finish",
+        "assemble 23",
+        "take 1",
+        "equip 1",
+        "trek s 1 rugged",
+        "break s",
+    ] {
+        run(&mut session, command);
+    }
+    assert!(run(&mut session, "wait finish").contains("Tree felled"));
+    run(&mut session, "trek s 1 rugged");
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    assert!(
+        run(&mut session, "recipes find overnight hearth")
+            .contains("stone-lined overnight hearth (build-fire hearth)")
+    );
+    assert!(run(&mut session, "fire").contains("Overnight hearth (build-fire hearth): ready"));
+    assert_eq!(snapshot(&session), before);
+    let restore = |bytes: &[u8]| {
+        let registries = build_registries();
+        let state = serde_json::from_slice::<LoadedSaveEnvelope>(bytes)
+            .unwrap()
+            .into_state(&registries)
+            .unwrap();
+        Session {
+            registries,
+            state,
+            seed: None,
+        }
+    };
+    let mut direct = restore(&before);
+    run(&mut direct, "build-fire hearth");
+    assert_eq!(
+        direct
+            .state
+            .available_local_energy_stores()
+            .next()
+            .unwrap()
+            .embodied_mass(),
+        Mass::from_milligrams(8_000_000)
+    );
+    run(&mut session, "build-fire");
+    let id = session
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap()
+        .id();
+    run(&mut session, "ground");
+    run(&mut session, "stash 1 stone 7000");
+    assert!(run(&mut session, "fire").contains("upgrade-fire 1 from 1 | ready"));
+    let before = snapshot(&session);
+    for invalid in [
+        "upgrade-fire 1",
+        "upgrade-fire 99 from 1",
+        "upgrade-fire 1 from 99",
+    ] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let log = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .position(|stack| {
+            stack.commodity()
+                == deep_hearth::material::CommodityKey::new(
+                    deep_hearth::content::MATERIAL_WOOD,
+                    deep_hearth::content::FORM_LOG,
+                )
+        })
+        .unwrap()
+        + 1;
+    run(&mut session, &format!("feed-fire 1 {log} 50"));
+    let burning = snapshot(&session);
+    assert!(session.command("upgrade-fire 1 from 1").is_err());
+    assert_eq!(snapshot(&session), burning);
+    run(&mut session, &format!("wait empty {}", id.value()));
+    assert!(
+        session
+            .state
+            .energy()
+            .get_store(id)
+            .unwrap()
+            .stored()
+            .is_zero()
+    );
+    run(&mut session, "upgrade-fire 1 from 1");
+    let hearth = session.state.energy().get_store(id).unwrap();
+    assert_eq!(hearth.definition(), ENERGY_STONE_LINED_HEARTH);
+    assert_eq!(hearth.embodied_mass(), Mass::from_milligrams(8_000_000));
+    assert!(hearth.stored().is_zero());
+    run(&mut session, "gather 1 5000");
+    run(&mut session, "wait finish");
+    run(&mut session, "gather 1 3000");
+    run(&mut session, "wait finish");
+    for _ in 0..2 {
+        let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+        let log = inventory
+            .carried()
+            .stacks()
+            .iter()
+            .position(|stack| {
+                stack.commodity()
+                    == deep_hearth::material::CommodityKey::new(
+                        deep_hearth::content::MATERIAL_WOOD,
+                        deep_hearth::content::FORM_LOG,
+                    )
+            })
+            .unwrap()
+            + 1;
+        run(&mut session, &format!("feed-fire 1 {log}"));
+    }
+    assert_eq!(
+        session.state.energy().get_store(id).unwrap().stored(),
+        Energy::from_nanojoules(96_000_000_000_000_000)
+    );
+    assert!(run(&mut session, "fire").contains("passive burn remaining ~8h 53m"));
+    run(&mut session, "wait boundary");
+    let start = session.state.tick().value();
+    let receipt = run(&mut session, "sleep 480");
+    assert!(
+        !receipt.contains("a nearby fire may stop providing warmth"),
+        "{receipt}"
+    );
+    let mut copy = restore(&snapshot(&session));
+    for _ in 0..12 {
+        if session.state.player_work().active().is_none() {
+            break;
+        }
+        let report = run(&mut session, "wait finish");
+        assert_eq!(report, run(&mut copy, "wait finish"));
+        assert!(
+            !report.contains("a nearby fire stopped providing warmth"),
+            "{report}"
+        );
+        assert_eq!(snapshot(&session), snapshot(&copy));
+    }
+    assert!(session.state.player_work().active().is_none());
+    assert_eq!(session.state.tick().value() - start, 8000);
+    assert!(
+        !session
+            .state
+            .energy()
+            .get_store(id)
+            .unwrap()
+            .stored()
+            .is_zero()
+    );
+    assert!(run(&mut session, "status").contains("vitality 100%"));
+    for branch in [&session, &direct] {
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            matter
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+}
+
+#[test]
 fn natural_sleep_watch_stops_at_finite_fire_loss_and_replays() {
     use deep_hearth::core::quantity::Energy;
     use deep_hearth::energy::{

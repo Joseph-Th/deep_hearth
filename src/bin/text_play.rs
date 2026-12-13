@@ -45,7 +45,7 @@ fn usage() -> &'static str {
      plan-at [STACK|C:STACK X Y Z [wall-x|wall-z|span-x|span-z|gate-x|gate-z]], build-at STACK|C:STACK X Y Z [wall-x|wall-z|span-x|span-z|gate-x|gate-z] (grounded or supported members),\n\
      gate ID open|close (timber gate),\n\
      structures, support N [collapse], finish-member ID, dismantle-member ID [to CONTAINER], cancel-plan ID (reachable member work),\n\
-     fire, build-fire [from CONTAINER], plan-feed-fire|feed-fire FIRE STACK|C:STACK [grams], tend-fire FIRE STACK|C:STACK MINUTES (1-60),\n\
+     fire, build-fire [hearth] [from CONTAINER], upgrade-fire FIRE [from CONTAINER], plan-feed-fire|feed-fire FIRE STACK|C:STACK [grams], tend-fire FIRE STACK|C:STACK MINUTES (1-60),\n\
      power, power switch ID open|close, power clutch ID engage|disengage, power shaft ID engage|disengage, build-power ID [from CONTAINER], upgrade-power STORE ID [from CONTAINER], generate METHOD STORE JOULES|fill|target JOULES with TOOL | at STATION, recover-energy [ID [to CONTAINER]], wait empty ID, wait charge ID JOULES|fill,\n\
      crush [find NAME | OPTION [grams] [repeat COUNT | queue COUNT]], separate [find NAME | OPTION [grams] [waste DEST] [repeat COUNT | queue COUNT]], screen [find NAME | OPTION [grams] [coarse DEST] [repeat COUNT | queue COUNT]], ore-order [resume|cancel [ORDER_ID]], workshop [find NAME], machine PROCESS STACK|C:STACK STATION STORE [batches] [to CONTAINER] [waste CONTAINER] [queue COUNT], machine-order [resume|cancel [ORDER_ID]],\n\
      smelt [lead|tin|iron] [ORE_STACK REDUCTANT_STACK STATION POWER PRODUCT RESIDUE [repeat COUNT | queue COUNT]], smelt order|resume [ORDER_ID]|cancel [ORDER_ID],\n\

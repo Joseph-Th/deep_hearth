@@ -163,7 +163,7 @@ fn recovery_blocker(
     }
 }
 
-fn upgrade_blocker(
+pub(super) fn upgrade_blocker(
     registries: &Registries,
     state: &AppState,
     error: EnergyStoreUpgradeError,

@@ -3,15 +3,18 @@
 use std::fmt::Write as _;
 
 use super::{Session, quantity, storage, view};
-use deep_hearth::content::ENERGY_STONE_RING_CAMPFIRE;
+use deep_hearth::content::{ENERGY_STONE_LINED_HEARTH, ENERGY_STONE_RING_CAMPFIRE};
 use deep_hearth::core::quantity::{Energy, Mass};
 use deep_hearth::energy::{
     CombustionError, EnergyStoreAssemblyError, EnergyStoreDefinition, EnergyStoreId,
     ValidatedCombustion, validate_assemble_energy_store, validate_combust_stack_fuel,
     validate_combust_stack_fuel_fitting, validate_combust_stack_fuel_mass,
+    validate_upgrade_energy_store,
 };
 use deep_hearth::inventory::MaterialStackProjection;
-use deep_hearth::logistics::{PlayerStockpileProjection, project_player_inventory};
+use deep_hearth::logistics::{
+    PlayerInventoryProjection, PlayerStockpileProjection, project_player_inventory,
+};
 use deep_hearth::{AppState, Registries};
 
 pub fn energy_label(stored: deep_hearth::core::quantity::Energy) -> String {
@@ -243,6 +246,100 @@ pub(super) fn append_fuel_choices(
     }
 }
 
+fn append_hearth_construction(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    output: &mut String,
+) {
+    let definition = registries
+        .energy()
+        .get_store(ENERGY_STONE_LINED_HEARTH)
+        .expect("authored hearth");
+    let _ = writeln!(
+        output,
+        "Overnight hearth (build-fire hearth): {} | {} at full charge",
+        validate_assemble_energy_store(
+            registries,
+            state,
+            definition.id(),
+            inventory.carried().stockpile()
+        )
+        .map_or_else(|e| assembly_blocker(registries, e), |_| "ready".to_owned()),
+        burn_runway_label(registries, definition.id(), definition.capacity())
+    );
+    for input in definition
+        .assembly_profile()
+        .expect("hearth assembly")
+        .inputs()
+    {
+        super::infrastructure::append_requirement(
+            registries,
+            input.commodity(),
+            input.mass(),
+            output,
+        );
+    }
+    for (index, pile) in inventory.local_containers().iter().enumerate() {
+        if validate_assemble_energy_store(registries, state, definition.id(), pile.stockpile())
+            .is_ok()
+        {
+            let _ = writeln!(output, "  build-fire hearth from {} | ready", index + 1);
+        }
+    }
+}
+
+fn append_hearth_upgrade(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    (index, id): (usize, EnergyStoreId),
+    output: &mut String,
+) {
+    if state
+        .energy()
+        .get_store(id)
+        .expect("local fire")
+        .definition()
+        != ENERGY_STONE_RING_CAMPFIRE
+    {
+        return;
+    }
+    let readiness = |source| {
+        validate_upgrade_energy_store(registries, state, id, ENERGY_STONE_LINED_HEARTH, source)
+    };
+    let _ = writeln!(
+        output,
+        "     upgrade-fire {index}: stone-lined overnight hearth | {}",
+        readiness(inventory.carried().stockpile()).map_or_else(
+            |error| super::power::upgrade_blocker(registries, state, error),
+            |_| "ready".to_owned()
+        )
+    );
+    let target = registries
+        .energy()
+        .get_store(ENERGY_STONE_LINED_HEARTH)
+        .expect("authored hearth");
+    for input in target
+        .upgrade_profile()
+        .expect("hearth upgrade")
+        .additions()
+        .inputs()
+    {
+        super::infrastructure::append_requirement(
+            registries,
+            input.commodity(),
+            input.mass(),
+            output,
+        );
+    }
+    for (i, pile) in inventory.local_containers().iter().enumerate() {
+        if readiness(pile.stockpile()).is_ok() {
+            let _ = writeln!(output, "     upgrade-fire {index} from {} | ready", i + 1);
+        }
+    }
+}
+
 pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, String> {
     let inventory =
         project_player_inventory(registries, state).map_err(|error| error.to_string())?;
@@ -295,6 +392,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             view::grams(input.mass()),
         );
     }
+    append_hearth_construction(registries, state, &inventory, &mut output);
     output.push_str("Local fires (feed-fire FIRE STACK|C:STACK [grams]):\n");
     let mut count = 0;
     for id in campfires(state, registries) {
@@ -316,6 +414,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
             burn_runway_label(registries, record.definition(), record.stored()),
             id.value(),
         );
+        append_hearth_upgrade(registries, state, &inventory, (count, id), &mut output);
         append_fuel_choices(
             registries,
             state,
@@ -388,14 +487,19 @@ pub fn build(
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
+    let (definition, args) = if let Some(args) = args.strip_prefix(&["hearth"]) {
+        (ENERGY_STONE_LINED_HEARTH, args)
+    } else {
+        (ENERGY_STONE_RING_CAMPFIRE, args)
+    };
     let source = match args {
         [] => "pack",
         ["from", source] => *source,
-        _ => return Err("usage: build-fire [from CONTAINER]".to_owned()),
+        _ => return Err("usage: build-fire [hearth] [from CONTAINER]".to_owned()),
     };
     let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
     let source = storage::destination(&inventory, source)?;
-    let id = validate_assemble_energy_store(registries, state, ENERGY_STONE_RING_CAMPFIRE, source)
+    let id = validate_assemble_energy_store(registries, state, definition, source)
         .map_err(|error| {
             let missing_material =
                 matches!(error, EnergyStoreAssemblyError::InsufficientMaterial { .. });
@@ -414,8 +518,37 @@ pub fn build(
         .position(|&fire| fire == id)
         .map(|index| format!(" (local fire {})", index + 1))
         .unwrap_or_default();
+    let name = registries
+        .energy()
+        .get_store(definition)
+        .expect("authored fire")
+        .name();
     Ok(format!(
-        "Built a stone-ring campfire{local_number}. Stable store ID {} for 'recover-energy' or 'wait empty'; use the listed 'feed-fire' choices below to charge it.\n",
+        "Built a {name}{local_number}. Stable store ID {} for 'recover-energy' or 'wait empty'; use the listed 'feed-fire' choices below to charge it.\n",
+        id.value()
+    ))
+}
+
+pub(super) fn upgrade(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    let (index, source) = match args {
+        [index] => (*index, "pack"),
+        [index, "from", source] => (*index, *source),
+        _ => return Err("usage: upgrade-fire FIRE [from CONTAINER]".to_owned()),
+    };
+    let local = campfires(state, registries);
+    let id = local[super::command::parse_index(index, local.len())? - 1];
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let source = storage::destination(&inventory, source)?;
+    validate_upgrade_energy_store(registries, state, id, ENERGY_STONE_LINED_HEARTH, source)
+        .map_err(|error| super::power::upgrade_blocker(registries, state, error))?
+        .commit(state)
+        .map_err(|error| error.to_string())?;
+    Ok(format!(
+        "Upgraded fire #{} to stone-lined overnight hearth.\n",
         id.value()
     ))
 }

@@ -51,6 +51,8 @@ pub const ENERGY_BULK_STONE_COOLING_BANK: EnergyStoreDefinitionId =
 pub const ENERGY_BANKED_COPPER_RACK_ELECTRICAL_BUFFER: EnergyStoreDefinitionId =
     EnergyStoreDefinitionId::new(21);
 
+pub const ENERGY_STONE_LINED_HEARTH: EnergyStoreDefinitionId = EnergyStoreDefinitionId::new(22);
+
 pub const CAMPFIRE_FUEL_MASS: Mass = Mass::from_milligrams(1_000_000);
 /// Usable thermal energy from one kilogram-scale primitive wood charge.
 ///
@@ -625,6 +627,42 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
                     Mass::from_milligrams(720_000),
                 ),
             ]),
+        )),
+        // A larger fixed fuel bed buys an overnight burn, not increased heat
+        // output. Fuel charges and construction consume the same finite stock.
+        EnergyStoreDefinition::new_combustion_store(
+            ENERGY_STONE_LINED_HEARTH,
+            "stone-lined overnight hearth",
+            Energy::from_nanojoules(96_000_000_000_000_000),
+            Power::from_microwatts(3_000_000_000),
+            CombustionProfile::new(
+                CommodityKey::new(MATERIAL_WOOD, FORM_LOG),
+                Mass::from_milligrams(4_000_000),
+                Energy::from_nanojoules(4 * CAMPFIRE_FUEL_THERMAL_ENERGY.nanojoules()),
+            ),
+        )
+        .with_alternative_combustion_profile(CombustionProfile::new(
+            CommodityKey::new(MATERIAL_WOOD, FORM_CHIP),
+            CAMPFIRE_CHIP_FUEL_MASS,
+            CAMPFIRE_CHIP_FUEL_THERMAL_ENERGY,
+        ))
+        .with_alternative_combustion_profile(CombustionProfile::new(
+            CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+            CAMPFIRE_BOARD_FUEL_MASS,
+            CAMPFIRE_BOARD_FUEL_THERMAL_ENERGY,
+        ))
+        .with_local_warmth_source()
+        .with_local_light_source(7)
+        .with_assembly_profile(MaterialAssemblyProfile::new(vec![MaterialInputSpec::pure(
+            CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+            Mass::from_milligrams(8_000_000),
+        )]))
+        .with_upgrade_profile(EnergyStoreUpgradeProfile::new(
+            ENERGY_STONE_RING_CAMPFIRE,
+            MaterialAssemblyProfile::new(vec![MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+                Mass::from_milligrams(7_000_000),
+            )]),
         )),
         EnergyStoreDefinition::new_combustion_store(
             ENERGY_STONE_RING_CAMPFIRE,

@@ -2176,6 +2176,7 @@ explicit combustion, then passes it through the same admission and commit path. 
 positive heat fits, capacity rejection remains unchanged. The ordinary default charge does
 not silently shrink to fit. This is
 wood-waste heat recovery, not complete combustion chemistry, air emissions, or modeled ash.
+The stationary overnight hearth consumes 8 kg stone for a 96 MJ fuel-energy budget and a 4 kg maximum timber charge at the same 12 MJ/kg conversion and 3 kW passive loss as the ring. An additive upgrade of an empty campfire consumes 7 kg additional stone, retaining the store ID and material traces. It changes neither light nor warmth output, and is not a thermal-mass or combustion-airflow model.
 
 **Exposed residue footprint:** Player-created loose solid residue drops retain their exact
 voxel, mass and authored host-material density. Their combined solid-equivalent volume on the

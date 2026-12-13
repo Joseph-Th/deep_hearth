@@ -15,8 +15,8 @@ Natural proof: bulk clay, 240 kJ buffer, 223.380 g cast iron, three concurrent o
 
 | Area | Reachable capability |
 | --- | --- |
-| Survival and labor | Spring start, 360-day year; metabolism, hydration, diet, spoilage, exact meals/drinks, timed work/sleep, daylight watches, beds (3x/4x recovery, wetness limits insulation), fatigue, dampness, rain/snow, cover. |
-| Materials and inventory | Conserved lots, reservations, preservation, staging, quarry sorting. Cache (75 kg, 4x), rack (150 kg), bay (250 kg), ore bin (300 kg), vessels (80/320 g), stone/ceramic jars (1 L), rain/snow, terrace pours/scoops, channels, lifts, irrigation and watches. |
+| Survival and labor | 360-day year, spring start; metabolism, hydration, diet, spoilage, exact intake, timed labor/rest, daylight watches, beds (3x/4x recovery), fatigue, dampness, cover, rain/snow; 96 MJ hearth (8h sleep proven), fire tending. |
+| Materials and inventory | Conserved lots, reservations, preservation, quarry sorting; cache (75 kg, 4x), rack (150 kg), bay (250 kg), ore bin (300 kg), vessels (80/320 g), jars (1 L), stone banks (2–10 L; 2 L proven), multi-batch shuttles, rain/snow, terrace transfers, channels, lifts, irrigation/watches. |
 | Prospecting and mining | 1–4-cell-wide surveys, local mining/dressing of weathered copper (10%), local storage. Visible mineral faces. Reserves private. |
 | Crafting and equipment | Winter staples: nuts/grain 90%, legumes 85% (180 days), tubers 80% (90 days); 100/500 g fresh batches, routed organic waste, flint/copper tools, kiln, molds, saw/drill/lathe service tools. |
 | Power | Crank, treadle, flywheels, buffers (960 kJ), isolatable shafts (50 W), switched copper (600 W), clutched converters/lifts, charge watches. |
@@ -32,7 +32,7 @@ Missing ordinary edges:
 | Implemented side | Missing ordinary edge |
 | --- | --- |
 | Settlement batch foundry | Sustained throughput and scaled power. |
-| First-person play + local menus | Other industrial controls, residency and remote discovery. |
+| First-person play + local menus | Industrial controls, residency, remote discovery. |
 | Structural physics | Broader panels/joints, falling debris, support physics. |
 | Player equipment service/recovery | Broader service-tool coverage and remote service transport. |
 | Finite energy stores | Variable ratios and advanced electrical controls. |
@@ -50,7 +50,7 @@ Owners may lack acquisition.
 | --- | --- |
 | Core | Persisted 20 Hz `ControlTick` + exact 72:1 `SimulationTick`; slow-step only when no control-rate consequence can occur. |
 | Persistence | Trusted load rebuilds derived indexes, validates state; adapters own byte storage. |
-| Production | Conserved timed work/routed outputs; local crushing/separation/screening in both clients, metal remelt/cast, iron upkeep. PbS+Fe -> lead/FeS matte; SnO2/Fe2O3 -> tin/iron bloom + CO. Eight station orders per family; ore/thermal handoffs; finite 240 g exhaust bank. |
+| Production | Timed conserved production; local crushing/separation/screening, remelt/cast, iron upkeep. PbS+Fe -> lead/FeS matte; SnO2/Fe2O3 -> tin/iron bloom + CO. Eight station orders per family; ore/thermal handoffs; finite 240 g exhaust bank. |
 | Crafting | Exact-lot crafting, assembly, service and upgrades from pack or local storage; iron head finishing. |
 | Logistics | 20 Hz collision, rain/snow traction, load exertion, fall injury, inventory/hotbar, pointed gear pickup/placement, buffered actions. |
 | Loose surface matter | Finite gathering/drops; emergency fresh forage can spend vitality. Pickup respects capacity, heat, delay and work; timber loads deliberately. Deep residue obstructs storage footing. |
@@ -58,7 +58,7 @@ Owners may lack acquisition.
 | Storage | In-place enclosure and timed dismantling; equipment and empty energy-store recovery into local custody. |
 | Structures | Load/failure, framing/roofs/walls/rollers/conductors, mounting, safe links, resume/salvage in both clients. |
 | Block world | Excavation, partial backfill, upright/wall collision, ores, trees, forage, springs, ruins. |
-| Spatial and presentation | Checked coordinates, bounded landscape meshes, baked assets/models, lights/smoke, PNG capture, first-person controls, survival/production menus, exact transfers/charges, JSON/gzip saves/browser. |
+| Spatial and presentation | Checked coordinates, bounded meshes, baked assets, lights/smoke, PNG capture, first-person controls, survival/production menus, exact transfers, JSON/gzip saves. |
 
 ## Capability-only evaluation
 
@@ -78,7 +78,7 @@ Controlled setup, not ordinary acquisition.
 | Wilderness opening | Full open-ended journey, terrain snow, pathfinding, flowing water, propagated lighting, enclosures, and sustained all-need survival across habitats. |
 | Engine/platform | Complete graphical action coverage, audio, networking, ECS and general engine shell. |
 | World representation | Residency, general placement, broader partial shapes, regional geology/biomes and discovery beyond local clues. |
-| Logistics | Access generation, hauling, remote acquisition, fluid transport, mounted-production geometry. |
+| Logistics | Remote acquisition, autonomous haulage, general fluid transport, mounted-production geometry. |
 | Advanced geology/mining | Mixed-grade world ore, regional topology, laboratory surveys, mechanized mining, drainage, ground control and tailings transport. |
 | Thermal/chemical industry | Environmental heat, vaporization, general combustion/emissions, gas pressure networks/venting, alloy phases, other reduction/smelting, alloying, forging, machining and recycling. Campfire is not an atmospheric model. |
 | Maintenance/structures | Broader maintenance-tool coverage, broader panels/shapes, cascade salvage, bending/shear/torsion/buckling, and terrain support. |

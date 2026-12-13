@@ -654,6 +654,10 @@ impl Session {
                 let report = fire::build(&self.registries, &mut self.state, args)?;
                 report + &fire::catalog(&self.registries, &self.state)?
             }
+            "upgrade-fire" => {
+                let report = fire::upgrade(&self.registries, &mut self.state, args)?;
+                report + &fire::catalog(&self.registries, &self.state)?
+            }
             "feed-fire" | "plan-feed-fire" if (2..=3).contains(&args.len()) => fire::fuel(
                 &self.registries,
                 &mut self.state,
