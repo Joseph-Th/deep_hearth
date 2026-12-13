@@ -11,6 +11,128 @@ use deep_hearth::logistics::assess_player_carrying;
 use deep_hearth::matter::calculate_matter_accounting;
 
 #[test]
+fn natural_stone_water_bank_expands_from_a_filled_portable_jar() {
+    use deep_hearth::content::{FORM_STONE_CROCK_BODY, MATERIAL_STONE};
+    use deep_hearth::fluid::STONE_WATER_JAR_BODY_MASS;
+    use deep_hearth::material::CommodityKey;
+    use deep_hearth::world::HabitatKind;
+
+    let mut session =
+        Session::new_natural_in_habitat(1837596006, Some(HabitatKind::DampGrove)).unwrap();
+    for command in [
+        "trek via s 4 w 6 rugged",
+        "gather 1 max",
+        "wait finish",
+        "craft 29",
+        "wait finish",
+        "jar create stone",
+        "jar take 1",
+        "trek via e 11 s 9 rugged",
+        "pour 1 2 fill",
+        "trek via e 9 s 3 rugged",
+        "gather 1 1000",
+        "wait finish",
+        "craft 29",
+        "wait finish",
+        "trek via n 3 w 9 rugged",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let jar = session.state.logistics().carried_water_jar().unwrap();
+    let before = snapshot(&session);
+    assert!(session.command("jar extend 2").is_err());
+    assert_eq!(snapshot(&session), before);
+    for command in [
+        "jar drop",
+        "ground",
+        "stash 1 carved stone provisions crock body",
+        "jar collect 2",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let water = calculate_fluid_volume_accounting(&session.state).unwrap();
+    let before = snapshot(&session);
+    assert!(primitive_command(&mut session, "water").contains("jar extend 2 from 1 | ready"));
+    for invalid in [
+        "jar extend 1 from 1",
+        "jar extend 2",
+        "jar extend 2 from 99",
+    ] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let report = primitive_command(&mut session, "jar extend 2 from 1");
+    assert!(
+        report.contains("Extended stationary stone water bank to 2000 mL capacity"),
+        "{report}"
+    );
+    let record = session.state.fluid().get_store(jar).unwrap();
+    assert!(record.is_stone_water_bank());
+    assert_eq!(
+        record.jar_body_mass(),
+        STONE_WATER_JAR_BODY_MASS.checked_add(STONE_WATER_JAR_BODY_MASS)
+    );
+    assert_eq!(record.stored_volume(), WATER_JAR_CAPACITY);
+    assert_eq!(record.capacity(), Volume::from_microliters(2_000_000));
+    assert!(session.state.fluid().collects_rain(jar));
+    assert!(
+        primitive_command(&mut session, "look").contains("Placed stationary stone water bank here")
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        matter
+    );
+    assert_eq!(
+        calculate_fluid_volume_accounting(&session.state).unwrap(),
+        water
+    );
+    let before = snapshot(&session);
+    for invalid in ["jar take 2", "jar recover 2 to 1", "jar extend 2 from 1"] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let mut restored = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for branch in [&mut session, &mut restored] {
+        primitive_command(branch, "pour 1 2 fill");
+        assert_eq!(
+            branch.state.fluid().get_store(jar).unwrap().stored_volume(),
+            Volume::from_microliters(2_000_000)
+        );
+        primitive_command(branch, "pour 2 1 2000");
+        assert!(primitive_command(branch, "jar recover 2 to 1").contains("Recovered 4800 g"));
+        let ground = deep_hearth::logistics::player_open_ground_stockpile(&branch.state).unwrap();
+        assert_eq!(
+            branch
+                .state
+                .inventory()
+                .get_stockpile(ground)
+                .unwrap()
+                .get_mass(CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY)),
+            Mass::from_milligrams(4_800_000)
+        );
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            matter
+        );
+        assert_eq!(
+            calculate_fluid_volume_accounting(&branch.state).unwrap(),
+            water
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+    assert_eq!(snapshot(&session), snapshot(&restored));
+}
+
+#[test]
 fn natural_stone_water_jar_precedes_ceramic_workshop() {
     use deep_hearth::fluid::STONE_WATER_JAR_BODY_MASS;
     use deep_hearth::world::HabitatKind;

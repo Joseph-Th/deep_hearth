@@ -99,7 +99,7 @@ impl FluidStoreRecord {
     /// A material-backed stationary reservoir rather than a portable jar.
     #[must_use]
     pub fn is_stone_water_bank(&self) -> bool {
-        self.is_stone_water_jar() && self.capacity() == super::water_jar::STONE_WATER_BANK_CAPACITY
+        self.is_stone_water_jar() && self.capacity() > super::water_jar::WATER_JAR_CAPACITY
     }
 
     pub fn jar_body_mass(&self) -> Option<Mass> {
@@ -408,6 +408,33 @@ impl FluidState {
             && self.spring_soil.is_empty()
             && self.rain_collectors.is_empty()
             && self.rainwater_received_ul == 0
+    }
+
+    /// Append a prevalidated body without changing liquid custody or location.
+    pub(super) fn apply_jar_extension(
+        &mut self,
+        store: FluidStoreId,
+        capacity: Volume,
+        additions: Vec<ConsumedMaterialTrace>,
+        next_revision: u64,
+    ) {
+        assert_eq!(self.revision.checked_add(1), Some(next_revision));
+        let record = self.records.get_mut(&store).expect("validated vessel");
+        assert!(record.is_stone_water_jar());
+        assert_eq!(
+            record
+                .capacity
+                .checked_add(super::water_jar::WATER_JAR_CAPACITY),
+            Some(capacity)
+        );
+        assert!(capacity <= super::water_jar::STONE_WATER_BANK_CAPACITY);
+        record.capacity = capacity;
+        record
+            .jar_body
+            .as_mut()
+            .expect("validated body")
+            .extend(additions);
+        self.revision = next_revision;
     }
 
     /// Remove a prevalidated empty water jar, retaining the monotonic ID cursor.

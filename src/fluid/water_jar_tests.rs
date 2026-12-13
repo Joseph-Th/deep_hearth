@@ -81,6 +81,73 @@ fn stationary_stone_bank_conserves_bodies_and_water_and_rejects_transport() {
         .unwrap();
     let matter = calculate_matter_accounting(&state).unwrap().total();
     let water = calculate_fluid_volume_accounting(&state).unwrap();
+    let mut incremental = state.clone();
+    let incremental_bank = validate_water_jar_action(
+        &registries,
+        &incremental,
+        WaterJarAction::CreateStoneFrom(ground),
+    )
+    .unwrap()
+    .commit(&mut incremental)
+    .unwrap();
+    let _ = validate_transfer_fluid_between_local_stores(
+        &registries,
+        &incremental,
+        source,
+        incremental_bank,
+        WATER_JAR_CAPACITY,
+    )
+    .unwrap()
+    .commit(&mut incremental)
+    .unwrap();
+    for count in 2..=10 {
+        let request = WaterJarAction::ExtendFrom(incremental_bank, ground);
+        let stale = validate_water_jar_action(&registries, &incremental, request).unwrap();
+        assert_eq!(
+            validate_water_jar_action(&registries, &incremental, request)
+                .unwrap()
+                .commit(&mut incremental)
+                .unwrap(),
+            incremental_bank
+        );
+        let after = incremental.clone();
+        assert_eq!(
+            stale.commit(&mut incremental),
+            Err(WaterJarError::StaleAction)
+        );
+        assert_eq!(incremental, after);
+        let store = incremental.fluid().get_store(incremental_bank).unwrap();
+        assert!(store.is_stone_water_bank());
+        assert_eq!(
+            store.capacity(),
+            Volume::from_microliters(count * 1_000_000)
+        );
+        assert_eq!(store.stored_volume(), WATER_JAR_CAPACITY);
+        assert_eq!(
+            store.jar_body_mass(),
+            Some(Mass::from_milligrams(count * 2_400_000))
+        );
+    }
+    assert!(matches!(
+        validate_water_jar_action(
+            &registries,
+            &incremental,
+            WaterJarAction::ExtendFrom(incremental_bank, ground)
+        ),
+        Err(WaterJarError::BankAtLimit)
+    ));
+    assert_eq!(
+        calculate_matter_accounting(&incremental).unwrap().total(),
+        matter
+    );
+    assert_eq!(
+        calculate_fluid_volume_accounting(&incremental).unwrap(),
+        water
+    );
+    assert_eq!(
+        crate::core::state::validate_loaded_state(&registries, &incremental),
+        Ok(())
+    );
     let create = WaterJarAction::CreateBankFrom(ground);
     let stale = validate_water_jar_action(&registries, &state, create).unwrap();
     let bank = validate_water_jar_action(&registries, &state, create)

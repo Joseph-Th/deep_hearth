@@ -99,7 +99,10 @@ impl WaterAction {
                     validate_water_jar_action(reg, state, *request).map_err(|e| e.to_string())?;
                 let bank = matches!(
                     request,
-                    WaterJarAction::CreateBank | WaterJarAction::CreateBankFrom(_)
+                    WaterJarAction::CreateBank
+                        | WaterJarAction::CreateBankFrom(_)
+                        | WaterJarAction::Extend(_)
+                        | WaterJarAction::ExtendFrom(_, _)
                 ) || state
                     .fluid()
                     .get_store(plan.store())
@@ -112,6 +115,7 @@ impl WaterAction {
                     | WaterJarAction::CreateStoneFrom(_)
                     | WaterJarAction::CreateBank
                     | WaterJarAction::CreateBankFrom(_) => "Created",
+                    WaterJarAction::Extend(_) | WaterJarAction::ExtendFrom(_, _) => "Extended",
                     WaterJarAction::Pickup(_) => "Took",
                     WaterJarAction::Drop => "Placed",
                     WaterJarAction::CollectRain(_) => "Enabled rain collection on",
@@ -319,6 +323,7 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             continue;
         }
         let id = store.id();
+        extension_rows(scene, rows, store);
         incoming_feed_rows(scene, rows, id);
         if state.logistics().carried_water_jar() == Some(id) {
             rows.push(handling_row(
@@ -372,6 +377,42 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         }
     }
     pour_rows(scene, rows);
+}
+
+fn extension_rows(scene: &Scene, rows: &mut Vec<CraftRow>, store: &FluidStoreRecord) {
+    if !store.is_stone_water_jar()
+        || scene.state.logistics().carried_water_jar() == Some(store.id())
+    {
+        return;
+    }
+    let id = store.id();
+    rows.push(handling_row(
+        scene,
+        format!("Extend stone vessel #{} by 1 L", id.value()),
+        WaterJarAction::Extend(id),
+    ));
+    if let Ok(inventory) = project_player_inventory(&scene.registries, &scene.state) {
+        let key = CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY);
+        for container in inventory.local_containers() {
+            let source = container.stockpile();
+            if scene
+                .state
+                .inventory()
+                .get_stockpile(source)
+                .is_some_and(|pile| !pile.get_mass(key).is_zero())
+            {
+                rows.push(handling_row(
+                    scene,
+                    format!(
+                        "Extend stone vessel #{} by 1 L from #{}",
+                        id.value(),
+                        source.value()
+                    ),
+                    WaterJarAction::ExtendFrom(id, source),
+                ));
+            }
+        }
+    }
 }
 
 fn collection_rows(scene: &Scene, rows: &mut Vec<CraftRow>, jar: FluidStoreId) {

@@ -822,7 +822,7 @@ in the pack (3400 or 2600 g); drop and trusted load derive that reservation
 from the same validated body. Both share the existing local water routes, rain
 aperture and liquid/temperature constraints. Empty dismantling returns exact
 embodied traces. Stone watertightness is a lumped assumption, not a porosity
-or fracture simulation. A stationary stone water bank embodies ten cool carved stone crock bodies (24 kg) and holds 10 L in one homogeneous fluid store. It shares the jar's single collection aperture and transfer rules, cannot enter carried custody, and returns the original traces on empty dismantling. Loaded-state validation binds the capacity to the exact body type and mass; no separate volume or material owner is introduced.
+or fracture simulation. A stationary stone water bank embodies two to ten cool carved stone crock bodies (2.4 kg per litre) in one homogeneous fluid store. It may be assembled at full size or extended by one body at a time from a stationary stone jar. Additive extension preserves the store identity, existing contents, temperature and collection setting; the consumed trace is appended at the current inventory revision. It shares the jar's single collection aperture and transfer rules, cannot enter carried custody, and returns the original traces on empty dismantling. Loaded-state validation binds capacity to the exact body type and mass, checks initial body provenance against creation, and checks additional traces against the current clock. No separate volume or material owner is introduced.
 The rule carries distant windborne berry and nut scent, while nearby food
 remains smellable through
 bounded face-connected air diffusion without revealing source coordinates.

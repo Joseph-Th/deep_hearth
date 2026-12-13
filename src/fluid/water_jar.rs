@@ -33,8 +33,8 @@ pub(crate) const STONE_WATER_JAR_BODY: CommodityKey =
     CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY);
 pub const STONE_WATER_JAR_BODY_MASS: Mass = crate::content::STONE_PROVISIONS_CROCK_BODY_MASS;
 
-/// A fixed bank of ten fitted stone crock bodies, with one shared liquid
-/// custody and one exposed collection inlet. It cannot be carried assembled.
+/// Up to ten fitted stone crock bodies, with one shared liquid custody and
+/// one exposed collection inlet. A multi-body bank cannot be carried assembled.
 pub const STONE_WATER_BANK_CAPACITY: Volume = Volume::from_microliters(10_000_000);
 pub const STONE_WATER_BANK_BODY_MASS: Mass =
     Mass::from_milligrams(10 * STONE_WATER_JAR_BODY_MASS.milligrams());
@@ -42,8 +42,18 @@ pub const STONE_WATER_BANK_BODY_MASS: Mass =
 pub(super) fn jar_body_mass(body: CommodityKey, capacity: Volume) -> Option<Mass> {
     match (body, capacity) {
         (WATER_JAR_BODY, WATER_JAR_CAPACITY) => Some(WATER_JAR_BODY_MASS),
-        (STONE_WATER_JAR_BODY, WATER_JAR_CAPACITY) => Some(STONE_WATER_JAR_BODY_MASS),
-        (STONE_WATER_JAR_BODY, STONE_WATER_BANK_CAPACITY) => Some(STONE_WATER_BANK_BODY_MASS),
+        (STONE_WATER_JAR_BODY, capacity)
+            if capacity >= WATER_JAR_CAPACITY
+                && capacity <= STONE_WATER_BANK_CAPACITY
+                && capacity
+                    .microliters()
+                    .is_multiple_of(WATER_JAR_CAPACITY.microliters()) =>
+        {
+            Some(Mass::from_milligrams(
+                STONE_WATER_JAR_BODY_MASS.milligrams()
+                    * (capacity.microliters() / WATER_JAR_CAPACITY.microliters()),
+            ))
+        }
         _ => None,
     }
 }
@@ -56,6 +66,8 @@ pub enum WaterJarAction {
     CreateStoneFrom(StockpileId),
     CreateBank,
     CreateBankFrom(StockpileId),
+    Extend(FluidStoreId),
+    ExtendFrom(FluidStoreId, StockpileId),
     Pickup(FluidStoreId),
     Drop,
     Dismantle(FluidStoreId),
@@ -74,6 +86,8 @@ pub enum WaterJarError {
     AlreadyCarrying,
     NoCarriedJar,
     StationaryBank,
+    NotStoneVessel,
+    BankAtLimit,
     NotLocalJar,
     NotLocalStockpile,
     JarNotEmpty,
@@ -115,6 +129,8 @@ impl Display for WaterJarError {
             }
             Self::NoCarriedJar => f.write_str("no water jar is carried"),
             Self::StationaryBank => f.write_str("the stone water bank is stationary; empty and dismantle it to relocate its bodies"),
+            Self::NotStoneVessel => f.write_str("only a stationary stone water vessel can be extended"),
+            Self::BankAtLimit => f.write_str("the stone water bank is already at its 10 L capacity limit"),
             Self::NotLocalJar => {
                 f.write_str("select a water jar on the ground at your current position")
             }
@@ -189,6 +205,10 @@ enum Plan {
         egress: ValidatedMaterialEgress,
         next_id: u64,
     },
+    Extend {
+        capacity: Volume,
+        egress: ValidatedMaterialEgress,
+    },
     Pickup(ValidatedStockpileCapacityChange),
     Drop(ValidatedStockpileCapacityChange),
     Dismantle(ValidatedMaterialIngress),
@@ -232,6 +252,17 @@ impl ValidatedWaterJarAction {
                     next_logistics,
                     self.store,
                     self.position,
+                );
+            }
+            Plan::Extend { capacity, egress } => {
+                egress.assert_matches_state(state.inventory());
+                let additions = egress.consumed_inputs().to_vec();
+                apply_material_egress(state.inventory_state_mut(), egress);
+                state.fluid_state_mut().apply_jar_extension(
+                    self.store,
+                    capacity,
+                    additions,
+                    self.expected.fluid + 1,
                 );
             }
             Plan::Pickup(capacity) => {
@@ -313,12 +344,12 @@ fn validate_body_custody(state: &AppState, stockpile: StockpileId) -> Result<(),
     Ok(())
 }
 
-fn create_plan(
+fn body_egress(
     state: &AppState,
     source: StockpileId,
     body: CommodityKey,
     capacity: Volume,
-) -> Result<(FluidStoreId, Plan), WaterJarError> {
+) -> Result<ValidatedMaterialEgress, WaterJarError> {
     validate_body_custody(state, source)?;
     let selection = validate_temperature_limited_consumption_selection(
         state.inventory(),
@@ -351,8 +382,34 @@ fn create_plan(
         }
         _ => WaterJarError::InventoryCapacity,
     })?;
-    let egress = validate_material_egress_from_selection(state.inventory(), selection)
-        .map_err(|_| WaterJarError::RevisionExhausted)?;
+    validate_material_egress_from_selection(state.inventory(), selection)
+        .map_err(|_| WaterJarError::RevisionExhausted)
+}
+
+fn extend_plan(
+    state: &AppState,
+    source: StockpileId,
+    record: &FluidStoreRecord,
+) -> Result<Plan, WaterJarError> {
+    if !record.is_stone_water_jar() {
+        return Err(WaterJarError::NotStoneVessel);
+    }
+    let capacity = record
+        .capacity()
+        .checked_add(WATER_JAR_CAPACITY)
+        .filter(|capacity| *capacity <= STONE_WATER_BANK_CAPACITY)
+        .ok_or(WaterJarError::BankAtLimit)?;
+    let egress = body_egress(state, source, STONE_WATER_JAR_BODY, WATER_JAR_CAPACITY)?;
+    Ok(Plan::Extend { capacity, egress })
+}
+
+fn create_plan(
+    state: &AppState,
+    source: StockpileId,
+    body: CommodityKey,
+    capacity: Volume,
+) -> Result<(FluidStoreId, Plan), WaterJarError> {
+    let egress = body_egress(state, source, body, capacity)?;
     let id = FluidStoreId::new(state.fluid().next_store_id());
     let next_id = id
         .value()
@@ -469,6 +526,8 @@ pub fn validate_water_jar_action(
                 | WaterJarAction::CreateStoneFrom(_)
                 | WaterJarAction::CreateBank
                 | WaterJarAction::CreateBankFrom(_)
+                | WaterJarAction::Extend(_)
+                | WaterJarAction::ExtendFrom(_, _)
                 | WaterJarAction::Dismantle(_)
                 | WaterJarAction::DismantleTo(_, _)
                 | WaterJarAction::CollectRain(_)
@@ -500,6 +559,14 @@ pub fn validate_water_jar_action(
             STONE_WATER_JAR_BODY,
             STONE_WATER_BANK_CAPACITY,
         )?,
+        WaterJarAction::Extend(id) => (
+            id,
+            extend_plan(state, pack, local_jar(state, id, position)?)?,
+        ),
+        WaterJarAction::ExtendFrom(id, source) => (
+            id,
+            extend_plan(state, source, local_jar(state, id, position)?)?,
+        ),
         WaterJarAction::Pickup(id) => {
             if state.logistics().carried_water_jar().is_some() {
                 return Err(WaterJarError::AlreadyCarrying);

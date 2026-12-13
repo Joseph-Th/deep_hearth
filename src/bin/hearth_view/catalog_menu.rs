@@ -360,7 +360,7 @@ fn append_infrastructure_rows(reg: &Registries, query: &str, rows: &mut Vec<Craf
             ),
             info(
                 format!(
-                    "  Capacity: {}mL | stationary, recover when empty",
+                    "  Max: {}mL | extend stone jar by 1 L per body, recover when empty",
                     STONE_WATER_BANK_CAPACITY.microliters() / 1000
                 ),
                 icon,

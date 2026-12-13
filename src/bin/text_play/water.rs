@@ -169,9 +169,50 @@ fn append_bank_construction(registries: &Registries, state: &AppState, out: &mut
     }
 }
 
+fn append_bank_extension(
+    registries: &Registries,
+    state: &AppState,
+    out: &mut String,
+    index: usize,
+    record: &FluidStoreRecord,
+) {
+    if !record.is_stone_water_jar() || state.logistics().carried_water_jar() == Some(record.id()) {
+        return;
+    }
+    let status = |request| {
+        validate_water_jar_action(registries, state, request).map_or_else(
+            |error| jar_blocker(registries, error),
+            |_| "ready".to_owned(),
+        )
+    };
+    let _ = writeln!(
+        out,
+        "     jar extend {index} | add 1000 mL for 2400 g stone crock body | {}",
+        status(WaterJarAction::Extend(record.id()))
+    );
+    if let Ok(inventory) = project_player_inventory(registries, state) {
+        let key = CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY);
+        for (source_index, container) in inventory.local_containers().iter().enumerate() {
+            let source = container.stockpile();
+            if state
+                .inventory()
+                .get_stockpile(source)
+                .is_some_and(|pile| !pile.get_mass(key).is_zero())
+            {
+                let _ = writeln!(
+                    out,
+                    "     jar extend {index} from {} | {}",
+                    source_index + 1,
+                    status(WaterJarAction::ExtendFrom(record.id(), source))
+                );
+            }
+        }
+    }
+}
+
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
     let mut output = String::from(
-        "Water logistics (jar create [stone|bank] [from CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; wait collect N ML|fill; water gate ID open|close; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
+        "Water logistics (jar create [stone|bank] [from CONTAINER]; jar extend N [from CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; wait collect N ML|fill; water gate ID open|close; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
     );
     let readiness = validate_water_jar_action(registries, state, WaterJarAction::Create);
     let _ = writeln!(
@@ -262,6 +303,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
             view::milliliters(record.capacity()),
             record.id().value(),
         );
+        append_bank_extension(registries, state, &mut output, index + 1, record);
         if record.is_water_jar() {
             append_rain_status(registries, state, &mut output, index + 1, record);
             append_incoming_feeds(registries, state, &mut output, index + 1, record);
@@ -809,6 +851,13 @@ pub(super) fn jar(
                 project_player_inventory(registries, state).map_err(|e| e.to_string())?;
             WaterJarAction::CreateFrom(storage::destination(&inventory, source)?)
         }
+        ["extend", index, "from", source] => {
+            let local = state.available_local_fluid_stores().collect::<Vec<_>>();
+            let id = local[parse_index(index, local.len())? - 1].id();
+            let inventory =
+                project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+            WaterJarAction::ExtendFrom(id, storage::destination(&inventory, source)?)
+        }
         ["recover", index, "to", target] => {
             let local = state.available_local_fluid_stores().collect::<Vec<_>>();
             let id = local[parse_index(index, local.len())? - 1].id();
@@ -817,19 +866,23 @@ pub(super) fn jar(
             WaterJarAction::DismantleTo(id, storage::destination(&inventory, target)?)
         }
         ["drop"] => WaterJarAction::Drop,
-        [verb @ ("take" | "recover" | "collect" | "stop-rain"), index] => {
+        [
+            verb @ ("take" | "recover" | "extend" | "collect" | "stop-rain"),
+            index,
+        ] => {
             let local = state.available_local_fluid_stores().collect::<Vec<_>>();
             let id = local[parse_index(index, local.len())? - 1].id();
             match *verb {
                 "take" => WaterJarAction::Pickup(id),
                 "recover" => WaterJarAction::Dismantle(id),
+                "extend" => WaterJarAction::Extend(id),
                 "collect" => WaterJarAction::CollectRain(id),
                 _ => WaterJarAction::StopRain(id),
             }
         }
         _ => {
             return Err(
-                "usage: jar create [stone|bank] [from CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N"
+                "usage: jar create [stone|bank] [from CONTAINER]|extend N [from CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N"
                     .to_owned(),
             );
         }
@@ -856,6 +909,16 @@ pub(super) fn jar(
         WaterJarAction::CreateBank | WaterJarAction::CreateBankFrom(_) => {
             "Created empty stationary 10 L stone water bank".to_owned()
         }
+        WaterJarAction::Extend(_) | WaterJarAction::ExtendFrom(_, _) => format!(
+            "Extended stationary stone water bank to {} mL capacity",
+            view::milliliters(
+                state
+                    .fluid()
+                    .get_store(id)
+                    .expect("extended vessel")
+                    .capacity()
+            ),
+        ),
         WaterJarAction::Pickup(_) => format!(
             "Took {} water jar ({} g full-load pack reservation)",
             if state.fluid().get_store(id).unwrap().is_stone_water_jar() {

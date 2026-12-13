@@ -147,7 +147,7 @@ fn validate_fluid_store(
 ) -> Result<(), FluidValidationError> {
     validate_fluid_store_identity(key, record.id)?;
     if record.is_water_jar() {
-        validate_water_jar_body(materials, state, record)?;
+        validate_water_jar_body(materials, state, record, current)?;
     }
     if record.capacity.is_zero() {
         return Err(FluidValidationError::ZeroCapacity { store: record.id });
@@ -168,6 +168,7 @@ fn validate_water_jar_body(
     materials: &MaterialRegistry,
     state: &FluidState,
     record: &FluidStoreRecord,
+    current: SimulationTick,
 ) -> Result<(), FluidValidationError> {
     use crate::fluid::water_jar::jar_body_mass;
     let body = record.jar_body().expect("jar body");
@@ -180,12 +181,7 @@ fn validate_water_jar_body(
     if state.is_natural_spring(record.id())
         || record.supported_by().is_some()
         || crate::inventory::checked_consumed_material_mass(body) != Some(expected_mass)
-        || body.iter().any(|trace| {
-            trace
-                .validate_hand_assembly_state(materials, record.created_at())
-                .ok()
-                != Some(key)
-        })
+        || !valid_jar_traces(materials, record, key, current)
         || record.contents().is_some_and(|contents| {
             contents.fluid() != FLUID_WATER
                 || contents.temperature() > crate::material::MAX_HAND_SAFE_MATERIAL_TEMPERATURE
@@ -194,6 +190,33 @@ fn validate_water_jar_body(
         return Err(FluidValidationError::InvalidWaterJar { store: record.id() });
     }
     Ok(())
+}
+
+/// Preserve the initial body's creation bound; later bank additions may
+/// have been crafted after the vessel was placed, like energy-store upgrades.
+fn valid_jar_traces(
+    materials: &MaterialRegistry,
+    record: &FluidStoreRecord,
+    key: crate::material::CommodityKey,
+    current: SimulationTick,
+) -> bool {
+    let mut initial = crate::fluid::water_jar::jar_body_mass(key, crate::fluid::WATER_JAR_CAPACITY)
+        .expect("validated vessel material");
+    record
+        .jar_body()
+        .expect("validated body")
+        .iter()
+        .all(|trace| {
+            let bound = if initial.is_zero() && record.is_stone_water_bank() {
+                current
+            } else {
+                record.created_at()
+            };
+            initial = initial
+                .checked_sub(trace.mass())
+                .unwrap_or(crate::core::quantity::Mass::ZERO);
+            trace.validate_hand_assembly_state(materials, bound).ok() == Some(key)
+        })
 }
 
 /// Each material-backed jar has exactly one stationary or carried location.
