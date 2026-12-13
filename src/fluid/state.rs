@@ -96,6 +96,15 @@ impl FluidStoreRecord {
             })
     }
 
+    /// Small stone vessel, distinct from the extendable full-size crock.
+    pub fn is_travel_water_jar(&self) -> bool {
+        self.jar_body()
+            .and_then(|body| body.first())
+            .is_some_and(|trace| {
+                trace.profile().commodity() == super::water_jar::TRAVEL_WATER_JAR_BODY
+            })
+    }
+
     /// A material-backed stationary reservoir rather than a portable jar.
     #[must_use]
     pub fn is_stone_water_bank(&self) -> bool {

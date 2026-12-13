@@ -309,6 +309,7 @@ fn hardware(m: &mut Model, key: CommodityKey, a: Paint, b: Paint) {
 
 fn container_body(m: &mut Model, key: CommodityKey, a: Paint, b: Paint) {
     match key.form() {
+        FORM_TRAVEL_CROCK_BODY => basin(m, [0.0; 3], 0.25, 0.24, a, 12),
         FORM_FIRED_CROCK | FORM_GREENWARE_CROCK | FORM_STONE_CROCK_BODY => {
             basin(m, [0.0; 3], 0.30, 0.36, a, 12);
         }
@@ -392,6 +393,7 @@ pub fn commodity(
         | FORM_INSULATED_PANTRY_BODY
         | FORM_ROUGH_BOX_BODY
         | FORM_STONE_CROCK_BODY
+        | FORM_TRAVEL_CROCK_BODY
         | FORM_GREENWARE_CROCK
         | FORM_FIRED_CROCK
         | FORM_FIRED_INGOT_MOLD

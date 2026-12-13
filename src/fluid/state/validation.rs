@@ -200,7 +200,12 @@ fn valid_jar_traces(
     key: crate::material::CommodityKey,
     current: SimulationTick,
 ) -> bool {
-    let mut initial = crate::fluid::water_jar::jar_body_mass(key, crate::fluid::WATER_JAR_CAPACITY)
+    let initial_capacity = if record.is_stone_water_bank() {
+        crate::fluid::WATER_JAR_CAPACITY
+    } else {
+        record.capacity()
+    };
+    let mut initial = crate::fluid::water_jar::jar_body_mass(key, initial_capacity)
         .expect("validated vessel material");
     record
         .jar_body()

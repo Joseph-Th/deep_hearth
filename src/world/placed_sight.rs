@@ -17,6 +17,7 @@ pub enum PlacedAssetKind {
     OpenGround,
     WaterJar,
     StoneWaterJar,
+    TravelWaterJar,
     StoneWaterBank,
 }
 
@@ -112,6 +113,8 @@ pub fn available_placed_assets(registries: &Registries, state: &AppState) -> Vec
                     position,
                     kind: if record.is_stone_water_bank() {
                         PlacedAssetKind::StoneWaterBank
+                    } else if record.is_travel_water_jar() {
+                        PlacedAssetKind::TravelWaterJar
                     } else if record.is_stone_water_jar() {
                         PlacedAssetKind::StoneWaterJar
                     } else {

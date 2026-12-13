@@ -41,6 +41,73 @@ fn fixture() -> (Registries, AppState, FluidStoreId) {
 }
 
 #[test]
+fn travel_jar_capacity_and_creation_history_are_authoritative() {
+    let (registries, mut state, _) = fixture();
+    let pack = state.logistics().player().unwrap().carried_stockpile();
+    deposit_lot_for_test(
+        &registries,
+        &mut state,
+        pack,
+        TRAVEL_WATER_JAR_BODY,
+        TRAVEL_WATER_JAR_BODY_MASS,
+        ROOM,
+    )
+    .unwrap();
+    let ground = crate::logistics::validate_allocate_player_ground_stockpile(
+        &registries,
+        &state,
+        TRAVEL_WATER_JAR_BODY_MASS,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    let before = state.clone();
+    assert!(
+        matches!(validate_water_jar_action(&registries, &state, WaterJarAction::CreateTravelFrom(ground)), Err(WaterJarError::MissingTravelBody { available }) if available.is_zero())
+    );
+    assert_eq!(state, before);
+    let jar = validate_water_jar_action(&registries, &state, WaterJarAction::CreateTravel)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let vessel = state.fluid().get_store(jar).unwrap();
+    assert!(vessel.is_travel_water_jar());
+    assert!(!vessel.is_stone_water_bank());
+    assert_eq!(vessel.capacity(), TRAVEL_WATER_JAR_CAPACITY);
+    assert_eq!(vessel.jar_body_mass(), Some(TRAVEL_WATER_JAR_BODY_MASS));
+    assert_eq!(
+        vessel.jar_reserved_mass(),
+        Some(Mass::from_milligrams(1_700_000))
+    );
+    let before = state.clone();
+    assert!(matches!(
+        validate_water_jar_action(&registries, &state, WaterJarAction::Extend(jar)),
+        Err(WaterJarError::NotStoneVessel)
+    ));
+    assert_eq!(state, before);
+    let saved = serde_json::to_value(SaveEnvelope::new(&registries, &state)).unwrap();
+    assert_eq!(
+        serde_json::from_value::<LoadedSaveEnvelope>(saved.clone())
+            .unwrap()
+            .into_state(&registries)
+            .unwrap(),
+        state
+    );
+    // A travel body cannot be used to authorize a full-size vessel.
+    let mut forged = saved;
+    let capacity =
+        &mut forged["state"]["systems"]["fluid"]["records"][jar.value().to_string()]["capacity"];
+    assert!(!capacity.is_null());
+    *capacity = serde_json::to_value(WATER_JAR_CAPACITY).unwrap();
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&registries)
+            .is_err()
+    );
+}
+
+#[test]
 fn stationary_stone_bank_conserves_bodies_and_water_and_rejects_transport() {
     let (registries, mut state, jar) = fixture();
     let ground = crate::logistics::validate_allocate_player_ground_stockpile(

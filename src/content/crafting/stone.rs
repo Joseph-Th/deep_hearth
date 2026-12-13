@@ -17,7 +17,8 @@ use crate::content::crafted_parts::{
 use crate::content::materials::{
     FORM_BLOCK, FORM_CHIP, FORM_CRUSHER_BLOCK, FORM_CRUSHER_JAW_FACE, FORM_DRAWPLATE,
     FORM_DRILL_BIT, FORM_FLYWHEEL, FORM_GRINDSTONE_WHEEL, FORM_LUMP, FORM_ORE, FORM_SCRAP,
-    FORM_STONE_CROCK_BODY, FORM_TOOL, MATERIAL_FLINT, MATERIAL_GRAPHITE, MATERIAL_STONE,
+    FORM_STONE_CROCK_BODY, FORM_TOOL, FORM_TRAVEL_CROCK_BODY, MATERIAL_FLINT, MATERIAL_GRAPHITE,
+    MATERIAL_STONE,
 };
 use crate::content::processes::{
     PROCESS_CHISEL_STONE_PROVISIONS_CROCK, PROCESS_DRESS_STONE_CHIP_DRILL_BIT,
@@ -25,14 +26,16 @@ use crate::content::processes::{
     PROCESS_KNAP_FLINT_CUTTING_HEAD, PROCESS_KNAP_STONE_CRUSHER_JAW_FACE,
     PROCESS_KNAP_STONE_DRILL_BIT, PROCESS_KNAP_STONE_TOOL, PROCESS_REKNAP_STONE_SCRAP_TOOL,
     PROCESS_SALVAGE_GRAPHITE_REFRACTORY_BLOCK, PROCESS_SALVAGE_STONE_PROVISIONS_CROCK_BODY,
-    PROCESS_SHAPE_GRAPHITE_REFRACTORY_BLOCK, PROCESS_SHAPE_STONE_CRUSHER_BLOCK,
-    PROCESS_SHAPE_STONE_DRAWPLATE, PROCESS_SHAPE_STONE_FLYWHEEL,
+    PROCESS_SALVAGE_TRAVEL_CROCK, PROCESS_SHAPE_GRAPHITE_REFRACTORY_BLOCK,
+    PROCESS_SHAPE_STONE_CRUSHER_BLOCK, PROCESS_SHAPE_STONE_DRAWPLATE, PROCESS_SHAPE_STONE_FLYWHEEL,
     PROCESS_SHAPE_STONE_GRINDSTONE_WHEEL, PROCESS_SHAPE_STONE_PROVISIONS_CROCK,
-    PROCESS_SORT_AND_KNAP_STONE_CHIP_TOOL, PROCESS_SORT_QUARRY_STONE,
+    PROCESS_SHAPE_TRAVEL_CROCK, PROCESS_SORT_AND_KNAP_STONE_CHIP_TOOL, PROCESS_SORT_QUARRY_STONE,
 };
 
-pub(super) fn definitions() -> [ManualCraftDefinition; 19] {
+pub(super) fn definitions() -> [ManualCraftDefinition; 21] {
     [
+        shape_travel_crock(),
+        salvage_travel_crock(),
         knap_stone_tool(),
         sort_and_knap_stone_chip_tool(),
         sort_quarry_stone(),
@@ -378,6 +381,40 @@ fn salvage_stone_provisions_crock_body() -> ManualCraftDefinition {
         vec![ManualCraftOutput::new(
             CommodityKey::new(MATERIAL_STONE, FORM_SCRAP),
             STONE_PROVISIONS_CROCK_BODY_MASS,
+        )],
+    )
+}
+
+fn shape_travel_crock() -> ManualCraftDefinition {
+    ManualCraftDefinition::new(
+        PROCESS_SHAPE_TRAVEL_CROCK,
+        CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+        Mass::from_milligrams(1_500_000),
+        TickSpan::new(90),
+        stone_exertion(),
+        vec![
+            ManualCraftOutput::new(
+                CommodityKey::new(MATERIAL_STONE, FORM_TRAVEL_CROCK_BODY),
+                crate::fluid::TRAVEL_WATER_JAR_BODY_MASS,
+            ),
+            ManualCraftOutput::new(
+                CommodityKey::new(MATERIAL_STONE, FORM_CHIP),
+                Mass::from_milligrams(300_000),
+            ),
+        ],
+    )
+}
+
+fn salvage_travel_crock() -> ManualCraftDefinition {
+    ManualCraftDefinition::new(
+        PROCESS_SALVAGE_TRAVEL_CROCK,
+        CommodityKey::new(MATERIAL_STONE, FORM_TRAVEL_CROCK_BODY),
+        crate::fluid::TRAVEL_WATER_JAR_BODY_MASS,
+        TickSpan::new(35),
+        stone_exertion(),
+        vec![ManualCraftOutput::new(
+            CommodityKey::new(MATERIAL_STONE, FORM_SCRAP),
+            crate::fluid::TRAVEL_WATER_JAR_BODY_MASS,
         )],
     )
 }

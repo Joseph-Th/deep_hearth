@@ -143,7 +143,9 @@ pub fn inventory(registries: &Registries, state: &AppState) -> Result<String, St
         let _ = writeln!(
             output,
             "Carried {} water jar: {} / {} mL | {} g actual load | {} g pack capacity reserved",
-            if jar.is_stone_water_jar() {
+            if jar.is_travel_water_jar() {
+                "stone travel"
+            } else if jar.is_stone_water_jar() {
                 "stone"
             } else {
                 "ceramic"

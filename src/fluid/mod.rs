@@ -49,8 +49,9 @@ pub use transfer::{
 };
 pub use water_jar::{
     STONE_WATER_BANK_BODY_MASS, STONE_WATER_BANK_CAPACITY, STONE_WATER_JAR_BODY_MASS,
-    ValidatedWaterJarAction, WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY, WATER_JAR_RESERVED_MASS,
-    WaterJarAction, WaterJarError, validate_water_jar_action,
+    TRAVEL_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_CAPACITY, ValidatedWaterJarAction,
+    WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY, WATER_JAR_RESERVED_MASS, WaterJarAction,
+    WaterJarError, validate_water_jar_action,
 };
 
 pub(crate) use catchment::{RootWaterAllocation, root_water_sources};

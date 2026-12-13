@@ -3,16 +3,16 @@
 use std::fmt::Write as _;
 
 use deep_hearth::content::{
-    FORM_FIRED_CROCK, FORM_STONE_CROCK_BODY, MATERIAL_CLAY, MATERIAL_STONE,
+    FORM_FIRED_CROCK, FORM_STONE_CROCK_BODY, FORM_TRAVEL_CROCK_BODY, MATERIAL_CLAY, MATERIAL_STONE,
 };
 use deep_hearth::fluid::{
     FluidStoreRecord, FluidTransferError, IncomingWaterFeed, PlayerFluidRoute,
     PlayerFluidTransferRoute, STONE_WATER_BANK_BODY_MASS, STONE_WATER_BANK_CAPACITY,
-    STONE_WATER_JAR_BODY_MASS, WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY, WaterJarAction,
-    WaterJarError, player_fluid_transfer_routes, player_gravity_channel_feeds,
-    player_incoming_water_feeds, rain_collection_aperture_per_tick,
-    validate_fill_fluid_between_local_stores, validate_transfer_fluid_between_local_stores,
-    validate_water_jar_action,
+    STONE_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_CAPACITY,
+    WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY, WaterJarAction, WaterJarError,
+    player_fluid_transfer_routes, player_gravity_channel_feeds, player_incoming_water_feeds,
+    rain_collection_aperture_per_tick, validate_fill_fluid_between_local_stores,
+    validate_transfer_fluid_between_local_stores, validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -38,13 +38,17 @@ pub(super) fn name(
     if record.is_stone_water_bank() {
         "stationary stone water bank"
     } else if state.logistics().carried_water_jar() == Some(record.id()) {
-        if record.is_stone_water_jar() {
+        if record.is_travel_water_jar() {
+            "carried stone travel jar"
+        } else if record.is_stone_water_jar() {
             "carried stone water jar"
         } else {
             "carried ceramic water jar"
         }
     } else if record.is_water_jar() {
-        if record.is_stone_water_jar() {
+        if record.is_travel_water_jar() {
+            "ground stone travel jar"
+        } else if record.is_stone_water_jar() {
             "ground stone water jar"
         } else {
             "ground ceramic water jar"
@@ -81,6 +85,18 @@ pub(super) fn append_jar_search_match(registries: &Registries, query: &str, out:
             out,
         );
     }
+    if "stone travel water jar".contains(query) {
+        let _ = writeln!(
+            out,
+            "Matching water vessel construction: 500 mL stone travel jar (jar create travel). Inspect 'water' for readiness."
+        );
+        super::infrastructure::append_requirement(
+            registries,
+            CommodityKey::new(MATERIAL_STONE, FORM_TRAVEL_CROCK_BODY),
+            TRAVEL_WATER_JAR_BODY_MASS,
+            out,
+        );
+    }
     if "stone water jar".contains(query) {
         let _ = writeln!(
             out,
@@ -109,6 +125,11 @@ fn jar_blocker(registries: &Registries, error: WaterJarError) -> String {
             view::grams(WATER_JAR_BODY_MASS),
             jar_body_name(registries),
             view::grams(available),
+        ),
+        WaterJarError::MissingTravelBody { available } => format!(
+            "requires {} g carved stone travel crock body; {} g available. Use 'recipes find travel crock'.",
+            view::grams(TRAVEL_WATER_JAR_BODY_MASS),
+            view::grams(available)
         ),
         WaterJarError::MissingStoneBody { available } => format!(
             "requires {} g carved stone provisions crock body; {} g available. Use 'recipes find crock' to shape a body by hand.",
@@ -227,7 +248,7 @@ fn append_bank_resize(
 
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
     let mut output = String::from(
-        "Water logistics (jar create [stone|bank] [from CONTAINER]; jar extend N [from CONTAINER]; jar reduce N [to CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; wait collect N ML|fill; water gate ID open|close; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
+        "Water logistics (jar create [stone|travel|bank] [from CONTAINER]; jar extend N [from CONTAINER]; jar reduce N [to CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; wait collect N ML|fill; water gate ID open|close; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
     );
     let readiness = validate_water_jar_action(registries, state, WaterJarAction::Create);
     let _ = writeln!(
@@ -252,9 +273,31 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
             .map_or_else(|e| jar_blocker(registries, e), |_| "ready".to_owned())
     );
     let containers = inventory.as_ref().map_or(&[][..], |p| p.local_containers());
+    let travel_body = CommodityKey::new(MATERIAL_STONE, FORM_TRAVEL_CROCK_BODY);
+    let _ = writeln!(
+        output,
+        "  jar create travel: {} g carved stone travel crock body -> empty {} mL jar | {}",
+        view::grams(TRAVEL_WATER_JAR_BODY_MASS),
+        view::milliliters(TRAVEL_WATER_JAR_CAPACITY),
+        validate_water_jar_action(registries, state, WaterJarAction::CreateTravel)
+            .map_or_else(|e| jar_blocker(registries, e), |_| "ready".to_owned())
+    );
     append_bank_construction(registries, state, &mut output);
     for (index, container) in containers.iter().enumerate() {
         let source = container.stockpile();
+        if state
+            .inventory()
+            .get_stockpile(source)
+            .is_some_and(|record| record.get_mass(travel_body) >= TRAVEL_WATER_JAR_BODY_MASS)
+        {
+            let status = validate_water_jar_action(
+                registries,
+                state,
+                WaterJarAction::CreateTravelFrom(source),
+            )
+            .map_or_else(|e| jar_blocker(registries, e), |_| "ready".to_owned());
+            let _ = writeln!(output, "  jar create travel from {} | {status}", index + 1);
+        }
         if state
             .inventory()
             .get_stockpile(source)
@@ -744,6 +787,8 @@ fn append_downhill_routes(registries: &Registries, state: &AppState, output: &mu
         };
         let kind = if dest.is_stone_water_bank() {
             "stationary stone water bank"
+        } else if dest.is_travel_water_jar() {
+            "ground stone travel jar"
         } else if dest.is_stone_water_jar() {
             "ground stone water jar"
         } else if dest.is_water_jar() {
@@ -797,11 +842,15 @@ fn append_scoop_routes(registries: &Registries, state: &AppState, output: &mut S
         );
         let _ = writeln!(
             output,
-            "  Scoop {}. lower natural spring at ({},{},{}) -> carried ceramic water jar | {} mL available | {status}",
+            "  Scoop {}. lower natural spring at ({},{},{}) -> {} | {} mL available | {status}",
             index + 1,
             pos.x(),
             pos.y(),
             pos.z(),
+            state
+                .fluid()
+                .get_store(route.destination())
+                .map_or("carried water jar", |jar| name(state, jar, false)),
             view::milliliters(source.stored_volume()),
         );
     }
@@ -850,11 +899,17 @@ pub(super) fn jar(
     let request = match args {
         ["create"] => WaterJarAction::Create,
         ["create", "stone"] => WaterJarAction::CreateStone,
+        ["create", "travel"] => WaterJarAction::CreateTravel,
         ["create", "bank"] => WaterJarAction::CreateBank,
         ["create", "bank", "from", source] => {
             let inventory =
                 project_player_inventory(registries, state).map_err(|e| e.to_string())?;
             WaterJarAction::CreateBankFrom(storage::destination(&inventory, source)?)
+        }
+        ["create", "travel", "from", source] => {
+            let inventory =
+                project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+            WaterJarAction::CreateTravelFrom(storage::destination(&inventory, source)?)
         }
         ["create", "stone", "from", source] => {
             let inventory =
@@ -903,7 +958,7 @@ pub(super) fn jar(
         }
         _ => {
             return Err(
-                "usage: jar create [stone|bank] [from CONTAINER]|extend N [from CONTAINER]|reduce N [to CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N"
+                "usage: jar create [stone|travel|bank] [from CONTAINER]|extend N [from CONTAINER]|reduce N [to CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N"
                     .to_owned(),
             );
         }
@@ -914,6 +969,7 @@ pub(super) fn jar(
         }
         _ => None,
     };
+    let recovered_travel = selected.is_some_and(FluidStoreRecord::is_travel_water_jar);
     let recovered_stone = selected.is_some_and(FluidStoreRecord::is_stone_water_jar);
     let recovered_mass = selected.and_then(FluidStoreRecord::jar_body_mass);
     let id = validate_water_jar_action(registries, state, request)
@@ -926,6 +982,9 @@ pub(super) fn jar(
         }
         WaterJarAction::CreateStone | WaterJarAction::CreateStoneFrom(_) => {
             "Created empty stone water jar on the ground".to_owned()
+        }
+        WaterJarAction::CreateTravel | WaterJarAction::CreateTravelFrom(_) => {
+            "Created empty stone travel water jar on the ground".to_owned()
         }
         WaterJarAction::CreateBank | WaterJarAction::CreateBankFrom(_) => {
             "Created empty stationary 10 L stone water bank".to_owned()
@@ -952,7 +1011,9 @@ pub(super) fn jar(
         ),
         WaterJarAction::Pickup(_) => format!(
             "Took {} water jar ({} g full-load pack reservation)",
-            if state.fluid().get_store(id).unwrap().is_stone_water_jar() {
+            if state.fluid().get_store(id).unwrap().is_travel_water_jar() {
+                "stone travel"
+            } else if state.fluid().get_store(id).unwrap().is_stone_water_jar() {
                 "stone"
             } else {
                 "ceramic"
@@ -968,7 +1029,9 @@ pub(super) fn jar(
         ),
         WaterJarAction::Drop => format!(
             "Placed {} water jar on the ground",
-            if state.fluid().get_store(id).unwrap().is_stone_water_jar() {
+            if state.fluid().get_store(id).unwrap().is_travel_water_jar() {
+                "stone travel"
+            } else if state.fluid().get_store(id).unwrap().is_stone_water_jar() {
                 "stone"
             } else {
                 "ceramic"
@@ -981,7 +1044,9 @@ pub(super) fn jar(
         WaterJarAction::Dismantle(_) | WaterJarAction::DismantleTo(_, _) => format!(
             "Recovered {} g {}",
             view::grams(recovered_mass.expect("validated vessel body")),
-            if recovered_stone {
+            if recovered_travel {
+                "carved stone travel crock body"
+            } else if recovered_stone {
                 "carved stone provisions crock body"
             } else {
                 jar_body_name(registries)

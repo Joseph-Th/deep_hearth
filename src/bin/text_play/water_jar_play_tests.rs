@@ -11,6 +11,170 @@ use deep_hearth::logistics::assess_player_carrying;
 use deep_hearth::matter::calculate_matter_accounting;
 
 #[test]
+fn natural_travel_jar_supports_a_lightweight_water_expedition() {
+    use deep_hearth::content::{FORM_TRAVEL_CROCK_BODY, MATERIAL_STONE};
+    use deep_hearth::fluid::{TRAVEL_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_CAPACITY};
+    use deep_hearth::material::CommodityKey;
+    let mut session = Session::new_natural(17_999_658_758_540_519_495).unwrap();
+    for command in [
+        "trek via w 4 n 6 rugged",
+        "trek via w 5 s 2 rugged",
+        "gather 1 1500",
+        "wait finish",
+        "begin craft 134",
+        "wait finish",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let pack = session
+        .state
+        .logistics()
+        .player()
+        .unwrap()
+        .carried_stockpile();
+    let capacity = session
+        .state
+        .inventory()
+        .get_stockpile(pack)
+        .unwrap()
+        .capacity();
+    let matter = calculate_matter_accounting(&session.state).unwrap().total();
+    let body = CommodityKey::new(MATERIAL_STONE, FORM_TRAVEL_CROCK_BODY);
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(body),
+        TRAVEL_WATER_JAR_BODY_MASS
+    );
+    assert!(primitive_command(&mut session, "water").contains("jar create travel: 1200 g"));
+    let before = snapshot(&session);
+    assert!(session.command("jar create stone").is_err());
+    assert_eq!(snapshot(&session), before);
+    assert!(
+        primitive_command(&mut session, "jar create travel")
+            .contains("Created empty stone travel water jar")
+    );
+    assert!(primitive_command(&mut session, "look").contains("Placed stone travel water jar here"));
+    let jar = session
+        .state
+        .available_local_fluid_stores()
+        .find(|s| s.is_travel_water_jar())
+        .unwrap()
+        .id();
+    let before = snapshot(&session);
+    assert!(session.command("jar extend 1").is_err());
+    assert_eq!(snapshot(&session), before);
+    assert!(
+        primitive_command(&mut session, "jar take 1").contains("1700 g full-load pack reservation")
+    );
+    let reserved = Mass::from_milligrams(1_700_000);
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .capacity(),
+        capacity.checked_sub(reserved).unwrap()
+    );
+    for command in ["trek via w 3 n 4 rugged", "trek w 1 rugged steady"] {
+        primitive_command(&mut session, command);
+    }
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(225, -15, -199)
+    );
+    let local = session
+        .state
+        .available_local_fluid_stores()
+        .collect::<Vec<_>>();
+    let basin_index = local.iter().position(|s| !s.is_water_jar()).unwrap() + 1;
+    let jar_index = local.iter().position(|s| s.id() == jar).unwrap() + 1;
+    let water = calculate_fluid_volume_accounting(&session.state).unwrap();
+    let mut copy = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(&session))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for branch in [&mut session, &mut copy] {
+        assert!(
+            primitive_command(branch, &format!("pour {basin_index} {jar_index} fill"))
+                .contains("Poured 500 mL")
+        );
+        assert_eq!(
+            branch.state.fluid().get_store(jar).unwrap().stored_volume(),
+            TRAVEL_WATER_JAR_CAPACITY
+        );
+        assert_eq!(
+            assess_player_carrying(&branch.state).unwrap().water_jar(),
+            reserved
+        );
+        assert!(
+            primitive_command(branch, "inventory")
+                .contains("Carried stone travel water jar: 500 / 500 mL")
+        );
+        assert!(
+            primitive_command(branch, "drink")
+                .contains("500 mL available | 20 C | carried stone travel jar")
+        );
+        assert_eq!(
+            calculate_fluid_volume_accounting(&branch.state).unwrap(),
+            water
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+        primitive_command(branch, "jar drop");
+        let local = branch
+            .state
+            .available_local_fluid_stores()
+            .collect::<Vec<_>>();
+        let basin_index = local.iter().position(|s| !s.is_water_jar()).unwrap() + 1;
+        let jar_index = local.iter().position(|s| s.id() == jar).unwrap() + 1;
+        let before = snapshot(branch);
+        assert!(branch.command(&format!("jar recover {jar_index}")).is_err());
+        assert_eq!(snapshot(branch), before);
+        primitive_command(branch, &format!("pour {jar_index} {basin_index} fill"));
+        assert!(
+            primitive_command(branch, &format!("jar recover {jar_index}"))
+                .contains("Recovered 1200 g carved stone travel crock body")
+        );
+        assert_eq!(
+            branch
+                .state
+                .inventory()
+                .get_stockpile(pack)
+                .unwrap()
+                .capacity(),
+            capacity
+        );
+        assert_eq!(
+            branch
+                .state
+                .inventory()
+                .get_stockpile(pack)
+                .unwrap()
+                .get_mass(body),
+            TRAVEL_WATER_JAR_BODY_MASS
+        );
+        assert_eq!(
+            calculate_fluid_volume_accounting(&branch.state).unwrap(),
+            water
+        );
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            matter
+        );
+    }
+    assert_eq!(snapshot(&session), snapshot(&copy));
+}
+
+#[test]
 fn natural_stone_water_bank_expands_from_a_filled_portable_jar() {
     use deep_hearth::content::{FORM_STONE_CROCK_BODY, MATERIAL_STONE};
     use deep_hearth::fluid::STONE_WATER_JAR_BODY_MASS;

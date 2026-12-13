@@ -9,11 +9,21 @@ use super::{
     PROCESS_SALVAGE_BULK_TIMBER_CRATE_BODY, PROCESS_SALVAGE_DOUBLE_WALL_TIMBER_CHEST_BODY,
     PROCESS_SALVAGE_INSULATED_TIMBER_PANTRY_BODY, PROCESS_SALVAGE_ROUGH_TIMBER_FIELD_BOX_BODY,
     PROCESS_SALVAGE_STONE_PROVISIONS_CROCK_BODY, PROCESS_SALVAGE_TIMBER_CHEST_BODY,
-    PROCESS_SHAPE_STONE_PROVISIONS_CROCK,
+    PROCESS_SALVAGE_TRAVEL_CROCK, PROCESS_SHAPE_STONE_PROVISIONS_CROCK, PROCESS_SHAPE_TRAVEL_CROCK,
 };
 
-pub(super) fn definitions() -> [ProcessDefinition; 13] {
+pub(super) fn definitions() -> [ProcessDefinition; 15] {
     [
+        ProcessDefinition::new(
+            PROCESS_SHAPE_TRAVEL_CROCK,
+            "shape carved stone travel crock body",
+            Vec::new(),
+        ),
+        ProcessDefinition::new(
+            PROCESS_SALVAGE_TRAVEL_CROCK,
+            "salvage carved stone travel crock body",
+            Vec::new(),
+        ),
         ProcessDefinition::new(
             PROCESS_CHISEL_STONE_PROVISIONS_CROCK,
             "chisel stone provisions crock body",

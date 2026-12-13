@@ -3,15 +3,16 @@ use super::{Action, CraftRow, StorageAction};
 use crate::icons::Icon;
 use crate::scene::Scene;
 use deep_hearth::content::{
-    FORM_FIRED_CROCK, FORM_STONE_CROCK_BODY, MATERIAL_CLAY, MATERIAL_STONE,
+    FORM_FIRED_CROCK, FORM_STONE_CROCK_BODY, FORM_TRAVEL_CROCK_BODY, MATERIAL_CLAY, MATERIAL_STONE,
 };
 use deep_hearth::core::quantity::Volume;
 use deep_hearth::fluid::{
     FluidContents, FluidStoreId, FluidStoreRecord, FluidTransferError, IncomingWaterFeed,
     PlayerFluidRoute, PlayerFluidTransferRoute, STONE_WATER_BANK_BODY_MASS,
-    STONE_WATER_JAR_BODY_MASS, WATER_JAR_BODY_MASS, WaterJarAction, WaterJarError,
-    player_fluid_transfer_routes, player_gravity_channel_feeds, player_incoming_water_feeds,
-    player_water_collection_status, rain_collection_aperture_per_tick, validate_water_jar_action,
+    STONE_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_BODY_MASS, WATER_JAR_BODY_MASS, WaterJarAction,
+    WaterJarError, player_fluid_transfer_routes, player_gravity_channel_feeds,
+    player_incoming_water_feeds, player_water_collection_status, rain_collection_aperture_per_tick,
+    validate_water_jar_action,
 };
 use deep_hearth::logistics::project_player_inventory;
 use deep_hearth::material::CommodityKey;
@@ -113,6 +114,8 @@ impl WaterAction {
                     | WaterJarAction::CreateFrom(_)
                     | WaterJarAction::CreateStone
                     | WaterJarAction::CreateStoneFrom(_)
+                    | WaterJarAction::CreateTravel
+                    | WaterJarAction::CreateTravelFrom(_)
                     | WaterJarAction::CreateBank
                     | WaterJarAction::CreateBankFrom(_) => "Created",
                     WaterJarAction::Extend(_) | WaterJarAction::ExtendFrom(_, _) => "Extended",
@@ -179,13 +182,17 @@ fn name(scene: &Scene, store: &FluidStoreRecord) -> String {
     let kind = if store.is_stone_water_bank() {
         "Stationary stone water bank"
     } else if scene.state.logistics().carried_water_jar() == Some(store.id()) {
-        if store.is_stone_water_jar() {
+        if store.is_travel_water_jar() {
+            "Carried stone travel jar"
+        } else if store.is_stone_water_jar() {
             "Carried stone jar"
         } else {
             "Carried jar"
         }
     } else if store.is_water_jar() {
-        if store.is_stone_water_jar() {
+        if store.is_travel_water_jar() {
+            "Ground stone travel jar"
+        } else if store.is_stone_water_jar() {
             "Ground stone jar"
         } else {
             "Ground jar"
@@ -206,6 +213,11 @@ fn handling_row(scene: &Scene, label: String, request: WaterJarAction) -> CraftR
             "{} / {} fired crock body | I recipe book, K kiln",
             super::grams(*available),
             super::grams(WATER_JAR_BODY_MASS),
+        ),
+        Err(WaterJarError::MissingTravelBody { available }) => format!(
+            "{} / {} travel crock body | I recipe book",
+            super::grams(*available),
+            super::grams(TRAVEL_WATER_JAR_BODY_MASS)
         ),
         Err(WaterJarError::MissingStoneBody { available }) => format!(
             "{} / {} stone crock body | I recipe book",
@@ -243,14 +255,31 @@ fn construction_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     ));
     rows.push(handling_row(
         scene,
+        "Create 500 mL stone travel jar".to_owned(),
+        WaterJarAction::CreateTravel,
+    ));
+    rows.push(handling_row(
+        scene,
         "Create stationary 10 L stone water bank".to_owned(),
         WaterJarAction::CreateBank,
     ));
     let stone_body = CommodityKey::new(MATERIAL_STONE, FORM_STONE_CROCK_BODY);
+    let travel_body = CommodityKey::new(MATERIAL_STONE, FORM_TRAVEL_CROCK_BODY);
     let inventory = project_player_inventory(&scene.registries, state).ok();
     let containers = inventory.as_ref().map_or(&[][..], |p| p.local_containers());
     for container in containers {
         let source = container.stockpile();
+        if state
+            .inventory()
+            .get_stockpile(source)
+            .is_some_and(|record| record.get_mass(travel_body) >= TRAVEL_WATER_JAR_BODY_MASS)
+        {
+            rows.push(handling_row(
+                scene,
+                format!("Create 500 mL stone travel jar from #{}", source.value()),
+                WaterJarAction::CreateTravelFrom(source),
+            ));
+        }
         if state
             .inventory()
             .get_stockpile(source)

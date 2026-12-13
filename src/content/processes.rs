@@ -147,6 +147,8 @@ pub const PROCESS_TRIM_FUNGI: ProcessId = ProcessId::new(130);
 pub const PROCESS_TRIM_SMALL_FUNGI_PORTION: ProcessId = ProcessId::new(131);
 pub const PROCESS_COOK_TUBERS: ProcessId = ProcessId::new(132);
 pub const PROCESS_COOK_FUNGI: ProcessId = ProcessId::new(133);
+pub const PROCESS_SHAPE_TRAVEL_CROCK: ProcessId = ProcessId::new(134);
+pub const PROCESS_SALVAGE_TRAVEL_CROCK: ProcessId = ProcessId::new(135);
 
 mod chemical;
 mod fabrication;

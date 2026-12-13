@@ -23,6 +23,11 @@ use crate::spatial::VoxelCoord;
 
 use super::{FluidStoreId, FluidStoreRecord};
 
+pub const TRAVEL_WATER_JAR_BODY_MASS: Mass = Mass::from_milligrams(1_200_000);
+pub const TRAVEL_WATER_JAR_CAPACITY: Volume = Volume::from_microliters(500_000);
+pub(crate) const TRAVEL_WATER_JAR_BODY: CommodityKey =
+    CommodityKey::new(MATERIAL_STONE, crate::content::FORM_TRAVEL_CROCK_BODY);
+
 pub const WATER_JAR_BODY_MASS: Mass = Mass::from_milligrams(1_600_000);
 pub const WATER_JAR_CAPACITY: Volume = Volume::from_microliters(1_000_000);
 /// Reserve room for a full jar, including its body, so filling can never overload the pack.
@@ -42,6 +47,7 @@ pub const STONE_WATER_BANK_BODY_MASS: Mass =
 pub(super) fn jar_body_mass(body: CommodityKey, capacity: Volume) -> Option<Mass> {
     match (body, capacity) {
         (WATER_JAR_BODY, WATER_JAR_CAPACITY) => Some(WATER_JAR_BODY_MASS),
+        (TRAVEL_WATER_JAR_BODY, TRAVEL_WATER_JAR_CAPACITY) => Some(TRAVEL_WATER_JAR_BODY_MASS),
         (STONE_WATER_JAR_BODY, capacity)
             if capacity >= WATER_JAR_CAPACITY
                 && capacity <= STONE_WATER_BANK_CAPACITY
@@ -64,6 +70,8 @@ pub enum WaterJarAction {
     CreateFrom(StockpileId),
     CreateStone,
     CreateStoneFrom(StockpileId),
+    CreateTravel,
+    CreateTravelFrom(StockpileId),
     CreateBank,
     CreateBankFrom(StockpileId),
     Extend(FluidStoreId),
@@ -98,6 +106,9 @@ pub enum WaterJarError {
     RainCollectionUnchanged,
     RainCollectionUnavailable,
     MissingBody {
+        available: Mass,
+    },
+    MissingTravelBody {
         available: Mass,
     },
     MissingStoneBody {
@@ -149,6 +160,7 @@ impl Display for WaterJarError {
                 "requires 1600 g cool fired ceramic crock body; {} mg available",
                 available.milligrams()
             ),
+            Self::MissingTravelBody { available } => write!(f, "requires 1200 g of carved stone travel crock body; {} mg available", available.milligrams()),
             Self::MissingStoneBody { available } => write!(f, "requires 2400 g of carved stone provisions crock body; {} mg available", available.milligrams()),
             Self::MissingBankBodies { available } => write!(f, "requires {} mg of carved stone provisions crock bodies; {} mg available", STONE_WATER_BANK_BODY_MASS.milligrams(), available.milligrams()),
             Self::HotBody {
@@ -399,6 +411,8 @@ fn body_egress(
         ) => {
             if capacity == STONE_WATER_BANK_CAPACITY {
                 WaterJarError::MissingBankBodies { available }
+            } else if body == TRAVEL_WATER_JAR_BODY {
+                WaterJarError::MissingTravelBody { available }
             } else if body == STONE_WATER_JAR_BODY {
                 WaterJarError::MissingStoneBody { available }
             } else {
@@ -603,6 +617,8 @@ pub fn validate_water_jar_action(
                 | WaterJarAction::CreateFrom(_)
                 | WaterJarAction::CreateStone
                 | WaterJarAction::CreateStoneFrom(_)
+                | WaterJarAction::CreateTravel
+                | WaterJarAction::CreateTravelFrom(_)
                 | WaterJarAction::CreateBank
                 | WaterJarAction::CreateBankFrom(_)
                 | WaterJarAction::Extend(_)
@@ -631,6 +647,18 @@ pub fn validate_water_jar_action(
         WaterJarAction::CreateStoneFrom(source) => {
             create_plan(state, source, STONE_WATER_JAR_BODY, WATER_JAR_CAPACITY)?
         }
+        WaterJarAction::CreateTravel => create_plan(
+            state,
+            pack,
+            TRAVEL_WATER_JAR_BODY,
+            TRAVEL_WATER_JAR_CAPACITY,
+        )?,
+        WaterJarAction::CreateTravelFrom(source) => create_plan(
+            state,
+            source,
+            TRAVEL_WATER_JAR_BODY,
+            TRAVEL_WATER_JAR_CAPACITY,
+        )?,
         WaterJarAction::CreateBank => {
             create_plan(state, pack, STONE_WATER_JAR_BODY, STONE_WATER_BANK_CAPACITY)?
         }

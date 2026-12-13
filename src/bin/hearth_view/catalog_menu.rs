@@ -4,12 +4,12 @@ use super::{CraftRow, geology_menu::grams};
 use crate::icons::Icon;
 use deep_hearth::Registries;
 use deep_hearth::content::{
-    FORM_FIRED_CROCK, FORM_STONE_CROCK_BODY, MATERIAL_CLAY, MATERIAL_STONE,
+    FORM_FIRED_CROCK, FORM_STONE_CROCK_BODY, FORM_TRAVEL_CROCK_BODY, MATERIAL_CLAY, MATERIAL_STONE,
 };
 use deep_hearth::core::quantity::Mass;
 use deep_hearth::fluid::{
     STONE_WATER_BANK_BODY_MASS, STONE_WATER_BANK_CAPACITY, STONE_WATER_JAR_BODY_MASS,
-    WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY,
+    TRAVEL_WATER_JAR_BODY_MASS, TRAVEL_WATER_JAR_CAPACITY, WATER_JAR_BODY_MASS, WATER_JAR_CAPACITY,
 };
 use deep_hearth::material::{CommodityKey, MaterialAssemblyProfile, MaterialPhase};
 use deep_hearth::production::ProcessId;
@@ -318,6 +318,32 @@ fn append_infrastructure_rows(reg: &Registries, query: &str, rows: &mut Vec<Craf
                 format!(
                     "  Capacity: {}mL | carry or collect rain under open sky",
                     WATER_JAR_CAPACITY.microliters() / 1000
+                ),
+                icon,
+            ),
+        ],
+        query,
+    );
+    let travel_body = CommodityKey::new(MATERIAL_STONE, FORM_TRAVEL_CROCK_BODY);
+    let icon = Icon::Material(travel_body);
+    append_matching(
+        rows,
+        vec![
+            info(
+                "BUILD WATER: stone travel water jar | T storage".to_owned(),
+                icon,
+            ),
+            info(
+                format!(
+                    "  Input: {}",
+                    material(reg, travel_body, TRAVEL_WATER_JAR_BODY_MASS)
+                ),
+                icon,
+            ),
+            info(
+                format!(
+                    "  Capacity: {}mL | lighter travel vessel; cannot extend to a bank",
+                    TRAVEL_WATER_JAR_CAPACITY.microliters() / 1000
                 ),
                 icon,
             ),
