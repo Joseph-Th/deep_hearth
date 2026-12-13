@@ -68,6 +68,12 @@ struct GatheringAdmission {
     interrupted: bool,
 }
 
+pub(super) enum GatherBatchProgress {
+    Completed,
+    Interrupted { completed: bool },
+    Rejected,
+}
+
 #[derive(Clone, Copy)]
 enum GatheringQuantity {
     Default,
@@ -316,6 +322,39 @@ impl Session {
         })
     }
 
+    /// Admit and watch one exact batch through the same physical work used by
+    /// repeated gathering and explicit player-directed source shuttles.
+    pub(super) fn complete_gathering_batch(
+        &mut self,
+        option: PlayerSurfaceGatheringOption,
+        mass: Mass,
+        output: &mut String,
+    ) -> Result<GatherBatchProgress, String> {
+        let admission = self.start_gathering(option, mass)?;
+        output.push_str(&admission.output);
+        if admission.interrupted {
+            return Ok(GatherBatchProgress::Interrupted { completed: false });
+        }
+        if !matches!(
+            self.state.player_work().active(),
+            Some(PlayerWork::SurfaceGathering { .. })
+        ) {
+            return Ok(GatherBatchProgress::Rejected);
+        }
+        let wait = activity::remaining_work_control_ticks(&self.state)
+            .ok_or("gathering started without a scheduled completion")?
+            .min(activity::COMPLETION_WAIT_LIMIT);
+        let (received, interrupted) =
+            self.await_batch(BatchReceipt::Gathered(option.resource()), wait, output)?;
+        if received && !interrupted {
+            Ok(GatherBatchProgress::Completed)
+        } else {
+            Ok(GatherBatchProgress::Interrupted {
+                completed: received,
+            })
+        }
+    }
+
     /// Repeat exact-local hand gathering without skipping any authoritative work
     /// or retargeting an indexed choice when a source is exhausted. A visible
     /// interruption leaves the active job for the player to resume explicitly.
@@ -371,40 +410,25 @@ impl Session {
                 );
                 break;
             }
-            let admission = self.start_gathering(option, mass)?;
-            output.push_str(&admission.output);
-            if admission.interrupted {
-                let _ = writeln!(
-                    output,
-                    "Gather repeat: interrupted after {completed} completed batches."
-                );
-                break;
-            }
-            if !matches!(
-                self.state.player_work().active(),
-                Some(PlayerWork::SurfaceGathering { .. })
-            ) {
-                let _ = writeln!(
-                    output,
-                    "Gather repeat: admission rejected after {completed} completed batches."
-                );
-                break;
-            }
-            let wait = activity::remaining_work_control_ticks(&self.state)
-                .ok_or("gathering started without a scheduled completion")?
-                .min(activity::COMPLETION_WAIT_LIMIT);
-            let (received, interrupted) = self.await_batch(
-                BatchReceipt::Gathered(original.resource()),
-                wait,
-                &mut output,
-            )?;
-            completed += usize::from(received);
-            if !received || interrupted {
-                let _ = writeln!(
-                    output,
-                    "Gather repeat: interrupted after {completed} completed batches."
-                );
-                break;
+            match self.complete_gathering_batch(option, mass, &mut output)? {
+                GatherBatchProgress::Completed => completed += 1,
+                GatherBatchProgress::Interrupted {
+                    completed: received,
+                } => {
+                    completed += usize::from(received);
+                    let _ = writeln!(
+                        output,
+                        "Gather repeat: interrupted after {completed} completed batches."
+                    );
+                    break;
+                }
+                GatherBatchProgress::Rejected => {
+                    let _ = writeln!(
+                        output,
+                        "Gather repeat: admission rejected after {completed} completed batches."
+                    );
+                    break;
+                }
             }
         }
         let _ = writeln!(output, "Gather repeat: {completed} batches completed.");

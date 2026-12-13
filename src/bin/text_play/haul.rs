@@ -2,6 +2,8 @@
 
 use super::{
     Session,
+    command::parse_index,
+    gathering::GatherBatchProgress,
     quantity::parse_decimal_grams,
     stepping::{TrekAttention, TrekTerrain},
     storage, view,
@@ -12,7 +14,12 @@ use deep_hearth::logistics::{
     HorizontalControlInput, PlayerControlInput, player_body_is_grounded, project_player_inventory,
     validate_drop_stack_to_ground, validate_pickup_stack_from_ground,
 };
+use deep_hearth::material::{CommodityKey, MaterialComposition};
 use deep_hearth::spatial::{HorizontalVelocity, VerticalVelocity};
+use deep_hearth::surface::{
+    PlayerSurfaceGatheringOption, assess_affordable_player_gathering_mass,
+    player_surface_gathering_options,
+};
 use std::fmt::Write as _;
 
 const MAX_TRIPS: usize = 8;
@@ -48,20 +55,18 @@ fn transfer(
 fn load_stack(
     session: &Session,
     pack: StockpileId,
-    source: &MaterialStackProjection,
+    commodity: CommodityKey,
+    composition: &MaterialComposition,
     mass: Mass,
 ) -> Result<MaterialStackProjection, String> {
     let mut matching = project_material_stacks(&session.registries, &session.state, pack)
         .map_err(|e| e.to_string())?
         .into_iter()
-        .filter(|stack| stack.commodity() == source.commodity());
+        .filter(|stack| stack.commodity() == commodity);
     let stack = matching
         .next()
         .ok_or("loaded cohort is no longer in the pack")?;
-    if matching.next().is_some()
-        || stack.mass() != mass
-        || stack.composition() != source.composition()
-    {
+    if matching.next().is_some() || stack.mass() != mass || stack.composition() != composition {
         return Err("loaded cohort changed or split; inspect the pack".to_owned());
     }
     Ok(stack)
@@ -80,8 +85,95 @@ fn reverse_route(path: &[PlayerControlInput]) -> Vec<PlayerControlInput> {
         .collect()
 }
 
+enum ShuttleSource {
+    Stored(MaterialStackProjection),
+    Gather(PlayerSurfaceGatheringOption),
+}
+
+impl ShuttleSource {
+    fn commodity(&self) -> CommodityKey {
+        match self {
+            Self::Stored(stack) => stack.commodity(),
+            Self::Gather(option) => option.commodity(),
+        }
+    }
+
+    fn initial_mass(&self) -> Mass {
+        match self {
+            Self::Stored(stack) => stack.mass(),
+            Self::Gather(option) => option.source_mass(),
+        }
+    }
+
+    fn load(
+        &self,
+        session: &mut Session,
+        pack: StockpileId,
+        limit: Mass,
+        trip: usize,
+        out: &mut String,
+    ) -> Result<MaterialStackProjection, String> {
+        let (mass, composition) = match self {
+            Self::Stored(stack) => {
+                transfer(session, stack, pack, limit)?;
+                (limit, stack.composition().clone())
+            }
+            Self::Gather(original) => gather_load(session, *original, limit, out)?,
+        };
+        let _ = writeln!(out, "Loaded {} g for trip {trip}.", view::grams(mass));
+        load_stack(session, pack, self.commodity(), &composition, mass)
+    }
+
+    fn after_return(&mut self, session: &Session, mass: Mass) -> Result<(), String> {
+        if let Self::Stored(stack) = self {
+            *stack = stack
+                .remainder_after_consumption(&session.registries, &session.state, mass)
+                .map_err(|e| format!("source cohort changed: {e}"))?
+                .ok_or("source exhausted")?;
+        }
+        Ok(())
+    }
+}
+
+fn gather_load(
+    session: &mut Session,
+    original: PlayerSurfaceGatheringOption,
+    limit: Mass,
+    out: &mut String,
+) -> Result<(Mass, MaterialComposition), String> {
+    let option = original
+        .refresh(&session.registries, &session.state)
+        .map_err(|e| e.to_string())?
+        .ok_or("original gathering source unavailable")?;
+    let requested = limit.min(option.maximum_mass_at(&session.state));
+    let mass = assess_affordable_player_gathering_mass(
+        &session.registries,
+        &session.state,
+        option,
+        requested,
+    )
+    .map_err(|e| e.to_string())?;
+    if mass.is_zero() {
+        return Err("original source has no affordable positive batch".to_owned());
+    }
+    let composition = session
+        .state
+        .available_surface_resources()
+        .find(|resource| resource.id() == option.resource())
+        .ok_or("original gathering source unavailable")?
+        .composition()
+        .clone();
+    match session.complete_gathering_batch(option, mass, out)? {
+        GatherBatchProgress::Completed => Ok((mass, composition)),
+        GatherBatchProgress::Interrupted { .. } => {
+            Err("gathering interrupted; inspect active work and pack before continuing".to_owned())
+        }
+        GatherBatchProgress::Rejected => Err("gathering admission rejected".to_owned()),
+    }
+}
+
 struct Shuttle {
-    source: MaterialStackProjection,
+    source: ShuttleSource,
     destination: StockpileId,
     pack: StockpileId,
     total: Mass,
@@ -91,8 +183,13 @@ struct Shuttle {
 }
 
 impl Shuttle {
-    fn deliver(&self, session: &mut Session, mass: Mass, out: &mut String) -> Result<(), String> {
-        let carried = load_stack(session, self.pack, &self.source, mass)?;
+    fn deliver(
+        &self,
+        session: &mut Session,
+        carried: &MaterialStackProjection,
+        out: &mut String,
+    ) -> Result<(), String> {
+        let mass = carried.mass();
         let (travel, arrived) = session.trek_path_report(
             self.path.iter().copied(),
             TrekAttention::Steady,
@@ -161,14 +258,11 @@ impl Shuttle {
                             .to_owned(),
                     );
                 }
-                transfer(session, &self.source, self.pack, mass)?;
-                let _ = writeln!(
-                    out,
-                    "Loaded {} g for trip {}.",
-                    view::grams(mass),
-                    trips + 1
-                );
-                self.deliver(session, mass, &mut out)?;
+                let carried = self
+                    .source
+                    .load(session, self.pack, mass, trips + 1, &mut out)?;
+                let mass = carried.mass();
+                self.deliver(session, &carried, &mut out)?;
                 delivered = delivered.checked_add(mass).expect("bounded delivery");
                 trips += 1;
                 let _ = writeln!(
@@ -189,11 +283,7 @@ impl Shuttle {
                 if !arrived || session.player_position()? != origin {
                     return Err("return route interrupted or ended away from the source".to_owned());
                 }
-                self.source = self
-                    .source
-                    .remainder_after_consumption(&session.registries, &session.state, mass)
-                    .map_err(|e| format!("source cohort changed: {e}"))?
-                    .ok_or("source exhausted")?;
+                self.source.after_return(session, mass)?;
             }
             Ok(())
         })();
@@ -224,11 +314,15 @@ pub(super) fn execute(
     path: Vec<PlayerControlInput>,
     terrain: TrekTerrain,
 ) -> Result<String, String> {
-    let [choice, total, load, "to", target] = args else {
-        return Err("usage: haul C:STACK TOTAL_GRAMS LOAD_GRAMS to STOCKPILE_ID via DIRECTION CELLS ... [rugged]".to_owned());
+    let (gather, args) = match args.strip_prefix(&["gather"]) {
+        Some(rest) => (true, rest),
+        None => (false, args),
     };
-    if !choice.contains(':') {
-        return Err("haul requires a local container stack C:STACK".to_owned());
+    let [choice, total, load, "to", target] = args else {
+        return Err("usage: haul C:STACK|gather N TOTAL_GRAMS LOAD_GRAMS to STOCKPILE_ID via DIRECTION CELLS ... [rugged]".to_owned());
+    };
+    if !gather && !choice.contains(':') {
+        return Err("haul requires a local container stack C:STACK or gather N".to_owned());
     }
     let total = parse_decimal_grams(total, "total haul mass")?;
     let load = parse_decimal_grams(load, "haul load limit")?;
@@ -243,13 +337,22 @@ pub(super) fn execute(
         .ok_or("destination requires a positive stockpile ID from storage")?;
     let inventory =
         project_player_inventory(&session.registries, &session.state).map_err(|e| e.to_string())?;
-    let source = storage::stack(&inventory, choice)?.clone();
+    let source = if gather {
+        let options = player_surface_gathering_options(&session.registries, &session.state)
+            .map_err(|e| e.to_string())?;
+        let index = parse_index(choice, options.len())?;
+        ShuttleSource::Gather(options[index - 1])
+    } else {
+        ShuttleSource::Stored(storage::stack(&inventory, choice)?.clone())
+    };
     let pack = inventory.carried().stockpile();
-    if source.stockpile() == destination || pack == destination {
+    if matches!(&source, ShuttleSource::Stored(stack) if stack.stockpile() == destination)
+        || pack == destination
+    {
         return Err("haul requires a different stationary destination".to_owned());
     }
-    if total > source.mass() {
-        return Err("requested haul exceeds the selected source stack".to_owned());
+    if total > source.initial_mass() {
+        return Err("requested haul exceeds the selected source mass".to_owned());
     }
     let body = session
         .state
