@@ -1,11 +1,14 @@
 //! Food-preservation admission, persisted freshness and conservation contracts.
 
 use crate::content::{
-    FORM_FOOD, FORM_WINTER_PROVISIONS, MATERIAL_GRAIN, MATERIAL_LEGUMES, MATERIAL_WILD_NUTS,
-    MATERIAL_WILD_TUBERS, PROCESS_CURE_SMALL_TUBER_PORTION, PROCESS_CURE_WILD_TUBERS,
+    FORM_FOOD, FORM_SORTED_FORAGE, FORM_WINTER_PROVISIONS, MATERIAL_BERRIES, MATERIAL_EDIBLE_FUNGI,
+    MATERIAL_GRAIN, MATERIAL_LEGUMES, MATERIAL_WILD_NUTS, MATERIAL_WILD_TUBERS,
+    PROCESS_CURE_SMALL_TUBER_PORTION, PROCESS_CURE_WILD_TUBERS, PROCESS_SORT_BERRIES,
     PROCESS_SORT_GRAIN_FOR_WINTER, PROCESS_SORT_LEGUMES_FOR_WINTER,
-    PROCESS_SORT_SMALL_GRAIN_PORTION, PROCESS_SORT_SMALL_LEGUME_PORTION,
-    PROCESS_SORT_SMALL_NUT_PORTION, PROCESS_SORT_WILD_NUTS_FOR_WINTER, build_registries,
+    PROCESS_SORT_SMALL_BERRY_PORTION, PROCESS_SORT_SMALL_GRAIN_PORTION,
+    PROCESS_SORT_SMALL_LEGUME_PORTION, PROCESS_SORT_SMALL_NUT_PORTION,
+    PROCESS_SORT_WILD_NUTS_FOR_WINTER, PROCESS_TRIM_FUNGI, PROCESS_TRIM_SMALL_FUNGI_PORTION,
+    build_registries,
 };
 use crate::core::quantity::{Mass, Temperature};
 use crate::core::state::{AppState, StateValidationError, apply_clock_advance};
@@ -76,52 +79,88 @@ fn winter_preparation_rejects_spoiled_forage_without_mutating_inventory() {
 #[test]
 fn loaded_preservation_requires_fresh_input_at_admission_not_current_time() {
     let registries = build_registries();
-    for (material, process, input_mg, expected_provisions_mg) in [
+    for (material, process, form, input_mg, expected_provisions_mg) in [
         (
             MATERIAL_WILD_NUTS,
             PROCESS_SORT_WILD_NUTS_FOR_WINTER,
+            FORM_WINTER_PROVISIONS,
             500_000,
             450_000,
         ),
         (
             MATERIAL_WILD_TUBERS,
             PROCESS_CURE_WILD_TUBERS,
+            FORM_WINTER_PROVISIONS,
             500_000,
             400_000,
         ),
         (
             MATERIAL_WILD_NUTS,
             PROCESS_SORT_SMALL_NUT_PORTION,
+            FORM_WINTER_PROVISIONS,
             100_000,
             90_000,
         ),
         (
             MATERIAL_WILD_TUBERS,
             PROCESS_CURE_SMALL_TUBER_PORTION,
+            FORM_WINTER_PROVISIONS,
             100_000,
             80_000,
         ),
         (
             MATERIAL_GRAIN,
             PROCESS_SORT_GRAIN_FOR_WINTER,
+            FORM_WINTER_PROVISIONS,
             500_000,
             450_000,
         ),
         (
             MATERIAL_GRAIN,
             PROCESS_SORT_SMALL_GRAIN_PORTION,
+            FORM_WINTER_PROVISIONS,
             100_000,
             90_000,
         ),
         (
             MATERIAL_LEGUMES,
             PROCESS_SORT_LEGUMES_FOR_WINTER,
+            FORM_WINTER_PROVISIONS,
             500_000,
             425_000,
         ),
         (
             MATERIAL_LEGUMES,
             PROCESS_SORT_SMALL_LEGUME_PORTION,
+            FORM_WINTER_PROVISIONS,
+            100_000,
+            85_000,
+        ),
+        (
+            MATERIAL_BERRIES,
+            PROCESS_SORT_BERRIES,
+            FORM_SORTED_FORAGE,
+            500_000,
+            450_000,
+        ),
+        (
+            MATERIAL_BERRIES,
+            PROCESS_SORT_SMALL_BERRY_PORTION,
+            FORM_SORTED_FORAGE,
+            100_000,
+            90_000,
+        ),
+        (
+            MATERIAL_EDIBLE_FUNGI,
+            PROCESS_TRIM_FUNGI,
+            FORM_SORTED_FORAGE,
+            500_000,
+            425_000,
+        ),
+        (
+            MATERIAL_EDIBLE_FUNGI,
+            PROCESS_TRIM_SMALL_FUNGI_PORTION,
+            FORM_SORTED_FORAGE,
             100_000,
             85_000,
         ),
@@ -205,7 +244,7 @@ fn loaded_preservation_requires_fresh_input_at_admission_not_current_time() {
         assert!(restored.production().get_job(job).is_none());
         let provisions = restored
             .inventory()
-            .lot_ids_for_commodity(carried, CommodityKey::new(material, FORM_WINTER_PROVISIONS))
+            .lot_ids_for_commodity(carried, CommodityKey::new(material, form))
             .next()
             .unwrap();
         assert_eq!(

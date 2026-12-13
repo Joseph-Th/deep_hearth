@@ -3,13 +3,14 @@
 use crate::production::ProcessDefinition;
 
 use super::{
-    PROCESS_CURE_SMALL_TUBER_PORTION, PROCESS_CURE_WILD_TUBERS, PROCESS_SORT_GRAIN_FOR_WINTER,
-    PROCESS_SORT_LEGUMES_FOR_WINTER, PROCESS_SORT_SMALL_GRAIN_PORTION,
+    PROCESS_CURE_SMALL_TUBER_PORTION, PROCESS_CURE_WILD_TUBERS, PROCESS_SORT_BERRIES,
+    PROCESS_SORT_GRAIN_FOR_WINTER, PROCESS_SORT_LEGUMES_FOR_WINTER,
+    PROCESS_SORT_SMALL_BERRY_PORTION, PROCESS_SORT_SMALL_GRAIN_PORTION,
     PROCESS_SORT_SMALL_LEGUME_PORTION, PROCESS_SORT_SMALL_NUT_PORTION,
-    PROCESS_SORT_WILD_NUTS_FOR_WINTER,
+    PROCESS_SORT_WILD_NUTS_FOR_WINTER, PROCESS_TRIM_FUNGI, PROCESS_TRIM_SMALL_FUNGI_PORTION,
 };
 
-pub(super) fn definitions() -> [ProcessDefinition; 8] {
+pub(super) fn definitions() -> [ProcessDefinition; 12] {
     [
         ProcessDefinition::new(
             PROCESS_SORT_WILD_NUTS_FOR_WINTER,
@@ -49,6 +50,18 @@ pub(super) fn definitions() -> [ProcessDefinition; 8] {
         ProcessDefinition::new(
             PROCESS_SORT_SMALL_LEGUME_PORTION,
             "sort dry legumes for winter (small portion)",
+            Vec::new(),
+        ),
+        ProcessDefinition::new(PROCESS_SORT_BERRIES, "sort sound berries", Vec::new()),
+        ProcessDefinition::new(
+            PROCESS_SORT_SMALL_BERRY_PORTION,
+            "sort sound berries (small portion)",
+            Vec::new(),
+        ),
+        ProcessDefinition::new(PROCESS_TRIM_FUNGI, "trim woodland fungi", Vec::new()),
+        ProcessDefinition::new(
+            PROCESS_TRIM_SMALL_FUNGI_PORTION,
+            "trim woodland fungi (small portion)",
             Vec::new(),
         ),
     ]

@@ -101,6 +101,7 @@ pub const FORM_WINTER_PROVISIONS: FormId = FormId::new(41);
 pub const FORM_CAPTURED_GAS: FormId = FormId::new(42);
 pub const FORM_REDUCED_BLOOM: FormId = FormId::new(43);
 pub const FORM_BEDDING_TRAY: FormId = FormId::new(44);
+pub const FORM_SORTED_FORAGE: FormId = FormId::new(45);
 
 fn consolidated_form(id: FormId, name: &'static str) -> FormDefinition {
     FormDefinition::new(
@@ -147,6 +148,12 @@ fn register_forms(registry: &mut MaterialRegistry) {
         loose_form(
             FORM_WINTER_PROVISIONS,
             "winter provisions",
+            MaterialPhase::Solid,
+            ParticleSizeStatePolicy::Untracked,
+        ),
+        loose_form(
+            FORM_SORTED_FORAGE,
+            "sorted fresh forage",
             MaterialPhase::Solid,
             ParticleSizeStatePolicy::Untracked,
         ),
@@ -767,6 +774,14 @@ fn register_commodities(registry: &mut MaterialRegistry) {
             "grain chaff and rejects",
         ),
         (CommodityKey::new(MATERIAL_BERRIES, FORM_FOOD), "berries"),
+        (
+            CommodityKey::new(MATERIAL_BERRIES, FORM_SORTED_FORAGE),
+            "sorted sound berries",
+        ),
+        (
+            CommodityKey::new(MATERIAL_BERRIES, FORM_CHIP),
+            "bruised berry rejects",
+        ),
         (CommodityKey::new(MATERIAL_MEAT, FORM_FOOD), "meat"),
         (
             CommodityKey::new(MATERIAL_WILD_NUTS, FORM_FOOD),
@@ -795,6 +810,14 @@ fn register_commodities(registry: &mut MaterialRegistry) {
         (
             CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_FOOD),
             "edible woodland fungi",
+        ),
+        (
+            CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_SORTED_FORAGE),
+            "trimmed sound woodland fungi",
+        ),
+        (
+            CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_CHIP),
+            "fungal trimmings",
         ),
         (
             CommodityKey::new(MATERIAL_LEGUMES, FORM_FOOD),

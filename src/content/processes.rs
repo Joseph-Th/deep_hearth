@@ -141,6 +141,10 @@ pub const PROCESS_SORT_SMALL_LEGUME_PORTION: ProcessId = ProcessId::new(124);
 pub const PROCESS_HAND_CRUSH_MINERAL_CHIPS: ProcessId = ProcessId::new(125);
 pub const PROCESS_COOL_CAPTURED_EXHAUST: ProcessId = ProcessId::new(126);
 pub const PROCESS_SORT_QUARRY_STONE: ProcessId = ProcessId::new(127);
+pub const PROCESS_SORT_BERRIES: ProcessId = ProcessId::new(128);
+pub const PROCESS_SORT_SMALL_BERRY_PORTION: ProcessId = ProcessId::new(129);
+pub const PROCESS_TRIM_FUNGI: ProcessId = ProcessId::new(130);
+pub const PROCESS_TRIM_SMALL_FUNGI_PORTION: ProcessId = ProcessId::new(131);
 
 mod chemical;
 mod fabrication;

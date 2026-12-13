@@ -17,6 +17,126 @@ fn play(session: &mut Session, command: &str) -> String {
 }
 
 #[test]
+fn damp_grove_forage_can_be_sorted_staged_and_eaten() {
+    use deep_hearth::content::{FORM_CHIP, FORM_SORTED_FORAGE, MATERIAL_EDIBLE_FUNGI};
+    use deep_hearth::survival::{FoodFreshness, assess_food_freshness};
+
+    let mut session = Session::new_natural(4_722_721_957_332_566_610).unwrap();
+    for command in [
+        "trek via w 4 n 2 rugged",
+        "trek w 6 rugged steady",
+        "trek via w 4 s 1 rugged",
+        "gather 1 500",
+        "wait finish",
+        "trek n 7 rugged steady",
+        "trek via e 4 n 7 rugged",
+        "gather 1 200",
+        "wait finish",
+        "ground",
+    ] {
+        play(&mut session, command);
+    }
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let pack = inventory.carried().stockpile();
+    let ground = inventory.local_containers()[0].stockpile();
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    assert!(play(&mut session, "recipes find berries").contains("128. sort sound berries"));
+    assert!(play(&mut session, "recipes find fungi").contains("131. trim woodland fungi"));
+    for (process, material, input, prepared, waste) in [
+        (128, MATERIAL_BERRIES, 500_000, 450_000, 50_000),
+        (131, MATERIAL_EDIBLE_FUNGI, 200_000, 85_000, 15_000),
+    ] {
+        let raw = CommodityKey::new(material, FORM_FOOD);
+        let sorted = CommodityKey::new(material, FORM_SORTED_FORAGE);
+        let before = session.state.tick();
+        let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+        let index = inventory
+            .carried()
+            .stacks()
+            .iter()
+            .position(|stack| stack.commodity() == raw)
+            .unwrap()
+            + 1;
+        play(
+            &mut session,
+            &format!("begin craft {process} from {index} waste 1"),
+        );
+        let pending = snapshot(&session);
+        let mut replay = Session {
+            registries: build_registries(),
+            state: serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+                .unwrap()
+                .into_state(&session.registries)
+                .unwrap(),
+            seed: None,
+        };
+        play(&mut session, "wait finish");
+        play(&mut replay, "wait finish");
+        assert_eq!(snapshot(&session), snapshot(&replay));
+        assert!(session.state.tick() > before);
+        let pile = session.state.inventory().get_stockpile(pack).unwrap();
+        assert_eq!(pile.get_mass(sorted), Mass::from_milligrams(prepared));
+        assert_eq!(
+            pile.get_mass(raw),
+            Mass::from_milligrams(input - prepared - waste)
+        );
+        assert_eq!(
+            session
+                .state
+                .inventory()
+                .get_stockpile(ground)
+                .unwrap()
+                .get_mass(CommodityKey::new(material, FORM_CHIP)),
+            Mass::from_milligrams(waste)
+        );
+        let lot = session
+            .state
+            .inventory()
+            .lot_ids(pack)
+            .find(|id| session.state.inventory().get_lot(*id).unwrap().commodity() == sorted)
+            .unwrap();
+        assert!(
+            matches!(assess_food_freshness(&session.registries, &session.state, lot),
+            Ok(FoodFreshness::Fresh { age, .. }) if age.value() > 0)
+        );
+    }
+    let food = play(&mut session, "eat");
+    assert!(food.contains("sorted sound berries | 450 g"), "{food}");
+    assert!(
+        food.contains("trimmed sound woodland fungi | 85 g"),
+        "{food}"
+    );
+    assert!(!food.contains("fungal trimmings"), "{food}");
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let index = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .position(|stack| {
+            stack.commodity() == CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_SORTED_FORAGE)
+        })
+        .unwrap()
+        + 1;
+    play(&mut session, &format!("begin eat {index} 85"));
+    play(&mut session, "wait finish");
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_SORTED_FORAGE)),
+        Mass::ZERO
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn aligned_exact_intake_matches_manual_boundaries() {
     let mut session = Session::new(24318).unwrap();
     for command in [

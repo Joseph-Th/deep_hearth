@@ -4,12 +4,13 @@ use super::*;
 use crate::crafting::ManualCraftOutput;
 
 #[test]
-fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_lives() {
+fn primitive_foods_have_conserved_preparation_routes_and_real_shelf_lives() {
     let registries = build_registries();
-    for (process, material, input_mass, preserved_mass, waste_mass, shelf_days) in [
+    for (process, material, form, input_mass, preserved_mass, waste_mass, shelf_days) in [
         (
             PROCESS_SORT_WILD_NUTS_FOR_WINTER,
             MATERIAL_WILD_NUTS,
+            FORM_WINTER_PROVISIONS,
             500_000,
             450_000,
             50_000,
@@ -18,6 +19,7 @@ fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_liv
         (
             PROCESS_CURE_WILD_TUBERS,
             MATERIAL_WILD_TUBERS,
+            FORM_WINTER_PROVISIONS,
             500_000,
             400_000,
             100_000,
@@ -26,6 +28,7 @@ fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_liv
         (
             PROCESS_SORT_SMALL_NUT_PORTION,
             MATERIAL_WILD_NUTS,
+            FORM_WINTER_PROVISIONS,
             100_000,
             90_000,
             10_000,
@@ -34,6 +37,7 @@ fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_liv
         (
             PROCESS_CURE_SMALL_TUBER_PORTION,
             MATERIAL_WILD_TUBERS,
+            FORM_WINTER_PROVISIONS,
             100_000,
             80_000,
             20_000,
@@ -42,6 +46,7 @@ fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_liv
         (
             PROCESS_SORT_GRAIN_FOR_WINTER,
             MATERIAL_GRAIN,
+            FORM_WINTER_PROVISIONS,
             500_000,
             450_000,
             50_000,
@@ -50,6 +55,7 @@ fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_liv
         (
             PROCESS_SORT_SMALL_GRAIN_PORTION,
             MATERIAL_GRAIN,
+            FORM_WINTER_PROVISIONS,
             100_000,
             90_000,
             10_000,
@@ -58,6 +64,7 @@ fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_liv
         (
             PROCESS_SORT_LEGUMES_FOR_WINTER,
             MATERIAL_LEGUMES,
+            FORM_WINTER_PROVISIONS,
             500_000,
             425_000,
             75_000,
@@ -66,15 +73,52 @@ fn primitive_winter_staples_have_conserved_preparation_routes_and_real_shelf_liv
         (
             PROCESS_SORT_SMALL_LEGUME_PORTION,
             MATERIAL_LEGUMES,
+            FORM_WINTER_PROVISIONS,
             100_000,
             85_000,
             15_000,
             180,
         ),
+        (
+            PROCESS_SORT_BERRIES,
+            MATERIAL_BERRIES,
+            FORM_SORTED_FORAGE,
+            500_000,
+            450_000,
+            50_000,
+            6,
+        ),
+        (
+            PROCESS_SORT_SMALL_BERRY_PORTION,
+            MATERIAL_BERRIES,
+            FORM_SORTED_FORAGE,
+            100_000,
+            90_000,
+            10_000,
+            6,
+        ),
+        (
+            PROCESS_TRIM_FUNGI,
+            MATERIAL_EDIBLE_FUNGI,
+            FORM_SORTED_FORAGE,
+            500_000,
+            425_000,
+            75_000,
+            3,
+        ),
+        (
+            PROCESS_TRIM_SMALL_FUNGI_PORTION,
+            MATERIAL_EDIBLE_FUNGI,
+            FORM_SORTED_FORAGE,
+            100_000,
+            85_000,
+            15_000,
+            3,
+        ),
     ] {
         let recipe = registries.crafting().get_manual(process).unwrap();
         let raw = CommodityKey::new(material, FORM_FOOD);
-        let preserved = CommodityKey::new(material, FORM_WINTER_PROVISIONS);
+        let preserved = CommodityKey::new(material, form);
         let waste = CommodityKey::new(material, FORM_CHIP);
         assert_eq!(recipe.input(), raw);
         assert_eq!(recipe.input_mass(), Mass::from_milligrams(input_mass));
