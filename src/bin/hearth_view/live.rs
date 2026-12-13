@@ -129,10 +129,13 @@ impl WatchTarget {
                 else {
                     return Some("Cooling material no longer local");
                 };
-                match projection.handling_horizon() {
+                match projection.ready_horizon() {
+                    Some(ticks) if ticks.is_zero() && projection.contains_food() => {
+                        Some("Ground solids within handling and food intake limits")
+                    }
                     Some(ticks) if ticks.is_zero() => Some("Ground solids hand-safe"),
                     Some(_) => None,
-                    None => Some("Ambient air too hot for hand-safe cooling"),
+                    None => Some("Ambient air too hot for safe cooling"),
                 }
             }
         }
@@ -1271,10 +1274,15 @@ impl Live {
             project_player_ambient_solid_cooling(&scene.registries, &scene.state, pile)
                 .ok_or("Select local open ground containing solid material")?;
         let horizon = projection
-            .handling_horizon()
-            .ok_or("Ambient air cannot cool the solids to hand-safe temperature")?;
+            .ready_horizon()
+            .ok_or("Ambient air cannot cool the solids to their handling or food intake limit")?;
         if horizon.is_zero() {
-            return Err("Ground solids already hand-safe".to_owned());
+            return Err(if projection.contains_food() {
+                "Ground solids already within handling and food intake limits"
+            } else {
+                "Ground solids already hand-safe"
+            }
+            .to_owned());
         }
         self.arm_local_watch(scene, WatchTarget::Cooling(pile))
     }

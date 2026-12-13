@@ -61,6 +61,8 @@ pub struct AmbientSolidCoolingProjection {
     hottest: Temperature,
     ambient: Temperature,
     handling_horizon: Option<TickSpan>,
+    ready_horizon: Option<TickSpan>,
+    contains_food: bool,
 }
 
 impl AmbientSolidCoolingProjection {
@@ -82,21 +84,39 @@ impl AmbientSolidCoolingProjection {
     pub const fn handling_horizon(self) -> Option<TickSpan> {
         self.handling_horizon
     }
+
+    /// Time until all solids are hand-safe and foods are below their upper intake limit.
+    pub const fn ready_horizon(self) -> Option<TickSpan> {
+        self.ready_horizon
+    }
+
+    pub const fn contains_food(self) -> bool {
+        self.contains_food
+    }
 }
 
 fn handling_horizon(
-    mut hottest: Temperature,
+    hottest: Temperature,
     ambient: Temperature,
     at: SimulationTick,
 ) -> Option<TickSpan> {
-    if hottest <= MAX_HAND_SAFE_MATERIAL_TEMPERATURE {
+    horizon_to_limit(hottest, ambient, at, MAX_HAND_SAFE_MATERIAL_TEMPERATURE)
+}
+
+fn horizon_to_limit(
+    mut hottest: Temperature,
+    ambient: Temperature,
+    at: SimulationTick,
+    maximum: Temperature,
+) -> Option<TickSpan> {
+    if hottest <= maximum {
         return Some(TickSpan::ZERO);
     }
-    if ambient > MAX_HAND_SAFE_MATERIAL_TEMPERATURE {
+    if cooling_target(ambient) > maximum {
         return None;
     }
     let mut pulses = 0_u64;
-    while hottest > MAX_HAND_SAFE_MATERIAL_TEMPERATURE {
+    while hottest > maximum {
         hottest = cooled_temperature(hottest, ambient);
         pulses += 1;
     }
@@ -114,17 +134,35 @@ pub fn project_player_ambient_solid_cooling(
         return None;
     }
     let ambient = ambient_at_ground(registries, state, stockpile, state.tick())?;
-    let hottest = state
-        .inventory()
-        .lot_ids(stockpile)
-        .filter_map(|id| state.inventory().get_lot(id))
-        .filter(|lot| passively_cools(registries, lot.commodity()))
-        .map(|lot| lot.temperature())
-        .max()?;
+    let solids = || {
+        state
+            .inventory()
+            .lot_ids(stockpile)
+            .filter_map(|id| state.inventory().get_lot(id))
+            .filter(|lot| passively_cools(registries, lot.commodity()))
+    };
+    let hottest = solids().map(|lot| lot.temperature()).max()?;
+    let handling = handling_horizon(hottest, ambient, state.tick());
+    let mut contains_food = false;
+    let mut ready = handling;
+    for lot in solids() {
+        if let Some(food) = registries.survival().get_food(lot.commodity()) {
+            contains_food = true;
+            let intake = horizon_to_limit(
+                lot.temperature(),
+                ambient,
+                state.tick(),
+                food.consumption_temperature().maximum(),
+            );
+            ready = ready.zip(intake).map(|(a, b)| a.max(b));
+        }
+    }
     Some(AmbientSolidCoolingProjection {
         hottest,
         ambient,
-        handling_horizon: handling_horizon(hottest, ambient, state.tick()),
+        handling_horizon: handling,
+        ready_horizon: ready,
+        contains_food,
     })
 }
 

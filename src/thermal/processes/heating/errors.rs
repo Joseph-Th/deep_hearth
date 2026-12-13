@@ -15,11 +15,12 @@ use crate::thermal::PhaseSensibleHeatError;
 /// Failure while resolving exact material heating into a startable production outcome.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SensibleHeatingResolutionError {
-    WrongFiringInput {
+    FoodInputNotFresh,
+    WrongConversionInput {
         expected: CommodityKey,
         actual: CommodityKey,
     },
-    BelowFiringTemperature {
+    BelowConversionTemperature {
         required: Temperature,
         actual: Temperature,
     },
@@ -67,15 +68,18 @@ pub enum SensibleHeatingResolutionError {
 impl Display for SensibleHeatingResolutionError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::WrongFiringInput { expected, actual } => write!(
+            Self::FoodInputNotFresh => formatter.write_str(
+                "cooking requires fresh food input; spoiled food cannot be recovered by heating",
+            ),
+            Self::WrongConversionInput { expected, actual } => write!(
                 formatter,
-                "firing requires commodity {} but selected {}",
+                "heat conversion requires commodity {} but selected {}",
                 expected.value(),
                 actual.value()
             ),
-            Self::BelowFiringTemperature { required, actual } => write!(
+            Self::BelowConversionTemperature { required, actual } => write!(
                 formatter,
-                "firing requires {} mK but target is {} mK",
+                "heat conversion requires {} mK but target is {} mK",
                 required.millikelvin(),
                 actual.millikelvin()
             ),
@@ -150,7 +154,9 @@ impl Display for SensibleHeatingResolutionError {
 impl Error for SensibleHeatingResolutionError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::WrongFiringInput { .. } | Self::BelowFiringTemperature { .. } => None,
+            Self::FoodInputNotFresh
+            | Self::WrongConversionInput { .. }
+            | Self::BelowConversionTemperature { .. } => None,
             Self::Input(error) => Some(error),
             Self::Equipment(error) => Some(error),
             Self::Capability(error) => Some(error),

@@ -137,6 +137,168 @@ fn damp_grove_forage_can_be_sorted_staged_and_eaten() {
 }
 
 #[test]
+fn natural_damp_grove_cooking_uses_finite_heat_and_cools_before_intake() {
+    use deep_hearth::content::{FORM_COOKED_FOOD, FORM_LOG, MATERIAL_EDIBLE_FUNGI, MATERIAL_WOOD};
+    use deep_hearth::survival::{FoodFreshness, assess_food_freshness};
+
+    let mut session = Session::new_natural(4_722_721_957_332_566_610).unwrap();
+    for command in [
+        "trek via w 4 n 2 rugged",
+        "trek w 6 rugged steady",
+        "gather 1 1000",
+        "wait finish",
+        "trek via w 1 n 4 rugged",
+        "gather 1 500",
+        "wait finish",
+        "begin craft 61",
+        "wait finish",
+        "trek via s 4 e 1 rugged",
+        "trek via w 4 s 1 rugged",
+        "trek n 7 rugged steady",
+        "gather 1 3500",
+        "wait finish",
+        "trek via e 4 n 7 rugged",
+        "gather 1 200",
+        "wait finish",
+        "assemble 75",
+        "build-heat 16",
+        "ground",
+        "wait boundary",
+    ] {
+        play(&mut session, command);
+    }
+    let raw = CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_FOOD);
+    let cooked = CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_COOKED_FOOD);
+    let inventory = project_player_inventory(&session.registries, &session.state).unwrap();
+    let pack = inventory.carried().stockpile();
+    let ground = inventory.local_containers()[0].stockpile();
+    let fuel_index = inventory
+        .carried()
+        .stacks()
+        .iter()
+        .position(|s| s.commodity() == CommodityKey::new(MATERIAL_WOOD, FORM_LOG))
+        .unwrap()
+        + 1;
+    let store = session
+        .state
+        .available_local_energy_stores()
+        .next()
+        .unwrap()
+        .id();
+    let total = calculate_matter_accounting(&session.state).unwrap().total();
+    let before = snapshot(&session);
+    assert!(session.command("heat 133 auto 1 1 to 1").is_err());
+    assert_eq!(snapshot(&session), before);
+    play(&mut session, &format!("feed-heat 1 {fuel_index}"));
+    let before = snapshot(&session);
+    assert!(
+        session
+            .command("heat 133 auto 1 1")
+            .unwrap_err()
+            .contains("open ground")
+    );
+    assert_eq!(snapshot(&session), before);
+    assert!(play(&mut session, "thermal find fungi").contains("cook woodland fungi"));
+    let energy_before = session.state.energy().get_store(store).unwrap().stored();
+    let age_before = session
+        .state
+        .inventory()
+        .lot_ids(pack)
+        .find(|id| session.state.inventory().get_lot(*id).unwrap().commodity() == raw)
+        .and_then(|id| {
+            match assess_food_freshness(&session.registries, &session.state, id).unwrap() {
+                FoodFreshness::Fresh { age, .. } => Some(age.value()),
+                _ => None,
+            }
+        })
+        .unwrap();
+    play(&mut session, "begin heat 133 auto 1 1 to 1");
+    assert!(session.state.energy().get_store(store).unwrap().stored() < energy_before);
+    let pending = snapshot(&session);
+    let mut replay = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&pending)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    play(&mut session, "wait finish");
+    play(&mut replay, "wait finish");
+    assert_eq!(snapshot(&session), snapshot(&replay));
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(pack)
+            .unwrap()
+            .get_mass(raw),
+        Mass::ZERO
+    );
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(cooked),
+        Mass::from_milligrams(200_000)
+    );
+    let lot = session
+        .state
+        .inventory()
+        .lot_ids(ground)
+        .find(|id| session.state.inventory().get_lot(*id).unwrap().commodity() == cooked)
+        .unwrap();
+    assert!(
+        matches!(assess_food_freshness(&session.registries, &session.state, lot),
+        Ok(FoodFreshness::Fresh { age, .. }) if age.value() >= age_before)
+    );
+    let before = snapshot(&session);
+    assert!(session.command("eat 1:1 100").is_err());
+    assert_eq!(snapshot(&session), before);
+    let cooling = deep_hearth::inventory::project_player_ambient_solid_cooling(
+        &session.registries,
+        &session.state,
+        ground,
+    )
+    .unwrap();
+    assert!(cooling.ready_horizon().unwrap() > cooling.handling_horizon().unwrap());
+    let report = play(&mut session, "wait cool 1");
+    assert!(
+        report.contains("within handling and food intake limits"),
+        "{report}"
+    );
+    assert!(
+        session
+            .state
+            .inventory()
+            .get_lot(lot)
+            .unwrap()
+            .temperature()
+            .millikelvin()
+            <= 333_150
+    );
+    play(&mut session, "begin eat 1:1 100");
+    play(&mut session, "wait finish");
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(ground)
+            .unwrap()
+            .get_mass(cooked),
+        Mass::from_milligrams(100_000)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        total
+    );
+    deep_hearth::persistence::validate_persistable_state(&session.registries, &session.state)
+        .unwrap();
+}
+
+#[test]
 fn aligned_exact_intake_matches_manual_boundaries() {
     let mut session = Session::new(24318).unwrap();
     for command in [

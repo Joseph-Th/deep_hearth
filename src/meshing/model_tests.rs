@@ -217,7 +217,7 @@ fn every_equipment_definition_has_a_distinct_material_bound_model() {
         .map(|gallery| mesh_model_gallery(&registries, &textures, gallery).len() - 1)
         .sum();
     assert_eq!(gallery_count, machines.len());
-    assert_eq!(machines.len(), 56);
+    assert_eq!(machines.len(), 57);
 }
 
 #[test]
@@ -250,7 +250,7 @@ fn infrastructure_and_material_catalogs_have_complete_geometry() {
         );
         energy_meshes.push(mesh);
     }
-    assert_eq!(energy_meshes.len(), 21);
+    assert_eq!(energy_meshes.len(), 22);
     let cold = energy(
         &textures,
         ENERGY_STONE_RING_CAMPFIRE,

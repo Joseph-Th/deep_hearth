@@ -15,13 +15,18 @@ use super::{
 };
 
 fn report(projection: AmbientSolidCoolingProjection) -> String {
-    let readiness = match projection.handling_horizon() {
-        Some(span) if span.is_zero() => "within hand-handling temperature limit".to_owned(),
+    let limit = if projection.contains_food() {
+        "handling and food intake limits"
+    } else {
+        "hand-handling temperature limit"
+    };
+    let readiness = match projection.ready_horizon() {
+        Some(span) if span.is_zero() => format!("within {limit}"),
         Some(span) => format!(
-            "about {} to hand-safe temperature if ambient remains constant",
+            "about {} to {limit} if ambient remains constant",
             activity::gathering_duration(span.value())
         ),
-        None => "ambient temperature is above the handling limit".to_owned(),
+        None => format!("ambient cooling floor is above the {limit}"),
     };
     format!(
         "hottest cooling solid {} C | air {} C | cooling floor {} C | {readiness}",
@@ -61,9 +66,9 @@ pub(super) fn wait(session: &mut Session, index: &str) -> Result<String, String>
     let projection =
         project_player_ambient_solid_cooling(&session.registries, &session.state, stockpile)
             .ok_or("select an open ground stockpile containing solid material")?;
-    let horizon = projection
-        .handling_horizon()
-        .ok_or("current ambient air cannot cool the solids to hand-safe temperature")?;
+    let horizon = projection.ready_horizon().ok_or(
+        "current ambient air cannot cool the solids to their handling or food intake limit",
+    )?;
     if horizon.is_zero() {
         return Ok(format!("{}\n", report(projection)));
     }
@@ -88,12 +93,11 @@ pub(super) fn wait(session: &mut Session, index: &str) -> Result<String, String>
         project_player_ambient_solid_cooling(&session.registries, &session.state, stockpile)
     {
         let _ = writeln!(out, "Cooling: {}", self::report(updated));
-        if !updated
-            .handling_horizon()
-            .is_some_and(|span| span.is_zero())
-        {
-            let reason = if updated.handling_horizon().is_none() {
-                "Current ambient air cannot reach the handling limit."
+        if !updated.ready_horizon().is_some_and(|span| span.is_zero()) {
+            let reason = if updated.ready_horizon().is_none() {
+                "Current ambient air cannot reach the handling or food intake limit."
+            } else if report.stop == TimedStop::Interrupted && updated.contains_food() {
+                "Cooling watch interrupted before the handling and food intake limits."
             } else if report.stop == TimedStop::Interrupted {
                 "Cooling watch interrupted before the handling limit."
             } else {

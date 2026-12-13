@@ -680,7 +680,7 @@ fn preservation_salvage_requires_fresh_primary_input_before_rebuilding_fabricate
                 let firing = registries
                     .thermal()
                     .sensible_heating_definitions()
-                    .filter_map(|definition| definition.firing_conversion())
+                    .filter_map(|definition| definition.heat_conversion())
                     .find(|conversion| conversion.output() == body.commodity());
                 if let Some(firing) = firing {
                     fabricated_body_count += 1;

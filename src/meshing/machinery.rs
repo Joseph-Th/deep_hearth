@@ -675,6 +675,11 @@ fn shape(m: &mut Model, p: Parts, id: EquipmentDefinitionId) -> Option<()> {
         EQUIPMENT_TIMBER_TREADLE_GRINDSTONE | EQUIPMENT_TIMBER_FLYWHEEL_GRINDING_BENCH => {
             grindstone(m, p, id == EQUIPMENT_TIMBER_FLYWHEEL_GRINDING_BENCH)
         }
+        EQUIPMENT_STONE_COOKING_SLAB => {
+            m.box_part([0.0, 0.08, 0.0], [0.38, 0.08, 0.29], p.a);
+            basin(m, [0.0, 0.17, 0.0], 0.28, 0.10, p.b, 12);
+            m.box_part([0.0, 0.29, 0.0], [0.27, 0.04, 0.27], p.a);
+        }
         EQUIPMENT_ELECTRIC_FURNACE
         | EQUIPMENT_GRAPHITE_ARC_FURNACE
         | EQUIPMENT_BANKED_GRAPHITE_ARC_FURNACE

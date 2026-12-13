@@ -164,7 +164,7 @@ fn dry_clay_greenware_requires_a_hot_fueled_kiln_and_fires_without_creating_matt
             ),
         )
         .unwrap_err(),
-        SensibleHeatingResolutionError::WrongFiringInput {
+        SensibleHeatingResolutionError::WrongConversionInput {
             expected: green,
             actual: CommodityKey::new(MATERIAL_CLAY, FORM_LUMP),
         },
@@ -180,7 +180,7 @@ fn dry_clay_greenware_requires_a_hot_fueled_kiln_and_fires_without_creating_matt
             )
         )
         .unwrap_err(),
-        SensibleHeatingResolutionError::BelowFiringTemperature {
+        SensibleHeatingResolutionError::BelowConversionTemperature {
             required: firing_temperature,
             actual: Temperature::from_millikelvin(900_000),
         },

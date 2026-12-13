@@ -145,6 +145,8 @@ pub const PROCESS_SORT_BERRIES: ProcessId = ProcessId::new(128);
 pub const PROCESS_SORT_SMALL_BERRY_PORTION: ProcessId = ProcessId::new(129);
 pub const PROCESS_TRIM_FUNGI: ProcessId = ProcessId::new(130);
 pub const PROCESS_TRIM_SMALL_FUNGI_PORTION: ProcessId = ProcessId::new(131);
+pub const PROCESS_COOK_TUBERS: ProcessId = ProcessId::new(132);
+pub const PROCESS_COOK_FUNGI: ProcessId = ProcessId::new(133);
 
 mod chemical;
 mod fabrication;

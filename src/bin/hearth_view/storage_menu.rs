@@ -462,7 +462,10 @@ fn local_rows(
             project_player_ambient_solid_cooling(&scene.registries, &scene.state, local.stockpile())
         {
             let temperature = f64::from(cooling.hottest().millikelvin()) / 1000.0 - 273.15;
-            let status = match cooling.handling_horizon() {
+            let status = match cooling.ready_horizon() {
+                Some(span) if span.is_zero() && cooling.contains_food() => {
+                    "within handling/intake limits".to_owned()
+                }
                 Some(span) if span.is_zero() => "hand-safe".to_owned(),
                 Some(span) => format!(
                     "~{} min to safe (constant air)",

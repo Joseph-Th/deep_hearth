@@ -31,7 +31,7 @@ pub struct PlayerThermalRecipe {
     pub target: Temperature,
     pub output_phase: MaterialPhase,
     require_hotter: bool,
-    firing: bool,
+    conversion: bool,
 }
 
 impl PlayerThermalRecipe {
@@ -45,21 +45,27 @@ impl PlayerThermalRecipe {
             && (!self.require_hotter || stack.temperature() > self.target)
     }
 
-    /// Whether firing output can cool passively at this destination under
+    /// Whether converted output can cool passively at this destination under
     /// the current generated-air conditions. Other thermal recipes return None.
-    pub fn firing_ambient_cooling(
+    pub fn conversion_ambient_cooling(
         &self,
         registries: &Registries,
         state: &AppState,
         destination: StockpileId,
     ) -> Option<bool> {
-        self.firing.then(|| {
+        self.conversion.then(|| {
+            let limit = registries
+                .survival()
+                .get_food(self.output)
+                .map(|food| food.consumption_temperature().maximum())
+                .unwrap_or(crate::material::MAX_HAND_SAFE_MATERIAL_TEMPERATURE)
+                .min(crate::material::MAX_HAND_SAFE_MATERIAL_TEMPERATURE);
             crate::inventory::ambient_at_ground(registries, state, destination, state.tick())
-                .is_some_and(|air| air <= crate::material::MAX_HAND_SAFE_MATERIAL_TEMPERATURE)
+                .is_some_and(|air| air.max(Temperature::from_millikelvin(293_150)) <= limit)
         })
     }
 
-    /// Fired ware can cool passively only in stationary open ground custody.
+    /// Heat-converted solids can cool passively only in stationary open ground custody.
     /// Offer that route ahead of pack output; include other phase-compatible
     /// destinations so canonical admission can explain temperature/capacity.
     pub fn destinations(
@@ -80,7 +86,7 @@ impl PlayerThermalRecipe {
                     .then_some(id)
             })
             .collect::<Vec<_>>();
-        if self.firing {
+        if self.conversion {
             ids.sort_by_key(|id| {
                 if *id == pack {
                     1
@@ -100,11 +106,11 @@ impl PlayerThermalRecipe {
 }
 
 pub fn player_thermal_recipes(registries: &Registries) -> Vec<PlayerThermalRecipe> {
-    let firing = registries
+    let conversions = registries
         .thermal()
         .sensible_heating_definitions()
         .filter_map(|definition| {
-            let conversion = definition.firing_conversion()?;
+            let conversion = definition.heat_conversion()?;
             Some(PlayerThermalRecipe {
                 process: definition.process(),
                 inputs: vec![conversion.input()],
@@ -112,7 +118,7 @@ pub fn player_thermal_recipes(registries: &Registries) -> Vec<PlayerThermalRecip
                 target: conversion.minimum_temperature(),
                 output_phase: MaterialPhase::Solid,
                 require_hotter: false,
-                firing: true,
+                conversion: true,
             })
         });
     let cooling = registries
@@ -125,7 +131,7 @@ pub fn player_thermal_recipes(registries: &Registries) -> Vec<PlayerThermalRecip
             target: definition.target_temperature(),
             output_phase: definition.phase(),
             require_hotter: true,
-            firing: false,
+            conversion: false,
         });
     let melting = registries
         .thermal()
@@ -148,7 +154,7 @@ pub fn player_thermal_recipes(registries: &Registries) -> Vec<PlayerThermalRecip
                 .expect("authored fusion temperature"),
             output_phase: MaterialPhase::Liquid,
             require_hotter: false,
-            firing: false,
+            conversion: false,
         });
     let casting = registries
         .thermal()
@@ -163,9 +169,9 @@ pub fn player_thermal_recipes(registries: &Registries) -> Vec<PlayerThermalRecip
             target: definition.output_temperature(),
             output_phase: MaterialPhase::Solid,
             require_hotter: false,
-            firing: false,
+            conversion: false,
         });
-    firing
+    conversions
         .chain(cooling)
         .chain(melting)
         .chain(casting)

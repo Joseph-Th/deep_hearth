@@ -36,7 +36,7 @@ pub(super) fn preservation_storage_candidates(
                     registries
                         .thermal()
                         .sensible_heating_definitions()
-                        .filter_map(|process| process.firing_conversion())
+                        .filter_map(|process| process.heat_conversion())
                         .any(|conversion| conversion.output() == component.commodity())
                 })
         })

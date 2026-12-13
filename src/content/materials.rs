@@ -102,6 +102,7 @@ pub const FORM_CAPTURED_GAS: FormId = FormId::new(42);
 pub const FORM_REDUCED_BLOOM: FormId = FormId::new(43);
 pub const FORM_BEDDING_TRAY: FormId = FormId::new(44);
 pub const FORM_SORTED_FORAGE: FormId = FormId::new(45);
+pub const FORM_COOKED_FOOD: FormId = FormId::new(46);
 
 fn consolidated_form(id: FormId, name: &'static str) -> FormDefinition {
     FormDefinition::new(
@@ -154,6 +155,12 @@ fn register_forms(registry: &mut MaterialRegistry) {
         loose_form(
             FORM_SORTED_FORAGE,
             "sorted fresh forage",
+            MaterialPhase::Solid,
+            ParticleSizeStatePolicy::Untracked,
+        ),
+        loose_form(
+            FORM_COOKED_FOOD,
+            "cooked food",
             MaterialPhase::Solid,
             ParticleSizeStatePolicy::Untracked,
         ),
@@ -800,6 +807,10 @@ fn register_commodities(registry: &mut MaterialRegistry) {
             "wild tubers",
         ),
         (
+            CommodityKey::new(MATERIAL_WILD_TUBERS, FORM_COOKED_FOOD),
+            "cooked wild tubers",
+        ),
+        (
             CommodityKey::new(MATERIAL_WILD_TUBERS, FORM_WINTER_PROVISIONS),
             "cured wild tubers",
         ),
@@ -810,6 +821,10 @@ fn register_commodities(registry: &mut MaterialRegistry) {
         (
             CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_FOOD),
             "edible woodland fungi",
+        ),
+        (
+            CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_COOKED_FOOD),
+            "cooked woodland fungi",
         ),
         (
             CommodityKey::new(MATERIAL_EDIBLE_FUNGI, FORM_SORTED_FORAGE),

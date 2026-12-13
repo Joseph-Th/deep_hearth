@@ -87,11 +87,11 @@ fn map_sensible_heating_batch_error(
     error: SensibleHeatingBatchError,
 ) -> SensibleHeatingResolutionError {
     match error {
-        SensibleHeatingBatchError::WrongFiringInput { expected, actual } => {
-            SensibleHeatingResolutionError::WrongFiringInput { expected, actual }
+        SensibleHeatingBatchError::WrongConversionInput { expected, actual } => {
+            SensibleHeatingResolutionError::WrongConversionInput { expected, actual }
         }
-        SensibleHeatingBatchError::BelowFiringTemperature { required, actual } => {
-            SensibleHeatingResolutionError::BelowFiringTemperature { required, actual }
+        SensibleHeatingBatchError::BelowConversionTemperature { required, actual } => {
+            SensibleHeatingResolutionError::BelowConversionTemperature { required, actual }
         }
         SensibleHeatingBatchError::TargetBelowInputTemperature { current, target } => {
             SensibleHeatingResolutionError::TargetBelowInputTemperature { current, target }
@@ -187,9 +187,20 @@ pub fn resolve_sensible_heating_process(
         registries.materials(),
         inputs.consumed_inputs(),
         target,
-        definition.firing_conversion(),
+        definition.heat_conversion(),
     )
     .map_err(map_sensible_heating_batch_error)?;
+    if let Some(conversion) = definition.heat_conversion()
+        && registries.survival().get_food(conversion.input()).is_some()
+        && selections.iter().any(|selection| {
+            !matches!(
+                crate::survival::assess_food_freshness(registries, state, selection.lot()),
+                Ok(crate::survival::FoodFreshness::Fresh { .. })
+            )
+        })
+    {
+        return Err(SensibleHeatingResolutionError::FoodInputNotFresh);
+    }
     let required_energy = batch.required_energy();
     if required_energy.is_zero() {
         return Err(SensibleHeatingResolutionError::NoHeatingRequired);

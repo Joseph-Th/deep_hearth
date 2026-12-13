@@ -19,12 +19,15 @@ use super::super::cooling::SensibleCoolingJobValidationError;
 /// Invalid persisted operation-specific thermal semantics discovered during exhaustive load audit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ThermalJobValidationError {
-    WrongFiringInput {
+    FoodInputNotFresh {
+        job: ProductionJobId,
+    },
+    WrongConversionInput {
         job: ProductionJobId,
         expected: CommodityKey,
         actual: CommodityKey,
     },
-    BelowFiringTemperature {
+    BelowConversionTemperature {
         job: ProductionJobId,
         required: Temperature,
         actual: Temperature,
@@ -122,24 +125,29 @@ pub enum ThermalJobValidationError {
 impl Display for ThermalJobValidationError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::WrongFiringInput {
+            Self::FoodInputNotFresh { job } => write!(
+                formatter,
+                "thermal job {} converted food that was not fresh at admission",
+                job.value()
+            ),
+            Self::WrongConversionInput {
                 job,
                 expected,
                 actual,
             } => write!(
                 formatter,
-                "thermal job {} fires wrong input: expected {}, found {}",
+                "thermal job {} converts wrong input: expected {}, found {}",
                 job.value(),
                 expected.value(),
                 actual.value()
             ),
-            Self::BelowFiringTemperature {
+            Self::BelowConversionTemperature {
                 job,
                 required,
                 actual,
             } => write!(
                 formatter,
-                "thermal job {} firing target {} mK below minimum {} mK",
+                "thermal job {} conversion target {} mK below minimum {} mK",
                 job.value(),
                 actual.millikelvin(),
                 required.millikelvin()
@@ -304,7 +312,9 @@ impl Display for ThermalJobValidationError {
 impl Error for ThermalJobValidationError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::WrongFiringInput { .. } | Self::BelowFiringTemperature { .. } => None,
+            Self::FoodInputNotFresh { .. }
+            | Self::WrongConversionInput { .. }
+            | Self::BelowConversionTemperature { .. } => None,
             Self::Casting(error) => Some(error),
             Self::Melting(error) => Some(error),
             Self::Cooling(error) => Some(error),

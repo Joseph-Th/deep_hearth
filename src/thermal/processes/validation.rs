@@ -157,9 +157,23 @@ fn resolve_sensible_heating_batch_replay(
         registries.materials(),
         job.consumed_inputs(),
         target,
-        definition.firing_conversion(),
+        definition.heat_conversion(),
     )
     .map_err(|error| map_sensible_heating_batch_error(job.id(), error))?;
+    if let Some(conversion) = definition.heat_conversion()
+        && let Some(food) = registries.survival().get_food(conversion.input())
+        && !matches!(
+            crate::survival::freshness_from_history(
+                job.material_storage_history(),
+                crate::inventory::AMBIENT_PRESERVATION_MULTIPLIER_PPM,
+                job.started_at(),
+                food.shelf_life(),
+            ),
+            Ok(crate::survival::FoodFreshness::Fresh { .. })
+        )
+    {
+        return Err(ThermalJobValidationError::FoodInputNotFresh { job: job.id() });
+    }
     let required_energy = batch.required_energy();
     if traced_energy != required_energy {
         return Err(ThermalJobValidationError::EnergyMismatch {
@@ -259,15 +273,15 @@ fn map_sensible_heating_batch_error(
     error: SensibleHeatingBatchError,
 ) -> ThermalJobValidationError {
     match error {
-        SensibleHeatingBatchError::WrongFiringInput { expected, actual } => {
-            ThermalJobValidationError::WrongFiringInput {
+        SensibleHeatingBatchError::WrongConversionInput { expected, actual } => {
+            ThermalJobValidationError::WrongConversionInput {
                 job,
                 expected,
                 actual,
             }
         }
-        SensibleHeatingBatchError::BelowFiringTemperature { required, actual } => {
-            ThermalJobValidationError::BelowFiringTemperature {
+        SensibleHeatingBatchError::BelowConversionTemperature { required, actual } => {
+            ThermalJobValidationError::BelowConversionTemperature {
                 job,
                 required,
                 actual,

@@ -30,7 +30,7 @@ fn manual_preservation_policy_does_not_invent_a_free_thermal_ceramic_body() {
     let firing = registries
         .thermal()
         .get_sensible_heating(PROCESS_FIRE_CLAY_CROCK)
-        .and_then(|process| process.firing_conversion())
+        .and_then(|process| process.heat_conversion())
         .unwrap();
     assert_eq!(firing.input(), greenware);
     assert_eq!(firing.output(), fired);

@@ -444,8 +444,23 @@ fn electrical_winding(m: &mut Model, y: f32, wood: Paint, copper: Paint, metal: 
     m.box_part([0.0, y - 0.16, -0.44], [0.15, 0.11, 0.20], wood);
 }
 
-fn hearth(m: &mut Model, kiln: bool, lit: bool, stone: Paint, clay: Paint, wood: Paint) {
-    let r = if kiln { 0.37 } else { 0.29 };
+fn hearth(
+    m: &mut Model,
+    id: EnergyStoreDefinitionId,
+    lit: bool,
+    stone: Paint,
+    clay: Paint,
+    wood: Paint,
+) {
+    let kiln = id == ENERGY_STONE_PIT_KILN_HEARTH;
+    let overnight = id == ENERGY_STONE_LINED_HEARTH;
+    let r = if overnight {
+        0.44
+    } else if kiln {
+        0.37
+    } else {
+        0.29
+    };
     for i in 0..10 {
         let a = i as f32 * TAU / 10.0;
         let (s, c) = a.sin_cos();
@@ -458,6 +473,14 @@ fn hearth(m: &mut Model, kiln: bool, lit: bool, stone: Paint, clay: Paint, wood:
     }
     if kiln {
         basin(m, [0.0, 0.0, 0.0], r, 0.14, clay, 12);
+    }
+    if overnight {
+        // A wider, double-course stone lining, not a duplicate small fire.
+        for i in 0..12 {
+            let a = (i as f32 + 0.5) * TAU / 12.0;
+            let (s, c) = a.sin_cos();
+            m.oval([r * c, 0.18, r * s], [0.13, 0.075, 0.12], stone.tint(0.9));
+        }
     }
     m.oval([0.0, 0.018, 0.0], [r * 0.64, 0.018, r * 0.64], DARK);
     if lit {
@@ -589,7 +612,7 @@ pub(super) fn energy(
     let clay = pigment(textures, TEXTURE_CLAY_EARTH);
     let speed = if matches!(
         id,
-        ENERGY_STONE_RING_CAMPFIRE | ENERGY_STONE_PIT_KILN_HEARTH
+        ENERGY_STONE_RING_CAMPFIRE | ENERGY_STONE_PIT_KILN_HEARTH | ENERGY_STONE_LINED_HEARTH
     ) {
         1.0
     } else {
@@ -613,14 +636,9 @@ pub(super) fn energy(
         ENERGY_BANKED_COPPER_RACK_ELECTRICAL_BUFFER => {
             banked_electrical(&mut m, wood, copper, metal)
         }
-        ENERGY_STONE_RING_CAMPFIRE | ENERGY_STONE_PIT_KILN_HEARTH => hearth(
-            &mut m,
-            id == ENERGY_STONE_PIT_KILN_HEARTH,
-            charged,
-            stone,
-            clay,
-            wood,
-        ),
+        ENERGY_STONE_RING_CAMPFIRE | ENERGY_STONE_PIT_KILN_HEARTH | ENERGY_STONE_LINED_HEARTH => {
+            hearth(&mut m, id, charged, stone, clay, wood)
+        }
         ENERGY_THERMAL_SINK
         | ENERGY_STONE_THERMAL_SINK
         | ENERGY_COPPER_BANDED_STONE_THERMAL_SINK

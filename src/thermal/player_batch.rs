@@ -54,6 +54,7 @@ pub enum PlayerThermalBatchError {
     UnsupportedProcess(ProcessId),
     ExplicitTargetUnsupported(ProcessId),
     ExplicitTargetRequired(ProcessId),
+    FoodCoolingDestinationRequired,
     Heating(SensibleHeatingResolutionError),
     Cooling(SensibleCoolingResolutionError),
     Melting(MeltingResolutionError),
@@ -85,6 +86,7 @@ impl Display for PlayerThermalBatchError {
                 "process {} requires an explicit sensible heating temperature",
                 id.value()
             ),
+            Self::FoodCoolingDestinationRequired => f.write_str("hot cooked food needs a local open ground destination for cooling; use ground and select that container"),
             Self::Heating(e) => write!(f, "{e}"),
             Self::Cooling(e) => write!(f, "{e}"),
             Self::Melting(e) => write!(f, "{e}"),
@@ -104,7 +106,8 @@ impl std::error::Error for PlayerThermalBatchError {
             Self::Stack(e) => Some(e),
             Self::UnsupportedProcess(_)
             | Self::ExplicitTargetUnsupported(_)
-            | Self::ExplicitTargetRequired(_) => None,
+            | Self::ExplicitTargetRequired(_)
+            | Self::FoodCoolingDestinationRequired => None,
             Self::Heating(e) => Some(e),
             Self::Cooling(e) => Some(e),
             Self::Melting(e) => Some(e),
@@ -114,7 +117,7 @@ impl std::error::Error for PlayerThermalBatchError {
     }
 }
 
-/// Fire, cool, melt or cast at the authored conversion temperature.
+/// Cook, fire, cool, melt or cast at the authored conversion temperature.
 /// The selected physical stack supplies input; the destination must be accessible and accept the resolved phase. The
 /// production owner reserves the actual equipment, heat and output capacity.
 pub fn validate_start_player_thermal_batch_from_stack(
@@ -140,7 +143,7 @@ pub fn validate_start_player_thermal_batch_from_stack(
 }
 
 /// The same exact-local admission path for authored and explicitly targeted batches.
-/// Explicit temperatures are restricted to generic sensible heating, not phase changes or firing.
+/// Explicit temperatures are restricted to generic sensible heating, not phase changes or authored heat conversions.
 pub fn validate_start_player_thermal_target_from_stack(
     registries: &Registries,
     state: &AppState,
@@ -158,14 +161,14 @@ pub fn validate_start_player_thermal_target_from_stack(
         PlayerThermalTarget::Authored(_) => match heating {
             Some(definition) => Some(
                 definition
-                    .firing_conversion()
+                    .heat_conversion()
                     .ok_or(E::ExplicitTargetRequired(process))?
                     .minimum_temperature(),
             ),
             None => None,
         },
         PlayerThermalTarget::SensibleHeating { target, .. } => {
-            if !heating.is_some_and(|definition| definition.firing_conversion().is_none()) {
+            if !heating.is_some_and(|definition| definition.heat_conversion().is_none()) {
                 return Err(E::ExplicitTargetUnsupported(process));
             }
             Some(target)
@@ -184,6 +187,14 @@ pub fn validate_start_player_thermal_target_from_stack(
         .selections_for_mass(state, source, mass)
         .map_err(E::Stack)?;
     if let Some(target) = heating_target {
+        if let Some(conversion) = heating.and_then(|definition| definition.heat_conversion())
+            && let Some(food) = registries.survival().get_food(conversion.output())
+            && target > food.consumption_temperature().maximum()
+            && crate::inventory::ambient_at_ground(registries, state, destination, state.tick())
+                .is_none()
+        {
+            return Err(E::FoodCoolingDestinationRequired);
+        }
         let heating = resolve_sensible_heating_process(
             registries,
             state,

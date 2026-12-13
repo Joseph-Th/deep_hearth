@@ -150,7 +150,7 @@ pub(super) fn append_rows(
     for definition in reg
         .thermal()
         .sensible_heating_definitions()
-        .filter(|d| d.firing_conversion().is_none())
+        .filter(|d| d.heat_conversion().is_none())
     {
         let process = definition.process();
         let topology = reg

@@ -127,7 +127,7 @@ fn graphical_recipe_book_covers_every_authored_process_and_assembly_definition()
     for definition in reg
         .thermal()
         .sensible_heating_definitions()
-        .filter(|d| d.firing_conversion().is_none())
+        .filter(|d| d.heat_conversion().is_none())
     {
         let prefix = format!("THERMAL #{}:", definition.process().value());
         assert!(

@@ -314,7 +314,7 @@ pub(super) fn catalog(
     if local_stores.is_empty() {
         out.push_str("  (none)\n");
     }
-    out.push_str("Firing, cooling, melting and casting (heat PROCESS STACK|C:STACK|auto STATION STORE [at K] [grams] [to CONTAINER] [queue COUNT]; stations use 'gear' indices, containers use 'storage' indices):\nUse 'auto' instead of a stack number only when exactly one local or carried stack matches the recipe. Refresh numbered choices after fueling or other inventory changes.\n");
+    out.push_str("Cooking, firing, cooling, melting and casting (heat PROCESS STACK|C:STACK|auto STATION STORE [at K] [grams] [to CONTAINER] [queue COUNT]; stations use 'gear' indices, containers use 'storage' indices):\nUse 'auto' instead of a stack number only when exactly one local or carried stack matches the recipe. Refresh numbered choices after fueling or other inventory changes.\n");
     let mut matching_recipes =
         append_generic_heating(registries, state, filter.as_deref(), &mut out);
     for recipe in player_thermal_recipes(registries) {
@@ -404,7 +404,7 @@ fn append_generic_heating(
     for definition in registries
         .thermal()
         .sensible_heating_definitions()
-        .filter(|d| d.firing_conversion().is_none())
+        .filter(|d| d.heat_conversion().is_none())
     {
         let process = definition.process();
         let name = registries
@@ -521,10 +521,9 @@ fn batch_blocker(
     error: PlayerThermalBatchError,
 ) -> String {
     match error {
-        PlayerThermalBatchError::Heating(SensibleHeatingResolutionError::WrongFiringInput {
-            expected,
-            actual,
-        })
+        PlayerThermalBatchError::Heating(
+            SensibleHeatingResolutionError::WrongConversionInput { expected, actual },
+        )
         | PlayerThermalBatchError::Cooling(SensibleCoolingResolutionError::Batch(
             SensibleCoolingBatchError::WrongCommodity { expected, actual },
         )) => format!(
@@ -638,7 +637,7 @@ fn describe_batch_choices(
         format!(" to {}", index + 1)
     };
     let choices = player_thermal_batch_choices(registries, state, recipe, stack, destination);
-    let cooling = match recipe.firing_ambient_cooling(registries, state, destination) {
+    let cooling = match recipe.conversion_ambient_cooling(registries, state, destination) {
         Some(true) => " | ambient cooling available",
         Some(false) => " | active cooling required",
         None => "",
@@ -817,10 +816,10 @@ fn thermal_target<'a>(
     let generic = registries
         .thermal()
         .get_sensible_heating(process)
-        .is_some_and(|d| d.firing_conversion().is_none());
+        .is_some_and(|d| d.heat_conversion().is_none());
     if let ["at", value, rest @ ..] = args {
         if !generic {
-            return Err("Only generic sensible heating accepts 'at K'; authored firing, cooling, melting and casting retain their defined temperatures".to_owned());
+            return Err("Only generic sensible heating accepts 'at K'; authored cooking, firing, cooling, melting and casting retain their defined temperatures".to_owned());
         }
         let millikelvin = quantity::parse_decimal_units(value, "target temperature", "kelvin", 3)?;
         let millikelvin = u32::try_from(millikelvin)
@@ -872,7 +871,7 @@ pub(super) fn resolve_thermal_order(
     let (target, route) = thermal_target(registries, process, &args[4..])?;
     if queued.is_some() && matches!(target, PlayerThermalTarget::SensibleHeating { .. }) {
         return Err(
-            "Thermal orders require an authored firing, cooling, melting or casting process"
+            "Thermal orders require an authored cooking, firing, cooling, melting or casting process"
                 .to_owned(),
         );
     }
@@ -985,7 +984,7 @@ impl ThermalOrder {
         if let Some(passive) = player_thermal_recipes(registries)
             .iter()
             .find(|recipe| recipe.process == process)
-            .and_then(|recipe| recipe.firing_ambient_cooling(registries, state, destination))
+            .and_then(|recipe| recipe.conversion_ambient_cooling(registries, state, destination))
         {
             report.push_str(if passive {
                 "Output will cool on open ground; inspect 'cooling' before handling.\n"

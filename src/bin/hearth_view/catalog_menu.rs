@@ -179,7 +179,7 @@ fn append_generic_heating(reg: &Registries, query: &str, rows: &mut Vec<CraftRow
     for definition in reg
         .thermal()
         .sensible_heating_definitions()
-        .filter(|d| d.firing_conversion().is_none())
+        .filter(|d| d.heat_conversion().is_none())
     {
         let process = definition.process();
         let topology = reg.process_topology(process).expect("authored topology");

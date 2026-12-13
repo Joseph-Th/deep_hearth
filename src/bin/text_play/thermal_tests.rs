@@ -1344,7 +1344,7 @@ fn unattended_stationary_output_is_announced_only_at_its_local_custody() {
         .thermal()
         .get_sensible_heating(PROCESS_FIRE_CLAY_CROCK)
         .unwrap()
-        .firing_conversion()
+        .heat_conversion()
         .unwrap()
         .minimum_temperature();
     let resolved = resolve_sensible_heating_process(

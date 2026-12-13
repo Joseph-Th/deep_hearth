@@ -16,7 +16,7 @@ pub use heating::{
     resolve_sensible_heating_process,
 };
 pub use registry::{
-    CastingPhaseChange, CastingProcessDefinition, FiringConversion, MeltingProcessDefinition,
+    CastingPhaseChange, CastingProcessDefinition, HeatConversion, MeltingProcessDefinition,
     PhaseChangeForms, PhaseChangeProcessProfile, SensibleCoolingProcessDefinition,
     SensibleHeatingProcessDefinition, ThermalRegistry,
 };

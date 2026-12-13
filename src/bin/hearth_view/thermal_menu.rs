@@ -573,7 +573,16 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
 fn verb(scene: &Scene, recipe: &PlayerThermalRecipe) -> &'static str {
     let thermal = scene.registries.thermal();
     if thermal.get_sensible_heating(recipe.process).is_some() {
-        "Fire"
+        if scene
+            .registries
+            .survival()
+            .get_food(recipe.output)
+            .is_some()
+        {
+            "Cook"
+        } else {
+            "Fire"
+        }
     } else if thermal.get_sensible_cooling(recipe.process).is_some() {
         "Cool"
     } else if thermal.get_melting(recipe.process).is_some() {
@@ -719,7 +728,7 @@ fn ambient_cooling_rows(
         else {
             continue;
         };
-        let horizon = projection.handling_horizon();
+        let horizon = projection.ready_horizon();
         if horizon.is_some_and(|ticks| ticks.is_zero()) {
             continue;
         }
@@ -736,9 +745,14 @@ fn ambient_cooling_rows(
         );
         rows.push(CraftRow {
             label: format!(
-                "Watch #{} cool | {:.1} C > hand-safe | {status}",
+                "Watch #{} cool | {:.1} C {} | {status}",
                 id.value(),
                 f64::from(projection.hottest().millikelvin()) / 1000.0 - 273.15,
+                if projection.contains_food() {
+                    "handling/intake limits"
+                } else {
+                    "> hand-safe"
+                },
             ),
             icon: Icon::Material(stack.commodity()),
             action: horizon.map(|_| Action::Thermal(ThermalAction::WatchCooling(id))),

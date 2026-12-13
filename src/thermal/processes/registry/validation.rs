@@ -7,7 +7,7 @@ use crate::material::{CommodityKey, MaterialPhase, MaterialRegistry, ParticleSiz
 use crate::production::{ProcessId, ProductionRegistry};
 
 use super::{
-    CastingProcessDefinition, FiringConversion, MeltingProcessDefinition,
+    CastingProcessDefinition, HeatConversion, MeltingProcessDefinition,
     SensibleCoolingProcessDefinition,
 };
 
@@ -47,26 +47,26 @@ pub(super) fn validate_cooling_material_references(
     });
 }
 
-pub(super) fn validate_firing_material_references(
+pub(super) fn validate_conversion_material_references(
     process: ProcessId,
-    conversion: FiringConversion,
+    conversion: HeatConversion,
     materials: &MaterialRegistry,
 ) {
     assert_ne!(
         conversion.input(),
         conversion.output(),
-        "firing cannot be a no-op"
+        "heat conversion cannot be a no-op"
     );
     assert_eq!(
         conversion.input().material(),
         conversion.output().material(),
-        "firing process {} cannot silently change elemental composition",
+        "heat conversion process {} cannot silently change elemental composition",
         process.value()
     );
     for commodity in [conversion.input(), conversion.output()] {
         assert!(
             materials.has_commodity(commodity),
-            "firing process {} references an unregistered commodity",
+            "heat conversion process {} references an unregistered commodity",
             process.value()
         );
         let form = materials
@@ -75,7 +75,7 @@ pub(super) fn validate_firing_material_references(
         assert_eq!(
             form.phase(),
             MaterialPhase::Solid,
-            "firing process must remain solid"
+            "heat conversion process must remain solid"
         );
         assert_eq!(
             form.particle_size_policy(),

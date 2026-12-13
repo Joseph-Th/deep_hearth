@@ -169,7 +169,7 @@ fn collect_solid_thermal_relationships(
     uses: &mut Vec<CommodityUse>,
 ) {
     for definition in registries.thermal().sensible_heating_definitions() {
-        if let Some(conversion) = definition.firing_conversion() {
+        if let Some(conversion) = definition.heat_conversion() {
             if commodity == conversion.input() {
                 uses.push(CommodityUse::ThermalConditioning {
                     process: definition.process(),

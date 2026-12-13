@@ -80,6 +80,7 @@ pub(super) fn definitions() -> Vec<EquipmentDefinition> {
         foundry::stone_ingot_mold(),
         foundry::fired_ceramic_ingot_mold(),
         foundry::stone_pit_kiln(),
+        stone_cooking_slab(),
         foundry::fueled_copper_crucible(),
         foundry::expanded_fueled_copper_crucible(),
         foundry::clay_faced_stone_casting_bed(),
@@ -252,4 +253,41 @@ fn copper_upgrade(from: EquipmentDefinitionId) -> EquipmentUpgradeProfile {
         from,
         MaterialAssemblyProfile::new(vec![copper_reinforcement_input()]),
     )
+}
+
+/// A covered stone cooking surface uses a separate fuel hearth; it is not a kiln.
+fn stone_cooking_slab() -> EquipmentDefinition {
+    use super::authoring::{
+        EquipmentDefinitionAuthoringExt, assembled_definition, profile, thresholds,
+    };
+    use crate::capability::CapabilityValue;
+    use crate::content::capabilities::{
+        CAPABILITY_COOKING_POWER, CAPABILITY_THERMAL_BATCH, CAPABILITY_THERMAL_MAX_TEMPERATURE,
+    };
+    use crate::content::{EQUIPMENT_STONE_COOKING_SLAB, FORM_LUMP, MATERIAL_STONE};
+    use crate::core::quantity::{Mass, Power, Temperature};
+    assembled_definition(
+        EQUIPMENT_STONE_COOKING_SLAB,
+        "covered stone cooking slab",
+        MaterialAssemblyProfile::new(vec![MaterialInputSpec::pure(
+            CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
+            Mass::from_milligrams(1_500_000),
+        )]),
+        profile(vec![
+            (
+                CAPABILITY_COOKING_POWER,
+                CapabilityValue::Power(Power::from_microwatts(250_000_000)),
+            ),
+            (
+                CAPABILITY_THERMAL_MAX_TEMPERATURE,
+                CapabilityValue::Temperature(Temperature::from_millikelvin(373_150)),
+            ),
+            (
+                CAPABILITY_THERMAL_BATCH,
+                CapabilityValue::Mass(Mass::from_milligrams(500_000)),
+            ),
+        ]),
+        thresholds(),
+    )
+    .with_assembly_component_maintenance(CommodityKey::new(MATERIAL_STONE, FORM_LUMP))
 }

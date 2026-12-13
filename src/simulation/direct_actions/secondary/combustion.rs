@@ -84,6 +84,8 @@ fn resolve_selected_combustion_target(
         .energy()
         .definitions()
         .filter(|definition| definition.combustion_profile().is_some())
+        // Active-material use assembles the base fire; larger upgrades require explicit choice.
+        .filter(|definition| definition.upgrade_profile().is_none())
         .filter(|definition| {
             definition.assembly_profile().is_some_and(|profile| {
                 let inputs = profile.inputs();

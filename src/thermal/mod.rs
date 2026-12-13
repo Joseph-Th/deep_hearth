@@ -37,7 +37,7 @@ pub use player_options::{
     player_thermal_batch_choices, player_thermal_recipes,
 };
 pub use processes::{
-    CastingPhaseChange, CastingProcessDefinition, FiringConversion, MeltingProcessDefinition,
+    CastingPhaseChange, CastingProcessDefinition, HeatConversion, MeltingProcessDefinition,
     PhaseChangeForms, PhaseChangeProcessProfile, ResolvedSensibleCooling, ResolvedSensibleHeating,
     SensibleCoolingBatchError, SensibleCoolingProcessDefinition, SensibleCoolingRequest,
     SensibleCoolingResolutionError, SensibleHeatingProcessDefinition, SensibleHeatingRequest,

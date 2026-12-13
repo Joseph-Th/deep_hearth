@@ -470,7 +470,7 @@ fn primitive_commodity_has_root_route(
         && registries
             .thermal()
             .sensible_heating_definitions()
-            .filter_map(|definition| definition.firing_conversion())
+            .filter_map(|definition| definition.heat_conversion())
             .filter(|conversion| conversion.output() == commodity)
             .any(|conversion| {
                 primitive_commodity_has_root_route(registries, conversion.input(), roots, visiting)

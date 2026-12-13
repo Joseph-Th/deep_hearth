@@ -1,7 +1,7 @@
 //! Pure sensible-heating batch physics shared by runtime resolution and persistence replay.
 
 use super::cohorts::PreservedMaterialCohorts;
-use super::registry::FiringConversion;
+use super::registry::HeatConversion;
 use crate::core::quantity::{Energy, PreciseEnergy, Temperature};
 use crate::inventory::ConsumedMaterialTrace;
 use crate::material::{CommodityKey, MaterialLotSpec, MaterialLotSpecError, MaterialRegistry};
@@ -11,11 +11,11 @@ use super::super::{HeatDirection, PhaseSensibleHeatError, SensibleHeatError};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum SensibleHeatingBatchError {
-    WrongFiringInput {
+    WrongConversionInput {
         expected: CommodityKey,
         actual: CommodityKey,
     },
-    BelowFiringTemperature {
+    BelowConversionTemperature {
         required: Temperature,
         actual: Temperature,
     },
@@ -49,12 +49,12 @@ pub(super) fn resolve_sensible_heating_batch(
     materials: &MaterialRegistry,
     inputs: &[ConsumedMaterialTrace],
     target: Temperature,
-    firing: Option<FiringConversion>,
+    conversion: Option<HeatConversion>,
 ) -> Result<ResolvedSensibleHeatingBatch, SensibleHeatingBatchError> {
-    if let Some(conversion) = firing
+    if let Some(conversion) = conversion
         && target < conversion.minimum_temperature()
     {
-        return Err(SensibleHeatingBatchError::BelowFiringTemperature {
+        return Err(SensibleHeatingBatchError::BelowConversionTemperature {
             required: conversion.minimum_temperature(),
             actual: target,
         });
@@ -64,9 +64,9 @@ pub(super) fn resolve_sensible_heating_batch(
 
     for trace in inputs {
         let profile = trace.profile();
-        let output_commodity = if let Some(conversion) = firing {
+        let output_commodity = if let Some(conversion) = conversion {
             if profile.commodity() != conversion.input() {
-                return Err(SensibleHeatingBatchError::WrongFiringInput {
+                return Err(SensibleHeatingBatchError::WrongConversionInput {
                     expected: conversion.input(),
                     actual: profile.commodity(),
                 });

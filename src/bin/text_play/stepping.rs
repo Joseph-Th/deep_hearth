@@ -540,7 +540,7 @@ impl Session {
             ) else {
                 return Ok(Some(TimedStop::Interrupted));
             };
-            match projection.handling_horizon() {
+            match projection.ready_horizon() {
                 Some(ticks) if ticks.is_zero() => return Ok(Some(TimedStop::HorizonReached)),
                 None => return Ok(Some(TimedStop::Interrupted)),
                 Some(_) => {}

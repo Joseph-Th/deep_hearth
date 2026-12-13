@@ -19,7 +19,7 @@ pub use phase_change::{
 
 use validation::{
     validate_casting_material_references, validate_common_thermal_references,
-    validate_cooling_material_references, validate_firing_material_references,
+    validate_conversion_material_references, validate_cooling_material_references,
     validate_melting_form_references,
 };
 
@@ -96,15 +96,15 @@ impl SensibleCoolingProcessDefinition {
 
 /// A conserved, irreversible solid-form conversion induced by a heated batch.
 ///
-/// The dry-clay approximation omits water-of-hydration and kiln gas chemistry.
+/// The dry-clay and covered-food approximations omit moisture loss and reaction chemistry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FiringConversion {
+pub struct HeatConversion {
     input: CommodityKey,
     output: CommodityKey,
     minimum_temperature: Temperature,
 }
 
-impl FiringConversion {
+impl HeatConversion {
     #[must_use]
     pub const fn new(
         input: CommodityKey,
@@ -142,7 +142,7 @@ pub struct SensibleHeatingProcessDefinition {
     max_batch_mass_capability: CapabilityId,
     energy_carrier: EnergyCarrier,
     condition_wear_ppm_per_active_tick: u32,
-    firing_conversion: Option<FiringConversion>,
+    heat_conversion: Option<HeatConversion>,
 }
 
 impl SensibleHeatingProcessDefinition {
@@ -163,7 +163,7 @@ impl SensibleHeatingProcessDefinition {
             max_batch_mass_capability,
             energy_carrier,
             condition_wear_ppm_per_active_tick,
-            firing_conversion: None,
+            heat_conversion: None,
         }
     }
 
@@ -199,15 +199,15 @@ impl SensibleHeatingProcessDefinition {
     }
 
     #[must_use]
-    pub const fn with_firing_conversion(mut self, conversion: FiringConversion) -> Self {
-        assert!(self.firing_conversion.is_none());
-        self.firing_conversion = Some(conversion);
+    pub const fn with_heat_conversion(mut self, conversion: HeatConversion) -> Self {
+        assert!(self.heat_conversion.is_none());
+        self.heat_conversion = Some(conversion);
         self
     }
 
     #[must_use]
-    pub const fn firing_conversion(self) -> Option<FiringConversion> {
-        self.firing_conversion
+    pub const fn heat_conversion(self) -> Option<HeatConversion> {
+        self.heat_conversion
     }
 }
 
@@ -370,8 +370,12 @@ impl ThermalRegistry {
                 production,
                 capabilities,
             );
-            if let Some(conversion) = definition.firing_conversion() {
-                validate_firing_material_references(definition.process(), conversion, materials);
+            if let Some(conversion) = definition.heat_conversion() {
+                validate_conversion_material_references(
+                    definition.process(),
+                    conversion,
+                    materials,
+                );
             }
         }
         for definition in self.casting.values().copied() {

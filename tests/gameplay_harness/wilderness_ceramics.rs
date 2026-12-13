@@ -208,7 +208,7 @@ pub(super) fn generated_world_clay_becomes_a_fired_crock_with_wood_fuel() {
     assert_eq!(
         resolve_sensible_heating_process(&registries, &state, request(insufficient_target))
             .unwrap_err(),
-        SensibleHeatingResolutionError::BelowFiringTemperature {
+        SensibleHeatingResolutionError::BelowConversionTemperature {
             required: Temperature::from_millikelvin(1_100_000),
             actual: insufficient_target,
         }

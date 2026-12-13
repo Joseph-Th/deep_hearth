@@ -368,7 +368,9 @@ pub fn commodity(
         FORM_LOG => logs(&mut m, a, b),
         FORM_BOARD => planks(&mut m, a, b),
         FORM_BEDDING_TRAY => bedding_tray(&mut m, a, b, 0.0),
-        FORM_FOOD | FORM_SORTED_FORAGE | FORM_WINTER_PROVISIONS => food(&mut m, key, a, b),
+        FORM_FOOD | FORM_COOKED_FOOD | FORM_SORTED_FORAGE | FORM_WINTER_PROVISIONS => {
+            food(&mut m, key, a, b)
+        }
         FORM_INGOT => ingots(&mut m, a, b),
         FORM_FLYWHEEL | FORM_GRINDSTONE_WHEEL => wheel_part(&mut m, a, b),
         FORM_BLOCK | FORM_CRUSHER_BLOCK | FORM_PACKED_CLAY_BINDER => {
