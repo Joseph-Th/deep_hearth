@@ -41,6 +41,7 @@ fn usage() -> &'static str {
      gear [all|find NAME], assemble ID [from CONTAINER], take N, equip N, recover N [to CONTAINER],\n\
      service carried|local N [from CONTAINER], upgrade LOCAL_N DEFINITION_ID [from CONTAINER],\n\
      storage [all], ground, place-store ID [from CONTAINER], enclose TARGET ID [from SOURCE], dismantle-store CONTAINER [to CONTAINER], stash CONTAINER STACK|NAME [grams], withdraw CONTAINER STACK|NAME [grams], transfer FROM TO STACK|NAME [grams],\n\
+     haul C:STACK TOTAL_GRAMS LOAD_GRAMS to STOCKPILE_ID via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] (up to eight trips, 32 cells each way),\n\
      plan-at [STACK|C:STACK X Y Z [wall-x|wall-z|span-x|span-z|gate-x|gate-z]], build-at STACK|C:STACK X Y Z [wall-x|wall-z|span-x|span-z|gate-x|gate-z] (grounded or supported members),\n\
      gate ID open|close (timber gate),\n\
      structures, support N [collapse], finish-member ID, dismantle-member ID [to CONTAINER], cancel-plan ID (reachable member work),\n\

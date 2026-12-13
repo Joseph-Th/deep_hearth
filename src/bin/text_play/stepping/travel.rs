@@ -640,6 +640,17 @@ impl Session {
         attention: TrekAttention,
         terrain: TrekTerrain,
     ) -> Result<String, String> {
+        self.trek_path_report(movements, attention, terrain)
+            .map(|(output, _)| output)
+    }
+
+    /// A delivery caller must distinguish clean arrival from an interrupted final cell.
+    pub(in crate::text_play) fn trek_path_report(
+        &mut self,
+        movements: impl ExactSizeIterator<Item = PlayerControlInput>,
+        attention: TrekAttention,
+        terrain: TrekTerrain,
+    ) -> Result<(String, bool), String> {
         let mut movements = movements.peekable();
         let cells = movements.len();
         let first = movements.peek().ok_or("trek path is empty")?;
@@ -671,6 +682,7 @@ impl Session {
         let mut observations =
             TravelObservations::capture(self, self.player_position()?, attention);
         let mut steps = 0;
+        let mut interrupted = false;
         for movement in movements {
             let origin = self.player_position()?;
             let Some((target, climb)) = self.plan_trek_leg(origin, movement, terrain, &mut output)
@@ -680,6 +692,7 @@ impl Session {
             match self.trek_leg(origin, target, climb, urgency, &mut output)? {
                 LegResult::Arrived => steps += 1,
                 LegResult::Interrupted => {
+                    interrupted = true;
                     if self.player_position()? == target {
                         steps += 1;
                         output.push_str("Entered target cell; movement may still need settling.\n");
@@ -705,6 +718,7 @@ impl Session {
                 }
             }
             if observations.report_leg(self, target, steps == cells, &mut output) {
+                interrupted = true;
                 break;
             }
         }
@@ -714,7 +728,7 @@ impl Session {
             "Trekked {steps} of {cells} cells in {actual} control ticks."
         );
         output.push_str(&view::look(&self.registries, &self.state, None));
-        Ok(output)
+        Ok((output, steps == cells && !interrupted))
     }
 
     /// Choose a reachable foothold and the control maneuver appropriate to the

@@ -415,7 +415,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
     for (index, local) in projection.local_containers().iter().enumerate() {
         let _ = writeln!(
             output,
-            "  {}. {} | {}{}",
+            "  {}. {} | {}{} | stockpile #{}",
             index + 1,
             local_storage_name(registries, local.storage_definition()),
             view::stockpile_capacity_label(local),
@@ -423,6 +423,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
                 .storage_definition()
                 .and_then(|id| registries.storage().get(id))
                 .map_or("", |d| d.contents_restriction_label()),
+            local.stockpile().value(),
         );
         for (stack_index, stack) in local.stacks().iter().enumerate() {
             let _ = writeln!(

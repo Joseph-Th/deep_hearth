@@ -106,6 +106,14 @@ impl Session {
                 let (path, terrain) = parse_trek_path(args)?;
                 self.trek_path(path.into_iter(), TrekAttention::Steady, terrain)?
             }
+            "haul" => {
+                let via = args
+                    .iter()
+                    .position(|arg| *arg == "via")
+                    .ok_or("haul requires an explicit route after via")?;
+                let (path, terrain) = parse_trek_path(&args[via + 1..])?;
+                super::super::haul::execute(self, &args[..via], path, terrain)?
+            }
             "trek" => {
                 let (mut args, mut attention) = parse_trek_search(&self.registries, args)?;
                 let mut terrain = TrekTerrain::Ordinary;
