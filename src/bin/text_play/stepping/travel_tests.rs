@@ -48,10 +48,39 @@ fn planned_trek_route_replays_cardinal_legs_and_stops_at_obstacles() {
         !report.contains("reverse of the completed route"),
         "{report}"
     );
+    assert!(
+        report.contains("trek via e 1 n 3 rugged (reverse of the traversed prefix only"),
+        "{report}"
+    );
     manual.command("trek s 3 rugged steady").unwrap();
     manual.command("trek w 13 rugged steady").unwrap();
     assert_eq!(snapshot(&route), snapshot(&manual));
     deep_hearth::persistence::validate_persistable_state(&route.registries, &route.state).unwrap();
+}
+
+#[test]
+fn natural_trek_retraces_settled_steps_but_not_an_over_limit_descent() {
+    let mut session =
+        Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
+    for command in ["trek via s 4 w 6 rugged", "gather 1 4000", "wait finish"] {
+        session.command(command).unwrap();
+    }
+    let stopped = session.command("trek via w 13 s 3 rugged").unwrap().0;
+    assert!(stopped.contains("Trekked 1 of 16 cells"), "{stopped}");
+    assert!(
+        stopped.contains("trek via e 1 rugged (reverse of the traversed prefix only"),
+        "{stopped}"
+    );
+    session.command("trek n 8 rugged steady").unwrap();
+    let descent = session.command("descend w").unwrap().0;
+    assert!(descent.contains("Trekked 1 of 1 cells"), "{descent}");
+    assert!(descent.contains("this drop exceeds"), "{descent}");
+    assert!(!descent.contains("Return toward"), "{descent}");
+    assert!(descent.contains("vitality 100%"), "{descent}");
+    assert_eq!(
+        session.player_position().unwrap(),
+        VoxelCoord::new(-225, -11, -263)
+    );
 }
 
 #[test]

@@ -126,6 +126,13 @@ enum LegResult {
     Blocked,
 }
 
+pub(in crate::text_play) struct TrekReport {
+    pub(in crate::text_play) output: String,
+    pub(in crate::text_play) arrived: bool,
+    // None means an unsettled maneuver or a descent beyond the climb limit.
+    reversible_prefix: Option<usize>,
+}
+
 struct TravelDiscoveries {
     observer: Option<VoxelCoord>,
     resources: BTreeSet<(VoxelCoord, CommodityKey)>,
@@ -796,18 +803,24 @@ impl Session {
     ) -> Result<String, String> {
         let origin = self.player_position()?;
         let path: Vec<_> = movements.collect();
-        let (mut output, arrived) =
-            self.trek_path_report(path.iter().copied(), attention, terrain)?;
-        if arrived && let Some(reverse) = reverse_trek_command(&path) {
+        let mut report = self.trek_path_report(path.iter().copied(), attention, terrain)?;
+        if let Some(prefix) = report.reversible_prefix
+            && let Some(reverse) = reverse_trek_command(&path[..prefix])
+        {
+            let detail = if report.arrived {
+                "reverse of the completed route"
+            } else {
+                "reverse of the traversed prefix only"
+            };
             let _ = writeln!(
-                output,
-                "Return toward ({},{},{}): {reverse} (reverse of the completed route; recheck footing).",
+                report.output,
+                "Return toward ({},{},{}): {reverse} ({detail}; recheck footing).",
                 origin.x(),
                 origin.y(),
                 origin.z()
             );
         }
-        Ok(output)
+        Ok(report.output)
     }
 
     pub(in crate::text_play) fn route_preview(&self, target: VoxelCoord) -> Result<String, String> {
@@ -820,7 +833,7 @@ impl Session {
         movements: impl ExactSizeIterator<Item = PlayerControlInput>,
         attention: TrekAttention,
         terrain: TrekTerrain,
-    ) -> Result<(String, bool), String> {
+    ) -> Result<TrekReport, String> {
         let mut movements = movements.peekable();
         let cells = movements.len();
         let first = movements.peek().ok_or("trek path is empty")?;
@@ -829,13 +842,14 @@ impl Session {
             && let Some(site) =
                 deep_hearth::world::nearest_visible_quarry_face(&self.registries, &self.state)
         {
-            return Ok((
-                format!(
+            return Ok(TrekReport {
+                output: format!(
                     "Quarry search stopped before movement: {}\nTrekked 0 of {cells} cells in 0 control ticks.\n",
                     view::quarry_face_guidance(site)
                 ),
-                false,
-            ));
+                arrived: false,
+                reversible_prefix: Some(0),
+            });
         }
         let mut output = String::new();
         let start = self.state.control_tick().value();
@@ -843,6 +857,7 @@ impl Session {
         let mut observations =
             TravelObservations::capture(self, self.player_position()?, attention);
         let mut steps = 0;
+        let mut reversible_prefix = Some(0);
         let mut interrupted = false;
         for movement in movements {
             let origin = self.player_position()?;
@@ -851,8 +866,16 @@ impl Session {
                 break;
             };
             match self.trek_leg(origin, target, climb, urgency, &mut output)? {
-                LegResult::Arrived => steps += 1,
+                LegResult::Arrived => {
+                    steps += 1;
+                    if origin.y().saturating_sub(target.y()) > MAX_LEDGE_CLIMB_METERS {
+                        reversible_prefix = None;
+                    } else if reversible_prefix.is_some() {
+                        reversible_prefix = Some(steps);
+                    }
+                }
                 LegResult::Interrupted => {
+                    reversible_prefix = None;
                     interrupted = true;
                     if self.player_position()? == target {
                         steps += 1;
@@ -862,6 +885,7 @@ impl Session {
                     break;
                 }
                 LegResult::Blocked => {
+                    reversible_prefix = None;
                     output.push_str("Trek stopped: physical approach could not be completed.\n");
                     if target.y() > origin.y() && climb.is_none() {
                         if project_player_climb_target(
@@ -889,7 +913,11 @@ impl Session {
             "Trekked {steps} of {cells} cells in {actual} control ticks."
         );
         output.push_str(&view::look(&self.registries, &self.state, None));
-        Ok((output, steps == cells && !interrupted))
+        Ok(TrekReport {
+            output,
+            arrived: steps == cells && !interrupted,
+            reversible_prefix,
+        })
     }
 
     fn validate_trek_start(&self, first: &PlayerControlInput) -> Result<(), String> {

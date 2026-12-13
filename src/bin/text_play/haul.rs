@@ -248,13 +248,13 @@ impl Shuttle {
         out: &mut String,
     ) -> Result<(), String> {
         let mass = carried.mass();
-        let (travel, arrived) = session.trek_path_report(
+        let travel = session.trek_path_report(
             self.path.iter().copied(),
             TrekAttention::Steady,
             self.terrain,
         )?;
-        out.push_str(&travel);
-        if !arrived {
+        out.push_str(&travel.output);
+        if !travel.arrived {
             return Err(
                 "outbound travel interrupted; undelivered cargo stays in the pack".to_owned(),
             );
@@ -332,13 +332,13 @@ impl Shuttle {
                 if delivered == self.total || trips == MAX_TRIPS {
                     break;
                 }
-                let (travel, arrived) = session.trek_path_report(
+                let travel = session.trek_path_report(
                     reverse.iter().copied(),
                     TrekAttention::Steady,
                     self.terrain,
                 )?;
-                out.push_str(&travel);
-                if !arrived || session.player_position()? != origin {
+                out.push_str(&travel.output);
+                if !travel.arrived || session.player_position()? != origin {
                     return Err("return route interrupted or ended away from the source".to_owned());
                 }
                 self.source.after_return(session, mass)?;
@@ -433,13 +433,13 @@ impl WaterShuttle {
         volume: Volume,
         out: &mut String,
     ) -> Result<(), String> {
-        let (travel, arrived) = session.trek_path_report(
+        let travel = session.trek_path_report(
             self.path.iter().copied(),
             TrekAttention::Steady,
             self.terrain,
         )?;
-        out.push_str(&travel);
-        if !arrived {
+        out.push_str(&travel.output);
+        if !travel.arrived {
             return Err(
                 "outbound travel interrupted; undelivered water stays in the jar".to_owned(),
             );
@@ -487,13 +487,13 @@ impl WaterShuttle {
                 if delivered == self.total || trips == MAX_TRIPS {
                     break;
                 }
-                let (travel, arrived) = session.trek_path_report(
+                let travel = session.trek_path_report(
                     reverse.iter().copied(),
                     TrekAttention::Steady,
                     self.terrain,
                 )?;
-                out.push_str(&travel);
-                if !arrived || session.player_position()? != origin {
+                out.push_str(&travel.output);
+                if !travel.arrived || session.player_position()? != origin {
                     return Err("return route interrupted or ended away from the source".to_owned());
                 }
             }

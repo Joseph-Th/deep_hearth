@@ -4,6 +4,54 @@ use super::*;
 use deep_hearth::core::quantity::Energy;
 
 #[test]
+fn fill_fire_matches_manual_charges_and_stops_without_substituting_fuel() {
+    use deep_hearth::persistence::SaveEnvelope;
+
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&SaveEnvelope::new(&session.registries, &session.state)).unwrap()
+    };
+    for (amount, last, expected) in [
+        (
+            "1500",
+            "500",
+            "selected fuel is exhausted; 1500 g burned in 2 charges",
+        ),
+        ("5000", "1000", "fire is full; 2000 g burned in 2 charges"),
+    ] {
+        let mut filled = Session::new(24318).unwrap();
+        let mut manual = Session::new(24318).unwrap();
+        for session in [&mut filled, &mut manual] {
+            for command in [
+                "trek e 1 steady",
+                "trek e 2 steady",
+                "gather 1 max",
+                "wait finish",
+                "trek via w 1 s 1 rugged",
+                &format!("gather 1 {amount}"),
+                "wait finish",
+                "build-fire",
+            ] {
+                session.command(command).unwrap();
+            }
+        }
+        let before = snapshot(&filled);
+        assert!(filled.command("feed-fire 1 1 fill").is_err());
+        assert_eq!(snapshot(&filled), before);
+        let report = filled.command("feed-fire 1 2 fill").unwrap().0;
+        assert!(report.contains(expected), "{report}");
+        manual.command("feed-fire 1 2 1000").unwrap();
+        manual.command(&format!("feed-fire 1 2 {last}")).unwrap();
+        assert_eq!(snapshot(&filled), snapshot(&manual));
+        if amount == "5000" {
+            let before = snapshot(&filled);
+            let report = filled.command("feed-fire 1 2 fill").unwrap().0;
+            assert!(report.contains("fire is full; 0 g burned"), "{report}");
+            assert_eq!(snapshot(&filled), before);
+        }
+    }
+}
+
+#[test]
 fn campfire_recovery_identity_survives_local_row_renumbering() {
     let mut session = super::super::Session::new(24318).unwrap();
     for command in [

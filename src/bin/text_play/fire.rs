@@ -391,7 +391,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
         );
     }
     append_hearth_construction(registries, state, &inventory, &mut output);
-    output.push_str("Local fires (feed-fire FIRE STACK|C:STACK [grams]):\n");
+    output.push_str("Local fires (feed-fire FIRE STACK|C:STACK [grams|fill]):\n");
     let mut count = 0;
     for id in campfires(state, registries) {
         count += 1;
@@ -436,6 +436,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
     }
     if count > 0 {
         output.push_str("Use 'plan-feed-fire FIRE STACK|C:STACK [grams]' to preview a fuel charge without burning it. Forecasts assume no further fuel or energy transfers; they do not guarantee comfort.\n");
+        output.push_str("Use 'feed-fire FIRE STACK|C:STACK fill' to add successive capacity-fitting charges from one selected stack without waiting (up to 32 charges).\n");
         output.push_str("Use 'tend-fire FIRE STACK|C:STACK MINUTES' for an awake, stationary fire watch (1-60 minutes); it adds ordinary charges at or below one-quarter capacity and stops for interruptions or insufficient fuel.\n");
         output.push_str("Use 'recover-energy' to inspect recovery readiness and 'wait empty ID' to watch passive emptying; use stable store IDs, not fire row numbers.\n");
     }
@@ -614,17 +615,16 @@ pub(super) fn validate_fuel_charge(
     charge.map_err(|error| fuel_blocker(registries, error))
 }
 
-/// Explicit local attention, not autonomous combustion. The chosen physical
+/// Explicit local charging, not autonomous combustion. The chosen physical
 /// stack and fire ID survive row changes, and each charge uses owner admission.
-struct FireWatch {
+struct FuelSequence {
     store: EnergyStoreId,
-    reserve: Energy,
     fuel: Option<MaterialStackProjection>,
     burned: Mass,
     charges: usize,
 }
 
-impl FireWatch {
+impl FuelSequence {
     fn stored(&self, session: &Session) -> Result<Energy, String> {
         session
             .state
@@ -656,7 +656,7 @@ impl FireWatch {
         self.charges += 1;
         let _ = writeln!(
             output,
-            "Tended fire: burned {} g; now holds {}.",
+            "Burned {} g in the fire; now holds {}.",
             view::grams(mass),
             energy_label(self.stored(session)?)
         );
@@ -670,6 +670,7 @@ impl FireWatch {
         &mut self,
         session: &mut Session,
         duration: u64,
+        reserve: Energy,
         output: &mut String,
     ) -> Result<(), String> {
         use super::stepping::{TimedStop, TimedWaitMode};
@@ -681,7 +682,7 @@ impl FireWatch {
             if elapsed >= duration {
                 return Ok(());
             }
-            if self.stored(session)? <= self.reserve {
+            if self.stored(session)? <= reserve {
                 if self.charges >= 32 {
                     return Err("32-charge attention limit reached".to_owned());
                 }
@@ -692,7 +693,7 @@ impl FireWatch {
                 PlayerDirectControlInput::NEUTRAL,
                 duration - elapsed,
                 false,
-                TimedWaitMode::EnergyAtMost(self.store, self.reserve),
+                TimedWaitMode::EnergyAtMost(self.store, reserve),
             )?;
             output.push_str(&report.output);
             if report.stop == TimedStop::Interrupted {
@@ -702,6 +703,53 @@ impl FireWatch {
             }
         }
     }
+}
+
+/// Fill through ordinary charge admission; never substitute a different cohort.
+pub(super) fn fill(session: &mut Session, args: &[&str]) -> Result<String, String> {
+    let [fire, fuel, "fill"] = args else {
+        return Err("usage: feed-fire FIRE STACK|C:STACK fill".to_owned());
+    };
+    let fires = campfires(&session.state, &session.registries);
+    let store = fires[super::command::parse_index(fire, fires.len())? - 1];
+    let inventory = project_player_inventory(&session.registries, &session.state)
+        .map_err(|error| error.to_string())?;
+    let stack = storage::stack(&inventory, fuel)?.clone();
+    let record = session.state.energy().get_store(store).expect("local fire");
+    let capacity = session
+        .registries
+        .energy()
+        .get_store(record.definition())
+        .expect("authored fire")
+        .capacity();
+    let mut sequence = FuelSequence {
+        store,
+        fuel: Some(stack),
+        burned: Mass::ZERO,
+        charges: 0,
+    };
+    let mut output = String::new();
+    let reason = loop {
+        if sequence.stored(session)? == capacity {
+            break "fire is full".to_owned();
+        }
+        if sequence.charges == 32 {
+            break "32-charge limit reached".to_owned();
+        }
+        if let Err(error) = sequence.charge(session, &mut output) {
+            if sequence.charges == 0 {
+                return Err(error);
+            }
+            break error;
+        }
+    };
+    let _ = writeln!(
+        output,
+        "Fire fill stopped: {reason}; {} g burned in {} charges.",
+        view::grams(sequence.burned),
+        sequence.charges
+    );
+    Ok(output + &catalog(&session.registries, &session.state)?)
 }
 
 pub(super) fn tend(session: &mut Session, args: &[&str]) -> Result<String, String> {
@@ -758,15 +806,15 @@ pub(super) fn tend(session: &mut Session, args: &[&str]) -> Result<String, Strin
         Ok(_) | Err(CombustionError::InsufficientThermalCapacity { .. }) => {}
         Err(error) => return Err(fuel_blocker(reg, error)),
     }
-    let mut watch = FireWatch {
+    let reserve = Energy::from_nanojoules(definition.capacity().nanojoules() / 4);
+    let mut watch = FuelSequence {
         store,
-        reserve: Energy::from_nanojoules(definition.capacity().nanojoules() / 4),
         fuel: Some(stack),
         burned: Mass::ZERO,
         charges: 0,
     };
     let mut output = String::new();
-    let result = watch.run(session, duration, &mut output);
+    let result = watch.run(session, duration, reserve, &mut output);
     match result {
         Ok(()) => output.push_str("Fire watch reached its time limit.\n"),
         Err(reason) if output.is_empty() => return Err(reason),
