@@ -29,6 +29,7 @@ pub(super) fn order_charge(session: &mut super::Session, args: &[&str]) -> Resul
         [] => {
             let mut out = String::from(
                 "Local production order recharge controls (order-charge ORDER_ID on|off):
+Enabled orders with fully stationary routes can admit successors while you are away or working. Actual batch completion or charge ingress is required; exact feed, equipment, capacity and power still gate every batch.
 ",
             );
             for setting in local_charge_resume_settings(&session.state) {
@@ -47,7 +48,7 @@ pub(super) fn order_charge(session: &mut super::Session, args: &[&str]) -> Resul
             let enabled = *flag == "on";
             set_order_charge_resume(&mut session.state, id, enabled).map_err(|e| e.to_string())?;
             Ok(format!(
-                "Order #{}: resume after energy ingress {}.
+                "Order #{}: resume after energy ingress {} (unattended when the original route is fully stationary).
 ",
                 id.value(),
                 flag

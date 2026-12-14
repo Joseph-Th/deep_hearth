@@ -14,7 +14,7 @@ use crate::logistics::{
 };
 use crate::player::{PlayerActionValidationError, validate_player_action};
 use crate::production::{
-    ProcessId, StartPlayerProcessError, ValidatedStartProcess, validate_start_player_process,
+    OrderAdmission, ProcessId, StartPlayerProcessError, ValidatedStartProcess,
 };
 use crate::registry::Registries;
 
@@ -154,6 +154,30 @@ pub fn validate_start_player_thermal_target_from_stack(
     energy: EnergyStoreId,
     destination: StockpileId,
 ) -> Result<ValidatedStartProcess, PlayerThermalBatchError> {
+    validate_order_thermal_batch(
+        registries,
+        state,
+        target,
+        stack,
+        mass,
+        equipment,
+        energy,
+        destination,
+        OrderAdmission::Player,
+    )
+}
+
+pub(crate) fn validate_order_thermal_batch(
+    registries: &Registries,
+    state: &AppState,
+    target: PlayerThermalTarget,
+    stack: &MaterialStackProjection,
+    mass: Mass,
+    equipment: EquipmentId,
+    energy: EnergyStoreId,
+    destination: StockpileId,
+    admission: OrderAdmission,
+) -> Result<ValidatedStartProcess, PlayerThermalBatchError> {
     use PlayerThermalBatchError as E;
     let process = target.process();
     let heating = registries.thermal().get_sensible_heating(process);
@@ -179,10 +203,12 @@ pub fn validate_start_player_thermal_target_from_stack(
         PlayerActionValidationError::PlayerDead => E::PlayerDead,
     })?;
     let source = stack.stockpile();
-    validate_player_stockpile_access(state, source).map_err(E::Stockpile)?;
-    validate_player_stockpile_access(state, destination).map_err(E::Stockpile)?;
-    validate_player_equipment_access(state, equipment).map_err(E::Equipment)?;
-    validate_player_energy_store_access(state, energy).map_err(E::Energy)?;
+    if !admission.is_stationary() {
+        validate_player_stockpile_access(state, source).map_err(E::Stockpile)?;
+        validate_player_stockpile_access(state, destination).map_err(E::Stockpile)?;
+        validate_player_equipment_access(state, equipment).map_err(E::Equipment)?;
+        validate_player_energy_store_access(state, energy).map_err(E::Energy)?;
+    }
     let selections = stack
         .selections_for_mass(state, source, mass)
         .map_err(E::Stack)?;
@@ -201,14 +227,15 @@ pub fn validate_start_player_thermal_target_from_stack(
             SensibleHeatingRequest::new(process, source, &selections, equipment, energy, target),
         )
         .map_err(E::Heating)?;
-        validate_start_player_process(
-            registries,
-            state,
-            heating.process_resolution(),
-            source,
-            destination,
-        )
-        .map_err(E::Start)
+        admission
+            .start(
+                registries,
+                state,
+                heating.process_resolution(),
+                source,
+                destination,
+            )
+            .map_err(E::Start)
     } else if registries.thermal().get_sensible_cooling(process).is_some() {
         let cooling = resolve_sensible_cooling_process(
             registries,
@@ -216,14 +243,15 @@ pub fn validate_start_player_thermal_target_from_stack(
             SensibleCoolingRequest::new(process, source, &selections, equipment, energy),
         )
         .map_err(E::Cooling)?;
-        validate_start_player_process(
-            registries,
-            state,
-            cooling.process_resolution(),
-            source,
-            destination,
-        )
-        .map_err(E::Start)
+        admission
+            .start(
+                registries,
+                state,
+                cooling.process_resolution(),
+                source,
+                destination,
+            )
+            .map_err(E::Start)
     } else if registries.thermal().get_melting(process).is_some() {
         let melting = resolve_melting_process(
             registries,
@@ -231,14 +259,15 @@ pub fn validate_start_player_thermal_target_from_stack(
             MeltingRequest::new(process, source, &selections, equipment, energy),
         )
         .map_err(E::Melting)?;
-        validate_start_player_process(
-            registries,
-            state,
-            melting.process_resolution(),
-            source,
-            destination,
-        )
-        .map_err(E::Start)
+        admission
+            .start(
+                registries,
+                state,
+                melting.process_resolution(),
+                source,
+                destination,
+            )
+            .map_err(E::Start)
     } else if registries.thermal().get_casting(process).is_some() {
         let casting = resolve_casting_process(
             registries,
@@ -246,14 +275,15 @@ pub fn validate_start_player_thermal_target_from_stack(
             CastingRequest::new(process, source, &selections, equipment, energy),
         )
         .map_err(E::Casting)?;
-        validate_start_player_process(
-            registries,
-            state,
-            casting.process_resolution(),
-            source,
-            destination,
-        )
-        .map_err(E::Start)
+        admission
+            .start(
+                registries,
+                state,
+                casting.process_resolution(),
+                source,
+                destination,
+            )
+            .map_err(E::Start)
     } else {
         Err(E::UnsupportedProcess(process))
     }

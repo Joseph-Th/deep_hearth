@@ -25,9 +25,8 @@ use crate::maintenance::{
 };
 use crate::player::{PlayerActionValidationError, validate_player_action};
 use crate::production::{
-    ProcessId, ProcessOutputRoute, ProcessOutputStreamId, ProcessResolution,
+    OrderAdmission, ProcessId, ProcessOutputRoute, ProcessOutputStreamId, ProcessResolution,
     StartPlayerProcessError, ValidatedStartProcess, validate_process_inputs,
-    validate_start_player_process, validate_start_player_process_routed,
 };
 use crate::registry::Registries;
 
@@ -65,6 +64,26 @@ impl PoweredCraftRequest {
         equipment: EquipmentId,
         energy_store: EnergyStoreId,
     ) -> Result<Self, StartPoweredCraftError> {
+        Self::from_order_stack(
+            state,
+            process,
+            stack,
+            mass,
+            equipment,
+            energy_store,
+            OrderAdmission::Player,
+        )
+    }
+
+    pub(crate) fn from_order_stack(
+        state: &AppState,
+        process: ProcessId,
+        stack: &MaterialStackProjection,
+        mass: Mass,
+        equipment: EquipmentId,
+        energy_store: EnergyStoreId,
+        admission: OrderAdmission,
+    ) -> Result<Self, StartPoweredCraftError> {
         validate_player_action(state).map_err(|error| match error {
             PlayerActionValidationError::PlayerNotAdmitted => {
                 StartPoweredCraftError::PlayerNotAdmitted
@@ -72,8 +91,10 @@ impl PoweredCraftRequest {
             PlayerActionValidationError::PlayerDead => StartPoweredCraftError::PlayerDead,
         })?;
         let source = stack.stockpile();
-        validate_player_stockpile_access(state, source)
-            .map_err(StartPoweredCraftError::StockpileAccess)?;
+        if !admission.is_stationary() {
+            validate_player_stockpile_access(state, source)
+                .map_err(StartPoweredCraftError::StockpileAccess)?;
+        }
         let selections = stack
             .selections_for_mass(state, source, mass)
             .map_err(StartPoweredCraftError::Stack)?;
@@ -481,7 +502,14 @@ pub fn validate_start_powered_craft(
     request: PoweredCraftRequest,
     destination: StockpileId,
 ) -> Result<ValidatedStartProcess, StartPoweredCraftError> {
-    validate_start_powered_craft_internal(registries, state, request, destination, None)
+    validate_start_powered_craft_internal(
+        registries,
+        state,
+        request,
+        destination,
+        None,
+        OrderAdmission::Player,
+    )
 }
 
 /// Routes machine-made chips and offcuts into finite independent local storage. Output capacity
@@ -499,15 +527,17 @@ pub fn validate_start_powered_craft_with_residue_destination(
         request,
         destination,
         Some(residue_destination),
+        OrderAdmission::Player,
     )
 }
 
-fn validate_start_powered_craft_internal(
+pub(crate) fn validate_start_powered_craft_internal(
     registries: &Registries,
     state: &AppState,
     request: PoweredCraftRequest,
     destination: StockpileId,
     residue_destination: Option<StockpileId>,
+    admission: OrderAdmission,
 ) -> Result<ValidatedStartProcess, StartPoweredCraftError> {
     // Do not disclose endpoint locations to a dead actor before the production
     // admission layer's eventual vitality check.
@@ -516,18 +546,20 @@ fn validate_start_powered_craft_internal(
         PlayerActionValidationError::PlayerDead => StartPoweredCraftError::PlayerDead,
     })?;
     let source = request.source;
-    validate_player_stockpile_access(state, source)
-        .map_err(StartPoweredCraftError::StockpileAccess)?;
-    validate_player_stockpile_access(state, destination)
-        .map_err(StartPoweredCraftError::StockpileAccess)?;
-    if let Some(residue) = residue_destination {
-        validate_player_stockpile_access(state, residue)
+    if !admission.is_stationary() {
+        validate_player_stockpile_access(state, source)
             .map_err(StartPoweredCraftError::StockpileAccess)?;
+        validate_player_stockpile_access(state, destination)
+            .map_err(StartPoweredCraftError::StockpileAccess)?;
+        if let Some(residue) = residue_destination {
+            validate_player_stockpile_access(state, residue)
+                .map_err(StartPoweredCraftError::StockpileAccess)?;
+        }
+        validate_player_equipment_access(state, request.equipment)
+            .map_err(StartPoweredCraftError::EquipmentAccess)?;
+        validate_player_energy_store_access(state, request.energy_store)
+            .map_err(StartPoweredCraftError::EnergyStoreAccess)?;
     }
-    validate_player_equipment_access(state, request.equipment)
-        .map_err(StartPoweredCraftError::EquipmentAccess)?;
-    validate_player_energy_store_access(state, request.energy_store)
-        .map_err(StartPoweredCraftError::EnergyStoreAccess)?;
     let mut resolution = resolve_powered_craft(registries, state, &request)
         .map_err(StartPoweredCraftError::Resolution)?;
     let result = if let Some(residue) = residue_destination {
@@ -540,7 +572,7 @@ fn validate_start_powered_craft_internal(
             .ok_or(StartPoweredCraftError::NoSegregableResidue {
                 process: request.process,
             })?;
-        validate_start_player_process_routed(
+        admission.start_routed(
             registries,
             state,
             &resolution,
@@ -551,7 +583,7 @@ fn validate_start_powered_craft_internal(
             ],
         )
     } else {
-        validate_start_player_process(registries, state, &resolution, source, destination)
+        admission.start(registries, state, &resolution, source, destination)
     };
     result.map_err(|error| match error {
         StartPlayerProcessError::PlayerNotAdmitted => {

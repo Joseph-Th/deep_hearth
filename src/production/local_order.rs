@@ -41,6 +41,7 @@ pub(super) trait OrderRecord {
     fn energy_store(&self) -> EnergyStoreId;
     fn process(&self) -> super::ProcessId;
     fn local_route(&self, state: &AppState) -> bool;
+    fn stationary_piles(&self) -> [StockpileId; 3];
 }
 
 impl<T: OrderRecord> OrderSet<T> {
@@ -291,9 +292,10 @@ pub fn set_order_charge_resume(
     id: ProductionJobId,
     enabled: bool,
 ) -> Result<(), LocalOrderError> {
-    if !local_charge_resume_settings(state)
-        .iter()
-        .any(|setting| setting.id == id)
+    if crate::player::validate_player_action(state).is_err()
+        || !local_charge_resume_settings(state)
+            .iter()
+            .any(|setting| setting.id == id)
     {
         return Err(LocalOrderError::NoLocalUnfinishedOrder);
     }
@@ -428,33 +430,47 @@ pub(crate) fn continue_local_production_order(
     // Capture previously waiting orders before settling new completions.
     // A newly completed order already receives its normal successor attempt.
     if !charged.is_empty() {
-        orders
-            .reaction
-            .charged_successors(charged, &mut ready, super::resume_reaction_order);
-        orders
-            .powered_ore
-            .charged_successors(charged, &mut ready, super::resume_powered_ore_order);
-        orders
-            .thermal
-            .charged_successors(charged, &mut ready, super::resume_thermal_order);
+        orders.reaction.charged_successors(
+            charged,
+            &mut ready,
+            super::reaction_order::resume_reaction_order_automatic,
+        );
+        orders.powered_ore.charged_successors(
+            charged,
+            &mut ready,
+            super::powered_ore_order::resume_powered_ore_order_automatic,
+        );
+        orders.thermal.charged_successors(
+            charged,
+            &mut ready,
+            super::thermal_order::resume_thermal_order_automatic,
+        );
         orders.powered_craft.charged_successors(
             charged,
             &mut ready,
-            super::resume_powered_craft_order,
+            super::powered_craft_order::resume_powered_craft_order_automatic,
         );
     }
-    orders
-        .reaction
-        .settle(completions, &mut ready, super::resume_reaction_order);
-    orders
-        .powered_ore
-        .settle(completions, &mut ready, super::resume_powered_ore_order);
-    orders
-        .thermal
-        .settle(completions, &mut ready, super::resume_thermal_order);
-    orders
-        .powered_craft
-        .settle(completions, &mut ready, super::resume_powered_craft_order);
+    orders.reaction.settle(
+        completions,
+        &mut ready,
+        super::reaction_order::resume_reaction_order_automatic,
+    );
+    orders.powered_ore.settle(
+        completions,
+        &mut ready,
+        super::powered_ore_order::resume_powered_ore_order_automatic,
+    );
+    orders.thermal.settle(
+        completions,
+        &mut ready,
+        super::thermal_order::resume_thermal_order_automatic,
+    );
+    orders.powered_craft.settle(
+        completions,
+        &mut ready,
+        super::powered_craft_order::resume_powered_craft_order_automatic,
+    );
     // Handoffs observe landed parcels before ordinary repeating successors
     // can alter custody. They receive first admission opportunity.
     super::production_handoff::continue_handoffs(registries, state, completions);

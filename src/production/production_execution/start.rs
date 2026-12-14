@@ -178,6 +178,25 @@ pub fn validate_start_process_routed(
     validate_start_process_routed_internal(registries, state, resolution, source, routes, false)
 }
 
+/// A retained order's private permit is minted only from a charge-enabled
+/// order with actual stationary custody. It grants no personal labor.
+pub(in crate::production) fn validate_start_retained_order_process(
+    registries: &Registries,
+    state: &AppState,
+    permit: &crate::production::order_admission::StationaryOrderPermit,
+    resolution: &ProcessResolution,
+    source: StockpileId,
+    routes: &[ProcessOutputRoute],
+) -> Result<ValidatedStartProcess, StartPlayerProcessError> {
+    if !permit.matches(state, resolution, source, routes) {
+        return Err(StartPlayerProcessError::Process(
+            StartProcessError::PlayerAuthorizationRequired,
+        ));
+    }
+    validate_start_process_routed_internal(registries, state, resolution, source, routes, false)
+        .map_err(StartPlayerProcessError::Process)
+}
+
 fn validate_capability_start_context(state: &AppState) -> Result<(), StartProcessError> {
     if player_admission_state(state) == PlayerAdmissionState::Admitted {
         return Err(StartProcessError::PlayerAuthorizationRequired);

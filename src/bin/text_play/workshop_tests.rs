@@ -1463,10 +1463,8 @@ fn natural_workshop_restarts_after_shaft_delivery_only_when_authorized() {
     assert_eq!(snapshot(&session), snapshot(&restored));
 }
 
-#[test]
-fn natural_workshop_completes_waiting_order_from_wind_after_calm() {
+fn natural_wind_workshop() -> Session {
     let mut session = natural_waiting_workshop();
-    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
     // Reinvest the first workshop's tools in a real willow harvest and rotor.
     for command in [
         "feed-fire 1 3 fill",
@@ -1495,6 +1493,13 @@ fn natural_workshop_completes_waiting_order_from_wind_after_calm() {
     ] {
         run(&mut session, command);
     }
+    session
+}
+
+#[test]
+fn natural_workshop_completes_waiting_order_from_wind_after_calm() {
+    let mut session = natural_wind_workshop();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
     assert!(run(&mut session, "power").contains("calm or blocked wind"));
     assert!(run(&mut session, "machine-order").contains("1/3 complete"));
     let mut disabled = replay(&session);
@@ -1538,6 +1543,97 @@ fn natural_workshop_completes_waiting_order_from_wind_after_calm() {
         assert!(branch.state.production().jobs().next().is_none());
     }
     for branch in [&session, &restored, &disabled, &isolated] {
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            conserved
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+}
+
+#[test]
+fn natural_workshop_finishes_while_player_gathers_remote_timber() {
+    let mut session = natural_wind_workshop();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    for command in [
+        "wait 2160",
+        "wait 7200",
+        "wait 7200",
+        "wait 7200",
+        "wait 7200",
+        "wait 7200",
+    ] {
+        run(&mut session, command);
+    }
+    assert_eq!(session.state.tick().value(), 3100);
+    let mut disabled = replay(&session);
+    run(&mut disabled, "order-charge 14 off");
+    let mut changed = replay(&session);
+    run(&mut changed, "withdraw 1 timber board 1");
+    let mut displaced = replay(&session);
+    run(&mut displaced, "take 2");
+
+    for branch in [&mut session, &mut disabled, &mut changed, &mut displaced] {
+        run(branch, "trek via s 14 e 6 rugged");
+        assert_eq!(
+            branch.state.logistics().player().unwrap().position(),
+            deep_hearth::spatial::VoxelCoord::new(-293, -9, -135)
+        );
+        assert!(deep_hearth::production::local_charge_resume_settings(&branch.state).is_empty());
+        assert!(branch.command("order-charge 14 off").is_err());
+        for _ in 0..2 {
+            run(branch, "gather 1 5000");
+            run(branch, "wait finish");
+        }
+    }
+    assert!(session.state.tick().value() < 3200);
+    run(&mut session, "gather 1 5000");
+    let mut restored = replay(&session);
+    let mut concurrent = false;
+    for _ in 0..100 {
+        assert_eq!(run(&mut session, "wait 72"), run(&mut restored, "wait 72"));
+        let order = session
+            .state
+            .production()
+            .powered_craft_order(None)
+            .unwrap();
+        if order.is_finished() {
+            assert!(
+                session.state.player_work().active().is_some(),
+                "production should finish during gathering"
+            );
+            break;
+        }
+        concurrent |=
+            order.active_job().is_some() && session.state.player_work().active().is_some();
+    }
+    assert!(concurrent);
+    assert!(
+        session
+            .state
+            .production()
+            .powered_craft_order(None)
+            .unwrap()
+            .is_finished()
+    );
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    for branch in [&mut disabled, &mut changed, &mut displaced] {
+        for _ in 0..5 {
+            run(branch, "wait 7200");
+        }
+        let order = branch.state.production().powered_craft_order(None).unwrap();
+        assert_eq!(order.completed(), 1);
+        assert!(order.active_job().is_none());
+        let before = snapshot(branch);
+        assert!(branch.command("machine-order resume 14").is_err());
+        assert_eq!(snapshot(branch), before);
+    }
+    finish(&mut session);
+    run(&mut session, "trek via w 6 n 14 rugged");
+    assert!(run(&mut session, "machine-order").contains("3/3 complete"));
+    assert!(run(&mut session, "inventory").contains("wood handle | 1200 g"));
+    for branch in [&session, &restored, &disabled, &changed, &displaced] {
         assert_eq!(
             calculate_matter_accounting(&branch.state).unwrap().total(),
             conserved

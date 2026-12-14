@@ -5,14 +5,15 @@ use crate::energy::EnergyStoreId;
 use crate::equipment::EquipmentId;
 use crate::inventory::{MaterialStackProjection, StockpileId};
 use crate::registry::Registries;
-use crate::thermal::{player_thermal_recipes, validate_start_player_thermal_batch_from_stack};
+use crate::thermal::{PlayerThermalTarget, player_thermal_recipes, validate_order_thermal_batch};
 
 use super::local_order::{MAX_ORDER_BATCHES, OrderProgress, bounded_count, local_stationary_route};
 use super::single_feed_order::{
     PreparedBatch, SingleFeedOrder, prepare_feed, resume_feed, validate_loaded_single_feed_order,
 };
 use super::{
-    LocalOrderError, ProcessId, ProductionJobId, ProductionValidationError, ValidatedStartProcess,
+    LocalOrderError, OrderAdmission, ProcessId, ProductionJobId, ProductionValidationError,
+    ValidatedStartProcess,
 };
 
 #[derive(Clone, Copy)]
@@ -30,16 +31,18 @@ impl ThermalOrderRequest<'_> {
         self,
         registries: &Registries,
         state: &AppState,
+        admission: OrderAdmission,
     ) -> Result<ValidatedStartProcess, LocalOrderError> {
-        validate_start_player_thermal_batch_from_stack(
+        validate_order_thermal_batch(
             registries,
             state,
-            self.process,
+            PlayerThermalTarget::Authored(self.process),
             self.stack,
             self.mass,
             self.equipment,
             self.energy,
             self.destination,
+            admission,
         )
         .map_err(LocalOrderError::Thermal)
     }
@@ -90,8 +93,8 @@ pub fn start_thermal_order(
         ),
         feed: None,
     };
-    let feed = prepare_feed(&order, state, request.stack)?;
-    let start = request.validate(registries, state)?;
+    let feed = prepare_feed(&order, state, request.stack, OrderAdmission::Player)?;
+    let start = request.validate(registries, state, OrderAdmission::Player)?;
     let id = PreparedBatch { start, feed }.commit(state, &mut order)?;
     state
         .production_state_mut()
@@ -105,9 +108,10 @@ fn prepare_resume(
     registries: &Registries,
     state: &AppState,
     order: &SingleFeedOrder,
+    admission: OrderAdmission,
 ) -> Result<PreparedBatch, LocalOrderError> {
-    let stack = resume_feed(registries, state, order)?;
-    let feed = prepare_feed(order, state, &stack)?;
+    let stack = resume_feed(registries, state, order, admission)?;
+    let feed = prepare_feed(order, state, &stack, admission)?;
     let start = ThermalOrderRequest {
         process: order.process,
         stack: &stack,
@@ -116,7 +120,7 @@ fn prepare_resume(
         energy: order.energy_store,
         destination: order.primary,
     }
-    .validate(registries, state)?;
+    .validate(registries, state, admission)?;
     Ok(PreparedBatch { start, feed })
 }
 
@@ -126,7 +130,7 @@ pub fn validate_resume_thermal_order(
     order_id: Option<ProductionJobId>,
 ) -> Result<(), LocalOrderError> {
     let order = state.production().thermal_order(order_id)?;
-    prepare_resume(registries, state, order).map(|_| ())
+    prepare_resume(registries, state, order, OrderAdmission::Player).map(|_| ())
 }
 
 pub fn resume_thermal_order(
@@ -134,8 +138,30 @@ pub fn resume_thermal_order(
     state: &mut AppState,
     order_id: Option<ProductionJobId>,
 ) -> Result<ProductionJobId, LocalOrderError> {
+    resume(registries, state, order_id, false)
+}
+
+pub(super) fn resume_thermal_order_automatic(
+    registries: &Registries,
+    state: &mut AppState,
+    order_id: Option<ProductionJobId>,
+) -> Result<ProductionJobId, LocalOrderError> {
+    resume(registries, state, order_id, true)
+}
+
+fn resume(
+    registries: &Registries,
+    state: &mut AppState,
+    order_id: Option<ProductionJobId>,
+    automatic: bool,
+) -> Result<ProductionJobId, LocalOrderError> {
     let mut order = state.production().thermal_order(order_id)?.clone();
-    let id = prepare_resume(registries, state, &order)?.commit(state, &mut order)?;
+    let admission = if automatic {
+        OrderAdmission::automatic(registries, state, &order)
+    } else {
+        OrderAdmission::Player
+    };
+    let id = prepare_resume(registries, state, &order, admission)?.commit(state, &mut order)?;
     state
         .production_state_mut()
         .local_orders

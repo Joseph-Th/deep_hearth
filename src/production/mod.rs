@@ -2,6 +2,7 @@
 
 mod definitions;
 mod local_order;
+mod order_admission;
 mod player_pause;
 mod player_view;
 mod powered_craft_order;
@@ -23,6 +24,7 @@ pub use local_order::{
     ChargeResumeSetting, LocalOrderError, local_charge_resume_settings, set_order_charge_resume,
 };
 pub(crate) use local_order::{continue_local_production_order, validate_loaded_local_order};
+pub(crate) use order_admission::OrderAdmission;
 pub(crate) use player_pause::pause_active_manual_production;
 pub use player_pause::{
     PlayerProductionResumeError, resume_player_production, validate_player_production_resume,

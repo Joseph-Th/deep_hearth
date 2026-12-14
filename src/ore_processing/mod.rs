@@ -23,13 +23,16 @@ pub use planning::{
     PoweredOreMassConstraint, PoweredOreMassEnvelope, PoweredOreMassEnvelopeError,
     PoweredOreReplenishmentConstraint, assess_powered_ore_mass_envelope,
 };
-pub(crate) use player_powered_ore::{ExactPoweredOreRoute, validate_exact_powered_ore_batch};
+pub(crate) use player_powered_ore::{
+    ExactPoweredOreRoute, validate_exact_order_ore_batch, validate_exact_powered_ore_batch,
+};
 pub use player_powered_ore::{
     PlayerPoweredOreCatalog, PlayerPoweredOreChargeNeed, PlayerPoweredOreOperation,
     PlayerPoweredOreOption, PlayerPoweredOreOptionError, player_local_powered_ore_catalog,
     player_local_powered_ore_options, validate_start_player_powered_ore_option,
     validate_start_player_powered_ore_option_routed,
 };
+pub(crate) use player_precipitation::validate_order_reaction;
 pub use player_precipitation::{
     MissingReactionPrerequisite, PlayerReactionCatalog, PlayerReactionChoice, PlayerReactionError,
     PlayerReactionPreview, PlayerReactionRequest, chemical_reaction_energy,

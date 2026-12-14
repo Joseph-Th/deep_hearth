@@ -28,6 +28,7 @@ pub use planning::{
     MeltingLotMassConstraint, MeltingLotMassEnvelope, MeltingLotMassRequest,
     assess_casting_lot_mass_envelope, assess_melting_lot_mass_envelope,
 };
+pub(crate) use player_batch::validate_order_thermal_batch;
 pub use player_batch::{
     PlayerThermalBatchError, PlayerThermalTarget, validate_start_player_thermal_batch_from_stack,
     validate_start_player_thermal_target_from_stack,

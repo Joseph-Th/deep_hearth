@@ -238,6 +238,74 @@ fn separate_ore_stacks_share_provider_limits_without_merging_choices_or_custody(
     assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
 }
 
+fn assert_unattended_crusher_contention(
+    reg: &Registries,
+    state: &AppState,
+    [first, second]: [crate::production::ProductionJobId; 2],
+    output: StockpileId,
+    conserved: crate::core::quantity::AggregateMass,
+) {
+    use crate::logistics::relocate_player_for_test;
+    use crate::matter::calculate_matter_accounting;
+    use crate::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use crate::production::set_order_charge_resume;
+    use crate::simulation::advance_control_tick;
+    let mut away = state.clone();
+    let mut disabled = state.clone();
+    for id in [first, second] {
+        set_order_charge_resume(&mut away, id, true).unwrap();
+    }
+    for branch in [&mut away, &mut disabled] {
+        relocate_player_for_test(branch, VoxelCoord::new(1, 0, 0));
+    }
+    let saved = serde_json::to_vec(&SaveEnvelope::new(reg, &away)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(reg)
+        .unwrap();
+    for _ in 0..10_000 {
+        if away.production().jobs().next().is_none() {
+            break;
+        }
+        for branch in [&mut away, &mut replay, &mut disabled] {
+            let _ = advance_control_tick(reg, branch).unwrap();
+        }
+    }
+    assert_eq!(away, replay);
+    assert!(
+        away.production()
+            .powered_ore_order(Some(first))
+            .unwrap()
+            .is_finished()
+    );
+    let blocked = away.production().powered_ore_order(Some(second)).unwrap();
+    assert_eq!((blocked.completed(), blocked.active_job()), (1, None));
+    assert_eq!(
+        away.inventory()
+            .get_stockpile(output)
+            .unwrap()
+            .stored_mass(),
+        Mass::from_milligrams(150_000)
+    );
+    assert_eq!(
+        disabled
+            .inventory()
+            .get_stockpile(output)
+            .unwrap()
+            .stored_mass(),
+        Mass::from_milligrams(100_000)
+    );
+    for id in [first, second] {
+        let order = disabled.production().powered_ore_order(Some(id)).unwrap();
+        assert_eq!((order.completed(), order.active_job()), (1, None));
+    }
+    assert_eq!(
+        calculate_matter_accounting(&away).unwrap().total(),
+        conserved
+    );
+    assert_eq!(validate_loaded_state(reg, &away), Ok(()));
+}
+
 #[test]
 fn independent_crusher_orders_contend_for_real_capacity_and_keep_stable_ids() {
     use crate::logistics::validate_transfer_local_stack;
@@ -349,6 +417,7 @@ fn independent_crusher_orders_contend_for_real_capacity_and_keep_stable_ids() {
     }
     let [first, second] = [ids[0], ids[1]];
     assert!(first < second);
+    assert_unattended_crusher_contention(&reg, &state, [first, second], output, conserved);
     assert_eq!(
         state
             .production()

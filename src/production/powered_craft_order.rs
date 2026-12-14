@@ -2,10 +2,7 @@
 
 use super::ProcessOutputStreamId;
 use crate::core::{quantity::Mass, state::AppState};
-use crate::crafting::{
-    PoweredCraftRequest, validate_start_powered_craft,
-    validate_start_powered_craft_with_residue_destination,
-};
+use crate::crafting::{PoweredCraftRequest, validate_start_powered_craft_internal};
 use crate::energy::EnergyStoreId;
 use crate::equipment::EquipmentId;
 use crate::inventory::{MaterialStackProjection, StockpileId};
@@ -16,7 +13,8 @@ use super::single_feed_order::{
     PreparedBatch, SingleFeedOrder, prepare_feed, resume_feed, validate_loaded_single_feed_order,
 };
 use super::{
-    LocalOrderError, ProcessId, ProductionJobId, ProductionValidationError, ValidatedStartProcess,
+    LocalOrderError, OrderAdmission, ProcessId, ProductionJobId, ProductionValidationError,
+    ValidatedStartProcess,
 };
 
 #[derive(Clone, Copy)]
@@ -35,26 +33,26 @@ impl PoweredCraftOrderRequest<'_> {
         self,
         registries: &Registries,
         state: &AppState,
+        admission: OrderAdmission,
     ) -> Result<ValidatedStartProcess, LocalOrderError> {
-        let request = PoweredCraftRequest::from_player_stack(
+        let request = PoweredCraftRequest::from_order_stack(
             state,
             self.process,
             self.stack,
             self.mass,
             self.equipment,
             self.energy,
+            admission,
         )
         .map_err(LocalOrderError::Craft)?;
-        match self.waste {
-            Some(waste) => validate_start_powered_craft_with_residue_destination(
-                registries,
-                state,
-                request,
-                self.destination,
-                waste,
-            ),
-            None => validate_start_powered_craft(registries, state, request, self.destination),
-        }
+        validate_start_powered_craft_internal(
+            registries,
+            state,
+            request,
+            self.destination,
+            self.waste,
+            admission,
+        )
         .map_err(LocalOrderError::Craft)
     }
 }
@@ -114,8 +112,8 @@ pub fn start_powered_craft_order(
         ),
         feed: None,
     };
-    let feed = prepare_feed(&order, state, request.stack)?;
-    let start = request.validate(registries, state)?;
+    let feed = prepare_feed(&order, state, request.stack, OrderAdmission::Player)?;
+    let start = request.validate(registries, state, OrderAdmission::Player)?;
     let id = PreparedBatch { start, feed }.commit(state, &mut order)?;
     state
         .production_state_mut()
@@ -129,9 +127,10 @@ fn prepare_resume(
     registries: &Registries,
     state: &AppState,
     order: &SingleFeedOrder,
+    admission: OrderAdmission,
 ) -> Result<PreparedBatch, LocalOrderError> {
-    let stack = resume_feed(registries, state, order)?;
-    let feed = prepare_feed(order, state, &stack)?;
+    let stack = resume_feed(registries, state, order, admission)?;
+    let feed = prepare_feed(order, state, &stack, admission)?;
     let start = PoweredCraftOrderRequest {
         process: order.process,
         stack: &stack,
@@ -141,7 +140,7 @@ fn prepare_resume(
         destination: order.primary,
         waste: order.secondary,
     }
-    .validate(registries, state)?;
+    .validate(registries, state, admission)?;
     Ok(PreparedBatch { start, feed })
 }
 
@@ -151,7 +150,7 @@ pub fn validate_resume_powered_craft_order(
     order_id: Option<ProductionJobId>,
 ) -> Result<(), LocalOrderError> {
     let order = state.production().powered_craft_order(order_id)?;
-    prepare_resume(registries, state, order).map(|_| ())
+    prepare_resume(registries, state, order, OrderAdmission::Player).map(|_| ())
 }
 
 pub fn resume_powered_craft_order(
@@ -159,8 +158,30 @@ pub fn resume_powered_craft_order(
     state: &mut AppState,
     order_id: Option<ProductionJobId>,
 ) -> Result<ProductionJobId, LocalOrderError> {
+    resume(registries, state, order_id, false)
+}
+
+pub(super) fn resume_powered_craft_order_automatic(
+    registries: &Registries,
+    state: &mut AppState,
+    order_id: Option<ProductionJobId>,
+) -> Result<ProductionJobId, LocalOrderError> {
+    resume(registries, state, order_id, true)
+}
+
+fn resume(
+    registries: &Registries,
+    state: &mut AppState,
+    order_id: Option<ProductionJobId>,
+    automatic: bool,
+) -> Result<ProductionJobId, LocalOrderError> {
     let mut order = state.production().powered_craft_order(order_id)?.clone();
-    let id = prepare_resume(registries, state, &order)?.commit(state, &mut order)?;
+    let admission = if automatic {
+        OrderAdmission::automatic(registries, state, &order)
+    } else {
+        OrderAdmission::Player
+    };
+    let id = prepare_resume(registries, state, &order, admission)?.commit(state, &mut order)?;
     state
         .production_state_mut()
         .local_orders

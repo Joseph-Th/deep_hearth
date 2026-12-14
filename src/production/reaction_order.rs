@@ -6,14 +6,12 @@ use crate::core::state::AppState;
 use crate::energy::EnergyStoreId;
 use crate::equipment::EquipmentId;
 use crate::inventory::{MaterialStackProjection, RetainedMaterialStack, StockpileId};
-use crate::ore_processing::{
-    PlayerReactionError, PlayerReactionRequest, validate_start_player_reaction,
-};
+use crate::ore_processing::{PlayerReactionError, PlayerReactionRequest, validate_order_reaction};
 use crate::registry::Registries;
 
 use super::{
-    LocalOrderError, ProcessId, ProcessOutputStreamId, ProductionJobId, ProductionValidationError,
-    ValidatedStartProcess,
+    LocalOrderError, OrderAdmission, ProcessId, ProcessOutputStreamId, ProductionJobId,
+    ProductionValidationError, ValidatedStartProcess,
     local_order::{
         MAX_ORDER_BATCHES, OrderProgress, bounded_count, historical_route_is_valid,
         local_stationary_route, required_mass,
@@ -107,6 +105,9 @@ impl super::local_order::OrderRecord for ReactionOrder {
     fn local_route(&self, state: &AppState) -> bool {
         ReactionOrder::local_route(self, state)
     }
+    fn stationary_piles(&self) -> [StockpileId; 3] {
+        [self.source, self.primary, self.residue]
+    }
 }
 
 /// Upper bound from selected feed and assignment eligibility only. A nonzero
@@ -173,12 +174,13 @@ fn prepare_next(
     order: &ReactionOrder,
     ore: &MaterialStackProjection,
     reductant: &MaterialStackProjection,
+    admission: OrderAdmission,
 ) -> Result<PreparedCharge, LocalOrderError> {
     use LocalOrderError as E;
-    if !order.local_route(state) {
+    if !admission.is_stationary() && !order.local_route(state) {
         return Err(E::LocalStationaryRouteRequired);
     }
-    if state.logistics().has_pending_direct_action() {
+    if !admission.is_stationary() && state.logistics().has_pending_direct_action() {
         return Err(E::PendingInteraction);
     }
     let charge = registries
@@ -193,7 +195,7 @@ fn prepare_next(
         return Err(E::InsufficientSelectedFeed);
     }
     let (_, start) =
-        validate_start_player_reaction(registries, state, order.request(ore, reductant))
+        validate_order_reaction(registries, state, order.request(ore, reductant), admission)
             .map_err(E::Reaction)?;
     let feed = if count > 1 {
         let ore = ore
@@ -241,8 +243,15 @@ pub fn start_reaction_order(
         ),
         feed: None,
     };
-    let id = prepare_next(registries, state, &order, request.ore, request.reductant)?
-        .commit(state, &mut order)?;
+    let id = prepare_next(
+        registries,
+        state,
+        &order,
+        request.ore,
+        request.reductant,
+        OrderAdmission::Player,
+    )?
+    .commit(state, &mut order)?;
     state
         .production_state_mut()
         .local_orders
@@ -255,6 +264,7 @@ fn prepare_resume(
     registries: &Registries,
     state: &AppState,
     order: &ReactionOrder,
+    admission: OrderAdmission,
 ) -> Result<PreparedCharge, LocalOrderError> {
     use LocalOrderError as E;
     if order.is_finished() {
@@ -263,7 +273,7 @@ fn prepare_resume(
     if order.active_job().is_some() {
         return Err(E::Running);
     }
-    if !order.local_route(state) {
+    if !admission.is_stationary() && !order.local_route(state) {
         return Err(E::LocalStationaryRouteRequired);
     }
     let [ore, reductant] = order
@@ -272,7 +282,7 @@ fn prepare_resume(
         .expect("waiting order retains exact feed");
     let ore = ore.reobserve(registries, state).map_err(E::Stack)?;
     let reductant = reductant.reobserve(registries, state).map_err(E::Stack)?;
-    prepare_next(registries, state, order, &ore, &reductant)
+    prepare_next(registries, state, order, &ore, &reductant, admission)
 }
 
 /// Read-only current resumption blocker for both adapters. Rechecked on action.
@@ -282,7 +292,7 @@ pub fn validate_resume_reaction_order(
     order_id: Option<ProductionJobId>,
 ) -> Result<(), LocalOrderError> {
     let order = state.production().reaction_order(order_id)?;
-    prepare_resume(registries, state, order).map(|_| ())
+    prepare_resume(registries, state, order, OrderAdmission::Player).map(|_| ())
 }
 
 /// Reobserve only the originally authorized remaining feed. New or merged
@@ -292,8 +302,30 @@ pub fn resume_reaction_order(
     state: &mut AppState,
     order_id: Option<ProductionJobId>,
 ) -> Result<ProductionJobId, LocalOrderError> {
+    resume(registries, state, order_id, false)
+}
+
+pub(super) fn resume_reaction_order_automatic(
+    registries: &Registries,
+    state: &mut AppState,
+    order_id: Option<ProductionJobId>,
+) -> Result<ProductionJobId, LocalOrderError> {
+    resume(registries, state, order_id, true)
+}
+
+fn resume(
+    registries: &Registries,
+    state: &mut AppState,
+    order_id: Option<ProductionJobId>,
+    automatic: bool,
+) -> Result<ProductionJobId, LocalOrderError> {
     let mut order = state.production().reaction_order(order_id)?.clone();
-    let id = prepare_resume(registries, state, &order)?.commit(state, &mut order)?;
+    let admission = if automatic {
+        OrderAdmission::automatic(registries, state, &order)
+    } else {
+        OrderAdmission::Player
+    };
+    let id = prepare_resume(registries, state, &order, admission)?.commit(state, &mut order)?;
     state
         .production_state_mut()
         .local_orders

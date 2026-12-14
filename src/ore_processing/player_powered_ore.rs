@@ -19,9 +19,8 @@ use crate::logistics::{PlayerInventoryProjectionError, project_player_inventory}
 use crate::material::{CommodityKey, FormId};
 use crate::player::{PlayerActionValidationError, validate_player_action};
 use crate::production::{
-    ProcessId, ProcessOutputRoute, ProcessOutputStreamId, ProcessResolution,
+    OrderAdmission, ProcessId, ProcessOutputRoute, ProcessOutputStreamId, ProcessResolution,
     StartPlayerProcessError, StartProcessError, ValidatedStartProcess,
-    validate_start_player_process_routed,
 };
 use crate::registry::Registries;
 
@@ -178,6 +177,25 @@ impl ResolvedPoweredOreBatch {
         destination: StockpileId,
         secondary: Option<StockpileId>,
     ) -> Result<ValidatedStartProcess, StartPlayerProcessError> {
+        self.validate_start_with_admission(
+            registries,
+            state,
+            source,
+            destination,
+            secondary,
+            OrderAdmission::Player,
+        )
+    }
+
+    fn validate_start_with_admission(
+        &self,
+        registries: &Registries,
+        state: &AppState,
+        source: StockpileId,
+        destination: StockpileId,
+        secondary: Option<StockpileId>,
+        admission: OrderAdmission,
+    ) -> Result<ValidatedStartProcess, StartPlayerProcessError> {
         let resolution = self.resolution();
         let routes = resolution
             .output_streams()
@@ -191,7 +209,7 @@ impl ResolvedPoweredOreBatch {
                 ProcessOutputRoute::new(stream.id(), target)
             })
             .collect::<Vec<_>>();
-        validate_start_player_process_routed(registries, state, resolution, source, &routes)
+        admission.start_routed(registries, state, resolution, source, &routes)
     }
 }
 
@@ -620,6 +638,24 @@ pub(crate) fn validate_exact_powered_ore_batch(
     mass: Mass,
     route: ExactPoweredOreRoute,
 ) -> Result<ValidatedStartProcess, PlayerPoweredOreOptionError> {
+    validate_exact_order_ore_batch(
+        registries,
+        state,
+        stack,
+        mass,
+        route,
+        OrderAdmission::Player,
+    )
+}
+
+pub(crate) fn validate_exact_order_ore_batch(
+    registries: &Registries,
+    state: &AppState,
+    stack: &MaterialStackProjection,
+    mass: Mass,
+    route: ExactPoweredOreRoute,
+    admission: OrderAdmission,
+) -> Result<ValidatedStartProcess, PlayerPoweredOreOptionError> {
     validate_powered_ore_actor(state)?;
     if mass.is_zero() {
         return Err(PlayerPoweredOreOptionError::ZeroMass);
@@ -641,12 +677,13 @@ pub(crate) fn validate_exact_powered_ore_batch(
         return Err(PlayerPoweredOreOptionError::SecondaryOutputNotAvailable);
     }
     resolved
-        .validate_start(
+        .validate_start_with_admission(
             registries,
             state,
             source,
             route.destination,
             route.secondary,
+            admission,
         )
         .map_err(PlayerPoweredOreOptionError::Start)
 }

@@ -4,7 +4,7 @@ use crate::core::{quantity::Mass, state::AppState};
 use crate::inventory::StockpileId;
 use crate::ore_processing::{
     ConstituentSeparationProcessDefinition, ExactPoweredOreRoute, PlayerPoweredOreOption,
-    ScreeningProcessDefinition, validate_exact_powered_ore_batch,
+    ScreeningProcessDefinition, validate_exact_order_ore_batch,
     validate_start_player_powered_ore_option_routed,
 };
 use crate::registry::Registries;
@@ -13,7 +13,7 @@ use super::local_order::{MAX_ORDER_BATCHES, OrderProgress, bounded_count, local_
 use super::single_feed_order::{
     PreparedBatch, SingleFeedOrder, prepare_feed, resume_feed, validate_loaded_single_feed_order,
 };
-use super::{LocalOrderError, ProductionJobId, ProductionValidationError};
+use super::{LocalOrderError, OrderAdmission, ProductionJobId, ProductionValidationError};
 
 /// Feed-only bound; future batches still require fresh physical admission.
 pub fn powered_ore_order_feed_limit(
@@ -74,7 +74,7 @@ pub fn start_powered_ore_order(
         ),
         feed: None,
     };
-    let feed = prepare_feed(&order, state, option.feed_stack())?;
+    let feed = prepare_feed(&order, state, option.feed_stack(), OrderAdmission::Player)?;
     let start =
         validate_start_player_powered_ore_option_routed(registries, state, option, mass, secondary)
             .map_err(E::Ore)?;
@@ -91,11 +91,12 @@ fn prepare_resume(
     registries: &Registries,
     state: &AppState,
     order: &SingleFeedOrder,
+    admission: OrderAdmission,
 ) -> Result<PreparedBatch, LocalOrderError> {
     use LocalOrderError as E;
-    let stack = resume_feed(registries, state, order)?;
-    let feed = prepare_feed(order, state, &stack)?;
-    let start = validate_exact_powered_ore_batch(
+    let stack = resume_feed(registries, state, order, admission)?;
+    let feed = prepare_feed(order, state, &stack, admission)?;
+    let start = validate_exact_order_ore_batch(
         registries,
         state,
         &stack,
@@ -107,6 +108,7 @@ fn prepare_resume(
             destination: order.primary,
             secondary: order.secondary,
         },
+        admission,
     )
     .map_err(E::Ore)?;
     Ok(PreparedBatch { start, feed })
@@ -118,7 +120,7 @@ pub fn validate_resume_powered_ore_order(
     order_id: Option<ProductionJobId>,
 ) -> Result<(), LocalOrderError> {
     let order = state.production().powered_ore_order(order_id)?;
-    prepare_resume(registries, state, order).map(|_| ())
+    prepare_resume(registries, state, order, OrderAdmission::Player).map(|_| ())
 }
 
 pub fn resume_powered_ore_order(
@@ -126,8 +128,30 @@ pub fn resume_powered_ore_order(
     state: &mut AppState,
     order_id: Option<ProductionJobId>,
 ) -> Result<ProductionJobId, LocalOrderError> {
+    resume(registries, state, order_id, false)
+}
+
+pub(super) fn resume_powered_ore_order_automatic(
+    registries: &Registries,
+    state: &mut AppState,
+    order_id: Option<ProductionJobId>,
+) -> Result<ProductionJobId, LocalOrderError> {
+    resume(registries, state, order_id, true)
+}
+
+fn resume(
+    registries: &Registries,
+    state: &mut AppState,
+    order_id: Option<ProductionJobId>,
+    automatic: bool,
+) -> Result<ProductionJobId, LocalOrderError> {
     let mut order = state.production().powered_ore_order(order_id)?.clone();
-    let id = prepare_resume(registries, state, &order)?.commit(state, &mut order)?;
+    let admission = if automatic {
+        OrderAdmission::automatic(registries, state, &order)
+    } else {
+        OrderAdmission::Player
+    };
+    let id = prepare_resume(registries, state, &order, admission)?.commit(state, &mut order)?;
     state
         .production_state_mut()
         .local_orders

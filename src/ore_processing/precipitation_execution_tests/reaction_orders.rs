@@ -663,6 +663,8 @@ fn concurrent_local_orders_settle_matching_receipts_and_resume_in_job_order() {
             .is_err()
     );
 
+    assert_unattended_reaction_and_thermal(&w, reaction, thermal, conserved);
+
     // Both real completions occur on the same boundary. The older completed
     // job gets the first new ID; neither completion advances the other slot.
     finish_banked_job_with_replay(&mut w, reaction);
@@ -721,6 +723,79 @@ fn concurrent_local_orders_settle_matching_receipts_and_resume_in_job_order() {
         conserved
     );
     assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+}
+
+fn assert_unattended_reaction_and_thermal(
+    w: &Workshop,
+    reaction: crate::production::ProductionJobId,
+    thermal: crate::production::ProductionJobId,
+    conserved: crate::core::quantity::AggregateMass,
+) {
+    use crate::logistics::relocate_player_for_test;
+    use crate::production::set_order_charge_resume;
+    let mut away = w.state.clone();
+    let mut disabled = w.state.clone();
+    for id in [reaction, thermal] {
+        set_order_charge_resume(&mut away, id, true).unwrap();
+    }
+    for state in [&mut away, &mut disabled] {
+        relocate_player_for_test(state, VoxelCoord::new(1, 0, 0));
+    }
+    let bytes = serde_json::to_vec(&SaveEnvelope::new(&w.reg, &away)).unwrap();
+    let mut replay = serde_json::from_slice::<LoadedSaveEnvelope>(&bytes)
+        .unwrap()
+        .into_state(&w.reg)
+        .unwrap();
+    for _ in 0..10_000 {
+        if away.production().get_job(reaction).is_none()
+            && away.production().get_job(thermal).is_none()
+        {
+            break;
+        }
+        for state in [&mut away, &mut replay, &mut disabled] {
+            let _ = advance_tick(&w.reg, state).unwrap();
+        }
+    }
+    assert_eq!(away, replay);
+    let r = away.production().reaction_order(Some(reaction)).unwrap();
+    let t = away.production().thermal_order(Some(thermal)).unwrap();
+    assert_eq!((r.completed(), t.completed()), (1, 1));
+    assert!(r.active_job().unwrap() < t.active_job().unwrap());
+    assert_eq!(
+        disabled
+            .production()
+            .reaction_order(Some(reaction))
+            .unwrap()
+            .active_job(),
+        None
+    );
+    assert_eq!(
+        disabled
+            .production()
+            .thermal_order(Some(thermal))
+            .unwrap()
+            .active_job(),
+        None
+    );
+    // The second reaction fills the finite exhaust receiver; the next charge
+    // must not run even though power remains. The thermal order completes.
+    for _ in 0..10_000 {
+        if away.production().jobs().next().is_none() {
+            break;
+        }
+        let _ = advance_tick(&w.reg, &mut away).unwrap();
+        let _ = advance_tick(&w.reg, &mut replay).unwrap();
+    }
+    assert_eq!(away, replay);
+    let r = away.production().reaction_order(Some(reaction)).unwrap();
+    let t = away.production().thermal_order(Some(thermal)).unwrap();
+    assert_eq!((r.completed(), r.active_job()), (2, None));
+    assert!(t.is_finished());
+    assert_eq!(
+        calculate_matter_accounting(&away).unwrap().total(),
+        conserved
+    );
+    assert_eq!(validate_loaded_state(&w.reg, &away), Ok(()));
 }
 
 #[test]

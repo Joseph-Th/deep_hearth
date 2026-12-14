@@ -14,7 +14,7 @@ use crate::logistics::PlayerInventoryProjection;
 use crate::material::MaterialPhase;
 use crate::production::{
     ProcessId, ProcessOutputRoute, ProcessOutputStreamId, StartPlayerProcessError,
-    ValidatedStartProcess, validate_start_player_process_routed,
+    ValidatedStartProcess,
 };
 use crate::registry::Registries;
 
@@ -322,6 +322,20 @@ pub fn validate_start_player_reaction(
     state: &AppState,
     request: PlayerReactionRequest<'_>,
 ) -> Result<(PlayerReactionPreview, ValidatedStartProcess), PlayerReactionError> {
+    validate_order_reaction(
+        registries,
+        state,
+        request,
+        crate::production::OrderAdmission::Player,
+    )
+}
+
+pub(crate) fn validate_order_reaction(
+    registries: &Registries,
+    state: &AppState,
+    request: PlayerReactionRequest<'_>,
+    admission: crate::production::OrderAdmission,
+) -> Result<(PlayerReactionPreview, ValidatedStartProcess), PlayerReactionError> {
     let definition = registries
         .ore_processing()
         .get_chemical_reaction(request.process)
@@ -364,16 +378,23 @@ pub fn validate_start_player_reaction(
         duration: resolution.duration(),
         required_energy: reaction.required_energy(),
     };
-    let start = validate_start_player_process_routed(
-        registries,
-        state,
-        resolution,
-        source,
-        &[
-            ProcessOutputRoute::new(ProcessOutputStreamId::PRIMARY, request.primary_destination),
-            ProcessOutputRoute::new(ProcessOutputStreamId::RESIDUE, request.residue_destination),
-        ],
-    )
-    .map_err(PlayerReactionError::Start)?;
+    let start = admission
+        .start_routed(
+            registries,
+            state,
+            resolution,
+            source,
+            &[
+                ProcessOutputRoute::new(
+                    ProcessOutputStreamId::PRIMARY,
+                    request.primary_destination,
+                ),
+                ProcessOutputRoute::new(
+                    ProcessOutputStreamId::RESIDUE,
+                    request.residue_destination,
+                ),
+            ],
+        )
+        .map_err(PlayerReactionError::Start)?;
     Ok((preview, start))
 }

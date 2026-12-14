@@ -5,8 +5,8 @@ use super::local_order::{
     required_mass,
 };
 use super::{
-    LocalOrderError, ProcessId, ProcessOutputStreamId, ProductionJobId, ProductionValidationError,
-    ValidatedStartProcess,
+    LocalOrderError, OrderAdmission, ProcessId, ProcessOutputStreamId, ProductionJobId,
+    ProductionValidationError, ValidatedStartProcess,
 };
 use crate::core::{quantity::Mass, state::AppState};
 use crate::energy::EnergyStoreId;
@@ -93,6 +93,13 @@ impl super::local_order::OrderRecord for SingleFeedOrder {
     fn local_route(&self, state: &AppState) -> bool {
         SingleFeedOrder::local_route(self, state)
     }
+    fn stationary_piles(&self) -> [StockpileId; 3] {
+        [
+            self.source,
+            self.primary,
+            self.secondary.unwrap_or(self.primary),
+        ]
+    }
 }
 
 pub(super) struct PreparedBatch {
@@ -116,12 +123,13 @@ pub(super) fn prepare_feed(
     order: &SingleFeedOrder,
     state: &AppState,
     stack: &MaterialStackProjection,
+    admission: OrderAdmission,
 ) -> Result<Option<RetainedMaterialStack>, LocalOrderError> {
     use LocalOrderError as E;
-    if !order.local_route(state) {
+    if !admission.is_stationary() && !order.local_route(state) {
         return Err(E::LocalStationaryRouteRequired);
     }
-    if state.logistics().has_pending_direct_action() {
+    if !admission.is_stationary() && state.logistics().has_pending_direct_action() {
         return Err(E::PendingInteraction);
     }
     let count = order.progress.unstarted();
@@ -144,6 +152,7 @@ pub(super) fn resume_feed(
     registries: &Registries,
     state: &AppState,
     order: &SingleFeedOrder,
+    admission: OrderAdmission,
 ) -> Result<MaterialStackProjection, LocalOrderError> {
     use LocalOrderError as E;
     if order.is_finished() {
@@ -152,7 +161,7 @@ pub(super) fn resume_feed(
     if order.active_job().is_some() {
         return Err(E::Running);
     }
-    if !order.local_route(state) {
+    if !admission.is_stationary() && !order.local_route(state) {
         return Err(E::LocalStationaryRouteRequired);
     }
     order

@@ -52,6 +52,7 @@ pub use personal::{
     validate_start_player_routed_manual_craft,
 };
 pub(crate) use physics::resolve_manual_craft_equipment_physics;
+pub(crate) use powered::validate_start_powered_craft_internal;
 pub use powered::{
     PlayerPoweredCraftOption, PlayerPoweredCraftOptionError, PoweredCraftError,
     PoweredCraftRequest, PoweredCraftWorkProjection, StartPoweredCraftError,
