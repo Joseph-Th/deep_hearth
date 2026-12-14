@@ -33,6 +33,7 @@ pub use construction_execution::{
     EnergyStoreAssemblyCommitError, EnergyStoreAssemblyError, ValidatedEnergyStoreAssembly,
     validate_assemble_energy_store,
 };
+pub(crate) use illumination::project_local_light_sources_in_chunks;
 pub use illumination::{
     LocalIlluminationAssessment, LocalLightSourceProjection, assess_local_illumination,
     project_local_light_sources,

@@ -124,10 +124,7 @@ fn append_equipment(
     models: &mut Vec<SectionMesh>,
 ) {
     let operating = operating_equipment(state);
-    for (id, p) in state.logistics().equipment_locations() {
-        if !chunks.contains(&ChunkCoord::containing(p)) {
-            continue;
-        }
+    for (id, p) in state.logistics().equipment_locations_in_chunks(chunks) {
         let Some(record) = state.equipment().get_equipment(id) else {
             continue;
         };
@@ -198,8 +195,8 @@ pub fn model_lights(
             .into_iter()
             .collect();
     }
-    let mut sources = crate::energy::project_local_light_sources(registries, state);
-    sources.retain(|source| chunks.contains(&ChunkCoord::containing(source.position())));
+    let mut sources =
+        crate::energy::project_local_light_sources_in_chunks(registries, state, chunks);
     sources.sort_by_key(|source| (std::cmp::Reverse(source.level()), source.store()));
     sources
         .into_iter()

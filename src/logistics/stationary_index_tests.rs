@@ -104,6 +104,21 @@ fn stationary_occupancy_uses_exact_positions_and_survives_reconstruction() {
         .into_state(&registries)
         .expect("trusted reconstruction");
     assert_eq!(state, restored);
+    for branch in [&state, &restored] {
+        let logistics = branch.logistics();
+        let local = crate::world::ChunkCoord::containing(shared);
+        let edge = crate::world::ChunkCoord::containing(last);
+        let remote = crate::world::ChunkCoord::containing(VoxelCoord::new(far.x() + 127, 2, 3));
+        let chunks = [edge, local, remote, local, edge];
+        let expected = logistics
+            .stockpile_locations()
+            .filter(|(_, position)| {
+                chunks.contains(&crate::world::ChunkCoord::containing(*position))
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(logistics.stockpile_locations_in_chunks(&chunks), expected);
+        assert!(logistics.stockpile_locations_in_chunks(&[]).is_empty());
+    }
     assert!(restored.logistics().has_stationary_occupant_at(shared));
     assert!(!restored.logistics().has_stationary_occupant_at(empty));
     assert_eq!(
@@ -114,6 +129,64 @@ fn stationary_occupancy_uses_exact_positions_and_survives_reconstruction() {
         local_ids,
         "trusted load reconstructs exact-local stockpile lookup"
     );
+}
+
+/// Shared deterministic workload for an external, same-build CPU comparison.
+/// The ordinary test verifies equality; optional repetitions isolate query work.
+fn sparse_render_window_workload(repetitions: usize, indexed_query: bool) {
+    use crate::world::ChunkCoord;
+    use std::hint::black_box;
+
+    let registries = build_registries();
+    let mut state = AppState::new();
+    for i in 0..4096_i64 {
+        let pile = add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(100)).unwrap();
+        let position = if i % 256 == 0 {
+            VoxelCoord::new(i / 256, 0, 0)
+        } else {
+            VoxelCoord::new((i % 64) * 16, 0, 16_000 + i * 16)
+        };
+        validate_place_ground_stockpile(&state, pile, position)
+            .unwrap()
+            .commit(&mut state)
+            .unwrap();
+    }
+    assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+    let chunks = (-1..=1)
+        .flat_map(|x| (-1..=1).map(move |z| ChunkCoord::new(x, z)))
+        .collect::<Vec<_>>();
+    let logistics = state.logistics();
+    let global = || {
+        logistics
+            .stockpile_locations()
+            .filter(|(_, at)| chunks.contains(&ChunkCoord::containing(*at)))
+            .collect::<Vec<_>>()
+    };
+    let indexed = || logistics.stockpile_locations_in_chunks(&chunks);
+    let expected = global();
+    assert_eq!(expected.len(), 16);
+    assert_eq!(indexed(), expected);
+    for _ in 0..repetitions {
+        let result = if indexed_query { indexed() } else { global() };
+        assert_eq!(black_box(result), expected);
+    }
+}
+
+#[test]
+fn sparse_render_window_matches_global_at_scale() {
+    sparse_render_window_workload(1, true);
+}
+
+#[test]
+#[ignore = "external render-window performance comparison"]
+fn sparse_render_window_reference_workload() {
+    sparse_render_window_workload(2048, false);
+}
+
+#[test]
+#[ignore = "external render-window performance comparison"]
+fn sparse_render_window_indexed_workload() {
+    sparse_render_window_workload(2048, true);
 }
 
 #[test]

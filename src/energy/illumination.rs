@@ -138,6 +138,24 @@ pub fn project_local_light_sources(
     active_local_light_sources(registries, state).collect()
 }
 
+/// Project only emitters inside the requested drawable columns. Reuse the
+/// exact finite-light eligibility and level calculation used by global queries.
+pub(crate) fn project_local_light_sources_in_chunks(
+    registries: &Registries,
+    state: &AppState,
+    chunks: &[ChunkCoord],
+) -> Vec<LocalLightSourceProjection> {
+    light_sources_at_locations(
+        registries,
+        state,
+        state
+            .logistics()
+            .energy_store_locations_in_chunks(chunks)
+            .into_iter(),
+    )
+    .collect()
+}
+
 /// Returns current bounded local illumination from nonempty located authored light sources.
 ///
 /// Burning sources dim with remaining finite energy relative to their authored primary fuel

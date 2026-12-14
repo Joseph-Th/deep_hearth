@@ -717,6 +717,23 @@ fn local_light_index_excludes_remote_emitters_rebuilds_and_preserves_stable_ties
     let envelope: LoadedSaveEnvelope = serde_json::from_slice(&saved).unwrap();
     let mut loaded = envelope.into_state(&registries).unwrap();
     assert_eq!(state, loaded);
+    let chunks = [
+        ChunkCoord::containing(placements[6]),
+        ChunkCoord::containing(center),
+        ChunkCoord::containing(placements[4]),
+        ChunkCoord::containing(center),
+    ];
+    for branch in [&state, &loaded] {
+        let expected = project_local_light_sources(&registries, branch)
+            .into_iter()
+            .filter(|source| chunks.contains(&ChunkCoord::containing(source.position())))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            super::project_local_light_sources_in_chunks(&registries, branch, &chunks),
+            expected,
+        );
+        assert!(super::project_local_light_sources_in_chunks(&registries, branch, &[]).is_empty());
+    }
     assert_eq!(
         loaded
             .logistics()

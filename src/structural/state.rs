@@ -157,6 +157,46 @@ impl StructureState {
             })
     }
 
+    /// Drawable structural members crossing any selected chunk, once each in
+    /// stable element-ID order. Broad members and negative coordinates use
+    /// the same exact horizontal index as collision and world generation.
+    pub(crate) fn elements_in_chunks(
+        &self,
+        chunks: &[crate::world::ChunkCoord],
+    ) -> Vec<&StructuralElementRecord> {
+        use crate::world::ChunkCoord;
+        if chunks.is_empty() {
+            return Vec::new();
+        }
+        if self.elements.len() <= chunks.len() {
+            return self
+                .elements()
+                .filter(|member| {
+                    let bounds = member.bounds();
+                    let hi = bounds.max_exclusive();
+                    let first = ChunkCoord::containing(bounds.min());
+                    let last =
+                        ChunkCoord::containing(VoxelCoord::new(hi.x() - 1, hi.y() - 1, hi.z() - 1));
+                    chunks.iter().any(|chunk| {
+                        (first.x()..=last.x()).contains(&chunk.x())
+                            && (first.z()..=last.z()).contains(&chunk.z())
+                    })
+                })
+                .collect();
+        }
+        let mut visible = chunks
+            .iter()
+            .copied()
+            .filter_map(ChunkCoord::inclusive_column_bounds)
+            .flat_map(|(low, high)| {
+                self.elements_intersecting_horizontal_columns(low.x(), high.x(), low.z(), high.z())
+            })
+            .collect::<Vec<_>>();
+        visible.sort_unstable_by_key(|member| member.id());
+        visible.dedup_by_key(|member| member.id());
+        visible
+    }
+
     /// A materialized, full-footprint member occupies this voxel even before activation.
     /// Planned members have no physical obstruction.
     #[must_use]

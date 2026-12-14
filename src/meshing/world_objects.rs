@@ -25,9 +25,6 @@ pub(super) struct Projection<'a> {
 }
 
 impl Projection<'_> {
-    fn visible(&self, p: VoxelCoord) -> bool {
-        self.chunks.contains(&ChunkCoord::containing(p))
-    }
     pub(super) fn site(&self, p: VoxelCoord) -> (P, f32) {
         let [x, y, z] = relative(p, self.origin);
         let light = if has_open_sky(self.registries, self.state, p) {
@@ -39,10 +36,11 @@ impl Projection<'_> {
     }
 
     fn stockpiles(&self, models: &mut Vec<SectionMesh>) {
-        for (id, p) in self.state.logistics().stockpile_locations() {
-            if !self.visible(p) {
-                continue;
-            }
+        for (id, p) in self
+            .state
+            .logistics()
+            .stockpile_locations_in_chunks(self.chunks)
+        {
             let Some(record) = self.state.inventory().get_stockpile(id) else {
                 continue;
             };
@@ -89,10 +87,11 @@ impl Projection<'_> {
     }
 
     fn utilities(&self, models: &mut Vec<SectionMesh>) {
-        for (id, p) in self.state.logistics().energy_store_locations() {
-            if !self.visible(p) {
-                continue;
-            }
+        for (id, p) in self
+            .state
+            .logistics()
+            .energy_store_locations_in_chunks(self.chunks)
+        {
             let Some(record) = self.state.energy().get_store(id) else {
                 continue;
             };
@@ -126,8 +125,12 @@ impl Projection<'_> {
                 models.push(mesh);
             }
         }
-        for (id, p) in self.state.logistics().fluid_store_locations() {
-            if !self.visible(p) || self.state.fluid().is_natural_spring(id) {
+        for (id, p) in self
+            .state
+            .logistics()
+            .fluid_store_locations_in_chunks(self.chunks)
+        {
+            if self.state.fluid().is_natural_spring(id) {
                 continue;
             }
             let Some(record) = self.state.fluid().get_store(id) else {
@@ -187,19 +190,12 @@ impl Projection<'_> {
     }
 
     fn structures(&self, models: &mut Vec<SectionMesh>) {
-        for member in self.state.structures().elements() {
+        for member in self.state.structures().elements_in_chunks(self.chunks) {
             if member.embodied_material().is_empty() {
                 continue;
             }
             let bounds = member.bounds();
             let (lo, hi) = (bounds.min(), bounds.max_exclusive());
-            let first = ChunkCoord::containing(lo);
-            let last = ChunkCoord::containing(VoxelCoord::new(hi.x() - 1, hi.y() - 1, hi.z() - 1));
-            if !self.chunks.iter().any(|c| {
-                (first.x()..=last.x()).contains(&c.x()) && (first.z()..=last.z()).contains(&c.z())
-            }) {
-                continue;
-            }
             let a = relative(lo, self.origin);
             // Compute extent before casting; subtracting large f32 positions
             // would erase the member's represented thickness.

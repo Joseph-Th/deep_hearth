@@ -334,6 +334,39 @@ fn indexed_structural_overlap_preserves_lowest_id_and_real_voxel_intersection_af
     let verify = |state: &AppState| {
         let structure = state.structures();
         let record = structure.get_element(candidate).unwrap();
+        use crate::world::ChunkCoord;
+        for chunks in [
+            vec![ChunkCoord::new(0, 0)],
+            vec![
+                ChunkCoord::new(1, 1),
+                ChunkCoord::new(0, 0),
+                ChunkCoord::new(1, 1),
+            ],
+        ] {
+            let expected = structure
+                .elements()
+                .filter(|member| {
+                    let bounds = member.bounds();
+                    let hi = bounds.max_exclusive();
+                    let first = ChunkCoord::containing(bounds.min());
+                    let last =
+                        ChunkCoord::containing(VoxelCoord::new(hi.x() - 1, hi.y() - 1, hi.z() - 1));
+                    chunks.iter().any(|chunk| {
+                        (first.x()..=last.x()).contains(&chunk.x())
+                            && (first.z()..=last.z()).contains(&chunk.z())
+                    })
+                })
+                .map(|member| member.id())
+                .collect::<Vec<_>>();
+            assert_eq!(
+                structure
+                    .elements_in_chunks(&chunks)
+                    .iter()
+                    .map(|member| member.id())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
         assert_eq!(
             structure.overlapping_embodied_member(record),
             Some((built[0], VoxelCoord::new(9, 0, 9))),

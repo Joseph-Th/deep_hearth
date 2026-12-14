@@ -23,6 +23,35 @@ fn indexed_positions_in_chunk<T: Ord>(
         .flat_map(move |(low, high)| indexed_positions_in_box(positions, low, high))
 }
 
+/// Project a drawable window in stable identity order, independent of the
+/// order (or duplication) of its chunk list. Small settlements are cheaper
+/// to filter directly; larger worlds seek only the selected columns.
+fn locations_in_chunks<T: Copy + Ord>(
+    locations: &BTreeMap<T, VoxelCoord>,
+    positions: &BTreeMap<VoxelCoord, BTreeSet<T>>,
+    chunks: &[ChunkCoord],
+) -> Vec<(T, VoxelCoord)> {
+    if chunks.is_empty() {
+        return Vec::new();
+    }
+    if locations.len() <= chunks.len() {
+        return locations
+            .iter()
+            .filter(|(_, at)| chunks.contains(&ChunkCoord::containing(**at)))
+            .map(|(&id, &at)| (id, at))
+            .collect();
+    }
+    let mut visible = chunks
+        .iter()
+        .copied()
+        .flat_map(|chunk| indexed_positions_in_chunk(positions, chunk))
+        .flat_map(|(at, ids)| ids.iter().map(move |&id| (id, *at)))
+        .collect::<Vec<_>>();
+    visible.sort_unstable_by_key(|(id, _)| *id);
+    visible.dedup_by_key(|(id, _)| *id);
+    visible
+}
+
 /// Invert authoritative custody into the derived location index used by
 /// both reconstruction and invariant verification.
 fn position_index<T: Copy + Ord>(
@@ -118,6 +147,51 @@ impl LogisticsState {
     ) -> impl Iterator<Item = (EquipmentId, VoxelCoord)> + '_ {
         indexed_positions_in_chunk(&self.equipment_by_position, chunk)
             .flat_map(|(position, ids)| ids.iter().map(move |id| (*id, *position)))
+    }
+
+    /// Read-only stationary custody for a render window, in stable ID order.
+    pub(crate) fn stockpile_locations_in_chunks(
+        &self,
+        chunks: &[ChunkCoord],
+    ) -> Vec<(StockpileId, VoxelCoord)> {
+        locations_in_chunks(
+            &self.stockpile_locations,
+            &self.stockpiles_by_position,
+            chunks,
+        )
+    }
+
+    pub(crate) fn equipment_locations_in_chunks(
+        &self,
+        chunks: &[ChunkCoord],
+    ) -> Vec<(EquipmentId, VoxelCoord)> {
+        locations_in_chunks(
+            &self.equipment_locations,
+            &self.equipment_by_position,
+            chunks,
+        )
+    }
+
+    pub(crate) fn energy_store_locations_in_chunks(
+        &self,
+        chunks: &[ChunkCoord],
+    ) -> Vec<(EnergyStoreId, VoxelCoord)> {
+        locations_in_chunks(
+            &self.energy_store_locations,
+            &self.energy_stores_by_position,
+            chunks,
+        )
+    }
+
+    pub(crate) fn fluid_store_locations_in_chunks(
+        &self,
+        chunks: &[ChunkCoord],
+    ) -> Vec<(FluidStoreId, VoxelCoord)> {
+        locations_in_chunks(
+            &self.fluid_store_locations,
+            &self.fluid_stores_by_position,
+            chunks,
+        )
     }
 
     /// Bounded stationary stockpile candidates, excluding the carried pack.
