@@ -16,6 +16,7 @@ use crate::maintenance::Condition;
 use crate::spatial::VoxelCoord;
 use crate::{AppState, Registries};
 
+use super::passive_dissipation::PassiveEnergyDissipationPlan;
 use super::{
     EnergyCarrier, EnergyStoreId, LineTransmissionReceipt, assess_energy_supply_access,
     integrate_power_or_saturate, validate_energy_sink_access,
@@ -204,6 +205,7 @@ fn plan_pair(
     kind: ConversionKind,
     source: EnergyStoreId,
     destination: EnergyStoreId,
+    passive: Option<&PassiveEnergyDissipationPlan>,
 ) -> Option<ConversionFlow> {
     let supply = assess_energy_supply_access(registries, state, source).ok()?;
     let sink = validate_energy_sink_access(registries, state, destination).ok()?;
@@ -216,12 +218,24 @@ fn plan_pair(
         TickSpan::new(1),
         duration,
     )
-    .min(supply.available());
+    .min(
+        supply
+            .available()
+            .checked_sub(passive.map_or(Energy::ZERO, |p| p.dissipated_for_store(source)))?,
+    );
     let receive_limit =
         integrate_power_or_saturate(sink.max_input_power(), TickSpan::new(1), duration);
     let headroom = sink
         .capacity()
-        .checked_sub(state.energy().get_store(destination)?.stored())?
+        .checked_sub(
+            state
+                .energy()
+                .get_store(destination)?
+                .stored()
+                .checked_sub(
+                    passive.map_or(Energy::ZERO, |p| p.dissipated_for_store(destination)),
+                )?,
+        )?
         .min(receive_limit);
     let (drawn, delivered) =
         bounded_conversion(kind, draw_limit.nanojoules(), headroom.nanojoules())?;
@@ -241,6 +255,7 @@ fn plan(
     machine: EquipmentId,
     ports: &ConversionPorts,
     used: &BTreeSet<EnergyStoreId>,
+    passive: Option<&PassiveEnergyDissipationPlan>,
 ) -> Option<ConversionFlow> {
     let position = position(registries, state, machine)?;
     if direction_conflict(state, position, ports.kind) {
@@ -262,9 +277,15 @@ fn plan(
     };
     for &source in ports.sources.iter().filter(|id| free_here(id)) {
         for &destination in ports.destinations.iter().filter(|id| free_here(id)) {
-            if let Some(flow) =
-                plan_pair(registries, state, machine, ports.kind, source, destination)
-                && best.is_none_or(|current| rank(flow) > rank(current))
+            if let Some(flow) = plan_pair(
+                registries,
+                state,
+                machine,
+                ports.kind,
+                source,
+                destination,
+                passive,
+            ) && best.is_none_or(|current| rank(flow) > rank(current))
             {
                 best = Some(flow);
             }
@@ -305,7 +326,7 @@ fn status(
     if ports.sources.is_empty() || ports.destinations.is_empty() {
         return result;
     }
-    result.flow = plan(registries, state, machine, &ports, &BTreeSet::new());
+    result.flow = plan(registries, state, machine, &ports, &BTreeSet::new(), None);
     result.readiness = if result.flow.is_some() {
         "possible next tick"
     } else {
@@ -356,6 +377,75 @@ fn settle(state: &mut AppState, flow: ConversionFlow) -> Option<ConversionFlow> 
     Some(flow)
 }
 
+/// Conditional local preview after line arbitration and passive losses.
+/// Water lifts and changes in occupancy can still preempt these ports.
+pub(super) fn project_local_conversions(
+    registries: &Registries,
+    state: &AppState,
+    used: &mut BTreeSet<EnergyStoreId>,
+    passive: &PassiveEnergyDissipationPlan,
+) -> Vec<ConversionFlow> {
+    let Some(local) = state.player_observation_position() else {
+        return Vec::new();
+    };
+    let mut machines: Vec<_> = state.logistics().equipment_at(local).collect();
+    machines.sort_unstable();
+    let mut flows = Vec::new();
+    for machine in machines {
+        let Some(kind) = state
+            .equipment()
+            .get_equipment(machine)
+            .and_then(|r| ConversionKind::from_definition(r.definition()))
+        else {
+            continue;
+        };
+        let Some(flow) = plan(
+            registries,
+            state,
+            machine,
+            &ports(registries, state, local, kind),
+            used,
+            Some(passive),
+        ) else {
+            continue;
+        };
+        used.extend([flow.source, flow.destination]);
+        flows.push(flow);
+    }
+    flows
+}
+
+/// Installed wind-backed paths are watchable even during a calm interval.
+/// This is physical connectivity, not a forecast of future ingress.
+pub(super) fn has_wind_backed_destination(
+    registries: &Registries,
+    state: &AppState,
+    destination: EnergyStoreId,
+) -> bool {
+    let Some(local) = state.player_observation_position() else {
+        return false;
+    };
+    if direction_conflict(state, local, ConversionKind::Dynamo) {
+        return false;
+    }
+    state.logistics().equipment_at(local).any(|machine| {
+        if position(registries, state, machine) != Some(local)
+            || state
+                .equipment()
+                .get_equipment(machine)
+                .is_none_or(|r| r.definition() != EQUIPMENT_SHAFT_DYNAMO)
+        {
+            return false;
+        }
+        let ports = ports(registries, state, local, ConversionKind::Dynamo);
+        ports.destinations.contains(&destination)
+            && ports
+                .sources
+                .iter()
+                .any(|&source| super::wind::has_local_wind_port(registries, state, source))
+    })
+}
+
 /// Optional passive phase after transmission and water lifting. Stable IDs
 /// arbitrate competition; disjoint unused ports are the only candidates.
 pub(crate) fn apply_carrier_conversion(
@@ -374,7 +464,7 @@ pub(crate) fn apply_carrier_conversion(
         .collect();
     let mut receipts = Vec::new();
     for (machine, ports) in ports {
-        if let Some(flow) = plan(registries, state, machine, &ports, &used)
+        if let Some(flow) = plan(registries, state, machine, &ports, &used, None)
             && let Some(flow) = settle(state, flow)
         {
             used.extend([flow.source, flow.destination]);

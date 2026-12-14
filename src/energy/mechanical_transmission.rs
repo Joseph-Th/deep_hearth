@@ -223,18 +223,21 @@ fn discover_shaft_run(
 mod planner;
 pub(crate) use planner::decide_line_transmission;
 
-/// Current local receiver charge and conditional net gain from lines or wind.
+/// Current local receiver charge and conditional net gain from passive routes.
 /// Manual generation and production are not passive ingress.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PassiveChargeStatus {
     pub stored: Energy,
     pub capacity: Energy,
     pub net_gain: Energy,
+    /// An installed exposed wind route can charge intermittently, including
+    /// through a colocated shaft dynamo. This does not predict future wind.
+    pub wind_backed: bool,
 }
 
 impl PassiveChargeStatus {
     pub fn can_watch(self) -> bool {
-        self.stored < self.capacity && !self.net_gain.is_zero()
+        self.stored < self.capacity && (!self.net_gain.is_zero() || self.wind_backed)
     }
 }
 
@@ -254,16 +257,24 @@ pub fn player_passive_charge_status(
     }
     let passive = super::decide_passive_energy_dissipation(registries, state);
     let plan = decide_line_transmission(registries, state, state.structures(), &passive, None);
-    let used: BTreeSet<_> = plan
+    let mut used: BTreeSet<_> = plan
         .transfers
         .iter()
         .flat_map(|flow| [flow.source(), flow.destination()])
         .collect();
+    let conversions =
+        super::dynamo::project_local_conversions(registries, state, &mut used, &passive);
     let delivered = plan
         .transfers
         .iter()
         .find(|flow| flow.destination() == store)
         .map(|flow| flow.delivered())
+        .or_else(|| {
+            conversions
+                .iter()
+                .find(|flow| flow.destination == store)
+                .map(|flow| flow.delivered)
+        })
         .or_else(|| {
             super::wind::project_local_wind_capture(registries, state, &used, &passive)
                 .filter(|flow| flow.destination == store)
@@ -278,6 +289,8 @@ pub fn player_passive_charge_status(
         stored: record.stored(),
         capacity: definition.capacity(),
         net_gain,
+        wind_backed: super::wind::has_local_wind_port(registries, state, store)
+            || super::dynamo::has_wind_backed_destination(registries, state, store),
     })
 }
 

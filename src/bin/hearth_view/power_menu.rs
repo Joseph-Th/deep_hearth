@@ -529,6 +529,12 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
             action: None,
         });
         generation_rows(scene, store, def.carrier(), def.capacity(), rows);
+        charge_watch_row(
+            scene,
+            rows,
+            store.id(),
+            Icon::Material(profile.inputs()[0].commodity()),
+        );
         recovery_rows(
             scene,
             inventory,
@@ -543,6 +549,28 @@ fn local_rows(scene: &Scene, inventory: &PlayerInventoryProjection, rows: &mut V
             Icon::Material(profile.inputs()[0].commodity()),
             rows,
         );
+    }
+}
+
+fn charge_watch_row(scene: &Scene, rows: &mut Vec<CraftRow>, store: EnergyStoreId, icon: Icon) {
+    if let Some(status) =
+        deep_hearth::energy::player_passive_charge_status(&scene.registries, &scene.state, store)
+        && status.can_watch()
+    {
+        let source = if status.wind_backed {
+            " | intermittent wind"
+        } else {
+            ""
+        };
+        rows.push(CraftRow {
+            label: format!(
+                "Watch H{} passive charge | +{} / tick (conditional){source} | X target",
+                store.value(),
+                joules(status.net_gain)
+            ),
+            icon,
+            action: Some(Action::Power(PowerAction::WatchCharge(store))),
+        });
     }
 }
 
@@ -607,24 +635,6 @@ fn wind_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             action: None,
         });
         rows.push(clutch_row(scene, status.machine, "wind drive"));
-        if let Some(flow) = status.flow
-            && let Some(charge) = deep_hearth::energy::player_passive_charge_status(
-                &scene.registries,
-                &scene.state,
-                flow.destination,
-            )
-            && charge.can_watch()
-        {
-            rows.push(CraftRow {
-                label: format!(
-                    "Watch H{} wind charge | +{} / tick | X target",
-                    flow.destination.value(),
-                    joules(charge.net_gain)
-                ),
-                icon,
-                action: Some(Action::Power(PowerAction::WatchCharge(flow.destination))),
-            });
-        }
     }
 }
 
@@ -690,22 +700,6 @@ fn line_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             icon,
             action: None,
         });
-        if let Some(status) = deep_hearth::energy::player_passive_charge_status(
-            &scene.registries,
-            &scene.state,
-            flow.destination(),
-        ) && status.can_watch()
-        {
-            rows.push(CraftRow {
-                label: format!(
-                    "Watch H{} line charge | +{} / tick | X target",
-                    flow.destination().value(),
-                    joules(status.net_gain)
-                ),
-                icon,
-                action: Some(Action::Power(PowerAction::WatchCharge(flow.destination()))),
-            });
-        }
     }
 }
 

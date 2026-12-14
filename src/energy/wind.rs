@@ -288,6 +288,26 @@ pub(super) fn project_local_wind_capture(
         .min_by_key(|flow| flow.machine)
 }
 
+/// Check the installed local route without guessing the next wind direction.
+/// A roof, disabled rotor, or unavailable mechanical port blocks the route.
+pub(super) fn has_local_wind_port(
+    registries: &Registries,
+    state: &AppState,
+    store: EnergyStoreId,
+) -> bool {
+    let Some(local) = state.player_observation_position() else {
+        return false;
+    };
+    state.logistics().energy_store_position(store) == Some(local)
+        && validate_energy_sink_access(registries, state, store)
+            .is_ok_and(|access| access.carrier() == EnergyCarrier::Mechanical)
+        && has_open_sky(registries, state, local)
+        && state
+            .logistics()
+            .equipment_at(local)
+            .any(|machine| position(registries, state, machine) == Some(local))
+}
+
 /// Local, read-only preview of current wind, not a future weather forecast.
 pub fn player_wind_drive_status(registries: &Registries, state: &AppState) -> Vec<WindDriveStatus> {
     if crate::player::validate_player_action(state).is_err() {

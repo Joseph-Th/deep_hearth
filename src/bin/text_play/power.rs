@@ -518,7 +518,10 @@ pub(super) fn wait_charge(
         return Ok("Selected energy store already meets target.\n".to_owned());
     }
     if !status.can_watch() {
-        return Err("Selected store has no projected positive net passive charge.".to_owned());
+        return Err(
+            "Selected store has no projected passive charge or exposed wind-backed route."
+                .to_owned(),
+        );
     }
     if session.state.player_work().active().is_some()
         || session.state.logistics().has_pending_direct_action()
@@ -545,7 +548,7 @@ pub(super) fn wait_charge(
     let reason = if status.stored >= target {
         "Passive charge target reached."
     } else if !status.can_watch() {
-        "Passive charge watch stopped: no projected positive net passive charge."
+        "Passive charge watch stopped: passive supply unavailable."
     } else if report.stop == TimedStop::Interrupted {
         "Passive charge watch interrupted."
     } else {
@@ -832,10 +835,34 @@ fn append_local_catalog(
             joule_label(definition.capacity())
         );
         let _ = writeln!(out, "     stable store ID H{}", id.value());
+        append_charge_watch(registries, state, *id, out);
         append_store_upgrade_catalog(registries, state, inventory, (index + 1, *id), out);
     }
     if local.is_empty() {
         out.push_str("  (none)\n");
+    }
+}
+
+fn append_charge_watch(
+    registries: &Registries,
+    state: &AppState,
+    id: EnergyStoreId,
+    out: &mut String,
+) {
+    if let Some(status) = deep_hearth::energy::player_passive_charge_status(registries, state, id)
+        && status.can_watch()
+    {
+        let source = if status.wind_backed {
+            " | intermittent wind-backed route; no guaranteed rate"
+        } else {
+            ""
+        };
+        let _ = writeln!(
+            out,
+            "     wait charge {} JOULES|fill | {} projected net gain / 3.6 s (conditional){source}",
+            id.value(),
+            joule_label(status.net_gain)
+        );
     }
 }
 
@@ -852,17 +879,6 @@ fn append_line_flows(registries: &Registries, state: &AppState, out: &mut String
             joule_label(flow.delivered()),
             joule_label(flow.lost())
         );
-        if let Some(status) =
-            deep_hearth::energy::player_passive_charge_status(registries, state, flow.destination())
-            && status.can_watch()
-        {
-            let _ = writeln!(
-                out,
-                "    wait charge {} JOULES|fill | {} net gain / 3.6 s (conditional)",
-                flow.destination().value(),
-                joule_label(status.net_gain)
-            );
-        }
     }
 }
 
@@ -1185,21 +1201,6 @@ fn append_wind_drives(registries: &Registries, state: &AppState, out: &mut Strin
         }
         let _ = writeln!(out);
         append_clutch_control(registries, state, out, status.machine);
-        if let Some(flow) = status.flow
-            && let Some(charge) = deep_hearth::energy::player_passive_charge_status(
-                registries,
-                state,
-                flow.destination,
-            )
-            && charge.can_watch()
-        {
-            let _ = writeln!(
-                out,
-                "    wait charge {} JOULES|fill | {} net gain / 3.6 s (conditional)",
-                flow.destination.value(),
-                joule_label(charge.net_gain)
-            );
-        }
     }
 }
 

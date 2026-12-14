@@ -194,7 +194,7 @@ fn graphical_power_inspects_a_material_built_shaft() {
     .unwrap();
     assert!(status.can_watch());
     let target = status.stored.checked_add(status.net_gain).unwrap();
-    let label = format!("Watch H{} line charge", destination.value());
+    let label = format!("Watch H{} passive charge", destination.value());
     live.close_menu();
     live.key(&mut scene, KeyCode::KeyP);
     let rows = menu_labels(&live, &scene);

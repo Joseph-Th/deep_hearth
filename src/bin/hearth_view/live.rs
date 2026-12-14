@@ -1252,7 +1252,9 @@ impl Live {
             return Err("Energy store already meets target".to_owned());
         }
         if !status.can_watch() {
-            return Err("Store has no projected positive net passive charge".to_owned());
+            return Err(
+                "Store has no projected passive charge or exposed wind-backed route".to_owned(),
+            );
         }
         self.arm_local_watch(scene, WatchTarget::LineCharge { store, target })
     }
