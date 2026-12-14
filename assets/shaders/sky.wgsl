@@ -28,9 +28,9 @@ fn sky_vs(@builtin(vertex_index) vertex_index: u32) -> SkyVertexOutput {
     return output;
 }
 
-// Three periodic value fields, with a 1024-metre world-space domain.
-// Each layer is continuous across its wrap and independent of camera heading.
-fn cloud_noise(p: vec2<f32>, period: i32) -> f32 {
+// Value and analytic slope of a periodic field. Sharing the four lattice
+// samples gives directional cloud lighting without another noise lookup.
+fn cloud_noise(p: vec2<f32>, period: i32) -> vec3<f32> {
     let cell = vec2<i32>(floor(p));
     let t = fract(p);
     let f = t * t * (3.0 - 2.0 * t);
@@ -39,7 +39,11 @@ fn cloud_noise(p: vec2<f32>, period: i32) -> f32 {
     let b = dh_hash_cell_2d((cell + vec2<i32>(1, 0)) & mask);
     let c = dh_hash_cell_2d((cell + vec2<i32>(0, 1)) & mask);
     let d = dh_hash_cell_2d((cell + vec2<i32>(1, 1)) & mask);
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    let slope = 6.0 * t * (1.0 - t);
+    let value = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    let dx = mix(b - a, d - c, f.y) * slope.x;
+    let dy = mix(c - a, d - b, f.x) * slope.y;
+    return vec3<f32>(value, dx, dy);
 }
 
 fn cloud_layer(ray: vec3<f32>, sun: vec3<f32>, night: f32) -> vec4<f32> {
@@ -52,21 +56,27 @@ fn cloud_layer(ray: vec3<f32>, sun: vec3<f32>, night: f32) -> vec4<f32> {
     let broad = cloud_noise(p / 64.0, 16);
     let middle = cloud_noise(p / 32.0 + vec2<f32>(13.2, 29.7), 32);
     let detail = cloud_noise(p / 16.0 + vec2<f32>(37.9, 19.1), 64);
-    let shape = broad * 0.64 + middle * 0.27 + detail * 0.09;
+    // The middle/detail fields break the smooth cellular silhouettes into
+    // smaller billows. The slope is measured in broad-layer coordinates.
+    let shape = broad.x * 0.54 + middle.x * 0.30 + detail.x * 0.16;
+    let slope = broad.yz * 0.54 + middle.yz * 0.60 + detail.yz * 0.64;
     let threshold = sky_frame.cloud_coverage_speed.x;
-    let alpha = smoothstep(threshold, threshold + 0.055, shape) *
-        smoothstep(0.045, 0.24, ray.y) * sky_frame.cloud_coverage_speed.w;
-    // Larger tonal shapes instead of noisy volumetric shading. The thin rim
-    // takes the warm sun color; thicker interiors are cooler and more opaque.
-    let core = smoothstep(threshold + 0.045, threshold + 0.22, shape);
+    let alpha = smoothstep(threshold - 0.015, threshold + 0.075, shape) *
+        smoothstep(0.075, 0.32, ray.y) * sky_frame.cloud_coverage_speed.w;
+    // Optical thickness darkens the underside; the density gradient gives
+    // the sun-facing billows brighter rims and the opposite side self-shade.
+    let core = smoothstep(threshold + 0.025, threshold + 0.19, shape);
+    let normal = dh_safe_normalize(vec3<f32>(-slope.x * 1.8, 0.58, -slope.y * 1.8));
+    let lit = dh_saturate(dot(normal, sun) * 0.65 + 0.40);
+    let shade = dh_saturate(core * (0.88 - lit * 0.43) + (1.0 - lit) * 0.16);
     let day = 1.0 - night;
     let twilight = (1.0 - smoothstep(0.02, 0.32, abs(sun.y))) * day;
     let toward_sun = pow(dh_saturate(dot(ray, sun)), 5.0);
-    let bright = mix(vec3<f32>(0.93, 0.96, 0.98), vec3<f32>(0.78, 0.24, 0.13), twilight * (0.65 + toward_sun * 0.35));
-    let shaded = mix(vec3<f32>(0.37, 0.48, 0.63), vec3<f32>(0.22, 0.12, 0.24), twilight);
+    let bright = mix(vec3<f32>(1.05, 1.04, 1.00), vec3<f32>(0.90, 0.36, 0.16), twilight * (0.55 + toward_sun * 0.45));
+    let shaded = mix(vec3<f32>(0.19, 0.28, 0.40), vec3<f32>(0.16, 0.10, 0.20), twilight);
     let storm = sky_frame.cloud_origin_height.w;
-    let cloud_day = mix(mix(bright, shaded, core * 0.64),
-        mix(vec3<f32>(0.43, 0.49, 0.56), vec3<f32>(0.24, 0.29, 0.35), core), storm);
+    let cloud_day = mix(mix(bright, shaded, shade),
+        mix(vec3<f32>(0.43, 0.49, 0.56), vec3<f32>(0.19, 0.23, 0.30), shade), storm);
     let moonward = pow(dh_saturate(dot(ray, -sun)), 12.0);
     let cloud_night = mix(vec3<f32>(0.010, 0.015, 0.028), vec3<f32>(0.005, 0.008, 0.018), core)
         + vec3<f32>(0.007, 0.011, 0.019) * moonward * (1.0 - core);
