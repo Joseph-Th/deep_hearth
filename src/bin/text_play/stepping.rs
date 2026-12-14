@@ -136,9 +136,17 @@ enum DirectEvent {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum CompletionWatch {
+    Ordinary,
+    Selected(ProductionJobId),
+    Personal,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TimedWaitMode {
     Ordinary,
     Work,
+    Personal,
     Production,
     QueuedAdmission,
     Order(ProductionJobId),
@@ -159,6 +167,14 @@ pub(super) enum TimedWaitMode {
 }
 
 impl TimedWaitMode {
+    fn completion_watch(self, watched_job: Option<ProductionJobId>) -> CompletionWatch {
+        if self == Self::Personal {
+            CompletionWatch::Personal
+        } else {
+            watched_job.map_or(CompletionWatch::Ordinary, CompletionWatch::Selected)
+        }
+    }
+
     fn watched_job(self, state: &deep_hearth::AppState) -> Option<ProductionJobId> {
         match self {
             Self::Order(id) => super::power::watched_order_job(state, id),
@@ -169,7 +185,7 @@ impl TimedWaitMode {
     fn cue_scope(self) -> view::CueScope {
         match self {
             Self::Ordinary => view::CueScope::Ordinary,
-            Self::Work | Self::QueuedAdmission => view::CueScope::Work,
+            Self::Work | Self::Personal | Self::QueuedAdmission => view::CueScope::Work,
             Self::Production => view::CueScope::Production,
             Self::EnergyAtMost(..)
             | Self::Order(..)
@@ -208,6 +224,37 @@ pub(super) struct TimedAdvanceReport {
 }
 
 impl Session {
+    /// Explicitly concentrate on an admitted personal task. Only stationary
+    /// output receipts lose their interruption role; all still reach the log.
+    pub(super) fn wait_personal(&mut self) -> Result<String, String> {
+        if matches!(
+            self.state.player_work().active(),
+            Some(PlayerWork::Sleeping { .. })
+        ) {
+            return Err("use 'wait sleep' for scheduled rest".to_owned());
+        }
+        let remaining = activity::remaining_work_control_ticks(&self.state)
+            .ok_or("no active personal work with a scheduled completion; start work first")?;
+        let mut report = self.advance_many_with_report(
+            PlayerDirectControlInput::NEUTRAL,
+            remaining.min(activity::COMPLETION_WAIT_LIMIT),
+            false,
+            TimedWaitMode::Personal,
+        )?;
+        if self.state.player_work().active().is_some() {
+            let reason = if report.stop == TimedStop::HorizonReached {
+                "Personal watch reached its one-hour limit."
+            } else {
+                "Personal watch interrupted."
+            };
+            let _ = writeln!(
+                report.output,
+                "{reason} Reassess before repeating 'wait personal'."
+            );
+        }
+        Ok(report.output)
+    }
+
     fn report_urgency_change(&self, before: Option<view::Urgency>, output: &mut String) -> bool {
         let Some(description) =
             view::Urgency::change_description(before, view::urgency(&self.registries, &self.state))
@@ -396,7 +443,7 @@ impl Session {
                 PlayerDirectControlInput::NEUTRAL,
                 limit - actual,
                 output,
-                watched_production,
+                watched_production.map_or(CompletionWatch::Ordinary, CompletionWatch::Selected),
             )?;
             actual += elapsed;
             let matching = report.batch.filter(|batch| batch.receipt == expected);
@@ -475,7 +522,7 @@ impl Session {
                 sampled_input,
                 limit - actual,
                 &mut output,
-                watched_job,
+                mode.completion_watch(watched_job),
             )?;
             actual += elapsed;
             let admitted = mode == TimedWaitMode::QueuedAdmission
@@ -564,6 +611,12 @@ impl Session {
     ) -> Result<Option<TimedStop>, String> {
         if admitted {
             return Ok(Some(TimedStop::WorkAdmitted));
+        }
+        if mode == TimedWaitMode::Personal
+            && (self.state.player_work().active().is_none()
+                || self.player_position()? != starting_position)
+        {
+            return Ok(Some(TimedStop::Interrupted));
         }
         if mode.is_local_watch() && self.player_position()? != starting_position {
             return Ok(Some(TimedStop::Interrupted));
@@ -674,7 +727,10 @@ impl Session {
             Some(PlayerWork::Sleeping { .. })
         ) || mode.is_local_watch()
             || mode == TimedWaitMode::Production
-            || matches!(mode, TimedWaitMode::Work | TimedWaitMode::QueuedAdmission)
+            || matches!(
+                mode,
+                TimedWaitMode::Work | TimedWaitMode::Personal | TimedWaitMode::QueuedAdmission
+            )
         {
             project_player_nearby_warmth_sources(&self.registries, &self.state)
         } else {
@@ -698,7 +754,10 @@ impl Session {
                     "Sleep watch interrupted: a nearby fire stopped providing warmth. Use 'wake' to end sleep before tending fuel, or reassess before continuing.",
                 ));
             }
-            if matches!(mode, TimedWaitMode::Work | TimedWaitMode::QueuedAdmission) {
+            if matches!(
+                mode,
+                TimedWaitMode::Work | TimedWaitMode::Personal | TimedWaitMode::QueuedAdmission
+            ) {
                 return Ok(Some(
                     "Work wait interrupted: a nearby fire stopped providing warmth. Reassess before continuing; free your hands before tending fuel.",
                 ));
@@ -738,7 +797,7 @@ impl Session {
             | TimedWaitMode::EnergyAtMost(..) => {
                 previous.watch_attention(&current, self.player_position()?)
             }
-            TimedWaitMode::Work | TimedWaitMode::QueuedAdmission => {
+            TimedWaitMode::Work | TimedWaitMode::Personal | TimedWaitMode::QueuedAdmission => {
                 previous.work_attention(&current, self.player_position()?, completed_surface)
             }
         };
@@ -772,7 +831,7 @@ impl Session {
         limit: u64,
         output: &mut String,
     ) -> Result<(StepReport, u64), String> {
-        self.step_bounded_watching(input, limit, output, None)
+        self.step_bounded_watching(input, limit, output, CompletionWatch::Ordinary)
     }
 
     fn step_bounded_watching(
@@ -780,7 +839,7 @@ impl Session {
         input: PlayerDirectControlInput,
         limit: u64,
         output: &mut String,
-        watched_production: Option<ProductionJobId>,
+        completion_watch: CompletionWatch,
     ) -> Result<(StepReport, u64), String> {
         let before = self.player_position()?;
         let control_before = self.state.control_tick().value();
@@ -854,7 +913,7 @@ impl Session {
                 before,
                 previous_work_label.as_deref(),
                 output,
-                watched_production,
+                completion_watch,
             );
             interrupt |= slow_interrupt;
             batch = slow_batch.or(batch);

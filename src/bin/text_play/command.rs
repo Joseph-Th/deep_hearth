@@ -414,11 +414,8 @@ impl Session {
             return Ok((String::new(), true));
         };
         let args = &tokens[1..];
-        if verb == "begin" {
-            return self.begin_aligned(args);
-        }
-        if verb == "work" {
-            return self.work_to_completion(args);
+        if let Some(result) = self.work_command(verb, args) {
+            return result;
         }
         if let Some(output) = self.control_command(verb, args)? {
             return Ok((output, true));
@@ -426,7 +423,7 @@ impl Session {
         let output = match verb {
             "help" if args.is_empty() => {
                 super::super::usage().to_owned()
-                    + "\nField journal: knowledge sites [PAGE], knowledge at X Y Z [width].\nBulk kiln fuel: feed-heat STORE STACK|C:STACK fill.\n"
+                    + "\nField journal: knowledge sites [PAGE], knowledge at X Y Z [width].\nBulk kiln fuel: feed-heat STORE STACK|C:STACK fill.\nwait personal: watch active hand work for up to an hour, reporting local stationary production without stopping for its receipts alone.\n"
             }
             "look" if args.first() == Some(&"minerals") => {
                 view::mineral_scan_report(&self.registries, &self.state, &args[1..].join(" "))
@@ -740,6 +737,19 @@ impl Session {
             _ => return Err(format!("unknown command or arguments: {line}; type help")),
         };
         Ok((output, true))
+    }
+
+    fn work_command(
+        &mut self,
+        verb: &str,
+        args: &[&str],
+    ) -> Option<Result<(String, bool), String>> {
+        match (verb, args) {
+            ("begin", _) => Some(self.begin_aligned(args)),
+            ("work", _) => Some(self.work_to_completion(args)),
+            ("wait", ["personal"]) => Some(self.wait_personal().map(|output| (output, true))),
+            _ => None,
+        }
     }
 
     fn cancel_work(&mut self) -> Result<String, String> {

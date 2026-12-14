@@ -1428,6 +1428,60 @@ fn ambiguous_campfire_and_kiln_use_lists_both_real_fueling_commands() {
 }
 
 #[test]
+fn personal_watch_reports_stationary_receipts_without_stopping_hand_work() {
+    let mut session = fueled_workshop();
+    let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
+    primitive_command(&mut session, "ground");
+    let firing = format!("heat 102 {} 1 1 800 to 1", stack_index(&session, green));
+    primitive_command(&mut session, &firing);
+    primitive_command(&mut session, "craft 14");
+    let checkpoint = snapshot(&session);
+    let mut stepped = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let interrupted = primitive_command(&mut stepped, "wait finish");
+    assert!(
+        interrupted.contains("Thermal batch completed:"),
+        "{interrupted}"
+    );
+    assert!(stepped.state.player_work().active().is_some());
+    finish_primitive_work(&mut stepped);
+    let watched = primitive_command(&mut session, "wait personal");
+    assert!(watched.contains("Thermal batch completed:"), "{watched}");
+    assert!(
+        watched.contains("Craft completed: shape timber boards"),
+        "{watched}"
+    );
+    assert!(session.state.player_work().active().is_none());
+    assert_eq!(snapshot(&session), snapshot(&stepped));
+    let finished = snapshot(&session);
+    assert!(session.command("wait personal").is_err());
+    assert_eq!(snapshot(&session), finished);
+
+    // An output delivered into the pack still changes the player's immediate
+    // custody and must interrupt the opt-in watch just like an ordinary wait.
+    let mut carried = fueled_workshop();
+    let firing = format!("heat 102 {} 1 1 800", stack_index(&carried, green));
+    primitive_command(&mut carried, &firing);
+    primitive_command(&mut carried, "craft 14");
+    let interrupted = primitive_command(&mut carried, "wait personal");
+    assert!(
+        interrupted.contains("Thermal batch completed:"),
+        "{interrupted}"
+    );
+    assert!(
+        interrupted.contains("Personal watch interrupted"),
+        "{interrupted}"
+    );
+    assert!(carried.state.player_work().active().is_some());
+}
+
+#[test]
 fn unattended_completion_does_not_hide_a_simultaneous_gathering_receipt() {
     use deep_hearth::core::time::{ControlTick, SimulationTick};
     use deep_hearth::simulation::advance_neutral_control_span;
