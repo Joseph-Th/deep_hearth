@@ -381,6 +381,21 @@ fn advance_simulation_tick_unstaged(
     let surface_gathering = apply_surface_gathering_tick(state, surface_gathering_plan);
     let manual_power = apply_manual_power_tick(state, manual_power_plan);
     let equipment_maintenance = apply_equipment_maintenance_tick(state, equipment_maintenance_plan);
+    // Only actual prevalidated loss from a receiving thermal store can
+    // reopen a cooling/casting admission. Fuel burn is not a charge event.
+    let dissipated_sinks: Vec<_> = passive_energy_plan
+        .dissipated_stores()
+        .filter(|&id| {
+            state
+                .energy()
+                .get_store(id)
+                .and_then(|record| registries.energy().get_store(record.definition()))
+                .is_some_and(|definition| {
+                    definition.carrier() == crate::energy::EnergyCarrier::Thermal
+                        && !definition.max_input_power().is_zero()
+                })
+        })
+        .collect();
     apply_passive_energy_dissipation(state, passive_energy_plan);
     let (mechanical_transmissions, electrical_transmissions): (Vec<_>, Vec<_>) =
         apply_line_transmission(state, transmission_plan)
@@ -482,6 +497,7 @@ fn advance_simulation_tick_unstaged(
         state,
         &production_completions,
         &charged,
+        &dissipated_sinks,
     );
 
     // Residents can inflict nonlethal contact injury after basal survival settles.

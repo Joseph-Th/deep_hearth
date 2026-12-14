@@ -178,6 +178,10 @@ pub enum ProductionHandoffError {
     LocalRouteRequired,
     StationaryRouteUnavailable,
     IncompatibleProvider,
+    BatchExceedsNominalCapacity {
+        selected: crate::core::quantity::Mass,
+        maximum: crate::core::quantity::Mass,
+    },
     AlreadyAssigned,
     Limit,
     NoHandoff,
@@ -196,6 +200,7 @@ impl Display for ProductionHandoffError {
             Self::LocalRouteRequired => f.write_str("handoff requires a living local player and stationary source, station, energy and destination"),
             Self::StationaryRouteUnavailable => f.write_str("retained stationary route unavailable: check fixed footing, machine, store, destinations and player vitality"),
             Self::IncompatibleProvider => f.write_str("incompatible nominal station, energy store or destination phase"),
+            Self::BatchExceedsNominalCapacity { selected, maximum } => write!(f, "handoff parcel {} mg exceeds nominal downstream station capacity {} mg; upgrade the station or choose a smaller upstream batch", selected.milligrams(), maximum.milligrams()),
             Self::AlreadyAssigned => f.write_str("a handoff already exists for this parent job"),
             Self::Limit => f.write_str("sixteen retained handoffs; clear one before assigning another"),
             Self::NoHandoff => f.write_str("no handoff with that parent job ID"),
@@ -295,6 +300,15 @@ pub fn validate_assign_production_handoff(
         })
     {
         return Err(E::IncompatibleProvider);
+    }
+    let maximum = recipe
+        .nominal_batch_capacity(registries, equipment.definition())
+        .ok_or(E::IncompatibleProvider)?;
+    if spec.mass() > maximum {
+        return Err(E::BatchExceedsNominalCapacity {
+            selected: spec.mass(),
+            maximum,
+        });
     }
     Ok(ProductionHandoff {
         request,
@@ -588,13 +602,14 @@ fn capture(
 }
 
 /// Observe all landings before admitting any follow-up. Assignment authorizes
-/// unattended admission at landing and one retry per actual matching charge
-/// receipt tick. Unrelated completions never retry a waiting handoff.
+/// unattended admission at landing and one retry per actual matching energy
+/// ingress or sink dissipation tick. Unrelated completions never retry a waiting handoff.
 pub(super) fn continue_handoffs(
     registries: &Registries,
     state: &mut AppState,
     completions: &[ProcessCompletion],
     charged: &[EnergyStoreId],
+    dissipated: &[EnergyStoreId],
 ) -> Vec<(ProductionJobId, ProductionJobId)> {
     // Waiting entries are selected before new landings, so a simultaneous
     // parent completion and charge receipt cannot duplicate an attempt.
@@ -603,7 +618,13 @@ pub(super) fn continue_handoffs(
         .production_handoffs()
         .filter(|entry| {
             entry.status() == ProductionHandoffStatus::AwaitingResume
-                && charged.contains(&entry.request.energy)
+                && super::local_order::energy_retry_matches(
+                    registries,
+                    entry.request.process,
+                    entry.request.energy,
+                    charged,
+                    dissipated,
+                )
         })
         .map(|entry| entry.request.parent)
         .collect();

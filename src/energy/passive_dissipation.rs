@@ -186,6 +186,10 @@ impl PassiveEnergyDissipationPlan {
         u64::from(!self.is_empty())
     }
 
+    pub(crate) fn dissipated_stores(&self) -> impl Iterator<Item = EnergyStoreId> + '_ {
+        self.entries().map(|entry| entry.store)
+    }
+
     pub(crate) fn dissipated_for_store(&self, store: EnergyStoreId) -> Energy {
         self.first
             .filter(|entry| entry.store == store)

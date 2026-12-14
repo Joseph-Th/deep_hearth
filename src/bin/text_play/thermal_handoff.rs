@@ -25,14 +25,14 @@ pub(crate) fn handoff_status(registries: &Registries, state: &AppState) -> Strin
             ProductionHandoffStatus::AwaitingResume => {
                 match validate_resume_production_handoff(registries, state, r.parent) {
                     Ok(()) => format!(
-                        "ready; handoff resume {} or matching charge receipt",
+                        "ready; handoff resume {} or matching energy change",
                         r.parent.value()
                     ),
                     Err(_) => match validate_automatic_production_handoff(
                         registries, state, r.parent,
                     ) {
                         Ok(()) => {
-                            "ready for matching energy ingress; manual resume requires local access"
+                            "ready for matching energy change (supply ingress or sink cooling); manual resume requires local access"
                                 .to_owned()
                         }
                         Err(e) => format!("automatic retry blocked: {e}"),

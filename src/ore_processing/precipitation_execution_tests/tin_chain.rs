@@ -1156,6 +1156,205 @@ fn finish_banked_job_with_replay(w: &mut Workshop, job: crate::production::Produ
     assert_eq!(w.state, replay);
 }
 
+fn assemble_extra_station(
+    w: &mut Workshop,
+    definition: crate::equipment::EquipmentDefinitionId,
+) -> EquipmentId {
+    for input in w
+        .reg
+        .equipment()
+        .get_equipment(definition)
+        .unwrap()
+        .assembly_profile()
+        .unwrap()
+        .inputs()
+    {
+        deposit_lot_for_test(
+            &w.reg,
+            &mut w.state,
+            w.parts,
+            input.commodity(),
+            input.mass(),
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    validate_assemble_equipment(&w.reg, &w.state, definition, w.parts)
+        .unwrap()
+        .commit(&mut w.state)
+        .unwrap()
+}
+
+#[test]
+fn copper_handoff_rejects_oversized_parcel_and_retries_after_sink_dissipation() {
+    use crate::content::{
+        EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD, EQUIPMENT_STONE_PIT_KILN, FORM_FIRED_CROCK, FORM_INGOT,
+        MATERIAL_CLAY, MATERIAL_COPPER, PROCESS_CAST_PURE_COPPER, PROCESS_COOL_FIRED_CLAY_CROCK,
+        PROCESS_MELT_PURE_COPPER,
+    };
+    use crate::production::{
+        ProcessOutputStreamId, ProductionHandoffError, ProductionHandoffRequest,
+        ProductionHandoffStatus as Status, assign_production_handoff,
+        production_handoff_candidates, validate_assign_production_handoff,
+    };
+    let mut w = workshop(ChemicalReactionKind::HematiteReduction);
+    let small_mold = assemble_extra_station(&mut w, EQUIPMENT_FIRED_CERAMIC_INGOT_MOLD);
+    let kiln = assemble_extra_station(&mut w, EQUIPMENT_STONE_PIT_KILN);
+    let copper = CommodityKey::new(MATERIAL_COPPER, FORM_INGOT);
+    let crock = CommodityKey::new(MATERIAL_CLAY, FORM_FIRED_CROCK);
+    let mass = Mass::from_milligrams(80_000);
+    let crock_mass = Mass::from_milligrams(1_600_000);
+    deposit_lot_for_test(
+        &w.reg,
+        &mut w.state,
+        w.parts,
+        copper,
+        mass,
+        Temperature::from_millikelvin(293_150),
+    )
+    .unwrap();
+    charge_electricity(&mut w, Energy::from_nanojoules(60_000_000_000_000));
+    let stack = project_material_stacks(&w.reg, &w.state, w.parts)
+        .unwrap()
+        .into_iter()
+        .find(|stack| stack.commodity() == copper)
+        .unwrap();
+    let parent = validate_start_player_thermal_batch_from_stack(
+        &w.reg,
+        &w.state,
+        PROCESS_MELT_PURE_COPPER,
+        &stack,
+        mass,
+        w.lead_furnace,
+        w.store,
+        w.liquid,
+    )
+    .unwrap()
+    .commit(&mut w.state)
+    .unwrap();
+    let request = ProductionHandoffRequest {
+        parent,
+        stream: ProcessOutputStreamId::PRIMARY,
+        process: PROCESS_CAST_PURE_COPPER,
+        equipment: small_mold,
+        energy: w.cooling_bed,
+        destination: w.parts,
+        secondary: None,
+    };
+    let before = w.state.clone();
+    assert_eq!(
+        validate_assign_production_handoff(&w.reg, &w.state, request).unwrap_err(),
+        ProductionHandoffError::BatchExceedsNominalCapacity {
+            selected: mass,
+            maximum: Mass::from_milligrams(20_000),
+        }
+    );
+    assert!(
+        !production_handoff_candidates(&w.reg, &w.state)
+            .iter()
+            .any(|entry| entry.request() == request)
+    );
+    assert_eq!(w.state, before);
+    let request = ProductionHandoffRequest {
+        equipment: w.cooling_mold,
+        ..request
+    };
+    assign_production_handoff(&w.reg, &mut w.state, request).unwrap();
+
+    // Occupy the selected cooling bed immediately before the melt lands.
+    let end = w
+        .state
+        .production()
+        .get_job(parent)
+        .unwrap()
+        .completes_at()
+        .value();
+    while w.state.tick().value() + 1 < end {
+        let _ = advance_tick(&w.reg, &mut w.state).unwrap();
+    }
+    deposit_lot_for_test(
+        &w.reg,
+        &mut w.state,
+        w.parts,
+        crock,
+        crock_mass,
+        Temperature::from_millikelvin(1_100_000),
+    )
+    .unwrap();
+    let conserved = calculate_matter_accounting(&w.state).unwrap().total();
+    let stack = project_material_stacks(&w.reg, &w.state, w.parts)
+        .unwrap()
+        .into_iter()
+        .find(|stack| stack.commodity() == crock)
+        .unwrap();
+    let competing = validate_start_player_thermal_batch_from_stack(
+        &w.reg,
+        &w.state,
+        PROCESS_COOL_FIRED_CLAY_CROCK,
+        &stack,
+        crock_mass,
+        kiln,
+        w.cooling_bed,
+        w.parts,
+    )
+    .unwrap()
+    .commit(&mut w.state)
+    .unwrap();
+    finish_banked_job_with_replay(&mut w, parent);
+    assert_eq!(
+        w.state
+            .production()
+            .production_handoff(parent)
+            .unwrap()
+            .status(),
+        Status::AwaitingResume
+    );
+    finish_banked_job_with_replay(&mut w, competing);
+    assert_eq!(
+        w.state
+            .production()
+            .production_handoff(parent)
+            .unwrap()
+            .status(),
+        Status::AwaitingResume
+    );
+    let stored = w.state.energy().get_store(w.cooling_bed).unwrap().stored();
+    assert!(!stored.is_zero());
+    let _ = advance_tick(&w.reg, &mut w.state).unwrap();
+    assert!(w.state.energy().get_store(w.cooling_bed).unwrap().stored() < stored);
+    let Status::Running(child) = w
+        .state
+        .production()
+        .production_handoff(parent)
+        .unwrap()
+        .status()
+    else {
+        panic!("actual receiver dissipation must reopen the pending cast");
+    };
+    finish_banked_job_with_replay(&mut w, child);
+    assert_eq!(
+        w.state
+            .production()
+            .production_handoff(parent)
+            .unwrap()
+            .status(),
+        Status::Complete(child)
+    );
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(w.parts)
+            .unwrap()
+            .get_mass(copper),
+        mass
+    );
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+}
+
 fn cool_bloom(w: &mut Workshop, charge: crate::ore_processing::ChemicalCharge) {
     let stacks = project_material_stacks(&w.reg, &w.state, w.parts).unwrap();
     let bloom = stacks

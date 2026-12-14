@@ -1,6 +1,7 @@
 //! Authored handoff recipe eligibility and canonical downstream admission.
 
 use super::ProductionHandoffRequest;
+use crate::capability::{CapabilityId, CapabilityValue};
 use crate::core::{quantity::Mass, state::AppState};
 use crate::inventory::{MaterialStackProjection, StockpileId};
 use crate::material::{MaterialLotSpec, MaterialPhase, ParticleSizeRange};
@@ -12,6 +13,41 @@ use crate::production::{
 };
 use crate::registry::Registries;
 use crate::thermal::{PlayerThermalTarget, player_thermal_recipes, validate_order_thermal_batch};
+
+fn batch_capacity_capability(registries: &Registries, process: ProcessId) -> Option<CapabilityId> {
+    let thermal = registries.thermal();
+    let ore = registries.ore_processing();
+    thermal
+        .get_casting(process)
+        .map(|def| def.max_batch_mass_capability())
+        .or_else(|| {
+            thermal
+                .get_melting(process)
+                .map(|def| def.max_batch_mass_capability())
+        })
+        .or_else(|| {
+            thermal
+                .get_sensible_heating(process)
+                .map(|def| def.max_batch_mass_capability())
+        })
+        .or_else(|| {
+            thermal
+                .get_sensible_cooling(process)
+                .map(|def| def.max_batch_mass_capability())
+        })
+        .or_else(|| {
+            ore.get_comminution(process)
+                .map(|def| def.max_batch_mass_capability())
+        })
+        .or_else(|| {
+            ore.get_constituent_separation(process)
+                .map(|def| def.max_batch_mass_capability())
+        })
+        .or_else(|| {
+            ore.get_screening(process)
+                .map(|def| def.max_batch_mass_capability())
+        })
+}
 
 pub(super) struct HandoffRecipe {
     pub(super) process: ProcessId,
@@ -126,6 +162,21 @@ impl HandoffRecipe {
 
     pub(super) fn accepts_secondary(&self, secondary: Option<StockpileId>) -> bool {
         secondary.is_none() || self.secondary_stream.is_some()
+    }
+
+    /// A planned handoff may wait for future charge, repairs, or free space,
+    /// but an entire parcel must fit the station's pristine authored limit.
+    pub(super) fn nominal_batch_capacity(
+        &self,
+        registries: &Registries,
+        equipment: crate::equipment::EquipmentDefinitionId,
+    ) -> Option<Mass> {
+        let capability = batch_capacity_capability(registries, self.process)?;
+        let definition = registries.equipment().get_equipment(equipment)?;
+        match definition.capabilities().get_capability(capability)? {
+            CapabilityValue::Mass(maximum) => Some(maximum),
+            _ => None,
+        }
     }
 
     pub(super) fn validate_start(

@@ -127,6 +127,27 @@ pub(super) fn final_handoff_pending(state: &AppState, id: ProductionJobId) -> bo
     state.production().recurring_handoff(id).is_some()
 }
 
+fn handoff_watch_blocker(
+    registries: &Registries,
+    state: &AppState,
+    id: ProductionJobId,
+) -> Option<deep_hearth::production::ProductionHandoffError> {
+    use deep_hearth::production::{
+        LocalOrderError, ProductionHandoffError as E, validate_automatic_production_handoff,
+    };
+    let link = state.production().recurring_handoff(id)?;
+    if link.status() != ProductionHandoffStatus::AwaitingResume {
+        return None;
+    }
+    let error =
+        validate_automatic_production_handoff(registries, state, link.request().parent).err()?;
+    let blocked = matches!(
+        &error,
+        E::StationaryRouteUnavailable | E::ChangedLanding | E::Admission(LocalOrderError::Stack(_))
+    ) || matches!(&error, E::Admission(error) if error.batch_capacity_exceeded());
+    blocked.then_some(error)
+}
+
 /// Watch an existing order, not the buffer charge it may immediately consume.
 /// The production owner alone decides whether a new batch may be admitted.
 pub(super) fn order_watch_stop(
@@ -141,6 +162,7 @@ pub(super) fn order_watch_stop(
     if let Some(link) = state.production().recurring_handoff(id) {
         if !local_handoff_route(state, link)
             || link.status() == ProductionHandoffStatus::ChangedLanding
+            || handoff_watch_blocker(registries, state, id).is_some()
         {
             return Some(TimedStop::Interrupted);
         }
@@ -187,6 +209,11 @@ pub(super) fn wait_order(
         .ok()
         .filter(|n| (1..=60).contains(n))
         .ok_or("order watch requires 1-60 whole minutes")?;
+    if let Some(error) = handoff_watch_blocker(&session.registries, &session.state, id) {
+        return Err(format!(
+            "Downstream handoff blocked: {error}; inspect 'handoff' and 'gear'."
+        ));
+    }
     if order_watch_stop(&session.registries, &session.state, id).is_some() {
         return Err("select a local stationary order with unfinished work or a pending serial handoff; inspect 'order-charge', 'handoff' and the order catalog".to_owned());
     }
@@ -209,6 +236,12 @@ pub(super) fn wait_order(
         TimedWaitMode::Order(id),
     )?;
     let mut output = report.output;
+    if let Some(error) = handoff_watch_blocker(&session.registries, &session.state, id) {
+        let _ = writeln!(
+            output,
+            "Downstream handoff blocked: {error}; inspect 'handoff' and 'gear'."
+        );
+    }
     if let Some(order) = watched_order(&session.state, id) {
         let status = if order.completed == order.total && !final_handoff_pending(&session.state, id)
         {

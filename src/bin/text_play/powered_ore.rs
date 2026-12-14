@@ -755,22 +755,8 @@ pub(super) fn order_needs_smaller_batch(
     state: &AppState,
     id: ProductionJobId,
 ) -> bool {
-    use deep_hearth::ore_processing::{
-        ComminutionResolutionError, ConstituentSeparationResolutionError,
-    };
-    use deep_hearth::production::LocalOrderError;
-    matches!(
-        validate_resume_powered_ore_order(registries, state, Some(id)),
-        Err(LocalOrderError::Ore(
-            PlayerPoweredOreOptionError::Comminution(
-                ComminutionResolutionError::BatchMassExceeded { .. }
-            ) | PlayerPoweredOreOptionError::Separation(
-                ConstituentSeparationResolutionError::BatchMassExceeded { .. }
-            ) | PlayerPoweredOreOptionError::Screening(
-                ScreeningResolutionError::BatchMassExceeded { .. }
-            ) | PlayerPoweredOreOptionError::AboveCurrentMaximum { .. }
-        ))
-    )
+    validate_resume_powered_ore_order(registries, state, Some(id))
+        .is_err_and(|error| error.batch_capacity_exceeded())
 }
 
 pub(super) fn order_status(registries: &Registries, state: &AppState) -> String {

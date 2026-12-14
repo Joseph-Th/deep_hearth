@@ -1987,6 +1987,15 @@ fn natural_serial_wind_ore_pipeline_completes_five_batches() {
     assert_eq!(serial_order(&worn).completed(), 2);
     assert!(run(&mut worn, "handoff").contains("BatchMassExceeded"));
     assert_eq!(serial_handoff(&worn).status(), Status::AwaitingResume);
+    run(&mut worn, "trek n 6 rugged steady");
+    run(&mut worn, "wait boundary");
+    let blocked = snapshot(&worn);
+    assert!(
+        worn.command("wait order 15 60")
+            .unwrap_err()
+            .contains("Downstream handoff blocked")
+    );
+    assert_eq!(snapshot(&worn), blocked);
     // A smaller parcel leaves headroom for actual equipment wear.
     assign_serial_ore_workshop(&mut session, 400, 5);
     let mut forged: serde_json::Value = serde_json::from_slice(&snapshot(&session)).unwrap();

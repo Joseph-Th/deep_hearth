@@ -151,9 +151,11 @@ impl<T: OrderRecord> OrderSet<T> {
         }
     }
 
-    fn charged_successors(
+    fn energy_successors(
         &self,
+        registries: &Registries,
         charged: &[EnergyStoreId],
+        dissipated: &[EnergyStoreId],
         ready: &mut Vec<(ProductionJobId, ProductionJobId, ResumeOrder)>,
         resume: ResumeOrder,
     ) {
@@ -162,7 +164,13 @@ impl<T: OrderRecord> OrderSet<T> {
             if progress.resume_on_charge
                 && progress.active.is_none()
                 && !progress.is_finished()
-                && charged.contains(&order.energy_store())
+                && energy_retry_matches(
+                    registries,
+                    order.process(),
+                    order.energy_store(),
+                    charged,
+                    dissipated,
+                )
             {
                 ready.push((progress.id, progress.id, resume));
             }
@@ -426,6 +434,27 @@ type ResumeOrder = fn(
     Option<ProductionJobId>,
 ) -> Result<ProductionJobId, LocalOrderError>;
 
+/// A consuming process may retry on actual ingress; a releasing process
+/// may retry on actual passive loss in its chosen receiver. Never treat
+/// heat dissipated by a supply store as newly available work.
+pub(super) fn energy_retry_matches(
+    registries: &Registries,
+    process: super::ProcessId,
+    store: EnergyStoreId,
+    charged: &[EnergyStoreId],
+    dissipated: &[EnergyStoreId],
+) -> bool {
+    use crate::registry::ProcessEnergyRole;
+    match registries
+        .process_topology(process)
+        .map(|topology| topology.energy_role())
+    {
+        Some(ProcessEnergyRole::Supply(_)) => charged.contains(&store),
+        Some(ProcessEnergyRole::Sink(_)) => dissipated.contains(&store),
+        _ => false,
+    }
+}
+
 /// Settle all matching receipts before attempting any successor. Job-ID order
 /// gives deterministic contention; every admission sees earlier reservations.
 pub(crate) fn continue_local_production_order(
@@ -433,32 +462,41 @@ pub(crate) fn continue_local_production_order(
     state: &mut AppState,
     completions: &[ProcessCompletion],
     charged: &[EnergyStoreId],
+    dissipated: &[EnergyStoreId],
 ) {
-    if completions.is_empty() && charged.is_empty() {
+    if completions.is_empty() && charged.is_empty() && dissipated.is_empty() {
         return;
     }
     let orders = &mut state.production_state_mut().local_orders;
     let mut ready = Vec::new();
     // Capture previously waiting orders before settling new completions.
     // A newly completed order already receives its normal successor attempt.
-    if !charged.is_empty() {
-        orders.reaction.charged_successors(
+    if !charged.is_empty() || !dissipated.is_empty() {
+        orders.reaction.energy_successors(
+            registries,
             charged,
+            dissipated,
             &mut ready,
             super::reaction_order::resume_reaction_order_automatic,
         );
-        orders.powered_ore.charged_successors(
+        orders.powered_ore.energy_successors(
+            registries,
             charged,
+            dissipated,
             &mut ready,
             super::powered_ore_order::resume_powered_ore_order_automatic,
         );
-        orders.thermal.charged_successors(
+        orders.thermal.energy_successors(
+            registries,
             charged,
+            dissipated,
             &mut ready,
             super::thermal_order::resume_thermal_order_automatic,
         );
-        orders.powered_craft.charged_successors(
+        orders.powered_craft.energy_successors(
+            registries,
             charged,
+            dissipated,
             &mut ready,
             super::powered_craft_order::resume_powered_craft_order_automatic,
         );
@@ -485,9 +523,13 @@ pub(crate) fn continue_local_production_order(
     );
     // Handoffs observe landed parcels before ordinary repeating successors
     // can alter custody. They receive first admission opportunity.
-    for (child, order) in
-        super::production_handoff::continue_handoffs(registries, state, completions, charged)
-    {
+    for (child, order) in super::production_handoff::continue_handoffs(
+        registries,
+        state,
+        completions,
+        charged,
+        dissipated,
+    ) {
         if !ready.iter().any(|(_, id, _)| *id == order) {
             ready.push((
                 child,
@@ -591,3 +633,38 @@ impl Display for LocalOrderError {
 }
 
 impl Error for LocalOrderError {}
+
+impl LocalOrderError {
+    /// A physical batch-size limit cannot be resolved by additional charge.
+    pub fn batch_capacity_exceeded(&self) -> bool {
+        use crate::ore_processing::{
+            ComminutionResolutionError, ConstituentSeparationResolutionError,
+            PlayerPoweredOreOptionError as Ore, ScreeningResolutionError,
+        };
+        use crate::thermal::{
+            CastingResolutionError, MeltingResolutionError, PlayerThermalBatchError as Thermal,
+            SensibleCoolingResolutionError, SensibleHeatingResolutionError,
+        };
+        matches!(
+            self,
+            Self::Ore(
+                Ore::Comminution(ComminutionResolutionError::BatchMassExceeded { .. })
+                    | Ore::Separation(
+                        ConstituentSeparationResolutionError::BatchMassExceeded { .. }
+                    )
+                    | Ore::Screening(ScreeningResolutionError::BatchMassExceeded { .. })
+                    | Ore::AboveCurrentMaximum { .. }
+            ) | Self::Thermal(
+                Thermal::Heating(
+                    SensibleHeatingResolutionError::BatchMassExceedsEquipmentCapacity { .. }
+                ) | Thermal::Cooling(
+                    SensibleCoolingResolutionError::BatchMassExceedsEquipmentCapacity { .. }
+                ) | Thermal::Melting(
+                    MeltingResolutionError::BatchMassExceedsEquipmentCapacity { .. }
+                ) | Thermal::Casting(
+                    CastingResolutionError::BatchMassExceedsEquipmentCapacity { .. }
+                )
+            )
+        )
+    }
+}
