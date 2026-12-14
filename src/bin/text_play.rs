@@ -40,7 +40,7 @@ fn usage() -> &'static str {
      mine, mine MATERIAL GRAMS with TOOL [using METHOD] [to CONTAINER] [repeat COUNT], ore, dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [to CONTAINER|pack] [waste CONTAINER|pack] [repeat COUNT],\n\
      gear [all|find NAME], assemble ID [from CONTAINER], take N, equip N, recover N [to CONTAINER],\n\
      service carried|local N [from CONTAINER], upgrade LOCAL_N DEFINITION_ID [from CONTAINER],\n\
-     storage [all], ground, place-store ID [from CONTAINER], enclose TARGET ID [from SOURCE], dismantle-store CONTAINER [to CONTAINER], stash CONTAINER STACK|NAME [grams], withdraw CONTAINER STACK|NAME [grams], transfer FROM TO STACK|NAME [grams],\n\
+     tray [pull STOCKPILE_ID], drag STOCKPILE_ID via DIRECTION CELLS ... (32 level cells), storage [all], ground, place-store ID [from CONTAINER], enclose TARGET ID [from SOURCE], dismantle-store CONTAINER [to CONTAINER], stash CONTAINER STACK|NAME [grams], withdraw CONTAINER STACK|NAME [grams], transfer FROM TO STACK|NAME [grams],\n\
      haul C:STACK|gather N|quarry at X Y Z TOTAL_GRAMS LOAD_GRAMS to STOCKPILE_ID via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] (up to eight trips, 32 cells each way, 32 source batches per load), haul mine MATERIAL BATCH_GRAMS with TOOL [using METHOD] total TOTAL_GRAMS LOAD_GRAMS to STOCKPILE_ID via DIRECTION CELLS ... [rugged], haul water N TOTAL_ML LOAD_ML to FLUID_ID via DIRECTION CELLS ... [rugged] (empty carried jar),\n\
      plan-at [STACK|C:STACK X Y Z [wall-x|wall-z|span-x|span-z|gate-x|gate-z]], build-at STACK|C:STACK X Y Z [wall-x|wall-z|span-x|span-z|gate-x|gate-z] (grounded or supported members),\n\
      gate ID open|close (timber gate),\n\

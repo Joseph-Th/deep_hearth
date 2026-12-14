@@ -271,6 +271,22 @@ pub(super) fn storage(
                 cylinder(&mut m, [x, 0.60, 0.0], [x, 0.64, 0.0], 0.095, copper);
             }
         }
+        STORAGE_TIMBER_DRAG_TRAY => {
+            // Low open deck with two runners and upturned handgrips.
+            for x in [-0.27, 0.27] {
+                m.box_part([x, 0.055, 0.0], [0.06, 0.055, 0.46], end);
+                m.taper([x, 0.055, -0.46], [x, 0.23, -0.56], 0.045, 0.035, wood);
+            }
+            for i in 0..6 {
+                let z = -0.36 + i as f32 * 0.144;
+                m.box_part([0.0, 0.14, z], [0.40, 0.035, 0.069], wood);
+            }
+            for x in [-0.38, 0.38] {
+                m.box_part([x, 0.245, 0.0], [0.035, 0.07, 0.42], wood);
+            }
+            m.box_part([0.0, 0.245, 0.40], [0.38, 0.07, 0.035], end);
+            m.taper([-0.27, 0.23, -0.56], [0.27, 0.23, -0.56], 0.035, 0.035, end);
+        }
         STORAGE_PRIMITIVE_FUELWOOD_RACK => rack(&mut m, wood, end),
         STORAGE_TIMBER_PROVISIONS_CHEST
         | STORAGE_DOUBLE_WALL_TIMBER_PROVISIONS_CHEST

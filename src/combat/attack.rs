@@ -187,14 +187,14 @@ pub(super) fn validate_attack(
         cost
     };
     let exertion_plan =
-        decide_melee_exertion(registries, state, cost).map_err(|error| match error {
-            MeleeExertionError::InsufficientMetabolicEnergy => {
+        decide_immediate_exertion(registries, state, cost).map_err(|error| match error {
+            ImmediateExertionError::InsufficientMetabolicEnergy => {
                 PrimitiveAttackError::InsufficientMetabolicEnergy
             }
-            MeleeExertionError::InsufficientHydration => {
+            ImmediateExertionError::InsufficientHydration => {
                 PrimitiveAttackError::InsufficientHydration
             }
-            MeleeExertionError::RevisionExhausted => {
+            ImmediateExertionError::RevisionExhausted => {
                 PrimitiveAttackError::SurvivalRevisionExhausted
             }
         })?;

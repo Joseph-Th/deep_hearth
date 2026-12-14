@@ -158,6 +158,67 @@ impl Session {
         self.trek_path(path.into_iter(), attention, terrain)
     }
 
+    fn drag_tray_path(
+        &mut self,
+        id: deep_hearth::inventory::StockpileId,
+        path: Vec<PlayerControlInput>,
+    ) -> Result<String, String> {
+        use deep_hearth::logistics::{assess_drag_tray_step, pull_drag_tray};
+        use deep_hearth::spatial::VoxelCoord;
+        use std::fmt::Write as _;
+        let total = path.len();
+        let mut out = String::new();
+        let mut completed = 0;
+        for movement in path {
+            let from = self.player_position()?;
+            let horizontal = movement.horizontal();
+            let to = VoxelCoord::new(
+                from.x()
+                    .checked_add(i64::from(horizontal.x_ppm().signum()))
+                    .ok_or("route overflow")?,
+                from.y(),
+                from.z()
+                    .checked_add(i64::from(horizontal.z_ppm().signum()))
+                    .ok_or("route overflow")?,
+            );
+            if let Err(error) = assess_drag_tray_step(&self.registries, &self.state, id, to) {
+                if completed == 0 {
+                    return Err(error.to_string());
+                }
+                let _ = writeln!(out, "Drag stopped: {error}.");
+                break;
+            }
+            let report = self.trek_path_report(
+                std::iter::once(movement),
+                TrekAttention::Steady,
+                TrekTerrain::Ordinary,
+            )?;
+            out.push_str(&report.output);
+            if !report.arrived || self.player_position()? != to {
+                out.push_str("Drag stopped before pulling: player travel interrupted. Tray remains at its last cell.
+");
+                break;
+            }
+            match pull_drag_tray(&self.registries, &mut self.state, id) {
+                Ok(receipt) => {
+                    completed += 1;
+                    let _ = writeln!(
+                        out,
+                        "Pulled tray #{} with {} g cargo.",
+                        id.value(),
+                        super::super::view::grams(receipt.cargo)
+                    );
+                }
+                Err(error) => {
+                    let _ = writeln!(out, "Drag stopped: {error}. Tray remains at its last cell.");
+                    break;
+                }
+            }
+        }
+        let _ = writeln!(out, "Drag: {completed} of {total} level cells completed.");
+        Ok(out)
+    }
+
     /// Only recognized valid-shape verbs are executed here; other command shapes
     /// retain the main dispatcher's unchanged error and do not advance the clock.
     pub(super) fn control_command(
@@ -182,6 +243,17 @@ impl Session {
                 self.route_preview(super::parse_voxel(x, y, z)?)?
             }
             "trek" if let Some(args) = args.strip_prefix(&["via"]) => self.trek_via(args)?,
+            "drag" => {
+                let [id, "via", path @ ..] = args else {
+                    return Err(
+                        "usage: drag STOCKPILE_ID via DIRECTION CELLS ... (level ground only)"
+                            .to_owned(),
+                    );
+                };
+                let id = super::super::storage::drag_tray_id(id)?;
+                let path = parse_cardinal_path(path)?;
+                self.drag_tray_path(id, path)?
+            }
             "haul" => {
                 let via = args
                     .iter()

@@ -4,11 +4,12 @@
 //! the carried stockpile's lots, capacity, temperature, preservation, and matter accounting.
 //! Logistics also owns an explicit persisted face-adjacent opening-access graph used for bounded
 //! local observation and planning. Continuous body motion remains generated-world/collision driven;
-//! general pathfinding, route cost, haulage, and arbitrary stockpile transport remain absent.
+//! direct drag-tray pulls use real adjacent level terrain; general pathfinding and autonomous haulage remain absent.
 
 mod access;
 mod body;
 mod control;
+mod drag_tray;
 mod equipment_carry;
 #[cfg(any(test, feature = "test-gameplay"))]
 mod fixture;
@@ -40,6 +41,10 @@ pub use body::{PlayerBodyState, PlayerStance};
 pub use control::{
     CONTROL_INPUT_PARTS_PER_MILLION, HorizontalControlInput, HorizontalControlInputError,
     PlayerControlInput,
+};
+pub use drag_tray::{
+    DragTrayError, DragTrayPull, assess_drag_tray_pull, assess_drag_tray_step, nearby_drag_trays,
+    pull_drag_tray,
 };
 pub use equipment_carry::{
     PlayerEquipmentCarryCommitError, PlayerEquipmentCarryError, PlayerEquipmentPickupError,

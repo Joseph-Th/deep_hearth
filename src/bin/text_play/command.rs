@@ -605,6 +605,7 @@ impl Session {
             "plan-at" | "build-at" if (4..=5).contains(&args.len()) => {
                 self.build_at_command(args, verb == "plan-at")?
             }
+            "tray" => storage::drag_tray(&self.registries, &mut self.state, args)?,
             "ground" if args.is_empty() => storage::ground(&self.registries, &mut self.state)?,
             "storage" if args.is_empty() || args == ["all"] => {
                 storage::catalog(&self.registries, &self.state, args == ["all"])?

@@ -13,6 +13,158 @@ fn run(session: &mut Session, command: &str) -> String {
         .0
 }
 
+fn natural_loaded_drag_tray() -> Session {
+    let mut session = Session::new_natural_in_habitat(
+        9_559_744_903_920_950_965,
+        Some(HabitatKind::MixedWoodland),
+    )
+    .unwrap();
+    for command in [
+        "trek via e 8 s 17 rugged",
+        "gather 1 max",
+        "wait finish",
+        "gather 1 max",
+        "wait finish",
+        "gather 1 max",
+        "wait finish",
+        "trek via n 15 w 1 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek e 24 rugged find stone",
+        "trek via e 1 n 1 rugged",
+        "gather 1 max",
+        "wait finish",
+        "craft 7",
+        "wait finish",
+        "craft 8",
+        "wait finish",
+        "assemble 23",
+        "take 1",
+        "equip 1",
+        "trek via s 1 w 5 rugged",
+        "break at 3 -1 -10",
+        "wait finish",
+        "trek w 1 rugged",
+        "wait boundary",
+        "gather 1 5000 repeat 2",
+        "begin craft 14 8 with 1",
+        "wait finish",
+        "begin craft 73 2",
+        "wait finish",
+        "place-store 20",
+        "slot 2",
+    ] {
+        run(&mut session, command);
+    }
+    let mut reserved = replay(&session);
+    run(&mut reserved, "begin gather 1 5000 to 1");
+    let before = snapshot(&reserved);
+    assert!(reserved.command("drag 2 via w 1").is_err());
+    assert_eq!(snapshot(&reserved), before);
+    run(&mut session, "gather 1 5000 repeat 12 to 1");
+    session
+}
+
+#[test]
+fn natural_loaded_drag_tray_preserves_custody_and_pays_each_level_pull() {
+    use deep_hearth::inventory::StockpileId;
+    use deep_hearth::logistics::{assess_drag_tray_pull, assess_player_carrying};
+    use deep_hearth::spatial::VoxelCoord;
+    let mut session = natural_loaded_drag_tray();
+    let id = StockpileId::new(2);
+    let source = VoxelCoord::new(3, -1, -10);
+    let destination = VoxelCoord::new(-1, -1, -8);
+    let cargo = Mass::from_milligrams(60_000_000);
+    let before = snapshot(&session);
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let carried = assess_player_carrying(&session.state).unwrap().stored();
+    let original = session.state.inventory().get_stockpile(id).unwrap().clone();
+    assert_eq!(original.stored_mass(), cargo);
+    assert_eq!(original.embodied_mass(), Mass::from_milligrams(5_600_000));
+    assert_eq!(
+        session.state.logistics().stationary_stockpile_position(id),
+        Some(source)
+    );
+    assert!(session.command("drag 2 via n 1").is_err());
+    assert!(session.command("tray pull 2").is_err());
+    assert_eq!(snapshot(&session), before);
+    let mut manual = replay(&session);
+    let mut remote = replay(&session);
+    run(&mut remote, "trek via w 2");
+    let remote_before = snapshot(&remote);
+    assert!(remote.command("tray pull 2").is_err());
+    assert_eq!(snapshot(&remote), remote_before);
+    let report = run(&mut session, "drag 2 via w 2 s 2 w 2");
+    assert!(
+        report.contains("Drag: 6 of 6 level cells completed"),
+        "{report}"
+    );
+    for direction in ["w", "w", "s", "s", "w", "w"] {
+        run(&mut manual, &format!("trek {direction} 1 steady"));
+        let before = *manual.state.survival().player().unwrap();
+        let plan = assess_drag_tray_pull(&manual.registries, &manual.state, id).unwrap();
+        assert_eq!(plan.cargo, cargo);
+        assert_eq!(
+            plan.exertion.energy_cost_per_tick().nanojoules(),
+            2_724_000_000_000
+        );
+        assert_eq!(plan.exertion.hydration_loss_per_tick().microliters(), 625);
+        let before_preview = snapshot(&manual);
+        assert!(run(&mut manual, "tray").contains("tray pull 2"));
+        assert_eq!(snapshot(&manual), before_preview);
+        run(&mut manual, "tray pull 2");
+        let after = manual.state.survival().player().unwrap();
+        assert_eq!(
+            before
+                .metabolic_energy()
+                .checked_sub(after.metabolic_energy()),
+            Some(plan.exertion.energy_cost_per_tick())
+        );
+        assert_eq!(
+            before.hydration().checked_sub(after.hydration()),
+            Some(plan.exertion.hydration_loss_per_tick())
+        );
+        manual = replay(&manual);
+    }
+    assert_eq!(snapshot(&session), snapshot(&manual));
+    assert_eq!(
+        session.state.inventory().get_stockpile(id).unwrap(),
+        &original
+    );
+    assert_eq!(
+        session.state.logistics().stationary_stockpile_position(id),
+        Some(destination)
+    );
+    assert_eq!(
+        assess_player_carrying(&session.state).unwrap().stored(),
+        carried
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    let blocked = snapshot(&session);
+    assert!(session.command("drag 2 via w 1").is_err());
+    assert_eq!(snapshot(&session), blocked);
+    // The moved stockpile is an ordinary recoverable container at the new site.
+    run(&mut session, "ground");
+    run(&mut session, "transfer 1 2 timber log 10000");
+    assert_eq!(
+        session
+            .state
+            .inventory()
+            .get_stockpile(id)
+            .unwrap()
+            .stored_mass(),
+        Mass::from_milligrams(50_000_000)
+    );
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    assert_eq!(snapshot(&session), snapshot(&replay(&session)));
+}
+
 fn stone_source() -> Session {
     let mut session =
         Session::new_natural_in_habitat(1837596006, Some(HabitatKind::DampGrove)).unwrap();

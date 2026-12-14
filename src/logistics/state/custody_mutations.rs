@@ -46,6 +46,34 @@ impl LogisticsState {
         self.revision = next_revision;
     }
 
+    pub(in crate::logistics) fn apply_drag_tray_pull(
+        &mut self,
+        expected: u64,
+        next: u64,
+        stockpile: StockpileId,
+        from: VoxelCoord,
+        to: VoxelCoord,
+    ) {
+        assert_eq!(self.revision, expected);
+        assert_eq!(expected.checked_add(1), Some(next));
+        assert_eq!(self.stockpile_locations.insert(stockpile, to), Some(from));
+        let old = self
+            .stockpiles_by_position
+            .get_mut(&from)
+            .expect("indexed tray");
+        assert!(old.remove(&stockpile));
+        if old.is_empty() {
+            self.stockpiles_by_position.remove(&from);
+        }
+        assert!(
+            self.stockpiles_by_position
+                .entry(to)
+                .or_default()
+                .insert(stockpile)
+        );
+        self.revision = next;
+    }
+
     pub(crate) fn apply_equipment_placement(
         &mut self,
         expected_revision: u64,

@@ -153,27 +153,27 @@ pub(crate) fn decide_control_exertion_settlement(
 }
 
 /// An immediate, budgeted exertion event. Unlike accumulated scheduled work,
-/// an attack rejects exhausted reserves instead of letting the control pipeline
+/// an immediate action rejects exhausted reserves instead of letting the control pipeline
 /// panic or silently borrow from future meals. No basal tick is applied here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MeleeExertionError {
+pub(crate) enum ImmediateExertionError {
     InsufficientMetabolicEnergy,
     InsufficientHydration,
     RevisionExhausted,
 }
 
-fn melee_reserves_after_exertion(
+fn reserves_after_immediate_exertion(
     state: &AppState,
     exertion: SurvivalExertion,
-) -> Result<(Energy, Volume), MeleeExertionError> {
+) -> Result<(Energy, Volume), ImmediateExertionError> {
     let player = state
         .survival()
         .player()
         .filter(|player| player.vitality() != Vitality::ZERO)
-        .expect("living admitted melee actor has survival ownership");
+        .expect("living admitted actor has survival ownership");
     // A previous walk or jump is not charged until the next slow boundary.
-    // Immediate melee may spend only the reserve beyond that already-incurred
-    // debt; otherwise a successful attack borrows the cost of prior locomotion.
+    // Immediate exertion may spend only the reserve beyond that already-incurred
+    // debt; otherwise a successful action borrows the cost of prior locomotion.
     // This is also the HUD readiness check, so both paths must share the rule.
     let pending_locomotion = state
         .logistics()
@@ -185,36 +185,33 @@ fn melee_reserves_after_exertion(
         .metabolic_energy()
         .checked_sub(exertion.energy_cost_per_tick())
         .filter(|remaining| *remaining >= pending_locomotion.energy_cost_per_tick())
-        .ok_or(MeleeExertionError::InsufficientMetabolicEnergy)?;
+        .ok_or(ImmediateExertionError::InsufficientMetabolicEnergy)?;
     let hydration = player
         .hydration()
         .checked_sub(exertion.hydration_loss_per_tick())
         .filter(|remaining| *remaining >= pending_locomotion.hydration_loss_per_tick())
-        .ok_or(MeleeExertionError::InsufficientHydration)?;
+        .ok_or(ImmediateExertionError::InsufficientHydration)?;
     state
         .survival()
         .revision()
         .checked_add(1)
-        .ok_or(MeleeExertionError::RevisionExhausted)?;
+        .ok_or(ImmediateExertionError::RevisionExhausted)?;
     Ok((metabolic_energy, hydration))
 }
 
-/// Read-only attack admission for UI projection. Shares exact reserve and revision checks with
+/// Read-only immediate exertion admission for UI projection. Shares exact reserve and revision checks with
 /// the canonical immediate exertion decision without constructing a survival assessment per frame.
-pub(crate) fn can_admit_melee_exertion(state: &AppState, exertion: SurvivalExertion) -> bool {
-    melee_reserves_after_exertion(state, exertion).is_ok()
+pub(crate) fn can_admit_immediate_exertion(state: &AppState, exertion: SurvivalExertion) -> bool {
+    reserves_after_immediate_exertion(state, exertion).is_ok()
 }
 
-pub(crate) fn decide_melee_exertion(
+pub(crate) fn decide_immediate_exertion(
     registries: &Registries,
     state: &AppState,
     exertion: SurvivalExertion,
-) -> Result<SurvivalTickPlan, MeleeExertionError> {
-    let (metabolic_energy, hydration) = melee_reserves_after_exertion(state, exertion)?;
-    let player = state
-        .survival()
-        .player()
-        .expect("validated melee actor exists");
+) -> Result<SurvivalTickPlan, ImmediateExertionError> {
+    let (metabolic_energy, hydration) = reserves_after_immediate_exertion(state, exertion)?;
+    let player = state.survival().player().expect("validated actor exists");
     let after = player_record_with_thermal_comfort(
         metabolic_energy,
         hydration,
@@ -226,7 +223,7 @@ pub(crate) fn decide_melee_exertion(
     .with_wake_debt(player.wake_debt_ticks())
     .with_wetness(player.wetness_ppm());
     build_tick_plan(registries, state, after, false)
-        .map_err(|_| MeleeExertionError::RevisionExhausted)
+        .map_err(|_| ImmediateExertionError::RevisionExhausted)
 }
 
 pub(crate) fn apply_survival_tick(

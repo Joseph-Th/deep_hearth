@@ -787,3 +787,57 @@ pub(super) fn transfer_local(
         view::grams(moved)
     ))
 }
+
+pub(super) fn drag_tray_id(text: &str) -> Result<StockpileId, String> {
+    text.parse::<u32>()
+        .ok()
+        .filter(|id| *id != 0)
+        .map(StockpileId::new)
+        .ok_or_else(|| "select a positive stable stockpile ID from tray or storage".to_owned())
+}
+
+pub(super) fn drag_tray(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    use deep_hearth::logistics::{assess_drag_tray_pull, nearby_drag_trays, pull_drag_tray};
+    match args {
+        [] => {
+            let mut out = String::from("Timber drag trays: 60 kg cargo; clear level ground only. Walk one cell, then pull the tray toward you, or use drag ID via DIRECTION CELLS. Empty hand required.
+");
+            let inv = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+            for pile in inv.local_containers() {
+                if pile.storage_definition() == Some(deep_hearth::content::STORAGE_TIMBER_DRAG_TRAY)
+                {
+                    let _ = writeln!(
+                        out,
+                        "Local tray #{}; drag {} via DIRECTION CELLS",
+                        pile.stockpile().value(),
+                        pile.stockpile().value()
+                    );
+                }
+            }
+            for id in nearby_drag_trays(state) {
+                let status = assess_drag_tray_pull(registries, state, id).map_or_else(
+                    |e| e.to_string(),
+                    |plan| format!("{} g cargo; ready", view::grams(plan.cargo)),
+                );
+                let _ = writeln!(out, "tray pull {} | {status}", id.value());
+            }
+            Ok(out)
+        }
+        ["pull", id] => {
+            let plan =
+                pull_drag_tray(registries, state, drag_tray_id(id)?).map_err(|e| e.to_string())?;
+            Ok(format!(
+                "Pulled tray #{} with {} g cargo into {}.
+",
+                plan.stockpile.value(),
+                view::grams(plan.cargo),
+                view::pos(plan.to)
+            ))
+        }
+        _ => Err("usage: tray [pull STOCKPILE_ID]".to_owned()),
+    }
+}

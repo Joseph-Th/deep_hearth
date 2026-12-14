@@ -47,9 +47,9 @@ pub(crate) fn apply_kobold_worksite_contact_injury(
 #[cfg(test)]
 pub(crate) use tick::decide_survival_tick;
 pub(crate) use tick::{
-    MeleeExertionError, SurvivalTickEnvironment, SurvivalTickError, SurvivalTickPlan,
-    apply_survival_tick, can_admit_melee_exertion, decide_control_exertion_settlement,
-    decide_melee_exertion, decide_survival_tick_with_local_heat,
+    ImmediateExertionError, SurvivalTickEnvironment, SurvivalTickError, SurvivalTickPlan,
+    apply_survival_tick, can_admit_immediate_exertion, decide_control_exertion_settlement,
+    decide_immediate_exertion, decide_survival_tick_with_local_heat,
 };
 
 /// Failure while admitting the local player into survival simulation.

@@ -48,6 +48,8 @@ pub const STORAGE_BANKED_GRAPHITE_REFRACTORY_VESSEL: StorageDefinitionId =
 /// Stone-lined dry ore and concentrate containment.
 pub const STORAGE_STONE_ORE_BIN: StorageDefinitionId = StorageDefinitionId::new(18);
 pub const STORAGE_COOLED_EXHAUST_BANK: StorageDefinitionId = StorageDefinitionId::new(19);
+/// A low timber runner tray for hand-dragging solid cargo on level ground.
+pub const STORAGE_TIMBER_DRAG_TRAY: StorageDefinitionId = StorageDefinitionId::new(20);
 const PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE: Temperature = Temperature::from_millikelvin(333_150);
 const STORAGE_DISMANTLE_MILLIGRAMS_PER_TICK: u64 = 100_000;
 
@@ -168,6 +170,23 @@ pub(crate) fn build_storage_registry() -> StorageRegistry {
         StockpileStorageProfile::new(true, false, PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE)
             .unwrap_or_else(|error| panic!("fuelwood rack storage profile failed: {error}"));
     StorageRegistry::new([
+        storage_definition(
+            STORAGE_TIMBER_DRAG_TRAY,
+            "timber drag tray",
+            Mass::from_milligrams(60_000_000),
+            StockpileStorageProfile::new(true, false, PROVISIONS_STORAGE_MAXIMUM_TEMPERATURE)
+                .expect("drag tray profile"),
+            MaterialAssemblyProfile::new(vec![
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_WOOD, super::FORM_BOARD),
+                    Mass::from_milligrams(4_800_000),
+                ),
+                MaterialInputSpec::pure(
+                    CommodityKey::new(MATERIAL_WOOD, super::FORM_HANDLE),
+                    Mass::from_milligrams(800_000),
+                ),
+            ]),
+        ),
         storage_definition(
             STORAGE_STONE_ORE_BIN,
             "stone-lined ore bin",

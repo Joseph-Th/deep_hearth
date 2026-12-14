@@ -17,8 +17,8 @@ use crate::player::{PlayerActionGuard, PlayerActionValidationError, validate_pla
 use crate::registry::Registries;
 use crate::spatial::{ViewDirection, VoxelCoord};
 use crate::survival::{
-    MeleeExertionError, SurvivalExertion, SurvivalTickPlan, apply_survival_tick,
-    decide_melee_exertion,
+    ImmediateExertionError, SurvivalExertion, SurvivalTickPlan, apply_survival_tick,
+    decide_immediate_exertion,
 };
 use crate::world::PlayerBlockTargetError;
 use serde::{Deserialize, Serialize};

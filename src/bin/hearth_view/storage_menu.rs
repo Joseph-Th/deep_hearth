@@ -36,6 +36,7 @@ pub(super) enum StorageAction {
         source: StockpileId,
     },
     DesignateGround,
+    PullTray(StockpileId),
     DropLoose(MaterialStackProjection),
     Gather {
         option: PlayerSurfaceGatheringOption,
@@ -163,6 +164,15 @@ impl StorageAction {
             Self::Water(action) => action.execute(scene),
             Self::Gather { option, mass } => start_gathering(scene, *option, *mass),
             Self::DropLoose(stack) => drop_loose(scene, stack, stack.mass()),
+            Self::PullTray(id) => {
+                let plan = deep_hearth::logistics::pull_drag_tray(reg, state, *id)
+                    .map_err(|e| e.to_string())?;
+                Ok(format!(
+                    "Pulled tray #{} with {}",
+                    id.value(),
+                    grams(plan.cargo)
+                ))
+            }
             Self::DesignateGround => {
                 if let Some(id) = player_open_ground_stockpile(state) {
                     return Ok(format!("Open ground #{} already available", id.value()));
@@ -521,6 +531,21 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     let carried = inventory.carried();
     let mut rows = Vec::new();
     water_menu::rows(scene, &mut rows);
+    for id in deep_hearth::logistics::nearby_drag_trays(&scene.state) {
+        let readiness =
+            deep_hearth::logistics::assess_drag_tray_pull(&scene.registries, &scene.state, id);
+        let status = readiness.as_ref().map_or_else(
+            |e| e.to_string(),
+            |plan| format!("{} cargo; ready", grams(plan.cargo)),
+        );
+        rows.push(CraftRow {
+            label: format!("Pull adjacent drag tray #{} | {status}", id.value()),
+            icon: ground_icon(),
+            action: readiness
+                .ok()
+                .map(|_| Action::Storage(StorageAction::PullTray(id))),
+        });
+    }
     loose_drop_rows(scene, carried, &mut rows);
     for local in inventory.local_containers() {
         local_rows(

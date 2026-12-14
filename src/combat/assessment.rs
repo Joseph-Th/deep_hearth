@@ -5,7 +5,7 @@ use crate::equipment::{EquipmentId, MeleeWeaponProfile};
 use crate::logistics::PlayerActiveSelection;
 use crate::maintenance::Condition;
 use crate::registry::Registries;
-use crate::survival::can_admit_melee_exertion;
+use crate::survival::can_admit_immediate_exertion;
 
 use super::{
     PrimitiveAttackError, SHOVE_EXERTION, SHOVE_REACH_MILLIMETERS, SHOVE_RECOVERY_TICKS,
@@ -115,14 +115,14 @@ pub fn assess_player_melee(
     // tracing contact, even when recovery and survival reserves are ready.
     let owner_revisions_available = state.combat().revision().checked_add(1).is_some()
         && (weapon.is_none() || state.can_spend_equipment_revisions(1));
-    let ordinary_exertion_admissible = can_admit_melee_exertion(state, exertion);
+    let ordinary_exertion_admissible = can_admit_immediate_exertion(state, exertion);
     let prepared_weapon_matches_selection = state
         .combat()
         .prepared
         .is_some_and(|prepared| Some(prepared.weapon) == weapon);
     let prepared_exertion_admissible = prepared_weapon_matches_selection
         && prepared_attack_exertion(exertion)
-            .is_ok_and(|cost| can_admit_melee_exertion(state, cost));
+            .is_ok_and(|cost| can_admit_immediate_exertion(state, cost));
     Ok(PlayerMeleeAssessment {
         weapon,
         reach_millimeters: profile.map_or(
