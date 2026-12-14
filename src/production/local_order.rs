@@ -473,7 +473,17 @@ pub(crate) fn continue_local_production_order(
     );
     // Handoffs observe landed parcels before ordinary repeating successors
     // can alter custody. They receive first admission opportunity.
-    super::production_handoff::continue_handoffs(registries, state, completions, charged);
+    for (child, order) in
+        super::production_handoff::continue_handoffs(registries, state, completions, charged)
+    {
+        if !ready.iter().any(|(_, id, _)| *id == order) {
+            ready.push((
+                child,
+                order,
+                super::powered_ore_order::resume_powered_ore_order_automatic,
+            ));
+        }
+    }
     ready.sort_unstable_by_key(|(job, _, _)| *job);
     for (_, id, resume) in ready {
         let _ = resume(registries, state, Some(id));
@@ -528,6 +538,8 @@ pub enum LocalOrderError {
     LocalStationaryRouteRequired,
     PendingInteraction,
     InsufficientSelectedFeed,
+    DownstreamHandoffPending,
+    HandoffOutputChanged,
     Stack(MaterialStackProjectionError),
     Reaction(PlayerReactionError),
     Ore(crate::ore_processing::PlayerPoweredOreOptionError),
@@ -550,6 +562,8 @@ impl Display for LocalOrderError {
             Self::LocalStationaryRouteRequired => f.write_str("production orders require the original stationary source and destinations at your location"),
             Self::PendingInteraction => f.write_str("finish the queued interaction before admitting another batch"),
             Self::InsufficientSelectedFeed => f.write_str("selected feed must cover the entire bounded order"),
+            Self::DownstreamHandoffPending => f.write_str("downstream handoff must complete before the next upstream batch"),
+            Self::HandoffOutputChanged => f.write_str("upstream output no longer matches the retained handoff parcel"),
             Self::Stack(error) => Display::fmt(error, f),
             Self::Reaction(error) => Display::fmt(error, f),
             Self::Ore(error) => Display::fmt(error, f),

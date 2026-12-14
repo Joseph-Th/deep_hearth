@@ -94,6 +94,7 @@ fn prepare_resume(
     admission: OrderAdmission,
 ) -> Result<PreparedBatch, LocalOrderError> {
     use LocalOrderError as E;
+    super::production_handoff::recurring::check_upstream_gate(state, order.id())?;
     let stack = resume_feed(registries, state, order, admission)?;
     let feed = prepare_feed(order, state, &stack, admission)?;
     let start = validate_exact_order_ore_batch(
@@ -111,6 +112,7 @@ fn prepare_resume(
         admission,
     )
     .map_err(E::Ore)?;
+    super::production_handoff::recurring::check_rearm(state, order.id(), start.planned_job())?;
     Ok(PreparedBatch { start, feed })
 }
 
@@ -152,11 +154,13 @@ fn resume(
         OrderAdmission::Player
     };
     let id = prepare_resume(registries, state, &order, admission)?.commit(state, &mut order)?;
+    let order_id = order.id();
     state
         .production_state_mut()
         .local_orders
         .powered_ore
         .replace(order);
+    super::production_handoff::recurring::rearm(state, order_id, id);
     Ok(id)
 }
 
@@ -165,11 +169,14 @@ pub fn cancel_powered_ore_order(
     state: &mut AppState,
     order_id: Option<ProductionJobId>,
 ) -> Result<(), LocalOrderError> {
+    let id = state.production().powered_ore_order(order_id)?.id();
     state
         .production_state_mut()
         .local_orders
         .powered_ore
-        .remove(order_id)
+        .remove(Some(id))?;
+    super::production_handoff::recurring::detach(state, id);
+    Ok(())
 }
 
 pub(super) fn validate_loaded_powered_ore_order(

@@ -14,6 +14,8 @@ use crate::registry::Registries;
 #[path = "handoff_recipe.rs"]
 mod recipe;
 use recipe::HandoffRecipe;
+#[path = "recurring_handoff.rs"]
+pub(super) mod recurring;
 
 use super::local_order::{historical_route_is_valid, local_stationary_route};
 use super::{
@@ -39,6 +41,22 @@ pub struct ProductionHandoffRequest {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 enum Stage {
+    Armed,
+    Ready(RetainedMaterialStack),
+    ChangedLanding,
+    Running(ProductionJobId),
+    Complete(ProductionJobId),
+    Recurring {
+        order: ProductionJobId,
+        phase: RecurringPhase,
+    },
+}
+
+// Nonrecursive extension of the original one-shot save representation.
+// Old handoffs retain their exact serialized shape.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+enum RecurringPhase {
     Armed,
     Ready(RetainedMaterialStack),
     ChangedLanding,
@@ -75,12 +93,78 @@ impl ProductionHandoff {
         &self.output
     }
     pub fn status(&self) -> ProductionHandoffStatus {
+        use ProductionHandoffStatus as S;
         match self.stage {
-            Stage::Armed => ProductionHandoffStatus::Armed,
-            Stage::Ready(_) => ProductionHandoffStatus::AwaitingResume,
-            Stage::ChangedLanding => ProductionHandoffStatus::ChangedLanding,
-            Stage::Running(job) => ProductionHandoffStatus::Running(job),
-            Stage::Complete(job) => ProductionHandoffStatus::Complete(job),
+            Stage::Armed
+            | Stage::Recurring {
+                phase: RecurringPhase::Armed,
+                ..
+            } => S::Armed,
+            Stage::Ready(_)
+            | Stage::Recurring {
+                phase: RecurringPhase::Ready(_),
+                ..
+            } => S::AwaitingResume,
+            Stage::ChangedLanding
+            | Stage::Recurring {
+                phase: RecurringPhase::ChangedLanding,
+                ..
+            } => S::ChangedLanding,
+            Stage::Running(job)
+            | Stage::Recurring {
+                phase: RecurringPhase::Running(job),
+                ..
+            } => S::Running(job),
+            Stage::Complete(job)
+            | Stage::Recurring {
+                phase: RecurringPhase::Complete(job),
+                ..
+            } => S::Complete(job),
+        }
+    }
+
+    /// Stable upstream order ID, distinct from the current parcel's parent ID.
+    pub const fn recurring_order(&self) -> Option<ProductionJobId> {
+        match self.stage {
+            Stage::Recurring { order, .. } => Some(order),
+            _ => None,
+        }
+    }
+
+    fn feed(&self) -> Option<&RetainedMaterialStack> {
+        match &self.stage {
+            Stage::Ready(feed)
+            | Stage::Recurring {
+                phase: RecurringPhase::Ready(feed),
+                ..
+            } => Some(feed),
+            _ => None,
+        }
+    }
+
+    fn settle_phase(&mut self, phase: RecurringPhase) {
+        self.stage = if let Some(order) = self.recurring_order() {
+            Stage::Recurring { order, phase }
+        } else {
+            phase.into_once()
+        };
+    }
+
+    pub(super) fn detach_order(&mut self) {
+        if let Stage::Recurring { phase, .. } = &self.stage {
+            self.stage = phase.clone().into_once();
+        }
+    }
+}
+
+impl RecurringPhase {
+    fn into_once(self) -> Stage {
+        match self {
+            Self::Armed => Stage::Armed,
+            Self::Ready(feed) => Stage::Ready(feed),
+            Self::ChangedLanding => Stage::ChangedLanding,
+            Self::Running(job) => Stage::Running(job),
+            Self::Complete(job) => Stage::Complete(job),
         }
     }
 }
@@ -88,9 +172,11 @@ impl ProductionHandoff {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ProductionHandoffError {
     UnknownParent,
+    RecurringOrderRequired,
     UnsupportedStream,
     UnsupportedRecipe,
     LocalRouteRequired,
+    StationaryRouteUnavailable,
     IncompatibleProvider,
     AlreadyAssigned,
     Limit,
@@ -104,9 +190,11 @@ impl Display for ProductionHandoffError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnknownParent => f.write_str("select an admitted production job"),
+            Self::RecurringOrderRequired => f.write_str("select an active unfinished multi-batch ore order without a recurring handoff; use a distinct downstream station"),
             Self::UnsupportedStream => f.write_str("handoff requires one exact output parcel in the selected stream"),
             Self::UnsupportedRecipe => f.write_str("select an authored thermal or powered ore recipe matching the output and stream routing"),
             Self::LocalRouteRequired => f.write_str("handoff requires a living local player and stationary source, station, energy and destination"),
+            Self::StationaryRouteUnavailable => f.write_str("retained stationary route unavailable: check fixed footing, machine, store, destinations and player vitality"),
             Self::IncompatibleProvider => f.write_str("incompatible nominal station, energy store or destination phase"),
             Self::AlreadyAssigned => f.write_str("a handoff already exists for this parent job"),
             Self::Limit => f.write_str("sixteen retained handoffs; clear one before assigning another"),
@@ -343,11 +431,13 @@ fn prepare_resume(
     admission: OrderAdmission,
 ) -> Result<ValidatedStartProcess, ProductionHandoffError> {
     use ProductionHandoffError as E;
-    let feed = match &entry.stage {
-        Stage::Ready(feed) => feed,
-        Stage::ChangedLanding => return Err(E::ChangedLanding),
-        _ => return Err(E::NotReady),
-    };
+    let feed = entry.feed().ok_or_else(|| {
+        if entry.status() == ProductionHandoffStatus::ChangedLanding {
+            E::ChangedLanding
+        } else {
+            E::NotReady
+        }
+    })?;
     let r = entry.request;
     if !admission.is_stationary()
         && (!local_stationary_route(
@@ -386,6 +476,42 @@ pub fn validate_resume_production_handoff(
     prepare_resume(registries, state, entry, OrderAdmission::Player).map(|_| ())
 }
 
+/// Conditional read-only preview of the next automatic attempt. It does not
+/// authorize a remote manual resume or imply that a charge receipt occurred.
+pub fn validate_automatic_production_handoff(
+    registries: &Registries,
+    state: &AppState,
+    parent: ProductionJobId,
+) -> Result<(), ProductionHandoffError> {
+    let entry = state
+        .production()
+        .production_handoff(parent)
+        .ok_or(ProductionHandoffError::NoHandoff)?;
+    let admission = automatic_admission(registries, state, entry)?;
+    prepare_resume(registries, state, entry, admission).map(|_| ())
+}
+
+fn automatic_admission(
+    registries: &Registries,
+    state: &AppState,
+    entry: &ProductionHandoff,
+) -> Result<OrderAdmission, ProductionHandoffError> {
+    let r = entry.request;
+    OrderAdmission::stationary(
+        registries,
+        state,
+        r.process,
+        [
+            entry.source,
+            r.destination,
+            r.secondary.unwrap_or(r.destination),
+        ],
+        r.equipment,
+        r.energy,
+    )
+    .ok_or(ProductionHandoffError::StationaryRouteUnavailable)
+}
+
 pub fn resume_production_handoff(
     registries: &Registries,
     state: &mut AppState,
@@ -404,21 +530,8 @@ fn resume_handoff(
         .production()
         .production_handoff(parent)
         .ok_or(ProductionHandoffError::NoHandoff)?;
-    let r = entry.request;
     let admission = if automatic {
-        OrderAdmission::stationary(
-            registries,
-            state,
-            r.process,
-            [
-                entry.source,
-                r.destination,
-                r.secondary.unwrap_or(r.destination),
-            ],
-            r.equipment,
-            r.energy,
-        )
-        .ok_or(ProductionHandoffError::LocalRouteRequired)?
+        automatic_admission(registries, state, entry)?
     } else {
         OrderAdmission::Player
     };
@@ -433,7 +546,7 @@ fn resume_handoff(
         .iter_mut()
         .find(|e| e.request.parent == parent)
         .expect("retained handoff")
-        .stage = Stage::Running(child);
+        .settle_phase(RecurringPhase::Running(child));
     Ok(child)
 }
 
@@ -482,14 +595,15 @@ pub(super) fn continue_handoffs(
     state: &mut AppState,
     completions: &[ProcessCompletion],
     charged: &[EnergyStoreId],
-) {
+) -> Vec<(ProductionJobId, ProductionJobId)> {
     // Waiting entries are selected before new landings, so a simultaneous
     // parent completion and charge receipt cannot duplicate an attempt.
     let mut ready: Vec<_> = state
         .production()
         .production_handoffs()
         .filter(|entry| {
-            matches!(entry.stage, Stage::Ready(_)) && charged.contains(&entry.request.energy)
+            entry.status() == ProductionHandoffStatus::AwaitingResume
+                && charged.contains(&entry.request.energy)
         })
         .map(|entry| entry.request.parent)
         .collect();
@@ -497,41 +611,60 @@ pub(super) fn continue_handoffs(
         .production()
         .production_handoffs()
         .filter_map(|entry| {
-            let stage = match entry.stage {
-                Stage::Armed => {
+            let stage = match entry.status() {
+                ProductionHandoffStatus::Armed => {
                     let receipt = completions
                         .iter()
                         .find(|receipt| receipt.job() == entry.request.parent)?;
                     capture(registries, state, entry, receipt)
-                        .map_or(Stage::ChangedLanding, Stage::Ready)
+                        .map_or(RecurringPhase::ChangedLanding, RecurringPhase::Ready)
                 }
-                Stage::Running(child)
+                ProductionHandoffStatus::Running(child)
                     if completions.iter().any(|receipt| receipt.job() == child) =>
                 {
-                    Stage::Complete(child)
+                    RecurringPhase::Complete(child)
                 }
                 _ => return None,
             };
             Some((entry.request.parent, stage))
         })
         .collect();
+    let mut upstream_ready = Vec::new();
     for (parent, stage) in updates {
-        if matches!(stage, Stage::Ready(_)) {
+        if matches!(stage, RecurringPhase::Ready(_)) {
             ready.push(parent);
         }
-        state
+        let entry = state
+            .production()
+            .production_handoff(parent)
+            .expect("retained handoff");
+        let order = entry.recurring_order();
+        let finished = order.is_some_and(|id| {
+            state
+                .production()
+                .powered_ore_order(Some(id))
+                .is_ok_and(|order| order.is_finished())
+        });
+        if let (Some(order), RecurringPhase::Complete(child)) = (order, &stage) {
+            upstream_ready.push((*child, order));
+        }
+        let entry = state
             .production_state_mut()
             .local_orders
             .handoffs
             .iter_mut()
             .find(|e| e.request.parent == parent)
-            .expect("retained handoff")
-            .stage = stage;
+            .expect("retained handoff");
+        entry.settle_phase(stage);
+        if finished {
+            entry.detach_order();
+        }
     }
     ready.sort_unstable();
     for parent in ready {
         let _ = resume_handoff(registries, state, parent, true);
     }
+    upstream_ready
 }
 
 fn valid_child(
@@ -583,7 +716,15 @@ pub(super) fn validate_loaded_handoffs(
     {
         return Err(invalid);
     }
+    let mut recurring_orders = std::collections::BTreeSet::new();
     for entry in entries {
+        if let Some(order) = entry.recurring_order() {
+            if !recurring_orders.insert(order)
+                || !recurring::valid_link(registries, state, entry, order)
+            {
+                return Err(invalid);
+            }
+        }
         let r = entry.request;
         let recipe = HandoffRecipe::matching(registries, r.process, &entry.output)
             .filter(|recipe| recipe.accepts_secondary(r.secondary))
@@ -618,32 +759,33 @@ pub(super) fn validate_loaded_handoffs(
             return Err(invalid);
         }
         let parent = state.production().get_job(r.parent);
-        let valid = match &entry.stage {
-            Stage::Armed => parent
+        let valid = match entry.status() {
+            ProductionHandoffStatus::Armed => parent
                 .and_then(|job| job.get_output_stream(r.stream))
                 .is_some_and(|stream| {
                     stream.destination() == entry.source
                         && stream.outputs() == std::slice::from_ref(&entry.output)
                 }),
-            Stage::Ready(feed) => {
+            ProductionHandoffStatus::AwaitingResume => {
+                let feed = entry.feed().expect("ready phase retains feed");
                 parent.is_none()
                     && feed.stockpile() == entry.source
                     && feed.valid_reference(registries, state)
                     && feed.matches_spec(&entry.output)
             }
-            Stage::ChangedLanding => parent.is_none(),
-            Stage::Running(child) => {
+            ProductionHandoffStatus::ChangedLanding => parent.is_none(),
+            ProductionHandoffStatus::Running(child) => {
                 parent.is_none()
-                    && *child > r.parent
+                    && child > r.parent
                     && child.value() < cursor
-                    && active.insert(*child)
-                    && valid_child(state, entry, *child, &recipe)
+                    && active.insert(child)
+                    && valid_child(state, entry, child, &recipe)
             }
-            Stage::Complete(child) => {
+            ProductionHandoffStatus::Complete(child) => {
                 parent.is_none()
-                    && *child > r.parent
+                    && child > r.parent
                     && child.value() < cursor
-                    && state.production().get_job(*child).is_none()
+                    && state.production().get_job(child).is_none()
             }
         };
         if !valid {

@@ -44,11 +44,14 @@ pub use production_execution::{
     StartProcessError, ValidatedStartProcess, validate_start_player_process,
     validate_start_player_process_routed, validate_start_process, validate_start_process_routed,
 };
+pub use production_handoff::recurring::{
+    assign_recurring_ore_handoff, recurring_ore_handoff_candidate,
+};
 pub use production_handoff::{
     ProductionHandoff, ProductionHandoffError, ProductionHandoffRequest, ProductionHandoffStatus,
     assign_production_handoff, cancel_production_handoff, production_handoff_candidates,
     resume_production_handoff, validate_assign_production_handoff,
-    validate_resume_production_handoff,
+    validate_automatic_production_handoff, validate_resume_production_handoff,
 };
 pub use reaction_order::{
     ReactionOrder, cancel_reaction_order, reaction_order_feed_limit, resume_reaction_order,

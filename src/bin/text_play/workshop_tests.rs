@@ -1644,7 +1644,7 @@ fn natural_workshop_finishes_while_player_gathers_remote_timber() {
 }
 
 /// A natural quarry and copper site, built entirely through ordinary commands.
-fn natural_copper_handoff_workshop() -> Session {
+fn natural_copper_handoff_site() -> Session {
     let mut session = Session::new_natural_in_habitat(
         16_216_835_878_702_485_712,
         Some(HabitatKind::MixedWoodland),
@@ -1736,11 +1736,16 @@ fn natural_copper_handoff_workshop() -> Session {
         "trek n 6 rugged steady",
         "stash 1 copper ore",
         "wait boundary",
-        "crush 2 500",
-        "handoff 15 1 11 5 2 2",
     ] {
         run(&mut session, command);
     }
+    session
+}
+
+fn natural_copper_handoff_workshop() -> Session {
+    let mut session = natural_copper_handoff_site();
+    run(&mut session, "crush 2 500");
+    run(&mut session, "handoff 15 1 11 5 2 2");
     session
 }
 
@@ -1835,6 +1840,187 @@ fn natural_wind_ore_handoff_completes_while_player_gathers_timber() {
             pile.get_mass(CommodityKey::new(MATERIAL_COPPER, FORM_CRUSHED)),
             Mass::ZERO
         );
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            conserved
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+}
+
+fn natural_serial_ore_site() -> Session {
+    let mut session = natural_copper_handoff_site();
+    for command in [
+        "trek s 6 rugged steady",
+        "wait boundary",
+        "mine copper 200 with 1 repeat 5",
+        "trek n 6 rugged steady",
+        "stash 1 copper ore",
+        "wait boundary",
+    ] {
+        run(&mut session, command);
+    }
+    session
+}
+
+fn assign_serial_ore_workshop(session: &mut Session, batch: u16, count: u8) {
+    run(session, &format!("crush 2 {batch} queue {count}"));
+    let catalog = run(session, "handoff");
+    assert!(
+        catalog.contains("handoff repeat 15 15 1 11 5 2 2"),
+        "{catalog}"
+    );
+    let before = snapshot(&session);
+    assert!(session.command("handoff repeat 999 15 1 11 5 2 2").is_err());
+    assert_eq!(snapshot(&session), before);
+    run(session, "handoff repeat 15 15 1 11 5 2 2");
+}
+
+fn serial_order(session: &Session) -> &deep_hearth::production::SingleFeedOrder {
+    session.state.production().powered_ore_order(None).unwrap()
+}
+
+fn serial_handoff(session: &Session) -> &deep_hearth::production::ProductionHandoff {
+    session
+        .state
+        .production()
+        .production_handoffs()
+        .next()
+        .unwrap()
+}
+
+#[test]
+fn natural_serial_wind_ore_pipeline_completes_five_batches() {
+    use deep_hearth::content::{FORM_CRUSHED, FORM_NATIVE_METAL, FORM_ORE, MATERIAL_COPPER};
+    use deep_hearth::inventory::StockpileId;
+    use deep_hearth::production::ProductionHandoffStatus as Status;
+    let mut session = natural_serial_ore_site();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    let mut worn = replay(&session);
+    assign_serial_ore_workshop(&mut worn, 500, 4);
+    run(&mut worn, "trek s 6 rugged steady");
+    for _ in 0..12 {
+        run(&mut worn, "wait 7200");
+    }
+    assert_eq!(serial_order(&worn).completed(), 2);
+    assert!(run(&mut worn, "handoff").contains("BatchMassExceeded"));
+    assert_eq!(serial_handoff(&worn).status(), Status::AwaitingResume);
+    // A smaller parcel leaves headroom for actual equipment wear.
+    assign_serial_ore_workshop(&mut session, 400, 5);
+    let mut forged: serde_json::Value = serde_json::from_slice(&snapshot(&session)).unwrap();
+    forged["state"]["systems"]["production"]["local_orders"]["handoffs"][0]["stage"]["Recurring"]
+        ["order"] = serde_json::json!(999_999);
+    assert!(
+        serde_json::from_value::<LoadedSaveEnvelope>(forged)
+            .unwrap()
+            .into_state(&session.registries)
+            .is_err()
+    );
+    let mut cleared = replay(&session);
+    run(&mut cleared, "handoff cancel 15");
+    assert!(
+        cleared
+            .state
+            .production()
+            .production_handoffs()
+            .next()
+            .is_none()
+    );
+    assert_eq!(
+        serial_order(&cleared).active_job(),
+        serial_order(&session).active_job()
+    );
+    let mut isolated = replay(&session);
+    run(&mut isolated, "power clutch 6 disengage");
+    finish(&mut isolated);
+    assert_eq!(serial_order(&isolated).completed(), 1);
+    assert_eq!(serial_handoff(&isolated).status(), Status::AwaitingResume);
+    let before = snapshot(&isolated);
+    assert!(
+        isolated
+            .command("ore-order resume 15")
+            .unwrap_err()
+            .contains("downstream handoff")
+    );
+    assert_eq!(snapshot(&isolated), before);
+    let mut changed = replay(&isolated);
+    run(&mut changed, "withdraw 1 crushed copper ore 1");
+    run(&mut changed, "power clutch 6 engage");
+    for _ in 0..3 {
+        run(&mut changed, "wait 7200");
+    }
+    assert_eq!(serial_order(&changed).completed(), 1);
+    assert_eq!(serial_handoff(&changed).status(), Status::AwaitingResume);
+    let mut canceled = replay(&isolated);
+    run(&mut canceled, "ore-order cancel 15");
+    assert_eq!(serial_handoff(&canceled).recurring_order(), None);
+    assert_eq!(serial_handoff(&canceled).status(), Status::AwaitingResume);
+    deep_hearth::persistence::validate_persistable_state(&canceled.registries, &canceled.state)
+        .unwrap();
+
+    // Begin the expedition while the first parcel is still in process.
+    let mut restored = replay(&session);
+    for command in [
+        "trek via e 11 s 4 rugged",
+        "gather 1 5000",
+        "wait finish",
+        "gather 1 5000",
+        "wait finish",
+        "gather 1 3000",
+        "wait finish",
+    ] {
+        assert_eq!(run(&mut session, command), run(&mut restored, command));
+    }
+    let mut parents = std::collections::BTreeSet::new();
+    for _ in 0..30 {
+        parents.insert(serial_handoff(&session).request().parent);
+        if serial_order(&session).is_finished()
+            && matches!(serial_handoff(&session).status(), Status::Complete(_))
+        {
+            break;
+        }
+        if matches!(
+            serial_handoff(&session).status(),
+            Status::AwaitingResume | Status::Running(_)
+        ) {
+            assert!(serial_order(&session).active_job().is_none());
+        }
+        let restored_at_boundary = replay(&session);
+        assert_eq!(snapshot(&session), snapshot(&restored_at_boundary));
+        assert_eq!(
+            run(&mut session, "wait 7200"),
+            run(&mut restored, "wait 7200")
+        );
+    }
+    assert_eq!(serial_order(&session).completed(), 5);
+    assert!(matches!(
+        serial_handoff(&session).status(),
+        Status::Complete(_)
+    ));
+    assert_eq!(serial_handoff(&session).recurring_order(), None);
+    assert!(parents.len() >= 4, "{parents:?}");
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    for branch in [&session, &restored] {
+        let pile = branch
+            .state
+            .inventory()
+            .get_stockpile(StockpileId::new(2))
+            .unwrap();
+        assert_eq!(
+            pile.get_mass(CommodityKey::new(MATERIAL_COPPER, FORM_NATIVE_METAL)),
+            Mass::from_milligrams(180_000)
+        );
+        for form in [FORM_ORE, FORM_CRUSHED] {
+            assert_eq!(
+                pile.get_mass(CommodityKey::new(MATERIAL_COPPER, form)),
+                Mass::ZERO
+            );
+        }
+    }
+    for branch in [
+        &session, &restored, &isolated, &changed, &canceled, &worn, &cleared,
+    ] {
         assert_eq!(
             calculate_matter_accounting(&branch.state).unwrap().total(),
             conserved

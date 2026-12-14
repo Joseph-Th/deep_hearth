@@ -3,15 +3,25 @@
 use super::{Action, CraftRow, ThermalAction, grams};
 use crate::{icons::Icon, scene::Scene};
 use deep_hearth::production::{
-    ProductionHandoff, ProductionHandoffRequest, ProductionHandoffStatus,
-    assign_production_handoff, cancel_production_handoff, production_handoff_candidates,
-    resume_production_handoff, validate_resume_production_handoff,
+    ProductionHandoff, ProductionHandoffRequest, ProductionHandoffStatus, ProductionJobId,
+    assign_production_handoff, assign_recurring_ore_handoff, cancel_production_handoff,
+    production_handoff_candidates, recurring_ore_handoff_candidate, resume_production_handoff,
+    validate_automatic_production_handoff, validate_resume_production_handoff,
 };
 
 pub(super) fn assign(
     scene: &mut Scene,
     request: ProductionHandoffRequest,
+    order: Option<ProductionJobId>,
 ) -> Result<String, String> {
+    if let Some(order) = order {
+        assign_recurring_ore_handoff(&scene.registries, &mut scene.state, order, request)
+            .map_err(|e| e.to_string())?;
+        return Ok(format!(
+            "Armed serial ore handoff for order #{}; charge resume enabled",
+            order.value()
+        ));
+    }
     assign_production_handoff(&scene.registries, &mut scene.state, request)
         .map_err(|e| e.to_string())?;
     Ok(format!(
@@ -48,24 +58,39 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             ProductionHandoffStatus::Armed => "unattended on landing".to_owned(),
             ProductionHandoffStatus::AwaitingResume => {
                 validate_resume_production_handoff(reg, &scene.state, r.parent).map_or_else(
-                    |e| format!("manual resume: {e}; retry on charge"),
+                    |_| {
+                        validate_automatic_production_handoff(reg, &scene.state, r.parent)
+                            .map_or_else(
+                                |e| format!("automatic retry: {e}"),
+                                |_| "ready on charge; manual resume local".to_owned(),
+                            )
+                    },
                     |_| "ready; resume or retry on charge".to_owned(),
                 )
             }
             ProductionHandoffStatus::ChangedLanding => "parcel merged or changed".to_owned(),
             ProductionHandoffStatus::Running(child) => format!("child {} active", child.value()),
-            ProductionHandoffStatus::Complete(child) => format!("child {} complete", child.value()),
+            ProductionHandoffStatus::Complete(child) => {
+                if entry.recurring_order().is_some() {
+                    format!("child {} complete; waiting upstream", child.value())
+                } else {
+                    format!("child {} complete", child.value())
+                }
+            }
         };
         rows.push(CraftRow {
             label: format!(
-                "Handoff #{} | {}{} | {status}",
+                "Handoff #{} | {}{}{} | {status}",
                 r.parent.value(),
                 reg.production()
                     .get_process(r.process)
                     .expect("authored recipe")
                     .name(),
                 r.secondary
-                    .map_or_else(String::new, |id| format!(" W#{}", id.value()))
+                    .map_or_else(String::new, |id| format!(" W#{}", id.value())),
+                entry
+                    .recurring_order()
+                    .map_or_else(String::new, |id| format!(" | serial order #{}", id.value()))
             ),
             icon,
             action: None,
@@ -109,7 +134,26 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
                     .map_or_else(String::new, |id| format!(" W#{}", id.value()))
             ),
             icon: Icon::Recipe(r.process),
-            action: Some(Action::Thermal(ThermalAction::AssignHandoff(r))),
+            action: Some(Action::Thermal(ThermalAction::AssignHandoff(r, None))),
         });
+        if let Some(order) = recurring_ore_handoff_candidate(&scene.state, r) {
+            rows.push(CraftRow {
+                label: format!(
+                    "Serial order #{} | {} > #{} E{} H{}{} | wait for child; allow wear",
+                    order.value(),
+                    name,
+                    r.destination.value(),
+                    r.equipment.value(),
+                    r.energy.value(),
+                    r.secondary
+                        .map_or_else(String::new, |id| format!(" W#{}", id.value()))
+                ),
+                icon: Icon::Recipe(r.process),
+                action: Some(Action::Thermal(ThermalAction::AssignHandoff(
+                    r,
+                    Some(order),
+                ))),
+            });
+        }
     }
 }
