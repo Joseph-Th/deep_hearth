@@ -21,6 +21,38 @@ use crate::world::{
     set_generated_block_for_test, validate_generate_chunk,
 };
 
+#[test]
+fn air_visit_bitmap_has_no_aliases_at_checked_world_edges() {
+    // Include centers where the absolute coordinate envelope crosses an i64
+    // boundary. Checked neighbor creation must never wrap to another cell.
+    for origin in [
+        VoxelCoord::new(0, 0, 0),
+        VoxelCoord::new(i64::MIN, i64::MAX, i64::MIN),
+        VoxelCoord::new(i64::MAX, i64::MIN, i64::MAX),
+    ] {
+        let mut visited = VisitedAir::new(origin);
+        assert!(!visited.insert(origin));
+        let radius = i64::from(MAX_AIR_STEPS);
+        let vertical = MAX_VERTICAL_DEVIATION as i64;
+        for dx in -radius..=radius {
+            for dz in -radius..=radius {
+                for dy in -vertical..=vertical {
+                    let (Some(x), Some(y), Some(z)) = (
+                        origin.x().checked_add(dx),
+                        origin.y().checked_add(dy),
+                        origin.z().checked_add(dz),
+                    ) else {
+                        continue;
+                    };
+                    let voxel = VoxelCoord::new(x, y, z);
+                    assert_eq!(visited.insert(voxel), voxel != origin);
+                    assert!(!visited.insert(voxel));
+                }
+            }
+        }
+    }
+}
+
 fn potentially_scented_forage_nearby(
     registries: &Registries,
     state: &AppState,
@@ -164,7 +196,8 @@ fn dense_food_patches_fall_back_to_exact_air_search_without_losing_categories() 
             }
             (-2..=2).find_map(|dy| {
                 let position = VoxelCoord::new(site.x() + dx, site.y() + dy, site.z() + dz);
-                (passable_air(&registries, &state, position)
+                (crate::world::within_manhattan_reach(site, position, u64::from(MAX_AIR_STEPS))
+                    && passable_air(&registries, &state, position)
                     && !crate::world::generated_position_lacks_fixed_footing(
                         &registries,
                         &state,
@@ -176,12 +209,16 @@ fn dense_food_patches_fall_back_to_exact_air_search_without_losing_categories() 
         .take(MAX_PRUNED_SOURCES)
         .collect();
     assert_eq!(positions.len(), MAX_PRUNED_SOURCES);
-    let specs = positions.into_iter().map(|position| {
+    let mut all_positions = positions;
+    all_positions.push(site);
+    let specs = all_positions.iter().copied().map(|position| {
         SurfaceResourceSpec::new(
             SurfaceResourceKind::Opportunity,
             position,
             CommodityKey::new(MATERIAL_WILD_NUTS, FORM_FOOD),
-            Mass::from_milligrams(300_000),
+            // A faint local nut scent cannot end the search immediately.
+            // Distant patches may still raise it to distinct.
+            Mass::from_milligrams(if position == site { 100_000 } else { 300_000 }),
             Temperature::from_millikelvin(293_150),
             MaterialComposition::pure(MATERIAL_WILD_NUTS),
         )
@@ -193,10 +230,23 @@ fn dense_food_patches_fall_back_to_exact_air_search_without_losing_categories() 
         .unwrap();
     assert!(scent_candidates(&registries, &state, site).is_none());
     let before = state.clone();
+    for reach in 0..=MAX_AIR_STEPS {
+        assert_eq!(
+            search_air(&registries, &state, site, reach, None),
+            search_air(
+                &registries,
+                &state,
+                site,
+                reach,
+                Some(all_positions.clone())
+            ),
+            "dense fallback must preserve every scent at {reach} steps"
+        );
+    }
     let cues = assess_player_forage_scents(&registries, &state);
-    assert!(
-        cues.iter()
-            .any(|cue| cue.kind() == ForageScentKind::SweetFruit)
+    assert_eq!(
+        cues.iter().map(|cue| cue.kind()).collect::<Vec<_>>(),
+        [ForageScentKind::SweetFruit, ForageScentKind::WildNuts],
     );
     assert_eq!(state, before);
     assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
@@ -558,7 +608,14 @@ fn indexed_scent_absence_preserves_envelope_edges_and_excludes_drops() {
             "a live source exactly on the scent envelope's boundary must not be excluded"
         );
     }
-    for (dx, dy, dz) in [(9, 0, 0), (0, 3, 0), (0, 0, -9)] {
+    for (dx, dy, dz) in [
+        (9, 0, 0),
+        (0, 3, 0),
+        (0, 0, -9),
+        (8, 0, 1),
+        (-8, 1, 0),
+        (5, 2, 2),
+    ] {
         assert!(!potentially_scented_forage_nearby(
             &registries,
             &state,

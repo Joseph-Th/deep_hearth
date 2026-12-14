@@ -156,6 +156,30 @@ fn standing_tree_index_bounds_both_horizontal_axes_and_roundtrips_canonically() 
             .collect::<Vec<_>>(),
         [VoxelCoord::new(i64::MAX, 0, i64::MAX)],
     );
+    // Large empty spans must use exactly the same coordinate and key-order
+    // semantics as the small canopy footprint, including extreme endpoints.
+    for (center, radius) in [
+        (VoxelCoord::new(0, 0, 0), 16),
+        (VoxelCoord::new(0, 0, 0), 2_500),
+        (VoxelCoord::new(i64::MIN, 0, i64::MIN), 40),
+        (VoxelCoord::new(i64::MAX, 0, i64::MAX), 40),
+    ] {
+        let expected = world
+            .trees()
+            .filter(|tree| {
+                tree.root().x().abs_diff(center.x()) <= radius as u64
+                    && tree.root().z().abs_diff(center.z()) <= radius as u64
+            })
+            .map(|tree| tree.root())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            world
+                .trees_near_horizontal(center, radius)
+                .map(|tree| tree.root())
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
     for root in nearby {
         assert_eq!(world.tree_at(root).map(|tree| tree.root()), Some(root));
     }

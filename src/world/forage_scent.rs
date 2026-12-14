@@ -3,7 +3,7 @@
 //! Unlike short-range sight, a scent can follow an air detour around a trunk.
 //! It never supplies remote coordinates, exact material custody, or freshness.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 
 use crate::content::{MATERIAL_BERRIES, MATERIAL_WILD_NUTS};
 use crate::core::state::AppState;
@@ -26,6 +26,43 @@ const BREEZE_AIR_STEPS: u8 = 6;
 const MAX_VERTICAL_DEVIATION: u64 = 2;
 const STRONG_SCENT_STEPS: u8 = 4;
 const DISTINCT_SOURCE_MASS_MG: u64 = 250_000;
+const AIR_SIDE: usize = MAX_AIR_STEPS as usize * 2 + 1;
+const AIR_HEIGHT: usize = MAX_VERTICAL_DEVIATION as usize * 2 + 1;
+const AIR_VISITED_WORDS: usize = (AIR_SIDE * AIR_SIDE * AIR_HEIGHT).div_ceil(64);
+
+/// The breadth-first search cannot leave its fixed, observer-relative
+/// air envelope. A small stack bitmap tracks both open and blocked cells
+/// without allocating or comparing ordered voxel keys for each visited edge.
+struct VisitedAir {
+    origin: VoxelCoord,
+    words: [u64; AIR_VISITED_WORDS],
+}
+
+impl VisitedAir {
+    fn new(origin: VoxelCoord) -> Self {
+        let mut visited = Self {
+            origin,
+            words: [0; AIR_VISITED_WORDS],
+        };
+        visited.insert(origin);
+        visited
+    }
+
+    /// Insert one checked, in-envelope neighbor. The caller bounds horizontal
+    /// displacement by the search depth and vertical displacement explicitly.
+    fn insert(&mut self, voxel: VoxelCoord) -> bool {
+        let x = (voxel.x() - self.origin.x() + i64::from(MAX_AIR_STEPS)) as usize;
+        let y = (voxel.y() - self.origin.y() + MAX_VERTICAL_DEVIATION as i64) as usize;
+        let z = (voxel.z() - self.origin.z() + i64::from(MAX_AIR_STEPS)) as usize;
+        debug_assert!(x < AIR_SIDE && z < AIR_SIDE && y < AIR_HEIGHT);
+        let index = (x * AIR_HEIGHT + y) * AIR_SIDE + z;
+        let word = &mut self.words[index / 64];
+        let bit = 1 << (index % 64);
+        let new = *word & bit == 0;
+        *word |= bit;
+        new
+    }
+}
 
 fn scent_reach(wind: WindCondition) -> u8 {
     match wind {
@@ -127,7 +164,8 @@ fn scent_candidates(
     .ok()?;
     let mut positions = Vec::new();
     for resource in state.surface().available_resources_in_bounds(bounds) {
-        if positions.contains(&resource.position())
+        if !super::within_manhattan_reach(observer, resource.position(), u64::from(MAX_AIR_STEPS))
+            || positions.contains(&resource.position())
             || fresh_scent_kind(registries, state, resource).is_none()
         {
             continue;
@@ -150,14 +188,9 @@ fn can_reach_candidate(
     remaining: u8,
 ) -> bool {
     candidates.is_none_or(|positions| {
-        positions.iter().any(|target| {
-            position
-                .x()
-                .abs_diff(target.x())
-                .saturating_add(position.y().abs_diff(target.y()))
-                .saturating_add(position.z().abs_diff(target.z()))
-                <= u64::from(remaining)
-        })
+        positions
+            .iter()
+            .any(|target| super::within_manhattan_reach(position, *target, u64::from(remaining)))
     })
 }
 
@@ -195,6 +228,7 @@ fn live_food_scent(
     distance: u8,
     observer: VoxelCoord,
 ) -> impl Iterator<Item = ForageScent> {
+    let mut airflow = None;
     state
         .surface()
         .available_resources_at(Some(position))
@@ -204,11 +238,12 @@ fn live_food_scent(
             // regardless of its weather or sky exposure. Only longer routes
             // need to resolve the source-local wind and its upwind inlet.
             if distance > LOCAL_DIFFUSION_STEPS {
-                let (reach, direction) =
+                let (reach, direction) = *airflow.get_or_insert_with(|| {
                     local_airflow_at(registries, state, position, state.tick())
                         .map_or((LOCAL_DIFFUSION_STEPS, None), |weather| {
                             (scent_reach(weather.wind()), weather.wind_direction())
-                        });
+                        })
+                });
                 if distance > reach
                     || !scent_reaches_player(position, observer, direction, distance)
                 {
@@ -282,7 +317,8 @@ fn search_air(
     reach: u8,
     mut candidates: Option<Vec<VoxelCoord>>,
 ) -> Vec<ForageScent> {
-    let mut visited = BTreeSet::from([start]);
+    debug_assert!(reach <= MAX_AIR_STEPS);
+    let mut visited = VisitedAir::new(start);
     let mut queue = VecDeque::from([(start, 0u8)]);
     let mut best: [Option<ForageScentIntensity>; 2] = [None, None];
     while let Some((voxel, steps)) = queue.pop_front() {

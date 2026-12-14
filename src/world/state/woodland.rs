@@ -17,8 +17,8 @@ impl WorldState {
     }
 
     /// Query only the X/Z columns in this fixed-radius horizontal footprint.
-    /// Each X range is independently bounded by Z in the sole spatial index,
-    /// even if the player has explored arbitrarily far along either axis.
+    /// Seek across excluded runs in the sole spatial index; empty X columns
+    /// need no independent range lookup. Preserve canonical X/Z/Y order.
     pub(crate) fn trees_near_horizontal(
         &self,
         position: VoxelCoord,
@@ -28,14 +28,12 @@ impl WorldState {
         let high = position.x().saturating_add(radius);
         let low_z = position.z().saturating_sub(radius);
         let high_z = position.z().saturating_add(radius);
-        (low..=high).flat_map(move |x| {
-            self.trees
-                .range(
-                    TreeSpatialKey::new(x, low_z, i64::MIN)
-                        ..=TreeSpatialKey::new(x, high_z, i64::MAX),
-                )
-                .map(|(_, tree)| tree)
-        })
+        crate::spatial::indexed_positions_in_box(
+            &self.trees,
+            TreeSpatialKey::new(low, low_z, i64::MIN),
+            TreeSpatialKey::new(high, high_z, i64::MAX),
+        )
+        .map(|(_, tree)| tree)
     }
 
     /// World-history receipts are for diagnostics and trusted-load checks, not discovery.
