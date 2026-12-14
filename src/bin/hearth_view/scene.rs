@@ -1,8 +1,8 @@
 //! World creation through production generation, then parallel renderer-neutral meshing.
 
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use deep_hearth::content::BLOCK_STATE_STONE;
@@ -32,7 +32,7 @@ mod tests;
 pub struct Placed {
     pub min: [f32; 3],
     pub max: [f32; 3],
-    pub mesh: SectionMesh,
+    pub mesh: Arc<SectionMesh>,
 }
 
 pub struct Scene {
@@ -129,6 +129,7 @@ impl Scene {
             scene.remesh_trees();
             scene.models = mesh_model_gallery(&scene.registries, &scene.textures, gallery)
                 .into_iter()
+                .map(Arc::new)
                 .filter_map(place_model)
                 .collect();
         } else {
@@ -189,9 +190,9 @@ impl Scene {
         (self.tick.value() % day) as f32 / day as f32
     }
 
-    fn world_models(&self) -> Vec<Placed> {
+    fn world_models(&mut self) -> Vec<Placed> {
         self.model_visual
-            .mesh(&self.registries, &self.textures)
+            .shared_meshes(&self.registries, &self.textures)
             .into_iter()
             .filter_map(place_model)
             .collect()
@@ -224,13 +225,18 @@ impl Scene {
             self.remesh_terrain();
             self.remesh_trees();
         }
-        let mut models_changed = landscape;
+        let mut models_changed = false;
         if self
             .model_visual
             .refresh(&self.registries, &self.state, &self.chunks, self.origin)
         {
             let models = self.world_models();
-            if models != self.models {
+            if models.len() != self.models.len()
+                || models
+                    .iter()
+                    .zip(&self.models)
+                    .any(|(a, b)| !Arc::ptr_eq(&a.mesh, &b.mesh))
+            {
                 self.models = models;
                 models_changed = true;
             }
@@ -271,7 +277,11 @@ impl Scene {
         self.terrain = parallel_map(&jobs, |&(chunk, y)| {
             let mesh = mesher.mesh_landscape_section(state, chunk, y, origin, tick);
             let (min, max) = mesh_bounds(&mesh)?;
-            Some(Placed { min, max, mesh })
+            Some(Placed {
+                min,
+                max,
+                mesh: Arc::new(mesh),
+            })
         });
         let triangles: usize = self
             .terrain
@@ -299,7 +309,11 @@ impl Scene {
             let mesh = mesher.mesh_chunk_trees(world, chunk, tick, origin);
             // Use the actual rendered extent, including overhanging crowns.
             let (min, max) = mesh_bounds(&mesh)?;
-            Some(Placed { min, max, mesh })
+            Some(Placed {
+                min,
+                max,
+                mesh: Arc::new(mesh),
+            })
         });
     }
 }
@@ -446,7 +460,7 @@ fn preview_tick(registries: &Registries, state: &AppState, options: &Options) ->
     }
 }
 
-fn place_model(mesh: SectionMesh) -> Option<Placed> {
+fn place_model(mesh: Arc<SectionMesh>) -> Option<Placed> {
     let (min, max) = mesh_bounds(&mesh)?;
     Some(Placed { min, max, mesh })
 }

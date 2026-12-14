@@ -4,13 +4,16 @@
 //! Finite energy-backed point lights use the authored compute tile culler.
 //! HDR bloom and depth-aware contact shading run after the scene passes.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use glam::camera::rh::proj::directx::orthographic;
 use glam::camera::rh::view::look_to_mat4;
 use glam::{Mat4, Vec3};
 use wgpu::util::{BufferInitDescriptor, DeviceExt};
 
 use deep_hearth::core::time::Season;
-use deep_hearth::meshing::{ModelLight, SURFACE_VERTEX_STRIDE, SurfaceMesh};
+use deep_hearth::meshing::{ModelLight, SURFACE_VERTEX_STRIDE, SectionMesh, SurfaceMesh};
 use deep_hearth::texture::BakedTextureArray;
 
 use crate::camera::{Camera, FAR, Frustum, NEAR};
@@ -76,6 +79,8 @@ impl HighlightBuffers {
 }
 
 struct Drawable {
+    // Keep the source allocation alive as the exact identity of these GPU buffers.
+    source: Arc<SectionMesh>,
     min: [f32; 3],
     max: [f32; 3],
     opaque: Option<GpuMesh>,
@@ -181,35 +186,65 @@ fn upload(device: &wgpu::Device, mesh: &SurfaceMesh) -> Option<GpuMesh> {
     })
 }
 
+fn drawable(device: &wgpu::Device, placed: &Placed) -> Drawable {
+    // The shared vegetation shader moves at most 0.11 m along any axis.
+    // Include that motion in both camera and shadow frustum tests.
+    let padding: f32 = if placed
+        .mesh
+        .cutout()
+        .vertices()
+        .iter()
+        .chain(placed.mesh.opaque().vertices())
+        .any(|v| v.secondary_weight() <= -2.0)
+    {
+        0.12
+    } else {
+        0.0
+    };
+    let padding = padding.max(placed.mesh.opaque().motion_padding());
+    Drawable {
+        source: Arc::clone(&placed.mesh),
+        min: placed.min.map(|v| v - padding),
+        max: placed.max.map(|v| v + padding),
+        opaque: upload(device, placed.mesh.opaque()),
+        cutout: upload(device, placed.mesh.cutout()),
+        water: upload(device, placed.mesh.water()),
+    }
+}
+
 fn drawables(device: &wgpu::Device, placed: &[Placed]) -> Vec<Drawable> {
+    placed.iter().map(|p| drawable(device, p)).collect()
+}
+
+/// Match by retained immutable mesh allocation, not list position. Reuse
+/// vertex/index buffers and animated mesh state even after insertion, removal
+/// or reordering. The new ordered list remains the only draw-order authority.
+fn reconcile_drawables(
+    previous: Vec<Drawable>,
+    placed: &[Placed],
+    mut build: impl FnMut(&Placed) -> Drawable,
+) -> Vec<Drawable> {
+    let mut reusable = HashMap::<*const SectionMesh, Vec<Drawable>>::new();
+    for item in previous {
+        reusable
+            .entry(Arc::as_ptr(&item.source))
+            .or_default()
+            .push(item);
+    }
     placed
         .iter()
-        .map(|placed| {
-            // The shared vegetation shader moves at most 0.11 m along any axis.
-            // Include that motion in both camera and shadow frustum tests.
-            let padding: f32 = if placed
-                .mesh
-                .cutout()
-                .vertices()
-                .iter()
-                .chain(placed.mesh.opaque().vertices())
-                .any(|v| v.secondary_weight() <= -2.0)
-            {
-                0.12
-            } else {
-                0.0
-            };
-            let padding = padding.max(placed.mesh.opaque().motion_padding());
-            Drawable {
-                min: placed.min.map(|v| v - padding),
-                max: placed.max.map(|v| v + padding),
-                opaque: upload(device, placed.mesh.opaque()),
-                cutout: upload(device, placed.mesh.cutout()),
-                water: upload(device, placed.mesh.water()),
-            }
+        .map(|p| {
+            reusable
+                .get_mut(&Arc::as_ptr(&p.mesh))
+                .and_then(Vec::pop)
+                .unwrap_or_else(|| build(p))
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "renderer_tests.rs"]
+mod tests;
 
 fn texture_2d(
     device: &wgpu::Device,
@@ -681,7 +716,10 @@ impl Renderer {
             self.cloud_height = 96.0 - scene.origin.y() as f32;
         }
         if changes.models {
-            self.models = drawables(&self.device, &scene.models);
+            self.models =
+                reconcile_drawables(std::mem::take(&mut self.models), &scene.models, |placed| {
+                    drawable(&self.device, placed)
+                });
         }
         if changes.lights {
             self.lights = scene.lights.clone();

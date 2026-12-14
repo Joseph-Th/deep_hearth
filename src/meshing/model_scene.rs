@@ -1,5 +1,8 @@
 //! World-model projection and explicit, non-simulation model galleries.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use super::commodities::commodity;
 use super::infrastructure::{energy, storage, vessel};
 use super::machinery::machine_with_motion;
@@ -10,13 +13,16 @@ use super::{mesh_kobold, mesh_tool};
 use crate::content::*;
 use crate::core::quantity::Mass;
 use crate::core::state::AppState;
-use crate::energy::EnergyStoreDefinitionId;
-use crate::equipment::EquipmentDefinitionId;
-use crate::inventory::StorageDefinitionId;
+use crate::energy::{EnergyStoreDefinitionId, EnergyStoreId};
+use crate::equipment::{EquipmentDefinitionId, EquipmentId};
+use crate::fluid::FluidStoreId;
+use crate::inventory::{StockpileId, StorageDefinitionId};
 use crate::kobolds::{KoboldRole, current_temple_caste_positions, opening_kobold_positions};
 use crate::material::CommodityKey;
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
+use crate::structural::StructuralElementId;
+use crate::surface::SurfaceResourceId;
 use crate::texture::BakedTextureArray;
 use crate::world::{ChunkCoord, has_open_sky, temple_residents_at};
 
@@ -174,12 +180,32 @@ impl ModelInput {
     }
 }
 
+/// Stable physical identity plus a submodel slot. Observation order remains
+/// the draw order; the cache never iterates its map to determine that order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum ModelKey {
+    OpeningResident(usize),
+    TempleResident(ChunkCoord, usize),
+    Structure(StructuralElementId),
+    Storage(StockpileId),
+    StockpileCommodity(StockpileId, usize),
+    Energy(EnergyStoreId),
+    Vessel(FluidStoreId),
+    Resource(SurfaceResourceId),
+    Equipment(EquipmentId),
+}
+
+pub(super) type ObservedModel = (ModelKey, ModelInput);
+
+type CachedModel = (ModelInput, Option<Arc<SectionMesh>>);
+
 /// Disposable renderer-neutral model inputs for one drawable window. Recreate
 /// this observation when changing the registry/texture bake or replacing a save.
 #[derive(Default)]
 pub struct WorldModelVisualState {
-    inputs: Vec<ModelInput>,
-    scratch: Vec<ModelInput>,
+    inputs: Vec<ObservedModel>,
+    scratch: Vec<ObservedModel>,
+    geometry: BTreeMap<ModelKey, CachedModel>,
 }
 
 impl WorldModelVisualState {
@@ -201,6 +227,31 @@ impl WorldModelVisualState {
         true
     }
 
+    /// Retain exact geometry for each unchanged physical model, even if an
+    /// insertion or removal shifts its position in the ordered draw list.
+    /// Removed models leave the cache; repeated keys in a window share geometry.
+    pub fn shared_meshes(
+        &mut self,
+        registries: &Registries,
+        textures: &BakedTextureArray,
+    ) -> Vec<Arc<SectionMesh>> {
+        let mut next = BTreeMap::new();
+        let mut meshes = Vec::with_capacity(self.inputs.len());
+        for &(key, input) in &self.inputs {
+            let (_, mesh) = next.entry(key).or_insert_with(|| {
+                self.geometry
+                    .remove(&key)
+                    .filter(|(previous, _)| *previous == input)
+                    .unwrap_or_else(|| (input, input.mesh(registries, textures).map(Arc::new)))
+            });
+            if let Some(mesh) = mesh {
+                meshes.push(Arc::clone(mesh));
+            }
+        }
+        self.geometry = next;
+        meshes
+    }
+
     /// Build geometry from the retained observations using the same authored
     /// factories as ordinary stateless projection.
     #[must_use]
@@ -208,7 +259,7 @@ impl WorldModelVisualState {
         self.inputs
             .iter()
             .copied()
-            .filter_map(|input| input.mesh(registries, textures))
+            .filter_map(|(_, input)| input.mesh(registries, textures))
             .collect()
     }
 }
@@ -233,12 +284,15 @@ fn observe_models(
     state: &AppState,
     chunks: &[ChunkCoord],
     origin: VoxelCoord,
-    models: &mut Vec<ModelInput>,
+    models: &mut Vec<ObservedModel>,
 ) {
     if let Some(positions) = opening_kobold_positions(state) {
-        for (role, p) in ROLES[..2].iter().copied().zip(positions) {
+        for (slot, (role, p)) in ROLES[..2].iter().copied().zip(positions).enumerate() {
             if chunks.contains(&ChunkCoord::containing(p)) {
-                models.push(resident(registries, state, p, origin, role));
+                models.push((
+                    ModelKey::OpeningResident(slot),
+                    resident(registries, state, p, origin, role),
+                ));
             }
         }
     }
@@ -252,9 +306,12 @@ fn observe_models(
         let Some(positions) = current_temple_caste_positions(registries, state, homes) else {
             continue;
         };
-        for (role, p) in ROLES[2..].iter().copied().zip(positions) {
+        for (slot, (role, p)) in ROLES[2..].iter().copied().zip(positions).enumerate() {
             if chunks.contains(&ChunkCoord::containing(p)) {
-                models.push(resident(registries, state, p, origin, role));
+                models.push((
+                    ModelKey::TempleResident(chunk, slot),
+                    resident(registries, state, p, origin, role),
+                ));
             }
         }
     }
@@ -294,7 +351,7 @@ fn append_equipment(
     state: &AppState,
     chunks: &[ChunkCoord],
     origin: VoxelCoord,
-    models: &mut Vec<ModelInput>,
+    models: &mut Vec<ObservedModel>,
 ) {
     let operating = operating_equipment(state);
     for (id, p) in state.logistics().equipment_locations_in_chunks(chunks) {
@@ -306,12 +363,15 @@ fn append_equipment(
         } else {
             0.0
         };
-        models.push(ModelInput::Equipment {
-            definition: record.definition(),
-            position: relative(p, origin),
-            light,
-            operating: operating.contains(&id),
-        });
+        models.push((
+            ModelKey::Equipment(id),
+            ModelInput::Equipment {
+                definition: record.definition(),
+                position: relative(p, origin),
+                light,
+                operating: operating.contains(&id),
+            },
+        ));
     }
 }
 

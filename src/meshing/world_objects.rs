@@ -3,7 +3,7 @@
 use super::infrastructure::{energy_motion_speed, pigment};
 use super::machine_parts::cylinder;
 use super::model::{Model, P, Paint};
-use super::model_scene::{ModelInput, relative};
+use super::model_scene::{ModelInput, ModelKey, ObservedModel, relative};
 use super::vertex::SectionMesh;
 use crate::content::*;
 use crate::core::state::AppState;
@@ -33,7 +33,7 @@ impl Projection<'_> {
         ([x + 0.5, y, z + 0.5], light)
     }
 
-    fn stockpiles(&self, models: &mut Vec<ModelInput>) {
+    fn stockpiles(&self, models: &mut Vec<ObservedModel>) {
         for (id, p) in self
             .state
             .logistics()
@@ -44,11 +44,14 @@ impl Projection<'_> {
             };
             let (anchor, light) = self.site(p);
             if let Some(enclosure) = record.enclosure() {
-                models.push(ModelInput::Storage {
-                    definition: enclosure.definition(),
-                    anchor,
-                    light,
-                });
+                models.push((
+                    ModelKey::Storage(id),
+                    ModelInput::Storage {
+                        definition: enclosure.definition(),
+                        anchor,
+                        light,
+                    },
+                ));
                 // Closed enclosures deliberately do not reveal their contents.
                 if enclosure.definition() != STORAGE_CLAY_LINED_SPOIL_BAY
                     && enclosure.definition() != STORAGE_PRIMITIVE_FUELWOOD_RACK
@@ -69,18 +72,21 @@ impl Projection<'_> {
                     Some(STORAGE_PRIMITIVE_FUELWOOD_RACK) => 0.17,
                     _ => 0.0,
                 };
-                models.push(ModelInput::Commodity {
-                    key,
-                    mass,
-                    anchor: at,
-                    yaw: i as f32 * 1.4,
-                    light,
-                });
+                models.push((
+                    ModelKey::StockpileCommodity(id, i),
+                    ModelInput::Commodity {
+                        key,
+                        mass,
+                        anchor: at,
+                        yaw: i as f32 * 1.4,
+                        light,
+                    },
+                ));
             }
         }
     }
 
-    fn utilities(&self, models: &mut Vec<ModelInput>) {
+    fn utilities(&self, models: &mut Vec<ObservedModel>) {
         for (id, p) in self
             .state
             .logistics()
@@ -107,13 +113,16 @@ impl Projection<'_> {
                         0.0
                     }
                 });
-            models.push(ModelInput::Energy {
-                definition: record.definition(),
-                anchor,
-                light,
-                charged: !record.stored().is_zero(),
-                speed: energy_motion_speed(record.definition(), speed),
-            });
+            models.push((
+                ModelKey::Energy(id),
+                ModelInput::Energy {
+                    definition: record.definition(),
+                    anchor,
+                    light,
+                    charged: !record.stored().is_zero(),
+                    speed: energy_motion_speed(record.definition(), speed),
+                },
+            ));
         }
         for (id, p) in self
             .state
@@ -129,16 +138,19 @@ impl Projection<'_> {
             let (anchor, light) = self.site(p);
             let cap = record.capacity().microliters() as f32;
             let fill = record.stored_volume().microliters() as f32 / cap.max(1.0);
-            models.push(ModelInput::Vessel {
-                anchor,
-                light,
-                capacity: cap / 1_000_000_000.0,
-                fill,
-            });
+            models.push((
+                ModelKey::Vessel(id),
+                ModelInput::Vessel {
+                    anchor,
+                    light,
+                    capacity: cap / 1_000_000_000.0,
+                    fill,
+                },
+            ));
         }
     }
 
-    fn resources(&self, models: &mut Vec<ModelInput>) {
+    fn resources(&self, models: &mut Vec<ObservedModel>) {
         for &chunk in self.chunks {
             for record in self.state.surface().available_resources_in_chunk(chunk) {
                 let key = record.commodity();
@@ -163,18 +175,21 @@ impl Projection<'_> {
                     anchor[0] += 0.13 * yaw.cos();
                     anchor[2] += 0.13 * yaw.sin();
                 }
-                models.push(ModelInput::Commodity {
-                    key,
-                    mass: record.remaining_mass(),
-                    anchor,
-                    yaw,
-                    light,
-                });
+                models.push((
+                    ModelKey::Resource(record.id()),
+                    ModelInput::Commodity {
+                        key,
+                        mass: record.remaining_mass(),
+                        anchor,
+                        yaw,
+                        light,
+                    },
+                ));
             }
         }
     }
 
-    fn structures(&self, models: &mut Vec<ModelInput>) {
+    fn structures(&self, models: &mut Vec<ObservedModel>) {
         for member in self.state.structures().elements_in_chunks(self.chunks) {
             if member.embodied_material().is_empty() {
                 continue;
@@ -186,16 +201,19 @@ impl Projection<'_> {
             // would erase the member's represented thickness.
             let size = relative(hi, lo);
             let (_, light) = self.site(lo);
-            models.push(ModelInput::Structure {
-                appearance: StructureAppearance::observe(member),
-                anchor: a,
-                size,
-                light,
-            });
+            models.push((
+                ModelKey::Structure(member.id()),
+                ModelInput::Structure {
+                    appearance: StructureAppearance::observe(member),
+                    anchor: a,
+                    size,
+                    light,
+                },
+            ));
         }
     }
 
-    pub(super) fn append(&self, models: &mut Vec<ModelInput>) {
+    pub(super) fn append(&self, models: &mut Vec<ObservedModel>) {
         self.structures(models);
         self.stockpiles(models);
         self.utilities(models);

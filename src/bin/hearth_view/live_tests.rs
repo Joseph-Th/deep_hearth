@@ -221,8 +221,28 @@ fn live_landscape_retains_unchanged_geometry_and_evicts_distant_drawables() {
                 trees.push(mesh);
             }
         }
-        assert!(scene.terrain.iter().map(|p| &p.mesh).eq(terrain.iter()));
-        assert!(scene.trees.iter().map(|p| &p.mesh).eq(trees.iter()));
+        assert!(
+            scene
+                .terrain
+                .iter()
+                .map(|p| p.mesh.as_ref())
+                .eq(terrain.iter())
+        );
+        assert!(scene.trees.iter().map(|p| p.mesh.as_ref()).eq(trees.iter()));
+        let models = deep_hearth::meshing::mesh_world_models(
+            &scene.registries,
+            &scene.textures,
+            &scene.state,
+            &scene.chunks,
+            scene.origin,
+        );
+        assert!(
+            scene
+                .models
+                .iter()
+                .map(|p| p.mesh.as_ref())
+                .eq(models.iter().filter(|mesh| !mesh.is_empty()))
+        );
     };
     assert_fresh(&scene);
 

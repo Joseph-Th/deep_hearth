@@ -334,6 +334,9 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
     let mut visual = WorldModelVisualState::default();
     assert!(visual.refresh(&registries, &state, &chunks, spawn));
     assert_eq!(visual.mesh(&registries, &textures), initial);
+    let original = visual.shared_meshes(&registries, &textures);
+    assert!(original.iter().map(AsRef::as_ref).eq(initial.iter()));
+    assert!(!original.is_empty());
     assert!(!visual.refresh(&registries, &state, &chunks, spawn));
 
     let mut boxed = state.clone();
@@ -369,6 +372,14 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
     assert!(mesh(&boxed).contains(&expected));
     assert!(visual.refresh(&registries, &boxed, &chunks, spawn));
     assert_eq!(visual.mesh(&registries, &textures), mesh(&boxed));
+    let with_box = visual.shared_meshes(&registries, &textures);
+    assert!(with_box.iter().map(AsRef::as_ref).eq(mesh(&boxed).iter()));
+    assert!(
+        original
+            .iter()
+            .all(|old| with_box.iter().any(|new| std::sync::Arc::ptr_eq(old, new)))
+    );
+    assert_eq!(with_box.len(), original.len() + 1);
     assert!(!visual.refresh(&registries, &boxed, &chunks, spawn));
     assert_eq!(boxed, snapshot);
 
@@ -424,6 +435,14 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
     assert!(mesh(&state).contains(&cold));
     assert!(visual.refresh(&registries, &state, &chunks, spawn));
     assert_eq!(visual.mesh(&registries, &textures), mesh(&state));
+    let unlit = visual.shared_meshes(&registries, &textures);
+    assert!(unlit.iter().map(AsRef::as_ref).eq(mesh(&state).iter()));
+    assert!(
+        original
+            .iter()
+            .all(|old| unlit.iter().any(|new| std::sync::Arc::ptr_eq(old, new)))
+    );
+    assert!(!unlit.iter().any(|mesh| **mesh == expected));
     assert!(!mesh(&state).contains(&hot));
     assert!(lights(&state).is_empty());
     validate_combust_fuel(&registries, &state, fire, carried)
@@ -435,6 +454,16 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
     assert!(burning.contains(&hot));
     assert!(visual.refresh(&registries, &state, &chunks, spawn));
     assert_eq!(visual.mesh(&registries, &textures), burning);
+    let lit = visual.shared_meshes(&registries, &textures);
+    assert!(lit.iter().map(AsRef::as_ref).eq(burning.iter()));
+    assert_eq!(lit.len(), unlit.len());
+    assert_eq!(
+        lit.iter()
+            .filter(|new| !unlit.iter().any(|old| std::sync::Arc::ptr_eq(old, new)))
+            .count(),
+        1
+    );
+    assert!(lit.iter().any(|mesh| **mesh == hot));
     assert!(!visual.refresh(&registries, &state, &chunks, spawn));
     let rebased = VoxelCoord::new(spawn.x() + 16, spawn.y(), spawn.z());
     assert!(visual.refresh(&registries, &state, &chunks, rebased));
@@ -444,6 +473,15 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
     );
     assert!(visual.refresh(&registries, &state, &[], rebased));
     assert!(visual.mesh(&registries, &textures).is_empty());
+    assert!(visual.shared_meshes(&registries, &textures).is_empty());
+    assert!(visual.refresh(&registries, &state, &chunks, spawn));
+    let restored = visual.shared_meshes(&registries, &textures);
+    assert!(restored.iter().map(AsRef::as_ref).eq(burning.iter()));
+    assert!(
+        !restored
+            .iter()
+            .any(|new| lit.iter().any(|old| std::sync::Arc::ptr_eq(old, new)))
+    );
     assert!(!burning.contains(&cold));
     let sources = crate::energy::project_local_light_sources(&registries, &state);
     assert_eq!(sources.len(), 1);
