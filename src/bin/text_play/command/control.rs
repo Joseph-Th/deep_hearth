@@ -362,6 +362,7 @@ impl Session {
                 self.advance_until_phase(target)?
             }
             "center" if args.is_empty() => self.center_in_cell()?,
+            "wait" if args == ["sleep"] => self.wait_sleep_deadline()?,
             "wait" if args == ["work"] || args == ["finish"] => {
                 self.wait_scheduled_work(args == ["finish"])?
             }
@@ -443,24 +444,37 @@ impl Session {
         let remaining = remaining.ok_or(
             "no active or local production work with a scheduled completion; use wait [ticks]",
         )?;
-        self.wait_work_deadline(remaining, mode, finish)
+        let limit = if finish {
+            activity::COMPLETION_WAIT_LIMIT
+        } else {
+            activity::SHORT_WAIT_LIMIT
+        };
+        self.wait_work_deadline(remaining, mode, limit)
+    }
+
+    fn wait_sleep_deadline(&mut self) -> Result<String, String> {
+        if !matches!(
+            self.state.player_work().active(),
+            Some(deep_hearth::labor::PlayerWork::Sleeping { .. })
+        ) {
+            return Err("no scheduled sleep; use 'sleep MINUTES' first".to_owned());
+        }
+        let remaining = activity::remaining_work_control_ticks(&self.state)
+            .ok_or("sleep has no scheduled completion")?;
+        self.wait_work_deadline(remaining, TimedWaitMode::Work, remaining)
     }
 
     fn wait_work_deadline(
         &mut self,
         remaining: u64,
         mode: TimedWaitMode,
-        finish: bool,
+        limit: u64,
     ) -> Result<String, String> {
-        let count = remaining.min(if finish {
-            activity::COMPLETION_WAIT_LIMIT
-        } else {
-            activity::SHORT_WAIT_LIMIT
-        });
+        let count = remaining.min(limit);
         let mut report =
             self.advance_many_with_report(PlayerDirectControlInput::NEUTRAL, count, false, mode)?;
         if count < remaining && report.stop == TimedStop::HorizonReached {
-            report.output.push_str(if finish {
+            report.output.push_str(if limit == activity::COMPLETION_WAIT_LIMIT {
                 "Completion wait reached its one-hour limit before the scheduled deadline. Repeat 'wait finish' to continue.\n"
             } else {
                 "Short work wait reached its six-minute limit before the scheduled deadline. Use 'wait finish' to continue.\n"
@@ -500,7 +514,11 @@ impl Session {
             && let Some(work_ticks) = activity::remaining_work_control_ticks(&self.state)
         {
             if finish {
-                output.push_str(&self.wait_work_deadline(work_ticks, TimedWaitMode::Work, true)?);
+                output.push_str(&self.wait_work_deadline(
+                    work_ticks,
+                    TimedWaitMode::Work,
+                    activity::COMPLETION_WAIT_LIMIT,
+                )?);
             } else {
                 output.push_str("Work admitted; use 'wait finish' to continue to completion.\n");
             }

@@ -234,7 +234,7 @@ impl Session {
                 return Err("usage: sleep MINUTES (1-480)".to_owned());
             }
             return Ok(format!(
-                "{}\nSleep on fixed ground: use 'wait boundary' to settle, then sleep MINUTES (1-480); 'wait finish' advances up to an hour, 'wake' ends sleep. Warmth, food and water are required for restorative rest; all world systems keep running. {}\n",
+                "{}\nSleep on fixed ground: use 'wait boundary' to settle, then sleep MINUTES (1-480); 'wait sleep' watches until sleep ends or attention is needed, 'wait finish' advances up to an hour, 'wake' ends sleep. Warmth, food and water are required for restorative rest; all world systems keep running. {}\n",
                 view::status(&self.registries, &self.state),
                 sleep_surface(&self.state)
             ));
@@ -253,7 +253,7 @@ impl Session {
             .commit(&mut self.state)
             .map_err(|error| error.to_string())?;
         Ok(format!(
-            "Sleeping for {}. Use 'wait finish' to advance, or 'wake' to stop. {}{}{}{}\n",
+            "Sleeping for {}. Use 'wait sleep' to watch through completion or interruption, 'wait finish' for up to one hour, or 'wake' to stop. {}{}{}{}\n",
             super::activity::gathering_duration(duration.value()),
             sleep_surface(&self.state),
             sleep_fire_warning(self, duration),

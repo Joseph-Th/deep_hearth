@@ -969,6 +969,7 @@ fn natural_overnight_hearth_supports_full_sleep_from_felled_timber() {
         "{receipt}"
     );
     let mut copy = restore(&snapshot(&session));
+    let mut long_watch = restore(&snapshot(&session));
     for _ in 0..12 {
         if session.state.player_work().active().is_none() {
             break;
@@ -982,6 +983,24 @@ fn natural_overnight_hearth_supports_full_sleep_from_felled_timber() {
         assert_eq!(snapshot(&session), snapshot(&copy));
     }
     assert!(session.state.player_work().active().is_none());
+    let mut watches = 0;
+    while long_watch.state.player_work().active().is_some() && watches < 8 {
+        let report = run(&mut long_watch, "wait sleep");
+        assert!(!report.contains("one-hour limit"), "{report}");
+        assert!(
+            !report.contains("a nearby fire stopped providing warmth"),
+            "{report}"
+        );
+        watches += 1;
+    }
+    assert!(
+        watches < 8,
+        "the longer watch should eliminate hourly repetition"
+    );
+    assert_eq!(snapshot(&session), snapshot(&long_watch));
+    let finished = snapshot(&long_watch);
+    assert!(long_watch.command("wait sleep").is_err());
+    assert_eq!(snapshot(&long_watch), finished);
     assert_eq!(session.state.tick().value() - start, 8000);
     assert!(
         !session
@@ -1087,7 +1106,7 @@ fn natural_sleep_watch_stops_at_finite_fire_loss_and_replays() {
         session.state.player_work().active(),
         Some(PlayerWork::Sleeping { .. })
     ));
-    assert_eq!(run(&mut replay, "wait finish"), receipt);
+    assert_eq!(run(&mut replay, "wait sleep"), receipt);
     assert_eq!(snapshot(&session), snapshot(&replay));
     run(&mut session, "wake");
     assert!(session.state.player_work().active().is_none());

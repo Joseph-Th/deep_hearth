@@ -57,7 +57,7 @@ fn usage() -> &'static str {
      trek toward X Y Z [cells] tries up to 32 local rugged steps toward a recorded coordinate; detours may fail, and hazards still stop travel.\n\
      trek beside X Y Z [cells] approaches a cardinal neighbor within one metre elevation of a landmark, not its occupied cell.\n\
      trek via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] [steady|prospect|water|basin|spring|quarry|forage|find NAME] follows your chosen route (32 cells total); defaults to steady and stops at hazards or chosen discoveries, including at turns.\n\
-     jump [direction] [ticks], center, wait [ticks|work|finish|boundary|until PHASE],\n\
+     jump [direction] [ticks], center, wait [ticks|work|finish|personal|sleep|boundary|until PHASE],\n\
      use [direction|at X Y Z [top|bottom]], break [direction|at X Y Z [top|bottom]],\n\
      plan-backfill|backfill STACK|C:STACK GRAMS|max [direction|at X Y Z] (repair partially excavated terrain),\n\
      break [direction|at X Y Z] repeat COUNT|mass GRAMS [to CONTAINER] (terrain only, up to 32 cuts),\n\
