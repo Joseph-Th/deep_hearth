@@ -11,7 +11,7 @@ use deep_hearth::geology::visible_weathered_copper_sites;
 use deep_hearth::logistics::{
     HorizontalControlInput, MAX_LEDGE_CLIMB_METERS, PlayerControlInput, player_body_is_grounded,
     project_player_climb_target, project_player_descent_approach, project_player_jump_rise_bound,
-    project_player_standing_space,
+    project_player_level_approach, project_player_standing_space,
 };
 use deep_hearth::material::CommodityKey;
 use deep_hearth::simulation::PlayerDirectControlInput;
@@ -823,6 +823,97 @@ impl Session {
         Ok(report.output)
     }
 
+    /// Choose only among immediate footholds, using the same projections as ordinary trekking.
+    fn toward_step(
+        &self,
+        origin: VoxelCoord,
+        goal: VoxelCoord,
+        visited: &BTreeSet<VoxelCoord>,
+    ) -> Option<PlayerControlInput> {
+        [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .filter_map(|(x, z)| {
+                let horizontal = HorizontalControlInput::new(x * 1_000_000, z * 1_000_000).ok()?;
+                let movement = PlayerControlInput::new(horizontal);
+                let (next, _) =
+                    self.plan_trek_leg(origin, movement, TrekTerrain::Rugged, &mut String::new())?;
+                if visited.contains(&next)
+                    || (next.y() == origin.y()
+                        && !project_player_level_approach(&self.registries, &self.state, next))
+                {
+                    return None;
+                }
+                let distance = u128::from(next.x().abs_diff(goal.x()))
+                    + u128::from(next.z().abs_diff(goal.z()));
+                Some(((distance, next.y().abs_diff(goal.y())), movement))
+            })
+            .min_by_key(|(score, _)| *score)
+            .map(|(_, movement)| movement)
+    }
+
+    pub(in crate::text_play) fn trek_toward(
+        &mut self,
+        goal: VoxelCoord,
+        cells: usize,
+    ) -> Result<String, String> {
+        self.validate_trek_start(&PlayerControlInput::NEUTRAL)?;
+        let origin = self.player_position()?;
+        let start = self.state.control_tick().value();
+        let mut visited = BTreeSet::from([origin]);
+        let mut path = Vec::new();
+        let mut output = String::new();
+        let mut reversible = true;
+        let mut interrupted = false;
+        for _ in 0..cells {
+            let at = self.player_position()?;
+            if at == goal {
+                break;
+            }
+            let Some(movement) = self.toward_step(at, goal, &visited) else {
+                output.push_str("No unvisited nearby foothold; choose a manual route.\n");
+                break;
+            };
+            let report = self.trek_path_report_inner(
+                std::iter::once(movement),
+                TrekAttention::Steady,
+                TrekTerrain::Rugged,
+                false,
+            )?;
+            output.push_str(&report.output);
+            reversible &= report.reversible_prefix.is_some();
+            if report.reversible_prefix == Some(1) {
+                path.push(movement);
+            }
+            if !report.arrived {
+                interrupted = true;
+                break;
+            }
+            visited.insert(self.player_position()?);
+        }
+        let arrived = !interrupted && self.player_position()? == goal;
+        let result = if arrived {
+            "Destination reached"
+        } else {
+            "Destination not reached"
+        };
+        let elapsed = self.state.control_tick().value() - start;
+        let _ = writeln!(
+            output,
+            "{result}: {}. {} settled cells in {elapsed} control ticks (budget {cells}); local footing only, no route guarantee.",
+            view::pos(goal),
+            path.len()
+        );
+        output.push_str(&view::look(&self.registries, &self.state, None));
+        if reversible && let Some(reverse) = reverse_trek_command(&path) {
+            let _ = writeln!(
+                output,
+                "Return toward {}: {reverse} (reverse of the traversed route; recheck footing).",
+                view::pos(origin)
+            );
+        }
+        Ok(output)
+    }
+
     pub(in crate::text_play) fn route_preview(&self, target: VoxelCoord) -> Result<String, String> {
         Ok(coordinate_route(self.player_position()?, target))
     }
@@ -833,6 +924,16 @@ impl Session {
         movements: impl ExactSizeIterator<Item = PlayerControlInput>,
         attention: TrekAttention,
         terrain: TrekTerrain,
+    ) -> Result<TrekReport, String> {
+        self.trek_path_report_inner(movements, attention, terrain, true)
+    }
+
+    fn trek_path_report_inner(
+        &mut self,
+        movements: impl ExactSizeIterator<Item = PlayerControlInput>,
+        attention: TrekAttention,
+        terrain: TrekTerrain,
+        show_summary: bool,
     ) -> Result<TrekReport, String> {
         let mut movements = movements.peekable();
         let cells = movements.len();
@@ -908,16 +1009,29 @@ impl Session {
             }
         }
         let actual = self.state.control_tick().value() - start;
-        let _ = writeln!(
-            output,
-            "Trekked {steps} of {cells} cells in {actual} control ticks."
-        );
-        output.push_str(&view::look(&self.registries, &self.state, None));
+        self.append_trek_summary(&mut output, steps, cells, actual, show_summary);
         Ok(TrekReport {
             output,
             arrived: steps == cells && !interrupted,
             reversible_prefix,
         })
+    }
+
+    fn append_trek_summary(
+        &self,
+        output: &mut String,
+        steps: usize,
+        cells: usize,
+        actual: u64,
+        show_summary: bool,
+    ) {
+        if show_summary {
+            let _ = writeln!(
+                output,
+                "Trekked {steps} of {cells} cells in {actual} control ticks."
+            );
+            output.push_str(&view::look(&self.registries, &self.state, None));
+        }
     }
 
     fn validate_trek_start(&self, first: &PlayerControlInput) -> Result<(), String> {

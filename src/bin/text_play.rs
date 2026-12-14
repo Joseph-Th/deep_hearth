@@ -53,6 +53,7 @@ fn usage() -> &'static str {
      n|s|e|w [ticks], trek DIRECTION [cells] [rugged] [steady|prospect|water|basin|spring|quarry|forage|find NAME], climb DIRECTION, descend DIRECTION, sprint|sneak DIRECTION [ticks], crouch [ticks],\n\
      For a known destination, use trek DIRECTION CELLS [rugged] steady; new discoveries do not interrupt it, but hazards and residents still do.\n\
      route X Y Z previews cardinal leg orders for a recorded coordinate without moving or inspecting remote terrain; a completed trek reports its reverse route.\n\
+     trek toward X Y Z [cells] tries up to 32 local rugged steps toward a recorded coordinate; detours may fail, and hazards still stop travel.\n\
      trek via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] [steady|prospect|water|basin|spring|quarry|forage|find NAME] follows your chosen route (32 cells total); defaults to steady and stops at hazards or chosen discoveries, including at turns.\n\
      jump [direction] [ticks], center, wait [ticks|work|finish|boundary|until PHASE],\n\
      use [direction|at X Y Z [top|bottom]], break [direction|at X Y Z [top|bottom]],\n\

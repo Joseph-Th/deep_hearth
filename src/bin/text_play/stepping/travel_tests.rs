@@ -4,6 +4,73 @@ use super::*;
 use deep_hearth::world::HabitatKind;
 
 #[test]
+fn destination_trek_detours_around_played_cliff_using_real_steps() {
+    let start =
+        || Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
+    let mut guided = start();
+    let mut manual = start();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&guided);
+    for command in [
+        "trek toward",
+        "trek toward 1 2",
+        "trek toward 1 2 3 0",
+        "trek toward 1 2 3 33",
+        "trek toward 1 2 3 1 extra",
+    ] {
+        assert!(guided.command(command).is_err(), "{command}");
+        assert_eq!(snapshot(&guided), before);
+    }
+    let report = guided.command("trek toward -217 -8 -259").unwrap().0;
+    assert!(report.contains("Destination reached"), "{report}");
+    assert_eq!(snapshot(&guided), before);
+    let report = guided.command("trek toward -223 -9 -255").unwrap().0;
+    assert!(report.contains("10 settled cells"), "{report}");
+    manual.command("trek via w 6 s 4 rugged").unwrap();
+    for session in [&mut guided, &mut manual] {
+        session.command("gather 1 max repeat 2").unwrap();
+    }
+    let report = guided.command("trek toward -236 -13 -252").unwrap().0;
+    assert!(
+        report.contains("Destination reached: (-236,-13,-252)"),
+        "{report}"
+    );
+    assert!(report.contains("18 settled cells"), "{report}");
+    assert!(
+        report.contains("trek via e 11 s 1 e 1 n 1 e 1 n 3 rugged"),
+        "{report}"
+    );
+    assert_eq!(report.matches("Nearby footing").count(), 1);
+    manual
+        .command("trek via s 3 w 1 s 1 w 1 n 1 w 11 rugged")
+        .unwrap();
+    assert_eq!(snapshot(&guided), snapshot(&manual));
+    let report = guided.command("gather").unwrap().0;
+    assert!(
+        report.contains("timber log | available 5237.869 g"),
+        "{report}"
+    );
+    deep_hearth::persistence::validate_persistable_state(&guided.registries, &guided.state)
+        .unwrap();
+}
+
+#[test]
+fn destination_trek_stops_at_budget_and_reports_actual_prefix() {
+    let mut session = Session::new(24318).unwrap();
+    let report = session.command("trek toward 11 2 8 1").unwrap().0;
+    assert!(report.contains("Destination not reached"), "{report}");
+    assert!(report.contains("1 settled cells"), "{report}");
+    assert!(report.contains("trek via w 1 rugged"), "{report}");
+    assert_eq!(session.player_position().unwrap(), VoxelCoord::new(9, 2, 8));
+}
+
+#[test]
 fn planned_trek_route_replays_cardinal_legs_and_stops_at_obstacles() {
     let start =
         || Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
