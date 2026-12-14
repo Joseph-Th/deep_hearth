@@ -61,12 +61,10 @@ pub(in super::super) fn landing(event: deep_hearth::logistics::PlayerFallImpactO
 
 pub(in super::super) fn tree_felled(event: deep_hearth::world::TreeFellingOutcome) -> String {
     let root = event.root();
+    let (x, y, z) = (root.x(), root.y(), root.z());
     format!(
-        "{} g timber fell at ({},{},{}); the wood remains on the ground.",
+        "{} g timber fell at ({x},{y},{z}); the wood remains on the ground. Use 'trek toward {x} {y} {z}' to approach the pile, then 'gather' to inspect it.",
         view::grams(event.wood()),
-        root.x(),
-        root.y(),
-        root.z()
     )
 }
 

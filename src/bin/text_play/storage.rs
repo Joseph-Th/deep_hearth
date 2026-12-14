@@ -246,6 +246,22 @@ fn construction_blocker(
     }
 }
 
+fn preservation_label(multiplier_ppm: u32) -> String {
+    if multiplier_ppm <= 1_000_000 {
+        return String::new();
+    }
+    let whole = multiplier_ppm / 1_000_000;
+    let fraction = multiplier_ppm % 1_000_000;
+    let multiplier = if fraction == 0 {
+        whole.to_string()
+    } else {
+        format!("{whole}.{fraction:06}")
+            .trim_end_matches('0')
+            .to_owned()
+    };
+    format!(" | {multiplier}x remaining fresh-food lifetime")
+}
+
 fn append_enclosure_choices(
     registries: &Registries,
     state: &AppState,
@@ -268,9 +284,10 @@ fn append_enclosure_choices(
             {
                 let _ = writeln!(
                     output,
-                    "     enclose {target_index} {}{suffix} | {} | ready (retains pile capacity)",
+                    "     enclose {target_index} {}{suffix} | {} | ready (retains pile capacity){}",
                     definition.id().value(),
                     definition.name(),
+                    preservation_label(definition.storage_profile().preservation_multiplier_ppm()),
                 );
             }
         }
@@ -338,12 +355,13 @@ fn append_local_placement_choices(
             );
             let _ = writeln!(
                 output,
-                "  place-store {} from {} | {} | {} g capacity | {status}{}",
+                "  place-store {} from {} | {} | {} g capacity | {status}{}{}",
                 definition.id().value(),
                 index + 1,
                 definition.name(),
                 view::grams(definition.maximum_stockpile_capacity()),
-                definition.contents_restriction_label()
+                definition.contents_restriction_label(),
+                preservation_label(definition.storage_profile().preservation_multiplier_ppm()),
             );
         }
     }
@@ -365,7 +383,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
         ready_count += usize::from(readiness.is_ok());
         let _ = writeln!(
             output,
-            "  {}. {} | {} g capacity | {}{}",
+            "  {}. {} | {} g capacity | {}{}{}",
             definition.id().value(),
             definition.name(),
             view::grams(definition.maximum_stockpile_capacity()),
@@ -374,6 +392,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
                 Err(error) => format!("blocked: {}", placement_blocker(registries, error)),
             },
             definition.contents_restriction_label(),
+            preservation_label(definition.storage_profile().preservation_multiplier_ppm()),
         );
         if all {
             for input in definition.assembly_profile().inputs() {
@@ -409,13 +428,16 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
     output.push_str(
         "Local containers (stash CONTAINER STACK|NAME [grams] / withdraw CONTAINER STACK|NAME [grams] / transfer FROM TO STACK|NAME [grams]):\nUse 'all NAME' instead of a single stack selection to move matching cohorts in display order, up to 32 moves; stops at a blocker or partial move. No quantity follows the name.\nEnclose an existing open pile with 'enclose TARGET DEFINITION_ID [from SOURCE]'; its current capacity is retained. Use 'storage all' for body requirements.\n",
     );
+    output.push_str(
+        "Food lifetime bonuses slow future spoilage while stored; existing food age is retained.\n",
+    );
     if projection.local_containers().is_empty() {
         output.push_str("  (none)\n");
     }
     for (index, local) in projection.local_containers().iter().enumerate() {
         let _ = writeln!(
             output,
-            "  {}. {} | {}{} | stockpile #{}",
+            "  {}. {} | {}{} | stockpile #{}{}",
             index + 1,
             local_storage_name(registries, local.storage_definition()),
             view::stockpile_capacity_label(local),
@@ -424,6 +446,14 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
                 .and_then(|id| registries.storage().get(id))
                 .map_or("", |d| d.contents_restriction_label()),
             local.stockpile().value(),
+            preservation_label(
+                state
+                    .inventory()
+                    .get_stockpile(local.stockpile())
+                    .expect("local projection")
+                    .storage_profile()
+                    .preservation_multiplier_ppm(),
+            ),
         );
         for (stack_index, stack) in local.stacks().iter().enumerate() {
             let _ = writeln!(

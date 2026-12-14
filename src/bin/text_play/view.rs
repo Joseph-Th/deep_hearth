@@ -408,6 +408,18 @@ fn adjacent_footing_report(registries: &Registries, state: &AppState) -> String 
     )
 }
 
+fn approach_hint(from: Option<VoxelCoord>, target: VoxelCoord) -> String {
+    if from.is_none() || from == Some(target) {
+        return String::new();
+    }
+    format!(
+        " (approach with 'trek toward {} {} {}')",
+        target.x(),
+        target.y(),
+        target.z(),
+    )
+}
+
 fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut String) {
     let from = state.logistics().player().map(|player| player.position());
     let has_local_drops = provisions::loose_drop_report(registries, state, output);
@@ -433,13 +445,14 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
             };
             let _ = writeln!(
                 output,
-                "  {}{kind} {} at {}",
+                "  {}{kind} {} at {}{}",
                 name(registries, source.commodity()),
                 from.map_or_else(
                     || "unlocated".to_owned(),
                     |from| bearing(from, source.position())
                 ),
                 pos(source.position()),
+                approach_hint(from, source.position()),
             );
         }
     }
@@ -450,13 +463,14 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
     ) {
         let _ = writeln!(
             output,
-            "Distant visible resource: {} {} at {}",
+            "Distant visible resource: {} {} at {}{}",
             name(registries, source.commodity()),
             from.map_or_else(
                 || "unlocated".to_owned(),
                 |from| bearing(from, source.position())
             ),
             pos(source.position()),
+            approach_hint(from, source.position()),
         );
     }
     for shrub in nearest_first(
@@ -466,7 +480,7 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
     ) {
         let _ = writeln!(
             output,
-            "Dormant {} {} {} at {} (no harvestable crop; use garden when nearby)",
+            "Dormant {} {} {} at {} (no harvestable crop; use garden when nearby){}",
             name(registries, shrub.commodity()),
             match shrub.commodity().material() {
                 deep_hearth::content::MATERIAL_EDIBLE_FUNGI => "colony",
@@ -480,6 +494,7 @@ fn surface_sight_report(registries: &Registries, state: &AppState, output: &mut 
                 |from| bearing(from, shrub.position())
             ),
             pos(shrub.position()),
+            approach_hint(from, shrub.position()),
         );
     }
 }
@@ -503,10 +518,11 @@ pub(super) fn matching_surface_sight_report(
     for (commodity, position) in nearest_first(resources, from, |(_, position)| *position) {
         let _ = writeln!(
             output,
-            "{label}: {} {} at {}",
+            "{label}: {} {} at {}{}",
             name(registries, commodity),
             from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, position)),
             pos(position),
+            approach_hint(from, position),
         );
     }
 }
@@ -545,7 +561,7 @@ pub(super) fn campfire_sight_report(
         };
         let _ = writeln!(
             output,
-            "Visible {} {} at {} | {} (stand there to inspect or fuel)",
+            "Visible {} {} at {} | {} (stand there to inspect or fuel){}",
             definition.name(),
             from.map_or_else(
                 || "unlocated".to_owned(),
@@ -553,6 +569,7 @@ pub(super) fn campfire_sight_report(
             ),
             pos(fire.position),
             if fire.burning { "lit" } else { "extinguished" },
+            approach_hint(from, fire.position),
         );
     }
 }
@@ -609,9 +626,10 @@ fn placed_asset_report(registries: &Registries, state: &AppState, output: &mut S
         } else {
             let _ = writeln!(
                 output,
-                "Visible {name} {} at {} (stand there and use '{command}')",
+                "Visible {name} {} at {} (stand there and use '{command}'){}",
                 bearing(from, asset.position),
                 pos(asset.position),
+                approach_hint(Some(from), asset.position),
             );
         }
     }
@@ -642,20 +660,22 @@ fn water_sight_report(registries: &Registries, state: &AppState, output: &mut St
     ) {
         let _ = writeln!(
             output,
-            "Visible dry spring basin {} at {} (no surface water; potential recharge, not guaranteed)",
+            "Visible dry spring basin {} at {} (no surface water; potential recharge, not guaranteed){}",
             from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, basin)),
-            pos(basin)
+            pos(basin),
+            approach_hint(from, basin),
         );
     }
     for (label, water) in local_water.chain(landmarks) {
         let _ = writeln!(
             output,
-            "{label} {} at {}",
+            "{label} {} at {}{}",
             from.map_or_else(
                 || "unlocated".to_owned(),
                 |from| bearing(from, water.position())
             ),
-            pos(water.position())
+            pos(water.position()),
+            approach_hint(from, water.position()),
         );
     }
 }

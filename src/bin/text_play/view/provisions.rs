@@ -302,6 +302,13 @@ pub fn gather_options(
             }
         }
     }
+    if deep_hearth::logistics::assess_player_carrying(state).is_some_and(|load| {
+        options
+            .iter()
+            .any(|option| option.source_mass() > load.capacity())
+    }) {
+        output.push_str("Bulk source: record a destination stockpile ID from 'storage', empty this commodity from your pack, then use 'haul gather N TOTAL_GRAMS LOAD_GRAMS to STOCKPILE_ID via DIRECTION CELLS ... [rugged]' for repeated physical gathering and delivery trips.\n");
+    }
     if options
         .iter()
         .any(|option| option.maximum_mass_at(state).is_zero())

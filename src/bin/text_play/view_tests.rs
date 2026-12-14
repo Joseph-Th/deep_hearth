@@ -930,6 +930,7 @@ fn empty_acquisition_catalogs_reuse_visible_landmarks_without_remote_access() {
 
     assert!(gather.contains("No gatherable source at your current location."));
     assert!(gather.contains("berries 1 east at (9,2,8)"), "{gather}");
+    assert!(gather.contains("(approach with 'trek toward 9 2 8')"));
     assert!(gather.contains("trek DIRECTION CELLS [rugged] find NAME"));
     assert!(gather.contains("trek DIRECTION CELLS [rugged] steady"));
     assert!(!gather.contains("Gather here (gather N"));
@@ -939,6 +940,7 @@ fn empty_acquisition_catalogs_reuse_visible_landmarks_without_remote_access() {
         "{drink}"
     );
     assert!(drink.contains("trek DIRECTION CELLS [rugged] water"));
+    assert!(drink.contains("(approach with 'trek toward 9 2 9')"));
     assert!(drink.contains("trek DIRECTION CELLS [rugged] steady"));
     assert!(!drink.contains("mL available"), "{drink}");
     assert!(eat.contains("No carried or local stored food"), "{eat}");
@@ -955,6 +957,7 @@ fn empty_acquisition_catalogs_reuse_visible_landmarks_without_remote_access() {
         "{eat}"
     );
     assert!(eat.contains("trek DIRECTION CELLS [rugged] steady"));
+    assert!(eat.contains("(approach with 'trek toward 10 2 8')"));
     assert!(
         !eat.contains("timber log") && !eat.contains("g available"),
         "{eat}"
@@ -1034,6 +1037,7 @@ fn empty_fire_catalog_points_to_a_visible_previously_built_fire() {
     );
     assert!(!fire.contains("MJ stored /"), "{fire}");
     assert!(fire.contains("stand there to inspect or fuel"), "{fire}");
+    assert!(fire.contains("(approach with 'trek toward 209 4 -127')"));
 }
 
 #[test]
@@ -1505,6 +1509,12 @@ fn storage_catalog_names_missing_construction_material_instead_of_private_identi
     );
     assert!(!text.contains("commodity 65558"), "{text}");
     assert!(!text.contains("stockpile 1 has 0 mg"), "{text}");
+    assert!(
+        text.contains("2.5x remaining fresh-food lifetime"),
+        "{text}"
+    );
+    assert!(text.contains("4x remaining fresh-food lifetime"), "{text}");
+    assert!(text.contains("existing food age is retained"), "{text}");
 }
 
 #[test]

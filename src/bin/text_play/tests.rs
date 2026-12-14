@@ -746,6 +746,10 @@ fn natural_camp_after_felling() -> Session {
     assert_eq!(snapshot(&session), saved);
     let report = session.command("wait finish").unwrap().0;
     assert!(report.contains("Tree felled"), "{report}");
+    assert!(
+        report.contains("Use 'trek toward -308 0 -109' to approach the pile"),
+        "{report}"
+    );
     assert!(session.state.player_work().active().is_none());
     let report = session.command("look at -308 0 -109").unwrap().0;
     assert!(!report.contains("Break target: standing tree"), "{report}");
@@ -833,7 +837,16 @@ fn natural_flint_component_search_reveals_its_assembly_route() {
 
 #[test]
 fn natural_stone_adze_fells_reachable_tree_on_raised_ground() {
-    let _ = natural_camp_after_felling();
+    let mut session = natural_camp_after_felling();
+    session.command("trek toward -308 0 -109").unwrap();
+    let before = snapshot(&session);
+    let report = session.command("gather").unwrap().0;
+    assert!(report.contains("Bulk source:"), "{report}");
+    assert!(
+        report.contains("haul gather N TOTAL_GRAMS LOAD_GRAMS"),
+        "{report}"
+    );
+    assert_eq!(snapshot(&session), before);
 }
 
 #[test]
@@ -4682,10 +4695,43 @@ fn natural_opening_lists_visible_resources_nearest_first() {
         .filter(|line| line.starts_with("Distant visible resource:"));
     assert_eq!(
         resources.next(),
-        Some("Distant visible resource: stone 6 west, 4 south, 1 down at (-223,-9,-255)")
+        Some(
+            "Distant visible resource: stone 6 west, 4 south, 1 down at (-223,-9,-255) (approach with 'trek toward -223 -9 -255')"
+        )
     );
     assert!(resources.any(|line| line.contains("(-239,-11,-259)")));
     assert_eq!(snapshot(&session), before);
+}
+
+#[test]
+fn natural_landmark_approach_command_reaches_gatherable_stone() {
+    let mut session =
+        Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();
+    let before = snapshot(&session);
+    let opening = session.opening();
+    let command = opening
+        .lines()
+        .find(|line| line.starts_with("Distant visible resource: stone"))
+        .unwrap()
+        .split_once("(approach with '")
+        .unwrap()
+        .1
+        .strip_suffix("')")
+        .unwrap();
+    assert_eq!(snapshot(&session), before);
+    let report = session.command(command).unwrap().0;
+    assert!(
+        report.contains("Destination reached: (-223,-9,-255)"),
+        "{report}"
+    );
+    assert!(
+        report.contains("stone here at (-223,-9,-255)\n"),
+        "{report}"
+    );
+    assert!(report.contains("1. stone | available"), "{report}");
+    let gathered = session.command("gather 1 total 5000").unwrap().0;
+    assert!(gathered.contains("5000 of 5000 g collected"), "{gathered}");
+    validate_persistable_state(&session.registries, &session.state).unwrap();
 }
 
 #[test]
