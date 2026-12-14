@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::quantity::{Energy, Power};
 use crate::core::state::AppState;
 use crate::energy::{EnergyStoreOccupancy, energy_store_occupancy};
+use crate::production::ProcessId;
 use crate::registry::Registries;
 
 use crate::energy::definitions::{EnergyCarrier, EnergyStoreDefinitionId};
@@ -80,6 +81,29 @@ impl EnergySupplyAccess {
     #[must_use]
     pub(crate) const fn carrier(self) -> EnergyCarrier {
         self.carrier
+    }
+
+    /// Use the same immutable compatibility edge as menus and durable production admission.
+    pub(crate) fn validate_process(
+        self,
+        registries: &Registries,
+        process: ProcessId,
+    ) -> Result<(), EnergySupplyError> {
+        if registries
+            .process_topology(process)
+            .is_some_and(|topology| {
+                topology
+                    .compatible_energy_stores()
+                    .contains(&self.definition)
+            })
+        {
+            Ok(())
+        } else {
+            Err(EnergySupplyError::IncompatibleProcess {
+                store: self.store,
+                process,
+            })
+        }
     }
 
     #[must_use]

@@ -52,7 +52,7 @@ fn campfires(state: &AppState, registries: &Registries) -> Vec<EnergyStoreId> {
             registries
                 .energy()
                 .get_store(store.definition())
-                .is_some_and(|definition| definition.is_warmth_only_fire())
+                .is_some_and(|definition| definition.is_campfire())
         })
         .map(|store| store.id())
         .collect()
@@ -435,6 +435,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
         }
     }
     if count > 0 {
+        output.push_str("Cooking: assemble the covered stone cooking slab (gear find cooking slab), designate ground, then use 'thermal find cook'. The same fire supplies 250 W for food, not pottery or metalworking.\n");
         output.push_str("Use 'plan-feed-fire FIRE STACK|C:STACK [grams]' to preview a fuel charge without burning it. Forecasts assume no further fuel or energy transfers; they do not guarantee comfort.\n");
         output.push_str("Use 'feed-fire FIRE STACK|C:STACK fill' to add successive capacity-fitting charges from one selected stack without waiting (up to 32 charges).\n");
         output.push_str("Use 'tend-fire FIRE STACK|C:STACK MINUTES' for an awake, stationary fire watch (1-60 minutes); it adds ordinary charges at or below one-quarter capacity and stops for interruptions or insufficient fuel.\n");

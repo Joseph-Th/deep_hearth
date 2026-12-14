@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::capability::CapabilityId;
 use crate::core::quantity::{Energy, Mass, Power};
 use crate::material::{CommodityKey, MaterialAssemblyProfile};
 
@@ -111,6 +112,7 @@ pub struct EnergyStoreDefinition {
     capacity: Energy,
     max_input_power: Power,
     max_output_power: Power,
+    output_capability: Option<CapabilityId>,
     passive_dissipation_power: Power,
     local_warmth_source: bool,
     local_light_level: u8,
@@ -142,6 +144,7 @@ impl EnergyStoreDefinition {
             capacity,
             max_input_power: Power::ZERO,
             max_output_power: Power::ZERO,
+            output_capability: None,
             passive_dissipation_power,
             local_warmth_source: false,
             local_light_level: 0,
@@ -182,6 +185,7 @@ impl EnergyStoreDefinition {
             capacity,
             max_input_power,
             max_output_power,
+            output_capability: None,
             passive_dissipation_power: Power::ZERO,
             local_warmth_source: false,
             local_light_level: 0,
@@ -232,6 +236,27 @@ impl EnergyStoreDefinition {
         assert!(!self.local_warmth_source);
         self.local_warmth_source = true;
         self
+    }
+
+    /// Adds an extraction port limited to processes requiring the given capability.
+    /// An open combustion hearth cannot thereby become a kiln or crucible supply.
+    #[must_use]
+    pub fn with_restricted_thermal_output(
+        mut self,
+        power: Power,
+        capability: CapabilityId,
+    ) -> Self {
+        assert_eq!(self.carrier, EnergyCarrier::Thermal);
+        assert!(self.local_warmth_source && self.combustion_profile.is_some());
+        assert!(self.max_output_power.is_zero() && !power.is_zero());
+        self.max_output_power = power;
+        self.output_capability = Some(capability);
+        self
+    }
+
+    #[must_use]
+    pub const fn output_capability(&self) -> Option<CapabilityId> {
+        self.output_capability
     }
 
     /// Adds one authored material-to-thermal conversion charge.
@@ -331,13 +356,12 @@ impl EnergyStoreDefinition {
         self.local_warmth_source
     }
 
-    /// A warmth-only combustion store belongs to campfire controls, rather
-    /// than the thermal workshop's transferable heat stores.
+    /// Open hearths retain campfire controls even with a restricted cooking port.
     #[must_use]
-    pub const fn is_warmth_only_fire(&self) -> bool {
+    pub const fn is_campfire(&self) -> bool {
         self.is_local_warmth_source()
             && self.max_input_power().is_zero()
-            && self.max_output_power().is_zero()
+            && (self.max_output_power().is_zero() || self.output_capability.is_some())
     }
 
     /// Returns the authored source light level, or zero when this store is not luminous.

@@ -75,6 +75,14 @@ pub(super) fn validate_registry_domains(core: &CoreDefinitions, domains: &Regist
     domains
         .energy
         .validate_references(&domains.materials, core.physical_tick_duration());
+    for definition in domains.energy.definitions() {
+        if let Some(capability) = definition.output_capability() {
+            assert!(
+                domains.capabilities.get_capability(capability).is_some(),
+                "restricted energy output must reference an authored capability"
+            );
+        }
+    }
     domains.fluid.validate_references(&domains.materials);
     domains.crafting.validate_references(
         &domains.production,

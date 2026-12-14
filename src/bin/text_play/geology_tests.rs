@@ -2644,9 +2644,15 @@ fn energy_construction_receipts_distinguish_local_rows_from_recovery_ids() {
     let power_ids = super::power::stores(&session.registries, &session.state);
     let thermal_ids = super::thermal::stores(&session.registries, &session.state);
     assert_eq!(power_ids[0].value(), 2);
-    assert_eq!(thermal_ids[0].value(), 3);
+    assert_eq!(
+        thermal_ids.iter().map(|id| id.value()).collect::<Vec<_>>(),
+        [3, 1]
+    );
     run(&mut session, "recover-energy 3");
-    assert!(super::thermal::stores(&session.registries, &session.state).is_empty());
+    assert_eq!(
+        super::thermal::stores(&session.registries, &session.state),
+        [thermal_ids[1]]
+    );
     assert_eq!(
         super::power::stores(&session.registries, &session.state),
         power_ids

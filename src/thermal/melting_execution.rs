@@ -198,6 +198,9 @@ pub fn resolve_melting_process(
             provided: provided_carrier,
         });
     }
+    energy_access
+        .validate_process(registries, process)
+        .map_err(MeltingResolutionError::Energy)?;
     let energy_supply = validate_energy_supply_request(energy_access, batch.transfer_energy)
         .map_err(MeltingResolutionError::Energy)?;
     let timing = resolve_thermal_transfer_timing(

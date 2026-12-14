@@ -331,24 +331,65 @@ pub fn resident_watch_attention(
     resident_attention(previous, next, previous_player, player)
 }
 
+/// A fixed attention policy for the lifetime of a single watch. Capture only
+/// fields that the corresponding comparison can actually read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CueScope {
+    Ordinary,
+    Work,
+    Production,
+    Residents,
+}
+
 /// Do not inspect private geology, colony schedules, or all generated blocks to stop a wait.
-pub fn local_cues(registries: &Registries, state: &AppState) -> LocalCues {
+pub fn local_cues(registries: &Registries, state: &AppState, scope: CueScope) -> LocalCues {
+    let supplies = scope != CueScope::Residents;
+    let passive = scope == CueScope::Ordinary;
+    let weather = matches!(scope, CueScope::Ordinary | CueScope::Production);
     LocalCues {
-        resources: AdjacentSurfaceResource::visible_in_generated_world(registries, state).collect(),
-        water: available_visible_generated_water(registries, state),
-        local_water: available_local_drink_sources(registries, state).collect(),
+        resources: if supplies {
+            AdjacentSurfaceResource::visible_in_generated_world(registries, state).collect()
+        } else {
+            Vec::new()
+        },
+        water: if supplies {
+            available_visible_generated_water(registries, state)
+        } else {
+            Vec::new()
+        },
+        local_water: if supplies {
+            available_local_drink_sources(registries, state).collect()
+        } else {
+            Vec::new()
+        },
         kobolds: local_resident_sightings(registries, state),
-        footfalls: available_nearby_kobold_footfalls(registries, state),
-        tracks: available_nearby_kobold_tracks(registries, state).collect(),
-        scents: assess_player_forage_scents(registries, state),
-        weather: assess_player_weather(registries, state).map(|weather| LocalWeatherCue {
-            season: weather.season(),
-            phase: weather.phase(),
-            ambient_temperature: weather.ambient_temperature(),
-            wind: weather.wind(),
-            wind_direction: weather.wind_direction(),
-            precipitation: weather.precipitation(),
-        }),
+        footfalls: if passive {
+            available_nearby_kobold_footfalls(registries, state)
+        } else {
+            Vec::new()
+        },
+        tracks: if passive {
+            available_nearby_kobold_tracks(registries, state).collect()
+        } else {
+            Vec::new()
+        },
+        scents: if passive {
+            assess_player_forage_scents(registries, state)
+        } else {
+            Vec::new()
+        },
+        weather: if weather {
+            assess_player_weather(registries, state).map(|weather| LocalWeatherCue {
+                season: weather.season(),
+                phase: weather.phase(),
+                ambient_temperature: weather.ambient_temperature(),
+                wind: weather.wind(),
+                wind_direction: weather.wind_direction(),
+                precipitation: weather.precipitation(),
+            })
+        } else {
+            None
+        },
     }
 }
 

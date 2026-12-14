@@ -156,7 +156,11 @@ fn daylight_watch_tolerates_passive_footprints_but_not_a_new_close_resident() {
     session.command("s 20").unwrap();
     session.command("wait 10").unwrap();
     let player = session.player_position().unwrap();
-    let initial = super::local_cues(&session.registries, &session.state);
+    let initial = super::local_cues(
+        &session.registries,
+        &session.state,
+        super::CueScope::Ordinary,
+    );
     assert_eq!(
         super::local_resident_sightings(&session.registries, &session.state),
         initial.kobolds,
@@ -217,7 +221,11 @@ fn watch_attention_counts_same_role_residents_instead_of_treating_roles_as_ident
     let mut session = super::super::super::Session::new(1170684742).unwrap();
     session.command("s 20").unwrap();
     session.command("wait 10").unwrap();
-    let initial = super::local_cues(&session.registries, &session.state);
+    let initial = super::local_cues(
+        &session.registries,
+        &session.state,
+        super::CueScope::Ordinary,
+    );
     let resident = *initial
         .kobolds
         .iter()
@@ -276,7 +284,11 @@ fn watch_attention_includes_residents_on_an_adjacent_vertical_ledge() {
     let mut session = super::super::super::Session::new(1170684742).unwrap();
     session.command("s 20").unwrap();
     session.command("wait 10").unwrap();
-    let initial = super::local_cues(&session.registries, &session.state);
+    let initial = super::local_cues(
+        &session.registries,
+        &session.state,
+        super::CueScope::Ordinary,
+    );
     let resident = *initial
         .kobolds
         .iter()
@@ -304,7 +316,11 @@ fn work_wait_still_notices_changes_to_physical_food_and_water() {
     session.command("e 20").unwrap();
     session.command("wait 10").unwrap();
     let player = session.player_position().unwrap();
-    let initial = super::local_cues(&session.registries, &session.state);
+    let initial = super::local_cues(
+        &session.registries,
+        &session.state,
+        super::CueScope::Ordinary,
+    );
     assert!(!initial.resources.is_empty());
     let mut changed = initial.clone();
     changed.resources.clear();
@@ -330,7 +346,11 @@ fn work_wait_still_notices_changes_to_physical_food_and_water() {
         session.command(command).unwrap();
     }
     let player = session.player_position().unwrap();
-    let at_water = super::local_cues(&session.registries, &session.state);
+    let at_water = super::local_cues(
+        &session.registries,
+        &session.state,
+        super::CueScope::Ordinary,
+    );
     assert!(!at_water.local_water.is_empty());
     let catalog = super::super::drink_options(&session.registries, &session.state);
     assert!(super::super::look(&session.registries, &session.state, None).contains(&catalog));
@@ -348,7 +368,11 @@ fn completed_batch_exempts_only_its_own_surface_resource_from_attention() {
     session.command("e 20").unwrap();
     session.command("wait 10").unwrap();
     let player = session.player_position().unwrap();
-    let initial = super::local_cues(&session.registries, &session.state);
+    let initial = super::local_cues(
+        &session.registries,
+        &session.state,
+        super::CueScope::Ordinary,
+    );
     let source =
         deep_hearth::surface::player_surface_gathering_options(&session.registries, &session.state)
             .unwrap()[0]
@@ -384,7 +408,11 @@ fn completed_batch_exempts_only_its_own_surface_resource_from_attention() {
 
     session.command("s 20").unwrap();
     session.command("wait 10").unwrap();
-    let at_water = super::local_cues(&session.registries, &session.state);
+    let at_water = super::local_cues(
+        &session.registries,
+        &session.state,
+        super::CueScope::Ordinary,
+    );
     assert!(!at_water.local_water.is_empty());
     let mut water_changed = completed.clone();
     water_changed.local_water = at_water.local_water;
@@ -413,7 +441,11 @@ fn completed_batch_exempts_only_its_own_surface_resource_from_attention() {
 #[test]
 fn observable_changes_are_named_and_weather_is_not_a_work_interruption() {
     let session = super::super::super::Session::new(24318).unwrap();
-    let initial = super::local_cues(&session.registries, &session.state);
+    let initial = super::local_cues(
+        &session.registries,
+        &session.state,
+        super::CueScope::Ordinary,
+    );
     assert!(initial.weather.is_some());
     assert!(!initial.scents.is_empty());
     let weather_shift = super::LocalCues {
@@ -440,7 +472,11 @@ fn temperature_only_weather_front_is_observable_even_when_wind_is_unchanged() {
     use deep_hearth::core::quantity::Temperature;
 
     let session = super::super::super::Session::new(24318).unwrap();
-    let initial = super::local_cues(&session.registries, &session.state);
+    let initial = super::local_cues(
+        &session.registries,
+        &session.state,
+        super::CueScope::Ordinary,
+    );
     let old_weather = initial.weather.expect("generated world has local weather");
     let mut colder = initial.clone();
     colder.weather = Some(super::LocalWeatherCue {
@@ -458,10 +494,64 @@ fn temperature_only_weather_front_is_observable_even_when_wind_is_unchanged() {
 }
 
 #[test]
+fn scoped_cues_preserve_every_observation_used_by_each_wait_policy() {
+    use super::{CueScope, local_cues};
+    for seed in [24318, 1170684742] {
+        let mut session = super::super::super::Session::new(seed).unwrap();
+        let mut before: Option<[super::LocalCues; 4]> = None;
+        for command in ["look", "e 20", "wait 10", "s 20", "wait 10"] {
+            session.command(command).unwrap();
+            let capture = |scope| local_cues(&session.registries, &session.state, scope);
+            let full = capture(CueScope::Ordinary);
+            let work = capture(CueScope::Work);
+            let production = capture(CueScope::Production);
+            let residents = capture(CueScope::Residents);
+            for scoped in [&work, &production, &residents] {
+                assert_eq!(scoped.kobolds, full.kobolds);
+                assert!(scoped.footfalls.is_empty());
+                assert!(scoped.tracks.is_empty());
+                assert!(scoped.scents.is_empty());
+            }
+            for scoped in [&work, &production] {
+                assert_eq!(scoped.resources, full.resources);
+                assert_eq!(scoped.water, full.water);
+                assert_eq!(scoped.local_water, full.local_water);
+            }
+            assert_eq!(production.weather, full.weather);
+            assert!(work.weather.is_none());
+            assert!(residents.weather.is_none());
+            assert!(residents.resources.is_empty());
+            assert!(residents.water.is_empty());
+            assert!(residents.local_water.is_empty());
+            let player = session.player_position().unwrap();
+            if let Some([old_full, old_work, old_production, old_residents]) = before.take() {
+                assert_eq!(
+                    old_full.work_attention(&full, player, None),
+                    old_work.work_attention(&work, player, None)
+                );
+                assert_eq!(
+                    old_full.production_attention(&full, player),
+                    old_production.production_attention(&production, player)
+                );
+                assert_eq!(
+                    old_full.watch_attention(&full, player),
+                    old_residents.watch_attention(&residents, player)
+                );
+            }
+            before = Some([full, work, production, residents]);
+        }
+    }
+}
+
+#[test]
 fn precipitation_only_front_is_visible_without_interrupting_ordinary_work() {
     use deep_hearth::world::Precipitation;
     let session = super::super::super::Session::new(24318).unwrap();
-    let initial = super::local_cues(&session.registries, &session.state);
+    let initial = super::local_cues(
+        &session.registries,
+        &session.state,
+        super::CueScope::Ordinary,
+    );
     let old = initial.weather.unwrap();
     let mut next = initial.clone();
     next.weather = Some(super::LocalWeatherCue {

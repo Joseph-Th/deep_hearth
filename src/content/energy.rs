@@ -7,6 +7,7 @@ use crate::energy::{
 };
 use crate::material::{CommodityKey, MaterialAssemblyProfile, MaterialInputSpec};
 
+use super::capabilities::CAPABILITY_COOKING_POWER;
 use super::crafted_parts::{
     COPPER_ELECTRICAL_WINDING_MASS, COPPER_REINFORCEMENT_MASS, STONE_FLYWHEEL_MASS,
     TIMBER_FLYWHEEL_MASS,
@@ -653,6 +654,10 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
             CAMPFIRE_BOARD_FUEL_THERMAL_ENERGY,
         ))
         .with_local_warmth_source()
+        .with_restricted_thermal_output(
+            Power::from_microwatts(250_000_000),
+            CAPABILITY_COOKING_POWER,
+        )
         .with_local_light_source(7)
         .with_assembly_profile(MaterialAssemblyProfile::new(vec![MaterialInputSpec::pure(
             CommodityKey::new(MATERIAL_STONE, FORM_LUMP),
@@ -687,6 +692,10 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
             CAMPFIRE_BOARD_FUEL_THERMAL_ENERGY,
         ))
         .with_local_warmth_source()
+        .with_restricted_thermal_output(
+            Power::from_microwatts(250_000_000),
+            CAPABILITY_COOKING_POWER,
+        )
         .with_local_light_source(7)
         .with_assembly_profile(MaterialAssemblyProfile::new(vec![MaterialInputSpec::pure(
             CommodityKey::new(MATERIAL_STONE, FORM_LUMP),

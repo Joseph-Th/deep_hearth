@@ -327,7 +327,7 @@ fn natural_travel_camp_trims_then_cooks_fungi_without_resetting_age() {
 }
 
 #[test]
-fn natural_damp_grove_cooking_uses_finite_heat_and_cools_before_intake() {
+fn natural_damp_grove_campfire_cooking_uses_finite_heat_and_cools_before_intake() {
     use deep_hearth::content::{FORM_COOKED_FOOD, FORM_LOG, MATERIAL_EDIBLE_FUNGI, MATERIAL_WOOD};
     use deep_hearth::survival::{FoodFreshness, assess_food_freshness};
 
@@ -337,21 +337,15 @@ fn natural_damp_grove_cooking_uses_finite_heat_and_cools_before_intake() {
         "trek w 6 rugged steady",
         "gather 1 1000",
         "wait finish",
-        "trek via w 1 n 4 rugged",
-        "gather 1 500",
-        "wait finish",
-        "begin craft 61",
-        "wait finish",
-        "trek via s 4 e 1 rugged",
         "trek via w 4 s 1 rugged",
         "trek n 7 rugged steady",
-        "gather 1 3500",
+        "gather 1 2500",
         "wait finish",
         "trek via e 4 n 7 rugged",
         "gather 1 200",
         "wait finish",
         "assemble 75",
-        "build-heat 16",
+        "build-fire",
         "ground",
         "wait boundary",
     ] {
@@ -379,7 +373,17 @@ fn natural_damp_grove_cooking_uses_finite_heat_and_cools_before_intake() {
     let before = snapshot(&session);
     assert!(session.command("heat 133 auto 1 1 to 1").is_err());
     assert_eq!(snapshot(&session), before);
-    play(&mut session, &format!("feed-heat 1 {fuel_index}"));
+    assert_eq!(
+        session
+            .state
+            .energy()
+            .get_store(store)
+            .unwrap()
+            .definition(),
+        deep_hearth::content::ENERGY_STONE_RING_CAMPFIRE
+    );
+    assert!(play(&mut session, "fire").contains("thermal find cook"));
+    play(&mut session, &format!("feed-fire 1 {fuel_index}"));
     let before = snapshot(&session);
     assert!(
         session

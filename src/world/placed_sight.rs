@@ -92,9 +92,7 @@ pub fn available_placed_assets(registries: &Registries, state: &AppState) -> Vec
         .filter_map(|(id, position)| {
             let record = state.energy().get_store(id)?;
             let definition = registries.energy().get_store(record.definition())?;
-            if record.embodied_mass().is_zero()
-                || (position != from && definition.is_warmth_only_fire())
-            {
+            if record.embodied_mass().is_zero() || (position != from && definition.is_campfire()) {
                 return None;
             }
             observable(registries, state, from, position).then_some(PlacedAsset {

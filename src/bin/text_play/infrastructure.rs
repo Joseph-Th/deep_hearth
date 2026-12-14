@@ -110,7 +110,7 @@ pub(super) fn append_build_search_matches(registries: &Registries, query: &str, 
         if !definition.name().to_ascii_lowercase().contains(query) {
             continue;
         }
-        let catalog = if definition.is_warmth_only_fire() {
+        let catalog = if definition.is_campfire() {
             "fire"
         } else if definition.carrier() == EnergyCarrier::Thermal {
             "thermal"

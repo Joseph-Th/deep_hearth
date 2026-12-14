@@ -11,7 +11,7 @@ mod targeting;
 
 pub(super) use actor_inventory::stack_description;
 pub use actor_inventory::{hand_label, inventory};
-pub use attention::{LocalCues, ResidentWatch, Urgency, local_cues, urgency};
+pub use attention::{CueScope, LocalCues, ResidentWatch, Urgency, local_cues, urgency};
 pub use condition::status;
 use deep_hearth::core::quantity::{Mass, Volume};
 use deep_hearth::core::time::{CONTROL_TICK_DURATION, CONTROL_TICKS_PER_SIMULATION_TICK, TickSpan};
@@ -585,7 +585,7 @@ fn placed_asset_report(registries: &Registries, state: &AppState, output: &mut S
                 let Some(definition) = registries.energy().get_store(id) else {
                     continue;
                 };
-                let command = if definition.is_warmth_only_fire() {
+                let command = if definition.is_campfire() {
                     "fire"
                 } else if definition.carrier() == deep_hearth::energy::EnergyCarrier::Thermal {
                     "thermal"

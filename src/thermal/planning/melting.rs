@@ -210,6 +210,9 @@ pub fn assess_melting_lot_mass_envelope(
             provided: energy.carrier(),
         });
     }
+    energy
+        .validate_process(registries, request.process)
+        .map_err(MeltingResolutionError::Energy)?;
     let transfer_power = equipment.transfer_power.min(energy.max_output_power());
     let transfer_energy_capacity =
         mass_capacity_from_energy(Energy::from_nanojoules(u128::MAX), unit.transfer_energy);

@@ -5,7 +5,7 @@ use std::fmt::{Display, Formatter};
 
 use crate::core::quantity::Energy;
 use crate::energy::{EnergyStoreDefinitionId, EnergyStoreId};
-use crate::production::{ProductionJobId, ProductionOccupancyRelease};
+use crate::production::{ProcessId, ProductionJobId, ProductionOccupancyRelease};
 
 /// Failure while binding a finite energy supply before process resolution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +20,10 @@ pub enum EnergySupplyError {
     ZeroEnergy,
     NoOutputPower {
         store: EnergyStoreId,
+    },
+    IncompatibleProcess {
+        store: EnergyStoreId,
+        process: ProcessId,
     },
     InsufficientEnergy {
         store: EnergyStoreId,
@@ -53,6 +57,12 @@ impl Display for EnergySupplyError {
                 formatter,
                 "energy store {} has no authored output-power capability",
                 store.value()
+            ),
+            Self::IncompatibleProcess { store, process } => write!(
+                formatter,
+                "energy store {} cannot supply process {}; choose a compatible heat source",
+                store.value(),
+                process.value()
             ),
             Self::InsufficientEnergy {
                 store,

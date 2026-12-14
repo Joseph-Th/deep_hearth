@@ -93,7 +93,7 @@ impl AdmissionWatch {
     pub(super) fn capture(session: &Session) -> Self {
         Self {
             urgency: view::urgency(&session.registries, &session.state),
-            cues: view::local_cues(&session.registries, &session.state),
+            cues: view::local_cues(&session.registries, &session.state, view::CueScope::Work),
         }
     }
 
@@ -106,7 +106,7 @@ impl AdmissionWatch {
         if session.report_urgency_change(self.urgency, output) {
             return Ok(true);
         }
-        let current = view::local_cues(&session.registries, &session.state);
+        let current = view::local_cues(&session.registries, &session.state, view::CueScope::Work);
         if let Some(description) =
             self.cues
                 .work_attention(&current, session.player_position()?, expected_pickup)
@@ -148,6 +148,19 @@ pub(super) enum TimedWaitMode {
 }
 
 impl TimedWaitMode {
+    fn cue_scope(self) -> view::CueScope {
+        match self {
+            Self::Ordinary => view::CueScope::Ordinary,
+            Self::Work | Self::QueuedAdmission => view::CueScope::Work,
+            Self::Production => view::CueScope::Production,
+            Self::EnergyAtMost(..)
+            | Self::LineCharge(..)
+            | Self::AmbientCooling(..)
+            | Self::Crop(..)
+            | Self::WaterCollection(..) => view::CueScope::Residents,
+        }
+    }
+
     fn is_local_watch(self) -> bool {
         matches!(
             self,
@@ -352,7 +365,7 @@ impl Session {
             TimedWaitMode::Work
         };
         let initial = view::urgency(&self.registries, &self.state);
-        let mut visible = view::local_cues(&self.registries, &self.state);
+        let mut visible = view::local_cues(&self.registries, &self.state, mode.cue_scope());
         let watched_fires = self.watched_fires(mode);
         let mut actual = 0;
         let mut completed = None;
@@ -418,7 +431,7 @@ impl Session {
         let mut output = String::new();
         let starting_position = self.player_position()?;
         let before = view::urgency(&self.registries, &self.state);
-        let mut visible = view::local_cues(&self.registries, &self.state);
+        let mut visible = view::local_cues(&self.registries, &self.state, mode.cue_scope());
         let watched_fires = self.watched_fires(mode);
         // A directional jump is one impulse followed by continued horizontal
         // control. Do not hold the jump button across a landing: the motion
@@ -681,7 +694,7 @@ impl Session {
                 return Ok(Some(message));
             }
         }
-        let current = view::local_cues(&self.registries, &self.state);
+        let current = view::local_cues(&self.registries, &self.state, mode.cue_scope());
         let attention = match mode {
             TimedWaitMode::Ordinary => previous.changed(&current),
             TimedWaitMode::Production => {

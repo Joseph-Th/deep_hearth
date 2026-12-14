@@ -48,7 +48,7 @@ fn thermal_store(definition: &EnergyStoreDefinition) -> bool {
 }
 
 pub(super) fn stores(registries: &Registries, state: &AppState) -> Vec<EnergyStoreId> {
-    state
+    let mut stores: Vec<_> = state
         .available_local_energy_stores()
         .filter(|record| {
             registries
@@ -59,7 +59,16 @@ pub(super) fn stores(registries: &Registries, state: &AppState) -> Vec<EnergySto
                 })
         })
         .map(|record| record.id())
-        .collect()
+        .collect();
+    // Preserve the existing workshop numbering; newly eligible campfires follow it.
+    stores.sort_by_key(|id| {
+        state
+            .energy()
+            .get_store(*id)
+            .and_then(|s| registries.energy().get_store(s.definition()))
+            .is_some_and(EnergyStoreDefinition::is_campfire)
+    });
+    stores
 }
 
 fn append_heat_build_catalog(
@@ -69,11 +78,11 @@ fn append_heat_build_catalog(
     out: &mut String,
 ) {
     let source = inventory.carried().stockpile();
-    for definition in registries
-        .energy()
-        .definitions()
-        .filter(|definition| thermal_store(definition) && definition.assembly_profile().is_some())
-    {
+    for definition in registries.energy().definitions().filter(|definition| {
+        thermal_store(definition)
+            && !definition.is_campfire()
+            && definition.assembly_profile().is_some()
+    }) {
         let id = definition.id();
         let readiness = validate_assemble_energy_store(registries, state, id, source);
         let _ = writeln!(
@@ -250,6 +259,7 @@ pub(super) fn catalog(
     let mut out = String::from(
         "Thermal workshop: use 'smelt lead', 'smelt tin' or 'smelt iron' for balanced chemical charges. Use 'thermal find NAME' to inspect a specific process or input, 'gear find NAME' for stations, 'build-heat' for thermal stores, and 'power' for electrical supply.\nUse 'ground' to designate an open solid stockpile. Fire clay ware with 'heat ... to CONTAINER'; hot solid material on exposed open ground cools gradually toward local air or the nominal 20 C stock temperature, whichever is warmer. Finite-sink cooling is faster where supported. Wait until hot solids are safe to handle before withdrawing them.\n",
     );
+    out.push_str("Open campfires and overnight hearths supply cooking only. Build them with 'build-fire' and inspect 'fire' for their controls.\n");
     append_heat_build_catalog(registries, state, &inventory, &mut out);
     let local_stores = stores(registries, state);
     let power_stores = power::stores(registries, state);
@@ -281,7 +291,9 @@ pub(super) fn catalog(
                 "heat supply".to_owned()
             },
         );
-        if definition.carrier() == EnergyCarrier::Thermal {
+        if definition.is_campfire() {
+            out.push_str("     250 W cooking-only port; use 'fire' for hearth upgrades.\n");
+        } else if definition.carrier() == EnergyCarrier::Thermal {
             power::append_store_upgrade_catalog(
                 registries,
                 state,
@@ -688,7 +700,9 @@ pub(super) fn build(
         .energy()
         .get_store(definition)
         .is_some_and(|definition| {
-            thermal_store(definition) && definition.assembly_profile().is_some()
+            thermal_store(definition)
+                && !definition.is_campfire()
+                && definition.assembly_profile().is_some()
         })
     {
         return Err("use a build-heat definition ID from thermal".to_owned());

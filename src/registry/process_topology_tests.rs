@@ -85,6 +85,44 @@ fn phase_change_topology_excludes_stations_below_fusion_temperature() {
 }
 
 #[test]
+fn open_hearths_supply_only_cooking_processes() {
+    use crate::content::{
+        ENERGY_STONE_LINED_HEARTH, ENERGY_STONE_PIT_KILN_HEARTH, ENERGY_STONE_RING_CAMPFIRE,
+        PROCESS_COOK_FUNGI, PROCESS_COOK_TRIMMED_FUNGI, PROCESS_COOK_TUBERS,
+        PROCESS_FIRE_CLAY_CROCK, PROCESS_MELT_FUELED_COPPER,
+    };
+    let registries = build_registries();
+    for process in registries.production().definitions() {
+        let cooking = [
+            PROCESS_COOK_FUNGI,
+            PROCESS_COOK_TRIMMED_FUNGI,
+            PROCESS_COOK_TUBERS,
+        ]
+        .contains(&process.id());
+        let topology = registries.process_topology(process.id()).unwrap();
+        for hearth in [ENERGY_STONE_RING_CAMPFIRE, ENERGY_STONE_LINED_HEARTH] {
+            assert_eq!(
+                topology.compatible_energy_stores().contains(&hearth),
+                cooking
+            );
+        }
+    }
+    for process in [
+        PROCESS_COOK_FUNGI,
+        PROCESS_FIRE_CLAY_CROCK,
+        PROCESS_MELT_FUELED_COPPER,
+    ] {
+        assert!(
+            registries
+                .process_topology(process)
+                .unwrap()
+                .compatible_energy_stores()
+                .contains(&ENERGY_STONE_PIT_KILN_HEARTH)
+        );
+    }
+}
+
+#[test]
 fn every_builtin_process_has_one_derived_execution_topology() {
     let registries = build_registries();
     for process in registries.production().definitions() {

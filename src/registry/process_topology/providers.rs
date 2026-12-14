@@ -213,24 +213,30 @@ fn nominal_machine_providers(
 
 pub(super) fn compatible_energy_stores(
     domains: &RegistryDomains,
+    process: &ProcessDefinition,
     role: ProcessEnergyRole,
 ) -> Vec<EnergyStoreDefinitionId> {
     domains
         .energy
         .definitions()
-        .filter(|store| energy_store_matches_role(store, role))
+        .filter(|store| energy_store_matches_role(store, process, role))
         .map(|store| store.id())
         .collect()
 }
 
 fn energy_store_matches_role(
     definition: &crate::energy::EnergyStoreDefinition,
+    process: &ProcessDefinition,
     role: ProcessEnergyRole,
 ) -> bool {
     match role {
         ProcessEnergyRole::None => false,
         ProcessEnergyRole::Supply(carrier) => {
-            definition.carrier() == carrier && !definition.max_output_power().is_zero()
+            definition.carrier() == carrier
+                && !definition.max_output_power().is_zero()
+                && definition.output_capability().is_none_or(|capability| {
+                    process.get_capability_requirement(capability).is_some()
+                })
         }
         ProcessEnergyRole::Sink(carrier) => {
             definition.carrier() == carrier && !definition.max_input_power().is_zero()

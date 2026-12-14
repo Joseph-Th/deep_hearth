@@ -215,6 +215,9 @@ pub fn resolve_sensible_heating_process(
             provided: provided_carrier,
         });
     }
+    energy_access
+        .validate_process(registries, process)
+        .map_err(SensibleHeatingResolutionError::Energy)?;
     let energy_supply = validate_energy_supply_request(energy_access, required_energy)
         .map_err(SensibleHeatingResolutionError::Energy)?;
     let timing = resolve_thermal_transfer_timing(

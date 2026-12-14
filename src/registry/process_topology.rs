@@ -112,7 +112,8 @@ fn derive_process_topology(
         semantics::process_execution_semantics(domains, process.id())?;
     let equipment_role = providers::process_equipment_role(domains, process.id(), execution_family);
     let nominal_providers = providers::nominal_providers(domains, process, execution_family);
-    let compatible_energy_stores = providers::compatible_energy_stores(domains, energy_role);
+    let compatible_energy_stores =
+        providers::compatible_energy_stores(domains, process, energy_role);
     let topology = ProcessTopology {
         execution_family,
         equipment_role,
