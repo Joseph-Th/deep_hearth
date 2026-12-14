@@ -806,11 +806,13 @@ impl Session {
             ["cool", index] => cooling::wait(self, index),
             ["empty", id] => power::wait_empty(self, id),
             ["charge", id, target] => power::wait_charge(self, id, target),
+            ["order", id] => power::wait_order(self, id, None),
+            ["order", id, minutes] => power::wait_order(self, id, Some(minutes)),
             ["collect", index, target] => water::wait_collect(self, index, target),
             ["crop", site] => woodland::wait_crop(self, site, None),
             ["crop", site, minutes] => woodland::wait_crop(self, site, Some(minutes)),
             _ => Err(
-                "usage: wait cool CONTAINER | wait empty ID | wait charge ID JOULES|fill | wait collect N ML|fill | wait crop SITE [MINUTES]".to_owned(),
+                "usage: wait cool CONTAINER | wait empty ID | wait charge ID JOULES|fill | wait order ORDER_ID [MINUTES] | wait collect N ML|fill | wait crop SITE [MINUTES]".to_owned(),
             ),
         }
     }

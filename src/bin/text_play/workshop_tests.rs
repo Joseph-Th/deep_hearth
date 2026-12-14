@@ -1502,8 +1502,37 @@ fn natural_workshop_completes_waiting_order_from_wind_after_calm() {
     let conserved = calculate_matter_accounting(&session.state).unwrap().total();
     assert!(run(&mut session, "power").contains("calm or blocked wind"));
     assert!(run(&mut session, "machine-order").contains("1/3 complete"));
+    let mut watched = replay(&session);
+    let before = snapshot(&watched);
+    for command in ["wait order 99999", "wait order 14 0", "wait order 14 61"] {
+        assert!(watched.command(command).is_err(), "{command}");
+    }
+    assert_eq!(snapshot(&watched), before);
+    let receipt = run(&mut watched, "wait order 14 60");
+    assert!(
+        receipt.contains("Order watch #14: 3/3 batches completed; complete."),
+        "{receipt}"
+    );
+    assert!(receipt.contains("Powered craft completed:"), "{receipt}");
+    let deadline = watched.state.control_tick().value();
+    let mut stepped = replay(&session);
+    while stepped.state.control_tick().value() < deadline {
+        let remaining = deadline - stepped.state.control_tick().value();
+        run(&mut stepped, &format!("wait {}", remaining.min(7200)));
+    }
+    assert_eq!(snapshot(&watched), snapshot(&stepped));
+    assert_eq!(
+        calculate_matter_accounting(&watched.state).unwrap().total(),
+        conserved
+    );
+    let finished = snapshot(&watched);
+    assert!(watched.command("wait order 14").is_err());
+    assert_eq!(snapshot(&watched), finished);
     let mut disabled = replay(&session);
     run(&mut disabled, "order-charge 14 off");
+    let disabled_before = snapshot(&disabled);
+    assert!(disabled.command("wait order 14").is_err());
+    assert_eq!(snapshot(&disabled), disabled_before);
     let mut isolated = replay(&session);
     run(&mut isolated, "power clutch 5 disengage");
     let mut restored = replay(&session);
@@ -1888,6 +1917,58 @@ fn serial_handoff(session: &Session) -> &deep_hearth::production::ProductionHand
         .production_handoffs()
         .next()
         .unwrap()
+}
+
+#[test]
+fn natural_ore_order_split_retains_exact_remaining_feed() {
+    let mut session = natural_serial_ore_site();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    run(&mut session, "crush 2 500 queue 4");
+    let active = snapshot(&session);
+    assert!(session.command("ore-order split 15 2").is_err());
+    assert_eq!(snapshot(&session), active);
+    run(&mut session, "power clutch 6 disengage");
+    finish(&mut session);
+    assert_eq!(serial_order(&session).completed(), 1);
+    let before = snapshot(&session);
+    for command in [
+        "ore-order split 15 1",
+        "ore-order split 15 3",
+        "ore-order split 15 32",
+    ] {
+        assert!(session.command(command).is_err(), "{command}");
+        assert_eq!(snapshot(&session), before);
+    }
+    run(&mut session, "ore-order split 15 2");
+    assert_eq!(
+        serial_order(&session).batch_mass(),
+        Mass::from_milligrams(250_000)
+    );
+    assert_eq!(serial_order(&session).completed(), 1);
+    assert_eq!(serial_order(&session).total(), 7);
+    assert_eq!(
+        calculate_matter_accounting(&session.state).unwrap().total(),
+        conserved
+    );
+    let mut restored = replay(&session);
+    for branch in [&mut session, &mut restored] {
+        run(branch, "order-charge 15 on");
+        run(branch, "power clutch 6 engage");
+        for _ in 0..6 {
+            if serial_order(branch).is_finished() {
+                break;
+            }
+            run(branch, "wait order 15 60");
+        }
+        assert!(serial_order(branch).is_finished());
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            conserved
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+    assert_eq!(snapshot(&session), snapshot(&restored));
 }
 
 #[test]

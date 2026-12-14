@@ -14,7 +14,7 @@ use deep_hearth::ore_processing::{
 };
 use deep_hearth::production::{
     ProcessId, ProductionJobId, cancel_powered_ore_order, resume_powered_ore_order,
-    start_powered_ore_order, validate_resume_powered_ore_order,
+    split_powered_ore_order, start_powered_ore_order, validate_resume_powered_ore_order,
 };
 use deep_hearth::registry::{CommodityUse, ProcessExecutionFamily};
 use deep_hearth::{AppState, Registries};
@@ -750,6 +750,29 @@ fn order_blocker(error: deep_hearth::production::LocalOrderError) -> String {
     }
 }
 
+pub(super) fn order_needs_smaller_batch(
+    registries: &Registries,
+    state: &AppState,
+    id: ProductionJobId,
+) -> bool {
+    use deep_hearth::ore_processing::{
+        ComminutionResolutionError, ConstituentSeparationResolutionError,
+    };
+    use deep_hearth::production::LocalOrderError;
+    matches!(
+        validate_resume_powered_ore_order(registries, state, Some(id)),
+        Err(LocalOrderError::Ore(
+            PlayerPoweredOreOptionError::Comminution(
+                ComminutionResolutionError::BatchMassExceeded { .. }
+            ) | PlayerPoweredOreOptionError::Separation(
+                ConstituentSeparationResolutionError::BatchMassExceeded { .. }
+            ) | PlayerPoweredOreOptionError::Screening(
+                ScreeningResolutionError::BatchMassExceeded { .. }
+            ) | PlayerPoweredOreOptionError::AboveCurrentMaximum { .. }
+        ))
+    )
+}
+
 pub(super) fn order_status(registries: &Registries, state: &AppState) -> String {
     let mut orders = state.production().powered_ore_orders().peekable();
     if orders.peek().is_none() {
@@ -771,11 +794,21 @@ pub(super) fn order_status(registries: &Registries, state: &AppState) -> String 
         } else {
             match validate_resume_powered_ore_order(registries, state, Some(order.id())) {
                 Ok(()) => "ready; ore-order resume".to_owned(),
-                Err(error) => format!("blocked: {}", order_blocker(error)),
+                Err(error) => {
+                    let hint = if order_needs_smaller_batch(registries, state, order.id()) {
+                        format!(
+                            "; service equipment or ore-order split {} 2",
+                            order.id().value()
+                        )
+                    } else {
+                        String::new()
+                    };
+                    format!("blocked: {}{hint}", order_blocker(error))
+                }
             }
         };
         out.push_str(&format!(
-        "Powered ore order: {name}, {} g per batch; {}/{} complete; {status} | order #{} E{}.\n",
+        "Powered ore order: {name}, {} g per remaining batch; {}/{} complete; {status} | order #{} E{}.\n",
         view::grams(order.batch_mass()),
         order.completed(),
         order.total(), order.id().value(), order.equipment().value()
@@ -798,7 +831,19 @@ pub(super) fn control(session: &mut super::Session, args: &[&str]) -> Result<Str
             cancel_powered_ore_order(&mut session.state, id).map_err(|error| error.to_string())?;
             Ok("Cleared ore order; admitted work retained.\n".to_owned())
         }
-        _ => Err("usage: ore-order [resume|cancel [ORDER_ID]]".to_owned()),
+        ["split", id, factor] => {
+            let id = super::command::parse_order_id(&[id])?.expect("one order ID");
+            let factor = factor
+                .parse::<u8>()
+                .map_err(|_| "split factor must be an integer 2-32".to_owned())?;
+            split_powered_ore_order(&session.registries, &mut session.state, id, factor)
+                .map_err(order_blocker)?;
+            Ok(format!(
+                "Split remaining batches without changing assigned feed. Resume or wait for charge.\n{}",
+                order_status(&session.registries, &session.state)
+            ))
+        }
+        _ => Err("usage: ore-order [resume|cancel [ORDER_ID] | split ORDER_ID FACTOR]".to_owned()),
     }
 }
 

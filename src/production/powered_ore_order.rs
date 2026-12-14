@@ -4,8 +4,8 @@ use crate::core::{quantity::Mass, state::AppState};
 use crate::inventory::StockpileId;
 use crate::ore_processing::{
     ConstituentSeparationProcessDefinition, ExactPoweredOreRoute, PlayerPoweredOreOption,
-    ScreeningProcessDefinition, validate_exact_order_ore_batch,
-    validate_start_player_powered_ore_option_routed,
+    ScreeningProcessDefinition, resolve_representable_screening_mass,
+    validate_exact_order_ore_batch, validate_start_player_powered_ore_option_routed,
 };
 use crate::registry::Registries;
 
@@ -162,6 +162,71 @@ fn resume(
         .replace(order);
     super::production_handoff::recurring::rearm(state, order_id, id);
     Ok(id)
+}
+
+/// Repartition only unstarted work. No new feed, energy or job is admitted.
+pub fn split_powered_ore_order(
+    registries: &Registries,
+    state: &mut AppState,
+    id: ProductionJobId,
+    factor: u8,
+) -> Result<(), LocalOrderError> {
+    use LocalOrderError as E;
+    let mut order = state.production().powered_ore_order(Some(id))?.clone();
+    let stack = resume_feed(registries, state, &order, OrderAdmission::Player)?;
+    let site = state
+        .logistics()
+        .player()
+        .ok_or(E::NoLocalUnfinishedOrder)?
+        .position();
+    if crate::player::validate_player_action(state).is_err()
+        || state
+            .logistics()
+            .stationary_equipment_position(order.equipment)
+            != Some(site)
+        || state.logistics().energy_store_position(order.energy_store) != Some(site)
+    {
+        return Err(E::NoLocalUnfinishedOrder);
+    }
+    if state
+        .production()
+        .production_handoffs()
+        .any(|handoff| handoff.recurring_order() == Some(id))
+    {
+        return Err(E::SplitHandoff);
+    }
+    let mass = order.batch_mass.milligrams();
+    if factor < 2 || mass % u64::from(factor) != 0 {
+        return Err(E::InvalidSplit);
+    }
+    let count = order
+        .progress
+        .unstarted()
+        .checked_mul(factor)
+        .ok_or(E::InvalidSplit)?;
+    let total = order
+        .completed()
+        .checked_add(count)
+        .filter(|&n| n <= MAX_ORDER_BATCHES)
+        .ok_or(E::InvalidSplit)?;
+    order.batch_mass = Mass::from_milligrams(mass / u64::from(factor));
+    if let Some(definition) = registries.ore_processing().get_screening(order.process) {
+        let distribution = stack.particle_size_distribution().ok_or(E::InvalidSplit)?;
+        if resolve_representable_screening_mass(definition, distribution, order.batch_mass)
+            != Ok(order.batch_mass)
+        {
+            return Err(E::InvalidSplit);
+        }
+    }
+    order.progress.total = total;
+    // Check the retained feed and route without consuming or replacing it.
+    prepare_feed(&order, state, &stack, OrderAdmission::Player)?;
+    state
+        .production_state_mut()
+        .local_orders
+        .powered_ore
+        .replace(order);
+    Ok(())
 }
 
 /// Cancels intent only; already admitted physical work keeps its obligations.

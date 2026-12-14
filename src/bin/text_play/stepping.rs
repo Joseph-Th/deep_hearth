@@ -69,6 +69,16 @@ impl StepReport {
             || (self.direct_event != DirectEvent::None && !admitted)
     }
 
+    /// Continue across only the watched unattended completion, never an
+    /// unrelated completion, pickup, or direct interaction on the same frame.
+    fn interrupts_timed_wait(&self, admitted: bool, watched_job: Option<ProductionJobId>) -> bool {
+        if watched_job.is_some() && self.batch.is_some_and(|batch| matches!(batch.receipt, BatchReceipt::UnattendedProduced(job) if Some(job) == watched_job)) {
+            self.other_event() || self.direct_event != DirectEvent::None
+        } else {
+            self.interrupts_wait(admitted)
+        }
+    }
+
     /// A pickup that invalidated this exact option may be recovered, but
     /// never at the expense of a separate event on the same control frame.
     pub(super) fn gathering_retry_pickup(&self) -> Option<SurfaceResourceId> {
@@ -131,6 +141,7 @@ pub(super) enum TimedWaitMode {
     Work,
     Production,
     QueuedAdmission,
+    Order(ProductionJobId),
     EnergyAtMost(
         deep_hearth::energy::EnergyStoreId,
         deep_hearth::core::quantity::Energy,
@@ -148,12 +159,22 @@ pub(super) enum TimedWaitMode {
 }
 
 impl TimedWaitMode {
+    fn watched_job(self, state: &deep_hearth::AppState) -> Option<ProductionJobId> {
+        match self {
+            Self::Order(id) => {
+                super::power::watched_order(state, id).and_then(|order| order.active)
+            }
+            _ => None,
+        }
+    }
+
     fn cue_scope(self) -> view::CueScope {
         match self {
             Self::Ordinary => view::CueScope::Ordinary,
             Self::Work | Self::QueuedAdmission => view::CueScope::Work,
             Self::Production => view::CueScope::Production,
             Self::EnergyAtMost(..)
+            | Self::Order(..)
             | Self::LineCharge(..)
             | Self::AmbientCooling(..)
             | Self::Crop(..)
@@ -165,6 +186,7 @@ impl TimedWaitMode {
         matches!(
             self,
             Self::EnergyAtMost(..)
+                | Self::Order(..)
                 | Self::LineCharge(..)
                 | Self::AmbientCooling(_)
                 | Self::Crop(..)
@@ -450,13 +472,18 @@ impl Session {
             } else {
                 input
             };
-            let (report, elapsed) =
-                self.step_bounded(sampled_input, limit - actual, &mut output)?;
+            let watched_job = mode.watched_job(&self.state);
+            let (report, elapsed) = self.step_bounded_watching(
+                sampled_input,
+                limit - actual,
+                &mut output,
+                watched_job,
+            )?;
             actual += elapsed;
             let admitted = mode == TimedWaitMode::QueuedAdmission
                 && report.direct_event == DirectEvent::WorkAdmitted;
             let changed = self.report_urgency_change(before, &mut output);
-            if report.interrupts_wait(admitted) || changed {
+            if report.interrupts_timed_wait(admitted, watched_job) || changed {
                 stop = TimedStop::Interrupted;
                 break;
             }
@@ -542,6 +569,11 @@ impl Session {
         }
         if mode.is_local_watch() && self.player_position()? != starting_position {
             return Ok(Some(TimedStop::Interrupted));
+        }
+        if let TimedWaitMode::Order(id) = mode {
+            return Ok(slow_advanced
+                .then(|| super::power::order_watch_stop(&self.registries, &self.state, id))
+                .flatten());
         }
         if let TimedWaitMode::LineCharge(store, target) = mode {
             return Ok(slow_advanced
@@ -701,6 +733,7 @@ impl Session {
                 previous.production_attention(&current, self.player_position()?)
             }
             TimedWaitMode::WaterCollection(..)
+            | TimedWaitMode::Order(..)
             | TimedWaitMode::AmbientCooling(_)
             | TimedWaitMode::Crop(..)
             | TimedWaitMode::LineCharge(..)

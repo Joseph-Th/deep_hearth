@@ -17,6 +17,7 @@ use deep_hearth::labor::{
     validate_start_manual_power,
 };
 use deep_hearth::logistics::project_player_inventory;
+use deep_hearth::production::ProductionJobId;
 use deep_hearth::{AppState, Registries};
 
 use super::{activity, command::parse_index, equipment, fire, storage, view};
@@ -28,7 +29,7 @@ pub(super) fn order_charge(session: &mut super::Session, args: &[&str]) -> Resul
     match args {
         [] => {
             let mut out = String::from(
-                "Local production order recharge controls (order-charge ORDER_ID on|off):
+                "Local production order recharge controls (order-charge ORDER_ID on|off; wait order ORDER_ID [MINUTES]):
 Enabled orders with fully stationary routes can admit successors while you are away or working. Actual batch completion or charge ingress is required; exact feed, equipment, capacity and power still gate every batch.
 ",
             );
@@ -56,6 +57,127 @@ Enabled orders with fully stationary routes can admit successors while you are a
         }
         _ => Err("usage: order-charge [ORDER_ID on|off]".to_owned()),
     }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct WatchedOrder {
+    completed: u8,
+    total: u8,
+    pub(super) active: Option<ProductionJobId>,
+    equipment: EquipmentId,
+}
+
+pub(super) fn watched_order(state: &AppState, id: ProductionJobId) -> Option<WatchedOrder> {
+    let production = state.production();
+    if let Some(order) = production.reaction_orders().find(|order| order.id() == id) {
+        return Some(WatchedOrder {
+            completed: order.completed(),
+            total: order.total(),
+            active: order.active_job(),
+            equipment: order.equipment(),
+        });
+    }
+    production
+        .powered_ore_orders()
+        .chain(production.thermal_orders())
+        .chain(production.powered_craft_orders())
+        .find(|order| order.id() == id)
+        .map(|order| WatchedOrder {
+            completed: order.completed(),
+            total: order.total(),
+            active: order.active_job(),
+            equipment: order.equipment(),
+        })
+}
+
+/// Watch an existing order, not the buffer charge it may immediately consume.
+/// The production owner alone decides whether a new batch may be admitted.
+pub(super) fn order_watch_stop(
+    registries: &Registries,
+    state: &AppState,
+    id: ProductionJobId,
+) -> Option<super::stepping::TimedStop> {
+    use super::stepping::TimedStop;
+    let Some(order) = watched_order(state, id) else {
+        return Some(TimedStop::Interrupted);
+    };
+    if order.completed == order.total {
+        return Some(TimedStop::HorizonReached);
+    }
+    let Some(setting) = deep_hearth::production::local_charge_resume_settings(state)
+        .into_iter()
+        .find(|setting| setting.id == id)
+    else {
+        return Some(TimedStop::Interrupted);
+    };
+    if !equipment::local_stationary(state).contains(&order.equipment)
+        || !state
+            .available_local_energy_stores()
+            .any(|store| store.id() == setting.store)
+        || (order.active.is_none()
+            && (!setting.enabled
+                || super::powered_ore::order_needs_smaller_batch(registries, state, id)))
+    {
+        return Some(TimedStop::Interrupted);
+    }
+    None
+}
+
+pub(super) fn wait_order(
+    session: &mut super::Session,
+    id: &str,
+    minutes: Option<&str>,
+) -> Result<String, String> {
+    use super::stepping::{TimedStop, TimedWaitMode};
+    use deep_hearth::simulation::PlayerDirectControlInput;
+    let id = super::command::parse_order_id(&[id])?.expect("one order ID");
+    let minutes = minutes
+        .unwrap_or("60")
+        .parse::<u64>()
+        .ok()
+        .filter(|n| (1..=60).contains(n))
+        .ok_or("order watch requires 1-60 whole minutes")?;
+    if order_watch_stop(&session.registries, &session.state, id).is_some() {
+        return Err("select an unfinished local stationary order with active work or charge restart enabled; inspect 'order-charge' and the order catalog".to_owned());
+    }
+    if session.state.player_work().active().is_some()
+        || session.state.logistics().has_pending_direct_action()
+    {
+        return Err(
+            "finish personal work or a queued interaction before watching an order".to_owned(),
+        );
+    }
+    if view::urgency(&session.registries, &session.state)
+        .is_none_or(view::Urgency::requires_provisions_or_warmth)
+    {
+        return Err("resolve current survival warnings before watching an order".to_owned());
+    }
+    let report = session.advance_many_with_report(
+        PlayerDirectControlInput::NEUTRAL,
+        minutes * 1200,
+        false,
+        TimedWaitMode::Order(id),
+    )?;
+    let mut output = report.output;
+    if let Some(order) = watched_order(&session.state, id) {
+        let status = if order.completed == order.total {
+            "complete"
+        } else if report.stop == TimedStop::Interrupted {
+            "interrupted; reassess before continuing"
+        } else {
+            "time limit reached; inspect remaining work or supply blockers"
+        };
+        let _ = writeln!(
+            output,
+            "Order watch #{}: {}/{} batches completed; {status}.",
+            id.value(),
+            order.completed,
+            order.total
+        );
+    } else {
+        output.push_str("Order watch stopped: selected order no longer exists.\n");
+    }
+    Ok(output)
 }
 
 /// Recovery covers all local embodied energy stores, including campfires,

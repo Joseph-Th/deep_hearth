@@ -36,7 +36,7 @@ pub use powered_craft_order::{
 };
 pub use powered_ore_order::{
     cancel_powered_ore_order, powered_ore_order_feed_limit, resume_powered_ore_order,
-    start_powered_ore_order, validate_resume_powered_ore_order,
+    split_powered_ore_order, start_powered_ore_order, validate_resume_powered_ore_order,
 };
 pub use production_execution::{
     ProcessCompletion, ProcessOutputLanding, ProcessOutputRoute, ProcessParcelLanding,

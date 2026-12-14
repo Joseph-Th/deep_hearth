@@ -528,6 +528,8 @@ pub(crate) fn validate_loaded_local_order(
 #[derive(Debug, PartialEq, Eq)]
 pub enum LocalOrderError {
     InvalidCount,
+    InvalidSplit,
+    SplitHandoff,
     AlreadyAssigned,
     AmbiguousOrder,
     OrderLimit,
@@ -552,6 +554,8 @@ impl Display for LocalOrderError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidCount => f.write_str("production order count must be 1-32"),
+            Self::InvalidSplit => f.write_str("split requires equal positive whole-milligram batches and at most 32 total batches"),
+            Self::SplitHandoff => f.write_str("clear the recurring handoff before changing its parcel size"),
             Self::AlreadyAssigned => f.write_str("this station has an unfinished order of this family; finish or cancel it"),
             Self::AmbiguousOrder => f.write_str("multiple orders match; specify the displayed order ID"),
             Self::OrderLimit => f.write_str("eight orders of this family retained; clear one before assigning another"),
