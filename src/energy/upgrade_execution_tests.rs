@@ -627,6 +627,108 @@ fn flywheel_upgrade_requires_empty_store_without_mutation() {
 }
 
 #[test]
+fn electrical_rack_expansion_preserves_charge_and_embodiment() {
+    use crate::content::{
+        ENERGY_BANKED_COPPER_RACK_ELECTRICAL_BUFFER, ENERGY_COPPER_RACK_ELECTRICAL_BUFFER,
+        ENERGY_COPPER_WOUND_ELECTRICAL_BUFFER, ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER,
+        ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER,
+    };
+    let registries = build_registries();
+    let mut state = AppState::new();
+    let site = VoxelCoord::new(0, 0, 0);
+    let source =
+        add_solid_stockpile_for_test(&mut state, Mass::from_milligrams(100_000_000)).unwrap();
+    validate_place_ground_stockpile(&state, source, site)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    validate_admit_player(&registries, &state, site)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let base = ENERGY_COPPER_WOUND_ELECTRICAL_BUFFER;
+    let full = ENERGY_BANKED_COPPER_RACK_ELECTRICAL_BUFFER;
+    for input in registries
+        .energy()
+        .get_store(full)
+        .unwrap()
+        .assembly_profile()
+        .unwrap()
+        .inputs()
+    {
+        deposit_lot_for_test(
+            &registries,
+            &mut state,
+            source,
+            input.commodity(),
+            input.mass(),
+            TEMPERATURE,
+        )
+        .unwrap();
+    }
+    let store = validate_assemble_energy_store(&registries, &state, base, source)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let retained = Energy::from_nanojoules(29_999_999_999_999);
+    state.energy_state_mut().add_stored_energy(store, retained);
+    let matter = calculate_matter_accounting(&state).unwrap().total();
+    let energy = calculate_explicit_energy_accounting(&registries, &state)
+        .unwrap()
+        .total();
+    for target in [
+        ENERGY_COPPER_RACK_ELECTRICAL_BUFFER,
+        ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER,
+        ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER,
+        full,
+    ] {
+        let before = state.clone();
+        let options = player_energy_store_upgrade_options(&registries, &state, source).unwrap();
+        let option = options
+            .iter()
+            .find(|option| option.store() == store && option.target() == target)
+            .unwrap();
+        assert!(option.material_ready());
+        let pending =
+            validate_upgrade_player_energy_store_option(&registries, &state, option).unwrap();
+        assert_eq!(state, before);
+        assert_eq!(pending.commit(&mut state).unwrap(), store);
+        let record = state.energy().get_store(store).unwrap();
+        assert_eq!(record.definition(), target);
+        assert_eq!(record.stored(), retained);
+        assert_eq!(state.logistics().energy_store_position(store), Some(site));
+        let groups: Vec<_> = state.energy().nonempty_store_groups().collect();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].0, target);
+        assert!(groups[0].1.contains(&store));
+        assert_eq!(calculate_matter_accounting(&state).unwrap().total(), matter);
+        assert_eq!(
+            calculate_explicit_energy_accounting(&registries, &state)
+                .unwrap()
+                .total(),
+            energy
+        );
+        assert_eq!(validate_loaded_state(&registries, &state), Ok(()));
+        let encoded = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<LoadedSaveEnvelope>(&encoded)
+                .unwrap()
+                .into_state(&registries),
+            Ok(state.clone())
+        );
+        assert!(validate_disassemble_energy_store(&registries, &state, store, source).is_err());
+    }
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(source)
+            .unwrap()
+            .stored_mass(),
+        Mass::ZERO
+    );
+}
+
+#[test]
 fn manual_power_start_invalidates_prior_flywheel_upgrade_without_energy_revision_change() {
     let registries = build_registries();
     let mut state = AppState::new();

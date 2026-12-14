@@ -44,12 +44,30 @@ pub enum EnergyCarrier {
 pub struct EnergyStoreUpgradeProfile {
     from: EnergyStoreDefinitionId,
     additions: MaterialAssemblyProfile,
+    retains_charge: bool,
 }
 
 impl EnergyStoreUpgradeProfile {
     #[must_use]
     pub fn new(from: EnergyStoreDefinitionId, additions: MaterialAssemblyProfile) -> Self {
-        Self { from, additions }
+        Self {
+            from,
+            additions,
+            retains_charge: false,
+        }
+    }
+
+    /// Modular electrical rack additions leave the original energy in place.
+    /// Other physical modifications require an empty store.
+    #[must_use]
+    pub const fn with_retained_charge(mut self) -> Self {
+        self.retains_charge = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn retains_charge(&self) -> bool {
+        self.retains_charge
     }
 
     #[must_use]

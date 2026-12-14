@@ -1,4 +1,4 @@
-//! Player-facing discovery of additive upgrades for nearby empty energy stores.
+//! Player-facing discovery of additive upgrades for nearby idle energy stores.
 
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -116,7 +116,7 @@ impl Error for PlayerEnergyStoreUpgradeCatalogError {
     }
 }
 
-/// Lists feasible upgrade targets for empty, idle, exact-local stores using one accessible
+/// Lists feasible upgrade targets for idle, exact-local stores using one accessible
 /// stockpile. Missing input matter leaves a visible unready option; it never creates an item.
 pub fn player_energy_store_upgrade_options(
     registries: &Registries,
@@ -137,14 +137,14 @@ pub fn player_energy_store_upgrade_options(
 
     let mut options = Vec::new();
     for store in state.available_local_energy_stores() {
-        if !store.stored().is_zero() || energy_store_occupancy(state, store.id()).is_some() {
+        if energy_store_occupancy(state, store.id()).is_some() {
             continue;
         }
         for target in registries.energy().definitions() {
-            let Some(upgrade) = target
-                .upgrade_profile()
-                .filter(|upgrade| upgrade.from() == store.definition())
-            else {
+            let Some(upgrade) = target.upgrade_profile().filter(|upgrade| {
+                upgrade.from() == store.definition()
+                    && (store.stored().is_zero() || upgrade.retains_charge())
+            }) else {
                 continue;
             };
             let material_ready = match validate_temperature_limited_consumption_selection(
@@ -188,7 +188,7 @@ pub fn player_energy_store_upgrade_options(
 }
 
 /// Revalidates a formerly observed choice. An old row cannot bypass locality, material
-/// consumption, occupancy, an empty-store requirement, or owner revisions.
+/// consumption, occupancy, authored charge retention, or owner revisions.
 pub fn validate_upgrade_player_energy_store_option(
     registries: &Registries,
     state: &AppState,

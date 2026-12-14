@@ -1,4 +1,4 @@
-//! Additive, matter-conserving upgrades of empty and idle finite energy stores.
+//! Additive, matter-conserving upgrades of idle finite energy stores.
 
 use crate::core::quantity::{Energy, Mass};
 use crate::core::state::AppState;
@@ -29,6 +29,7 @@ pub struct ValidatedEnergyStoreUpgrade {
     expected_definition: EnergyStoreDefinitionId,
     target_definition: EnergyStoreDefinitionId,
     expected_embodied_mass: Mass,
+    expected_stored: Energy,
     additions: Vec<ConsumedMaterialTrace>,
     expected_energy_revision: u64,
     next_energy_revision: u64,
@@ -83,7 +84,7 @@ impl ValidatedEnergyStoreUpgrade {
             .get_store(self.store)
             .ok_or(EnergyStoreUpgradeCommitError::UnknownStore { store: self.store })?;
         if record.definition() != self.expected_definition
-            || record.stored() != Energy::ZERO
+            || record.stored() != self.expected_stored
             || record.embodied_mass() != self.expected_embodied_mass
         {
             return Err(EnergyStoreUpgradeCommitError::StoreChanged { store: self.store });
@@ -107,6 +108,7 @@ impl ValidatedEnergyStoreUpgrade {
             expected_definition: self.expected_definition,
             target_definition: self.target_definition,
             expected_embodied_mass: self.expected_embodied_mass,
+            expected_stored: self.expected_stored,
             additions: self.additions,
         };
         state.energy().assert_upgrade_available(
@@ -128,7 +130,8 @@ impl ValidatedEnergyStoreUpgrade {
     }
 }
 
-/// Validates an additive upgrade of one empty, idle, material-backed energy store.
+/// Validates an additive upgrade of one idle, material-backed energy store.
+/// Only authored modular electrical expansions may retain existing charge.
 pub fn validate_upgrade_energy_store(
     registries: &Registries,
     state: &AppState,
@@ -166,7 +169,7 @@ pub fn validate_upgrade_energy_store(
             actual: record.definition(),
         });
     }
-    if !record.stored().is_zero() {
+    if !record.stored().is_zero() && !upgrade.retains_charge() {
         return Err(EnergyStoreUpgradeError::StoreNotEmpty {
             store,
             stored: record.stored(),
@@ -259,6 +262,7 @@ pub fn validate_upgrade_energy_store(
         expected_definition: record.definition(),
         target_definition: target,
         expected_embodied_mass: record.embodied_mass(),
+        expected_stored: record.stored(),
         additions,
         expected_energy_revision,
         next_energy_revision,

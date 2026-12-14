@@ -471,8 +471,20 @@ pub(super) fn upgrade_rows(
         let status = ready
             .as_ref()
             .map_or_else(|error| upgrade_status(scene, error), |_| "ready".to_owned());
+        let retention = if target
+            .upgrade_profile()
+            .is_some_and(|profile| profile.retains_charge())
+        {
+            " (retains charge)"
+        } else {
+            ""
+        };
         rows.push(CraftRow {
-            label: format!("Upgrade H{} to {} | {status}", id.value(), target.name()),
+            label: format!(
+                "Upgrade H{} to {}{retention} | {status}",
+                id.value(),
+                target.name()
+            ),
             icon,
             action: ready
                 .ok()
@@ -491,7 +503,7 @@ pub(super) fn upgrade_rows(
             {
                 rows.push(CraftRow {
                     label: format!(
-                        "Upgrade H{} to {} from #{} | ready",
+                        "Upgrade H{} to {}{retention} from #{} | ready",
                         id.value(),
                         target.name(),
                         source.value()

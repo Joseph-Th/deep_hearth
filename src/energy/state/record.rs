@@ -81,5 +81,6 @@ pub(in crate::energy) struct EnergyStoreUpgradeMutation {
     pub(in crate::energy) expected_definition: EnergyStoreDefinitionId,
     pub(in crate::energy) target_definition: EnergyStoreDefinitionId,
     pub(in crate::energy) expected_embodied_mass: Mass,
+    pub(in crate::energy) expected_stored: Energy,
     pub(in crate::energy) additions: Vec<ConsumedMaterialTrace>,
 }

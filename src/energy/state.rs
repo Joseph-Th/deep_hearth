@@ -266,7 +266,7 @@ impl EnergyState {
             )
         });
         assert_eq!(record.definition, mutation.expected_definition);
-        assert_eq!(record.stored, Energy::ZERO);
+        assert_eq!(record.stored, mutation.expected_stored);
         assert_eq!(record.embodied_mass(), mutation.expected_embodied_mass);
     }
 
@@ -284,6 +284,24 @@ impl EnergyState {
             .unwrap_or_else(|| unreachable!("energy-store upgrade record was prechecked"));
         record.definition = mutation.target_definition;
         record.embodied_material.extend(mutation.additions);
+        // Keep the existing charge, migrating its derived definition index.
+        if !mutation.expected_stored.is_zero() {
+            let prior = self
+                .nonempty_stores_by_definition
+                .get_mut(&mutation.expected_definition)
+                .expect("charged upgrade base is indexed");
+            assert!(prior.remove(&mutation.store));
+            if prior.is_empty() {
+                self.nonempty_stores_by_definition
+                    .remove(&mutation.expected_definition);
+            }
+            assert!(
+                self.nonempty_stores_by_definition
+                    .entry(mutation.target_definition)
+                    .or_default()
+                    .insert(mutation.store)
+            );
+        }
         self.revision = next_revision;
     }
 

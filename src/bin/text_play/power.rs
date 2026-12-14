@@ -807,10 +807,18 @@ pub(super) fn append_store_upgrade_catalog(
         let readiness = validate_upgrade_energy_store(registries, state, id, target.id(), source);
         let _ = writeln!(
             out,
-            "     upgrade-power {} {}: {} | {}",
+            "     upgrade-power {} {}: {}{} | {}",
             index,
             target.id().value(),
             target.name(),
+            if target
+                .upgrade_profile()
+                .is_some_and(|profile| profile.retains_charge())
+            {
+                " (retains existing charge)"
+            } else {
+                ""
+            },
             readiness.map_or_else(
                 |e| upgrade_blocker(registries, state, e),
                 |_| "ready".to_owned()
@@ -1313,7 +1321,19 @@ pub(super) fn upgrade(
     .map_err(|e| upgrade_blocker(registries, state, e))?
     .commit(state)
     .map_err(|e| e.to_string())?;
-    Ok("Upgraded local power store.\n".to_owned())
+    let stored = state
+        .energy()
+        .get_store(store)
+        .expect("upgraded store retained")
+        .stored();
+    if stored.is_zero() {
+        Ok("Upgraded local power store.\n".to_owned())
+    } else {
+        Ok(format!(
+            "Upgraded local power store; retained {}.\n",
+            joule_label(stored)
+        ))
+    }
 }
 
 pub(super) fn start(

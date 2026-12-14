@@ -424,19 +424,22 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
                 Mass::from_milligrams(4_800_000),
             ),
         ]))
-        .with_upgrade_profile(EnergyStoreUpgradeProfile::new(
-            ENERGY_COPPER_WOUND_ELECTRICAL_BUFFER,
-            MaterialAssemblyProfile::new(vec![
-                MaterialInputSpec::pure(
-                    CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
-                    Mass::from_milligrams(240_000),
-                ),
-                MaterialInputSpec::pure(
-                    CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
-                    Mass::from_milligrams(3_200_000),
-                ),
-            ]),
-        )),
+        .with_upgrade_profile(
+            EnergyStoreUpgradeProfile::new(
+                ENERGY_COPPER_WOUND_ELECTRICAL_BUFFER,
+                MaterialAssemblyProfile::new(vec![
+                    MaterialInputSpec::pure(
+                        CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                        Mass::from_milligrams(240_000),
+                    ),
+                    MaterialInputSpec::pure(
+                        CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                        Mass::from_milligrams(3_200_000),
+                    ),
+                ]),
+            )
+            .with_retained_charge(),
+        ),
         // Two full copper racks share the existing 300 W discharge port. Their
         // doubled finite capacity can hold one balanced galena/iron charge's
         // reaction budget without granting industrial transfer power.
@@ -462,23 +465,26 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
                 Mass::from_milligrams(9_600_000),
             ),
         ]))
-        .with_upgrade_profile(EnergyStoreUpgradeProfile::new(
-            ENERGY_COPPER_RACK_ELECTRICAL_BUFFER,
-            MaterialAssemblyProfile::new(vec![
-                MaterialInputSpec::pure(
-                    CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
-                    Mass::from_milligrams(320_000),
-                ),
-                MaterialInputSpec::pure(
-                    CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
-                    COPPER_ELECTRICAL_WINDING_MASS,
-                ),
-                MaterialInputSpec::pure(
-                    CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
-                    Mass::from_milligrams(4_800_000),
-                ),
-            ]),
-        )),
+        .with_upgrade_profile(
+            EnergyStoreUpgradeProfile::new(
+                ENERGY_COPPER_RACK_ELECTRICAL_BUFFER,
+                MaterialAssemblyProfile::new(vec![
+                    MaterialInputSpec::pure(
+                        CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                        Mass::from_milligrams(320_000),
+                    ),
+                    MaterialInputSpec::pure(
+                        CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
+                        COPPER_ELECTRICAL_WINDING_MASS,
+                    ),
+                    MaterialInputSpec::pure(
+                        CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                        Mass::from_milligrams(4_800_000),
+                    ),
+                ]),
+            )
+            .with_retained_charge(),
+        ),
         // Four material-backed racks, same transfer port: capacity rather than free power.
         EnergyStoreDefinition::new_with_transfer_limits(
             ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER,
@@ -502,23 +508,26 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
                 Mass::from_milligrams(19_200_000),
             ),
         ]))
-        .with_upgrade_profile(EnergyStoreUpgradeProfile::new(
-            ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER,
-            MaterialAssemblyProfile::new(vec![
-                MaterialInputSpec::pure(
-                    CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
-                    Mass::from_milligrams(640_000),
-                ),
-                MaterialInputSpec::pure(
-                    CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
-                    Mass::from_milligrams(2 * COPPER_ELECTRICAL_WINDING_MASS.milligrams()),
-                ),
-                MaterialInputSpec::pure(
-                    CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
-                    Mass::from_milligrams(9_600_000),
-                ),
-            ]),
-        )),
+        .with_upgrade_profile(
+            EnergyStoreUpgradeProfile::new(
+                ENERGY_DOUBLE_COPPER_RACK_ELECTRICAL_BUFFER,
+                MaterialAssemblyProfile::new(vec![
+                    MaterialInputSpec::pure(
+                        CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                        Mass::from_milligrams(640_000),
+                    ),
+                    MaterialInputSpec::pure(
+                        CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
+                        Mass::from_milligrams(2 * COPPER_ELECTRICAL_WINDING_MASS.milligrams()),
+                    ),
+                    MaterialInputSpec::pure(
+                        CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                        Mass::from_milligrams(9_600_000),
+                    ),
+                ]),
+            )
+            .with_retained_charge(),
+        ),
         // Four quad racks with a higher-current discharge manifold. Charging
         // remains constrained by the existing low-power generation port.
         EnergyStoreDefinition::new_with_transfer_limits(
@@ -543,23 +552,26 @@ pub(crate) fn build_energy_registry() -> EnergyRegistry {
                 Mass::from_milligrams(76_800_000),
             ),
         ]))
-        .with_upgrade_profile(EnergyStoreUpgradeProfile::new(
-            ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER,
-            MaterialAssemblyProfile::new(vec![
-                MaterialInputSpec::pure(
-                    CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
-                    Mass::from_milligrams(3_840_000),
-                ),
-                MaterialInputSpec::pure(
-                    CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
-                    Mass::from_milligrams(12 * COPPER_ELECTRICAL_WINDING_MASS.milligrams()),
-                ),
-                MaterialInputSpec::pure(
-                    CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
-                    Mass::from_milligrams(57_600_000),
-                ),
-            ]),
-        )),
+        .with_upgrade_profile(
+            EnergyStoreUpgradeProfile::new(
+                ENERGY_QUAD_COPPER_RACK_ELECTRICAL_BUFFER,
+                MaterialAssemblyProfile::new(vec![
+                    MaterialInputSpec::pure(
+                        CommodityKey::new(MATERIAL_COPPER, FORM_REINFORCEMENT),
+                        Mass::from_milligrams(3_840_000),
+                    ),
+                    MaterialInputSpec::pure(
+                        CommodityKey::new(MATERIAL_COPPER, FORM_ELECTRICAL_WINDING),
+                        Mass::from_milligrams(12 * COPPER_ELECTRICAL_WINDING_MASS.milligrams()),
+                    ),
+                    MaterialInputSpec::pure(
+                        CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                        Mass::from_milligrams(57_600_000),
+                    ),
+                ]),
+            )
+            .with_retained_charge(),
+        ),
         // Added thermal mass and copper banding increase reservoir headroom and heat pickup without
         // creating a generic heat-transfer network. Unchanged passive loss preserves a recovery
         // interval under sustained casting instead of deleting waste energy.

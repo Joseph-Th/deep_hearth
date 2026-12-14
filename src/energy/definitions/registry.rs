@@ -222,6 +222,12 @@ impl EnergyRegistry {
                 target.id().value()
             );
             assert!(
+                !upgrade.retains_charge()
+                    || (base.carrier() == super::EnergyCarrier::Electrical
+                        && target.capacity() > base.capacity()),
+                "charge retention requires an additive electrical capacity expansion"
+            );
+            assert!(
                 target.max_input_power() >= base.max_input_power(),
                 "energy store definition {} additive upgrade cannot reduce input power",
                 target.id().value()
