@@ -8,7 +8,7 @@ use crate::core::state::AppState;
 use crate::core::time::{Season, SimulationTick};
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
-use crate::world::{CHUNK_SIDE, ChunkCoord, MAX_CANOPY_RADIUS};
+use crate::world::{CHUNK_SIDE, ChunkCoord, MAX_CANOPY_RADIUS, WEATHER_FRONT_TICKS};
 
 use super::{forage, water, wind::Wind};
 
@@ -39,6 +39,49 @@ struct ColumnAppearance {
     springs: Vec<(i64, water::Springs)>,
 }
 
+/// Include the neighbor canopy apron, not just the trees whose meshes
+/// belong to this column. Growth can change shade without a world edit.
+fn canopy_at(
+    state: &AppState,
+    chunk: ChunkCoord,
+    at: SimulationTick,
+) -> impl Iterator<Item = (VoxelCoord, u8)> + '_ {
+    let half = CHUNK_SIDE as i64 / 2;
+    chunk
+        .world_min_x()
+        .zip(chunk.world_min_z())
+        .into_iter()
+        .flat_map(move |(x, z)| {
+            state.world().trees_near_horizontal(
+                VoxelCoord::new(x.saturating_add(half), 0, z.saturating_add(half)),
+                half + MAX_CANOPY_RADIUS,
+            )
+        })
+        .map(move |tree| (tree.root(), tree.canopy_radius_voxels(at)))
+}
+
+fn springs_at(state: &AppState, chunk: ChunkCoord) -> Vec<(i64, water::Springs)> {
+    state
+        .world()
+        .get_chunk(chunk)
+        .into_iter()
+        .flat_map(|column| column.sections())
+        .filter_map(|section| {
+            let y = section.y();
+            let springs = water::springs(state, chunk, y);
+            (!springs.is_empty()).then_some((y, springs))
+        })
+        .collect()
+}
+
+fn replace_changed<T: PartialEq>(current: &mut T, next: T) -> bool {
+    if *current == next {
+        return false;
+    }
+    *current = next;
+    true
+}
+
 impl ColumnAppearance {
     fn observe(
         registries: &Registries,
@@ -46,40 +89,53 @@ impl ColumnAppearance {
         chunk: ChunkCoord,
         at: SimulationTick,
     ) -> Self {
-        // Include the neighbor canopy apron, not just the trees whose meshes
-        // belong to this column. Growth can change shade without a world edit.
-        let half = CHUNK_SIDE as i64 / 2;
-        let canopy =
-            chunk
-                .world_min_x()
-                .zip(chunk.world_min_z())
-                .map_or_else(Vec::new, |(x, z)| {
-                    state
-                        .world()
-                        .trees_near_horizontal(
-                            VoxelCoord::new(x.saturating_add(half), 0, z.saturating_add(half)),
-                            half + MAX_CANOPY_RADIUS,
-                        )
-                        .map(|tree| (tree.root(), tree.canopy_radius_voxels(at)))
-                        .collect()
-                });
-        let springs = state
-            .world()
-            .get_chunk(chunk)
-            .into_iter()
-            .flat_map(|column| column.sections())
-            .filter_map(|section| {
-                let y = section.y();
-                let springs = water::springs(state, chunk, y);
-                (!springs.is_empty()).then_some((y, springs))
-            })
-            .collect();
         Self {
             wind: Wind::for_chunk(registries, state.world(), chunk, at),
-            canopy,
+            canopy: canopy_at(state, chunk, at).collect(),
             forage: forage::sites(state, chunk),
-            springs,
+            springs: springs_at(state, chunk),
         }
+    }
+
+    /// The caller already handled terrain and window changes. Each remaining
+    /// observation is invalidated only by its own authoritative inputs.
+    fn refresh(
+        &mut self,
+        registries: &Registries,
+        state: &AppState,
+        chunk: ChunkCoord,
+        before: &Stamp,
+        after: &Stamp,
+    ) -> bool {
+        let mut changed = false;
+        if before.at != after.at {
+            // The world weather owner hashes wind strength and direction from
+            // its front index, not the day's phase or seasonal temperature.
+            if before.at.value() / WEATHER_FRONT_TICKS != after.at.value() / WEATHER_FRONT_TICKS {
+                changed |= replace_changed(
+                    &mut self.wind,
+                    Wind::for_chunk(registries, state.world(), chunk, after.at),
+                );
+            }
+            // Most ticks retain the same quantized canopy. Compare without
+            // allocating a replacement vector unless a real crown changes.
+            if !self
+                .canopy
+                .iter()
+                .copied()
+                .eq(canopy_at(state, chunk, after.at))
+            {
+                self.canopy = canopy_at(state, chunk, after.at).collect();
+                changed = true;
+            }
+        }
+        if before.surface != after.surface {
+            changed |= replace_changed(&mut self.forage, forage::sites(state, chunk));
+        }
+        if before.fluid != after.fluid {
+            changed |= replace_changed(&mut self.springs, springs_at(state, chunk));
+        }
+        changed
     }
 }
 
@@ -133,12 +189,22 @@ impl LandscapeVisualState {
         if stamp == self.stamp && chunks == self.chunks {
             return false;
         }
-        let next = Self::new(registries, state, chunks, at);
-        let changed = next.stamp.world != self.stamp.world
-            || next.chunks != self.chunks
-            || next.season != self.season
-            || next.appearance != self.appearance;
-        *self = next;
+        // Terrain revisions can change every visual dependency, including
+        // neighboring faces; the window may acquire entirely new columns.
+        if stamp.world != self.stamp.world || chunks != self.chunks {
+            *self = Self::new(registries, state, chunks, at);
+            return true;
+        }
+        let mut changed =
+            replace_changed(&mut self.season, registries.core().calendar().season_at(at));
+        for (&chunk, appearance) in self.chunks.iter().zip(&mut self.appearance) {
+            changed |= appearance.refresh(registries, state, chunk, &self.stamp, &stamp);
+        }
+        self.stamp = stamp;
         changed
     }
 }
+
+#[cfg(test)]
+#[path = "landscape_visual_tests.rs"]
+mod tests;
