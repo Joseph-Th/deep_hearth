@@ -219,6 +219,8 @@ fn thermal_handoff_follows_exact_receipt_and_rejects_merged_or_blocked_feed() {
                 .is_err()
         );
     }
+    // Assignment authorizes a stationary successor, not a remote player action.
+    crate::logistics::relocate_player_for_test(&mut w.state, VoxelCoord::new(1, 0, 0));
     finish_banked_job_with_replay(&mut w, parent);
     let ProductionHandoffStatus::Running(child) = w
         .state

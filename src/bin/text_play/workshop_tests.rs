@@ -1643,6 +1643,207 @@ fn natural_workshop_finishes_while_player_gathers_remote_timber() {
     }
 }
 
+/// A natural quarry and copper site, built entirely through ordinary commands.
+fn natural_copper_handoff_workshop() -> Session {
+    let mut session = Session::new_natural_in_habitat(
+        16_216_835_878_702_485_712,
+        Some(HabitatKind::MixedWoodland),
+    )
+    .unwrap();
+    for command in [
+        "trek via e 7 s 8 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via n 10 w 12 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via e 8 n 8 rugged",
+        "gather 1 max",
+        "wait finish",
+        "build-fire",
+        "feed-fire 1 2 1000",
+        "begin craft 7",
+        "wait finish",
+        "begin craft 8 2",
+        "wait finish",
+        "assemble 6",
+        "take 1",
+        "ground",
+        "stash 1 stone chips",
+        "equip 1",
+        "craft 7",
+        "wait finish",
+        "assemble 23",
+        "take 1",
+        "equip 2",
+        "trek via e 9 s 2 rugged",
+        "gather 1 max",
+        "wait finish",
+        "trek via e 2 s 1 rugged",
+        "break at -244 3 -235",
+        "wait finish",
+        "trek s 1 rugged",
+        "gather 1 5000",
+        "wait finish",
+        "trek via n 4 w 11 rugged",
+        "stash 1 timber log",
+        "equip 1",
+        "break at -255 2 -240 mass 6000 to 1",
+        "break at -255 2 -240 mass 6250 to pack",
+        "begin craft 127 5",
+        "wait finish",
+        "begin craft 64",
+        "wait finish",
+        "begin craft 65",
+        "wait finish",
+        "begin craft 7",
+        "wait finish",
+        "begin craft 9 2",
+        "wait finish",
+        "withdraw 1 timber log 3000",
+        "begin craft 8 3",
+        "wait finish",
+        "assemble 10",
+        "assemble 7",
+        "withdraw 1 timber log 3000",
+        "begin craft 8 3",
+        "wait finish",
+        "wait finish",
+        "assemble 11",
+        "build-power 5",
+        "feed-fire 1 3 fill",
+        "withdraw 1 timber log 3000",
+        "begin craft 14 3 with 2",
+        "wait finish",
+        "break at -255 2 -240 mass 1250 to pack",
+        "begin craft 127",
+        "wait finish",
+        "begin craft 9",
+        "wait finish",
+        "stash 1 wood chips",
+        "stash 1 stone scrap",
+        "trek via e 11 s 4 rugged",
+        "gather 1 5000",
+        "wait finish",
+        "trek via n 4 w 11 rugged",
+        "begin craft 8 2",
+        "wait finish",
+        "assemble 76",
+        "trek s 6 rugged steady",
+        "begin prospect copper 4",
+        "wait finish",
+        "mine copper 200 with 1 repeat 5",
+        "trek n 6 rugged steady",
+        "stash 1 copper ore",
+        "wait boundary",
+        "crush 2 500",
+        "handoff 15 1 11 5 2 2",
+    ] {
+        run(&mut session, command);
+    }
+    session
+}
+
+fn handoff_status_for(session: &Session) -> deep_hearth::production::ProductionHandoffStatus {
+    session
+        .state
+        .production()
+        .production_handoff(deep_hearth::production::ProductionJobId::new(15))
+        .unwrap()
+        .status()
+}
+
+#[test]
+fn natural_wind_ore_handoff_completes_while_player_gathers_timber() {
+    use deep_hearth::content::{FORM_CRUSHED, FORM_NATIVE_METAL, MATERIAL_COPPER};
+    use deep_hearth::inventory::StockpileId;
+    use deep_hearth::production::ProductionHandoffStatus as Status;
+    let mut session = natural_copper_handoff_workshop();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    assert_eq!(handoff_status_for(&session), Status::Armed);
+    let mut restored = replay(&session);
+    let mut isolated = replay(&session);
+    run(&mut isolated, "power clutch 6 disengage");
+    for command in [
+        "trek via e 11 s 4 rugged",
+        "gather 1 5000",
+        "wait finish",
+        "gather 1 5000",
+        "wait finish",
+        "gather 1 3000",
+        "wait finish",
+    ] {
+        assert_eq!(run(&mut session, command), run(&mut restored, command));
+        run(&mut isolated, command);
+    }
+    assert!(matches!(
+        handoff_status_for(&session),
+        Status::Running(_) | Status::Complete(_)
+    ));
+    assert_eq!(handoff_status_for(&isolated), Status::AwaitingResume);
+    let before = snapshot(&isolated);
+    assert!(isolated.command("handoff resume 15").is_err());
+    assert_eq!(snapshot(&isolated), before);
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    // Keep the exact landed ore, but prove a real loss of wind prevented
+    // admission. No mere elapsed time or remote resume can substitute charge.
+    run(&mut isolated, "wait 7200");
+    assert_eq!(handoff_status_for(&isolated), Status::AwaitingResume);
+    assert_eq!(
+        isolated
+            .state
+            .energy()
+            .get_store(deep_hearth::energy::EnergyStoreId::new(2))
+            .unwrap()
+            .stored(),
+        Energy::ZERO
+    );
+    for branch in [&mut session, &mut restored] {
+        run(branch, "trek via n 4 w 11 rugged");
+        finish(branch);
+        assert!(matches!(handoff_status_for(branch), Status::Complete(_)));
+    }
+    // Return only to engage the rotor; the next real charge can start the
+    // retained downstream parcel without another manual resume.
+    run(&mut isolated, "trek via n 4 w 11 rugged");
+    run(&mut isolated, "power clutch 6 engage");
+    run(&mut isolated, "trek s 6 rugged steady");
+    let mut waiting_replay = replay(&isolated);
+    for _ in 0..8 {
+        if matches!(handoff_status_for(&isolated), Status::Complete(_)) {
+            break;
+        }
+        assert_eq!(
+            run(&mut isolated, "wait 7200"),
+            run(&mut waiting_replay, "wait 7200")
+        );
+    }
+    assert!(matches!(handoff_status_for(&isolated), Status::Complete(_)));
+    assert_eq!(snapshot(&isolated), snapshot(&waiting_replay));
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    for branch in [&session, &restored, &isolated] {
+        let pile = branch
+            .state
+            .inventory()
+            .get_stockpile(StockpileId::new(2))
+            .unwrap();
+        assert_eq!(
+            pile.get_mass(CommodityKey::new(MATERIAL_COPPER, FORM_NATIVE_METAL)),
+            Mass::from_milligrams(45_000)
+        );
+        assert_eq!(
+            pile.get_mass(CommodityKey::new(MATERIAL_COPPER, FORM_CRUSHED)),
+            Mass::ZERO
+        );
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            conserved
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+}
+
 #[test]
 fn queued_fabrication_preserves_split_custody_and_resumes_after_charge() {
     let mut session = build_workshop();

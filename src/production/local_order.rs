@@ -473,7 +473,7 @@ pub(crate) fn continue_local_production_order(
     );
     // Handoffs observe landed parcels before ordinary repeating successors
     // can alter custody. They receive first admission opportunity.
-    super::production_handoff::continue_handoffs(registries, state, completions);
+    super::production_handoff::continue_handoffs(registries, state, completions, charged);
     ready.sort_unstable_by_key(|(job, _, _)| *job);
     for (_, id, resume) in ready {
         let _ = resume(registries, state, Some(id));

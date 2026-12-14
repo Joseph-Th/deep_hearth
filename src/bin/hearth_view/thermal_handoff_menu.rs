@@ -15,7 +15,7 @@ pub(super) fn assign(
     assign_production_handoff(&scene.registries, &mut scene.state, request)
         .map_err(|e| e.to_string())?;
     Ok(format!(
-        "Armed handoff #{}; no future reservations",
+        "Armed unattended handoff #{}; no future reservations",
         request.parent.value()
     ))
 }
@@ -45,10 +45,12 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
         let r = entry.request();
         let icon = Icon::Recipe(r.process);
         let status = match entry.status() {
-            ProductionHandoffStatus::Armed => "awaiting landing".to_owned(),
+            ProductionHandoffStatus::Armed => "unattended on landing".to_owned(),
             ProductionHandoffStatus::AwaitingResume => {
-                validate_resume_production_handoff(reg, &scene.state, r.parent)
-                    .map_or_else(|e| e.to_string(), |_| "ready to resume".to_owned())
+                validate_resume_production_handoff(reg, &scene.state, r.parent).map_or_else(
+                    |e| format!("manual resume: {e}; retry on charge"),
+                    |_| "ready; resume or retry on charge".to_owned(),
+                )
             }
             ProductionHandoffStatus::ChangedLanding => "parcel merged or changed".to_owned(),
             ProductionHandoffStatus::Running(child) => format!("child {} active", child.value()),
@@ -96,7 +98,7 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             .name();
         rows.push(CraftRow {
             label: format!(
-                "Follow #{}:{} {} | {name} > #{} E{} H{}{} | planned",
+                "Follow #{}:{} {} | {name} > #{} E{} H{}{} | unattended on landing",
                 r.parent.value(),
                 r.stream.value(),
                 grams(entry.output().mass()),

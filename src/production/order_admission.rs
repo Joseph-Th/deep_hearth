@@ -49,24 +49,39 @@ impl OrderAdmission {
         {
             return Self::Player;
         }
-        let piles = order.stationary_piles();
-        let Some(site) = state.logistics().stationary_stockpile_position(piles[0]) else {
-            return Self::Player;
-        };
+        Self::stationary(
+            registries,
+            state,
+            order.process(),
+            order.stationary_piles(),
+            order.equipment(),
+            order.energy_store(),
+        )
+        .unwrap_or(Self::Player)
+    }
+
+    /// A scheduler may admit only the explicitly retained route. This helper
+    /// is private to production; the caller must prove receipt-bound intent.
+    pub(super) fn stationary(
+        registries: &Registries,
+        state: &AppState,
+        process: ProcessId,
+        piles: [StockpileId; 3],
+        equipment: EquipmentId,
+        energy: EnergyStoreId,
+    ) -> Option<Self> {
+        crate::player::validate_player_action(state).ok()?;
+        let site = state.logistics().stationary_stockpile_position(piles[0])?;
         let permit = StationaryOrderPermit {
             site,
-            process: order.process(),
+            process,
             piles,
-            equipment: order.equipment(),
-            energy: order.energy_store(),
+            equipment,
+            energy,
         };
-        if permit.route_available(state)
-            && !crate::world::generated_position_lacks_fixed_footing(registries, state, site)
-        {
-            Self::Stationary(permit)
-        } else {
-            Self::Player
-        }
+        (permit.route_available(state)
+            && !crate::world::generated_position_lacks_fixed_footing(registries, state, site))
+        .then_some(Self::Stationary(permit))
     }
 
     pub(crate) const fn is_stationary(self) -> bool {

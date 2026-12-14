@@ -5,11 +5,13 @@ use crate::core::{quantity::Mass, state::AppState};
 use crate::inventory::{MaterialStackProjection, StockpileId};
 use crate::material::{MaterialLotSpec, MaterialPhase, ParticleSizeRange};
 use crate::ore_processing::{
-    ExactPoweredOreRoute, resolve_representable_screening_mass, validate_exact_powered_ore_batch,
+    ExactPoweredOreRoute, resolve_representable_screening_mass, validate_exact_order_ore_batch,
 };
-use crate::production::{LocalOrderError, ProcessId, ProcessOutputStreamId, ValidatedStartProcess};
+use crate::production::{
+    LocalOrderError, OrderAdmission, ProcessId, ProcessOutputStreamId, ValidatedStartProcess,
+};
 use crate::registry::Registries;
-use crate::thermal::{player_thermal_recipes, validate_start_player_thermal_batch_from_stack};
+use crate::thermal::{PlayerThermalTarget, player_thermal_recipes, validate_order_thermal_batch};
 
 pub(super) struct HandoffRecipe {
     pub(super) process: ProcessId,
@@ -133,9 +135,10 @@ impl HandoffRecipe {
         request: ProductionHandoffRequest,
         stack: &MaterialStackProjection,
         mass: Mass,
+        admission: OrderAdmission,
     ) -> Result<ValidatedStartProcess, LocalOrderError> {
         if self.powered_ore {
-            validate_exact_powered_ore_batch(
+            validate_exact_order_ore_batch(
                 registries,
                 state,
                 stack,
@@ -147,18 +150,20 @@ impl HandoffRecipe {
                     destination: request.destination,
                     secondary: request.secondary,
                 },
+                admission,
             )
             .map_err(LocalOrderError::Ore)
         } else {
-            validate_start_player_thermal_batch_from_stack(
+            validate_order_thermal_batch(
                 registries,
                 state,
-                request.process,
+                PlayerThermalTarget::Authored(request.process),
                 stack,
                 mass,
                 request.equipment,
                 request.energy,
                 request.destination,
+                admission,
             )
             .map_err(LocalOrderError::Thermal)
         }

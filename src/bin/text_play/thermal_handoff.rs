@@ -19,11 +19,16 @@ pub(crate) fn handoff_status(registries: &Registries, state: &AppState) -> Strin
             .expect("authored follow-up")
             .name();
         let status = match entry.status() {
-            ProductionHandoffStatus::Armed => "awaiting parent completion".to_owned(),
+            ProductionHandoffStatus::Armed => "armed; unattended on parent landing".to_owned(),
             ProductionHandoffStatus::AwaitingResume => {
                 match validate_resume_production_handoff(registries, state, r.parent) {
-                    Ok(()) => format!("ready; handoff resume {}", r.parent.value()),
-                    Err(e) => format!("blocked: {e}"),
+                    Ok(()) => format!(
+                        "ready; handoff resume {} or matching charge receipt",
+                        r.parent.value()
+                    ),
+                    Err(e) => format!(
+                        "manual resume blocked: {e}; automatic retry on matching energy ingress"
+                    ),
                 }
             }
             ProductionHandoffStatus::ChangedLanding => {
@@ -72,7 +77,7 @@ pub(crate) fn handoff_control(
             for entry in production_handoff_candidates(reg, state) {
                 let r = entry.request();
                 let name = reg.production().get_process(r.process).expect("authored follow-up").name();
-                let _ = writeln!(out, "  handoff {} {} {} {} {} {}{} | {name} | {} g from C{} to C{} | planned; actual admission at landing", r.parent.value(), r.stream.value(), r.process.value(), r.equipment.value(), r.energy.value(), r.destination.value(), r.secondary.map_or_else(String::new, |id| format!(" secondary {}", id.value())), view::grams(entry.output().mass()), entry.source().value(), r.destination.value());
+                let _ = writeln!(out, "  handoff {} {} {} {} {} {}{} | {name} | {} g from C{} to C{} | planned; unattended admission at landing", r.parent.value(), r.stream.value(), r.process.value(), r.equipment.value(), r.energy.value(), r.destination.value(), r.secondary.map_or_else(String::new, |id| format!(" secondary {}", id.value())), view::grams(entry.output().mass()), entry.source().value(), r.destination.value());
             }
             if out.is_empty() { out.push_str("No retained or compatible local production handoffs. Start a production batch with stationary output first.\n"); }
             Ok(out)
@@ -93,7 +98,7 @@ pub(crate) fn handoff_control(
             };
             let request = ProductionHandoffRequest { parent: ProductionJobId::new(positive(parent)?), stream: ProcessOutputStreamId::new(positive(stream)?), process: ProcessId::new(positive(process)?), equipment: EquipmentId::new(positive(equipment)?), energy: EnergyStoreId::new(positive(energy)?), destination: StockpileId::new(positive(destination)?), secondary };
             assign_production_handoff(reg, state, request).map_err(|e| e.to_string())?;
-            Ok(format!("Armed production handoff #{}; no future resources reserved.\n{}", request.parent.value(), handoff_status(reg, state)))
+            Ok(format!("Armed unattended production handoff #{}; no future resources reserved.\n{}", request.parent.value(), handoff_status(reg, state)))
         }
         _ => Err("usage: handoff [JOB STREAM PROCESS EQUIPMENT_ID ENERGY_ID STOCKPILE_ID [secondary STOCKPILE_ID] | resume JOB | cancel JOB]".to_owned()),
     }

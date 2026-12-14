@@ -1,4 +1,4 @@
-//! Receipt-bound local production follow-ups. Intent owns no physical resources.
+//! Receipt-bound stationary production follow-ups. Intent owns no physical resources.
 
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter};
@@ -17,8 +17,8 @@ use recipe::HandoffRecipe;
 
 use super::local_order::{historical_route_is_valid, local_stationary_route};
 use super::{
-    LocalOrderError, ProcessCompletion, ProcessId, ProcessOutputStreamId, ProductionJobId,
-    ProductionState, ProductionValidationError, ValidatedStartProcess,
+    LocalOrderError, OrderAdmission, ProcessCompletion, ProcessId, ProcessOutputStreamId,
+    ProductionJobId, ProductionState, ProductionValidationError, ValidatedStartProcess,
 };
 
 const MAX_HANDOFFS: usize = 16;
@@ -340,6 +340,7 @@ fn prepare_resume(
     registries: &Registries,
     state: &AppState,
     entry: &ProductionHandoff,
+    admission: OrderAdmission,
 ) -> Result<ValidatedStartProcess, ProductionHandoffError> {
     use ProductionHandoffError as E;
     let feed = match &entry.stage {
@@ -348,18 +349,19 @@ fn prepare_resume(
         _ => return Err(E::NotReady),
     };
     let r = entry.request;
-    if !local_stationary_route(
-        state,
-        [
-            entry.source,
-            r.destination,
-            r.secondary.unwrap_or(r.destination),
-        ],
-    ) || state.logistics().is_equipment_carried(r.equipment)
+    if !admission.is_stationary()
+        && (!local_stationary_route(
+            state,
+            [
+                entry.source,
+                r.destination,
+                r.secondary.unwrap_or(r.destination),
+            ],
+        ) || state.logistics().is_equipment_carried(r.equipment))
     {
         return Err(E::LocalRouteRequired);
     }
-    if state.logistics().has_pending_direct_action() {
+    if !admission.is_stationary() && state.logistics().has_pending_direct_action() {
         return Err(E::Admission(LocalOrderError::PendingInteraction));
     }
     let stack = feed
@@ -368,7 +370,7 @@ fn prepare_resume(
     let recipe = HandoffRecipe::matching(registries, r.process, &entry.output)
         .ok_or(E::UnsupportedRecipe)?;
     recipe
-        .validate_start(registries, state, r, &stack, entry.output.mass())
+        .validate_start(registries, state, r, &stack, entry.output.mass(), admission)
         .map_err(E::Admission)
 }
 
@@ -381,7 +383,7 @@ pub fn validate_resume_production_handoff(
         .production()
         .production_handoff(parent)
         .ok_or(ProductionHandoffError::NoHandoff)?;
-    prepare_resume(registries, state, entry).map(|_| ())
+    prepare_resume(registries, state, entry, OrderAdmission::Player).map(|_| ())
 }
 
 pub fn resume_production_handoff(
@@ -389,11 +391,38 @@ pub fn resume_production_handoff(
     state: &mut AppState,
     parent: ProductionJobId,
 ) -> Result<ProductionJobId, ProductionHandoffError> {
+    resume_handoff(registries, state, parent, false)
+}
+
+fn resume_handoff(
+    registries: &Registries,
+    state: &mut AppState,
+    parent: ProductionJobId,
+    automatic: bool,
+) -> Result<ProductionJobId, ProductionHandoffError> {
     let entry = state
         .production()
         .production_handoff(parent)
         .ok_or(ProductionHandoffError::NoHandoff)?;
-    let plan = prepare_resume(registries, state, entry)?;
+    let r = entry.request;
+    let admission = if automatic {
+        OrderAdmission::stationary(
+            registries,
+            state,
+            r.process,
+            [
+                entry.source,
+                r.destination,
+                r.secondary.unwrap_or(r.destination),
+            ],
+            r.equipment,
+            r.energy,
+        )
+        .ok_or(ProductionHandoffError::LocalRouteRequired)?
+    } else {
+        OrderAdmission::Player
+    };
+    let plan = prepare_resume(registries, state, entry, admission)?;
     let child = plan
         .commit(state)
         .map_err(|e| ProductionHandoffError::Admission(LocalOrderError::Commit(e)))?;
@@ -445,13 +474,25 @@ fn capture(
     )
 }
 
-/// Observe all landings before admitting any follow-up. A failed admission
-/// retains exact feed and is never retried on an unrelated completion.
+/// Observe all landings before admitting any follow-up. Assignment authorizes
+/// unattended admission at landing and one retry per actual matching charge
+/// receipt tick. Unrelated completions never retry a waiting handoff.
 pub(super) fn continue_handoffs(
     registries: &Registries,
     state: &mut AppState,
     completions: &[ProcessCompletion],
+    charged: &[EnergyStoreId],
 ) {
+    // Waiting entries are selected before new landings, so a simultaneous
+    // parent completion and charge receipt cannot duplicate an attempt.
+    let mut ready: Vec<_> = state
+        .production()
+        .production_handoffs()
+        .filter(|entry| {
+            matches!(entry.stage, Stage::Ready(_)) && charged.contains(&entry.request.energy)
+        })
+        .map(|entry| entry.request.parent)
+        .collect();
     let updates: Vec<_> = state
         .production()
         .production_handoffs()
@@ -474,7 +515,6 @@ pub(super) fn continue_handoffs(
             Some((entry.request.parent, stage))
         })
         .collect();
-    let mut ready = Vec::new();
     for (parent, stage) in updates {
         if matches!(stage, Stage::Ready(_)) {
             ready.push(parent);
@@ -488,8 +528,9 @@ pub(super) fn continue_handoffs(
             .expect("retained handoff")
             .stage = stage;
     }
+    ready.sort_unstable();
     for parent in ready {
-        let _ = resume_production_handoff(registries, state, parent);
+        let _ = resume_handoff(registries, state, parent, true);
     }
 }
 

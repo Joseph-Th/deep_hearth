@@ -846,6 +846,7 @@ fn receipt_bound_ore_handoffs_preserve_split_custody_and_continue_three_stages()
         .commit(&mut state)
         .unwrap();
     assign_production_handoff(&reg, &mut state, last).unwrap();
+    crate::logistics::relocate_player_for_test(&mut state, VoxelCoord::new(1, 0, 0));
     finish(&mut state, sizing);
     let ProductionHandoffStatus::Running(last_job) = state
         .production()
