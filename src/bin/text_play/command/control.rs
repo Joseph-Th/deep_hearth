@@ -243,16 +243,17 @@ impl Session {
                 self.route_preview(super::parse_voxel(x, y, z)?)?
             }
             "trek" if let Some(args) = args.strip_prefix(&["via"]) => self.trek_via(args)?,
-            "trek" if let Some(args) = args.strip_prefix(&["toward"]) => {
-                let [x, y, z, rest @ ..] = args else {
-                    return Err("usage: trek toward X Y Z [cells]".to_owned());
+            "trek" if matches!(args.first().copied(), Some("toward" | "beside")) => {
+                let [mode, x, y, z, rest @ ..] = args else {
+                    return Err("usage: trek toward|beside X Y Z [cells]".to_owned());
                 };
                 if rest.len() > 1 {
-                    return Err("usage: trek toward X Y Z [cells]".to_owned());
+                    return Err("usage: trek toward|beside X Y Z [cells]".to_owned());
                 }
                 self.trek_toward(
                     super::parse_voxel(x, y, z)?,
                     parse_count(rest.first().copied(), 32, 32)? as usize,
+                    *mode == "beside",
                 )?
             }
             "drag" => {

@@ -4,6 +4,49 @@ use super::*;
 use deep_hearth::world::HabitatKind;
 
 #[test]
+fn beside_trek_reaches_a_real_tree_neighbor_without_entering_its_trunk() {
+    let start = || Session::new_natural(17_009_674_373_908_237_148).unwrap();
+    let mut guided = start();
+    let mut manual = start();
+    let snapshot = |session: &Session| {
+        serde_json::to_vec(&deep_hearth::persistence::SaveEnvelope::new(
+            &session.registries,
+            &session.state,
+        ))
+        .unwrap()
+    };
+    let before = snapshot(&guided);
+    assert!(
+        guided
+            .command("look")
+            .unwrap()
+            .0
+            .contains("trek beside -379 2 199")
+    );
+    for invalid in ["trek beside", "trek beside -379 2 199 0"] {
+        assert!(guided.command(invalid).is_err());
+        assert_eq!(snapshot(&guided), before);
+    }
+    let report = guided.command("trek beside -379 2 199").unwrap().0;
+    assert!(
+        report.contains("Beside destination: (-379,2,199)"),
+        "{report}"
+    );
+    assert!(report.contains("2 settled cells"), "{report}");
+    assert!(report.contains("look at -379 2 199"), "{report}");
+    assert_eq!(
+        guided.player_position().unwrap(),
+        VoxelCoord::new(-379, 2, 200)
+    );
+    manual.command("trek via e 1 n 1 rugged").unwrap();
+    assert_eq!(snapshot(&guided), snapshot(&manual));
+    let arrived = snapshot(&guided);
+    let report = guided.command("trek beside -379 2 199").unwrap().0;
+    assert!(report.contains("0 settled cells"), "{report}");
+    assert_eq!(snapshot(&guided), arrived);
+}
+
+#[test]
 fn destination_trek_detours_around_played_cliff_using_real_steps() {
     let start =
         || Session::new_natural_in_habitat(1_837_596_006, Some(HabitatKind::DampGrove)).unwrap();

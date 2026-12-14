@@ -829,6 +829,7 @@ impl Session {
         origin: VoxelCoord,
         goal: VoxelCoord,
         visited: &BTreeSet<VoxelCoord>,
+        beside: bool,
     ) -> Option<PlayerControlInput> {
         [(1, 0), (-1, 0), (0, 1), (0, -1)]
             .into_iter()
@@ -843,18 +844,28 @@ impl Session {
                 {
                     return None;
                 }
-                let distance = u128::from(next.x().abs_diff(goal.x()))
-                    + u128::from(next.z().abs_diff(goal.z()));
-                Some(((distance, next.y().abs_diff(goal.y())), movement))
+                Some((Self::destination_score(next, goal, beside), movement))
             })
             .min_by_key(|(score, _)| *score)
             .map(|(_, movement)| movement)
+    }
+
+    fn destination_score(at: VoxelCoord, goal: VoxelCoord, beside: bool) -> (u128, u64) {
+        let horizontal =
+            u128::from(at.x().abs_diff(goal.x())) + u128::from(at.z().abs_diff(goal.z()));
+        let elevation = at.y().abs_diff(goal.y());
+        if beside {
+            (horizontal.abs_diff(1), elevation.saturating_sub(1))
+        } else {
+            (horizontal, elevation)
+        }
     }
 
     pub(in crate::text_play) fn trek_toward(
         &mut self,
         goal: VoxelCoord,
         cells: usize,
+        beside: bool,
     ) -> Result<String, String> {
         self.validate_trek_start(&PlayerControlInput::NEUTRAL)?;
         let origin = self.player_position()?;
@@ -866,10 +877,10 @@ impl Session {
         let mut interrupted = false;
         for _ in 0..cells {
             let at = self.player_position()?;
-            if at == goal {
+            if Self::destination_score(at, goal, beside) == (0, 0) {
                 break;
             }
-            let Some(movement) = self.toward_step(at, goal, &visited) else {
+            let Some(movement) = self.toward_step(at, goal, &visited, beside) else {
                 output.push_str("No unvisited nearby foothold; choose a manual route.\n");
                 break;
             };
@@ -890,11 +901,13 @@ impl Session {
             }
             visited.insert(self.player_position()?);
         }
-        let arrived = !interrupted && self.player_position()? == goal;
-        let result = if arrived {
-            "Destination reached"
-        } else {
-            "Destination not reached"
+        let arrived = !interrupted
+            && Self::destination_score(self.player_position()?, goal, beside) == (0, 0);
+        let result = match (beside, arrived) {
+            (false, true) => "Destination reached",
+            (false, false) => "Destination not reached",
+            (true, true) => "Beside destination",
+            (true, false) => "Beside destination not reached",
         };
         let elapsed = self.state.control_tick().value() - start;
         let _ = writeln!(

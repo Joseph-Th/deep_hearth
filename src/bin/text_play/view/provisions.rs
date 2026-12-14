@@ -236,7 +236,7 @@ pub fn gather_options(
         output.push_str(super::KNOWN_DESTINATION_GUIDANCE);
         return output;
     }
-    output.push_str("Gather here (gather N, optional grams to 0.001 g or max):\n");
+    output.push_str("Gather here (gather N, optional grams to 0.001 g or max; 'work gather N [grams|max]' starts and waits for one batch):\n");
     for (index, option) in options.iter().copied().enumerate() {
         let batch = DefaultGatheringBatch::assess(registries, state, option);
         let mass = batch.request_mass();

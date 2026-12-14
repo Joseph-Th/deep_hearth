@@ -3,6 +3,54 @@
 use super::*;
 
 #[test]
+fn natural_work_shortcut_matches_explicit_admission_and_completion() {
+    let mut session = Session::new_natural(17_009_674_373_908_237_148).unwrap();
+    let run = |session: &mut Session, command: &str| {
+        session
+            .command(command)
+            .unwrap_or_else(|error| panic!("{command}: {error}"))
+            .0
+    };
+    run(&mut session, "trek e 1 steady");
+    let before = snapshot(&session);
+    for invalid in ["work", "work heat 1", "work gather 1 max repeat 2"] {
+        assert!(session.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&session), before);
+    }
+    let mut reference = Session::new_natural(17_009_674_373_908_237_148).unwrap();
+    run(&mut reference, "trek e 1 steady");
+    let report = run(&mut session, "work gather 1 max");
+    assert!(report.contains("Gathered: 5000 g collected"), "{report}");
+    run(&mut reference, "begin gather 1 max");
+    run(&mut reference, "wait finish");
+    assert_eq!(snapshot(&session), snapshot(&reference));
+    for command in [
+        "trek toward -377 2 199",
+        "gather 1 max repeat 3",
+        "trek toward -363 4 198",
+        "trek toward -363 2 203",
+        "gather 1 max repeat 3",
+        "trek toward -363 4 198",
+        "build-fire",
+        "feed-fire 1 1 fill",
+    ] {
+        run(&mut session, command);
+        run(&mut reference, command);
+    }
+    let report = run(&mut session, "work craft 134");
+    assert!(
+        report.contains("1200 g carved stone travel crock body"),
+        "{report}"
+    );
+    run(&mut reference, "begin craft 134");
+    run(&mut reference, "wait finish");
+    assert_eq!(snapshot(&session), snapshot(&reference));
+    run(&mut session, "jar create travel");
+    run(&mut reference, "jar create travel");
+    assert_eq!(snapshot(&session), snapshot(&reference));
+}
+
+#[test]
 fn begin_scheduled_work_aligns_the_real_clock_and_preserves_normal_admission() {
     fn prepared() -> Session {
         let mut session = Session::new(24318).unwrap();

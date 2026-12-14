@@ -730,6 +730,37 @@ pub(super) fn copper_sight_report(
     }
 }
 
+fn tree_approach_hint(root: VoxelCoord, from: Option<VoxelCoord>, juvenile: bool) -> String {
+    let adjacent = from.is_some_and(|at| {
+        at.x()
+            .abs_diff(root.x())
+            .saturating_add(at.z().abs_diff(root.z()))
+            == 1
+            && at.y().abs_diff(root.y()) <= 1
+    });
+    match (juvenile, adjacent) {
+        (true, true) => " (juvenile; use grove when beside it)".to_owned(),
+        (true, false) => format!(
+            " (juvenile; use grove when beside it; approach with 'trek beside {} {} {}')",
+            root.x(),
+            root.y(),
+            root.z()
+        ),
+        (false, true) => format!(
+            " (aim at trunk: 'look at {} {} {}' to preview felling)",
+            root.x(),
+            root.y(),
+            root.z()
+        ),
+        (false, false) => format!(
+            " (approach with 'trek beside {} {} {}')",
+            root.x(),
+            root.y(),
+            root.z()
+        ),
+    }
+}
+
 pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection>) -> String {
     let mut output = status(registries, state);
     output.push_str(&adjacent_footing_report(registries, state));
@@ -756,24 +787,7 @@ pub fn look(registries: &Registries, state: &AppState, aim: Option<ViewDirection
         |tree| tree.root(),
     ) {
         let root = tree.root();
-        let hint = if tree.is_juvenile() {
-            " (juvenile; use grove when beside it)".to_owned()
-        } else if from.is_some_and(|at| {
-            at.x()
-                .abs_diff(root.x())
-                .saturating_add(at.z().abs_diff(root.z()))
-                == 1
-                && at.y().abs_diff(root.y()) <= 1
-        }) {
-            format!(
-                " (aim at trunk: 'look at {} {} {}' to preview felling)",
-                root.x(),
-                root.y(),
-                root.z()
-            )
-        } else {
-            String::new()
-        };
+        let hint = tree_approach_hint(root, from, tree.is_juvenile());
         let _ = writeln!(
             output,
             "Visible {} {} at {}{}",

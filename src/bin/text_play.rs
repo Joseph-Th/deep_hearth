@@ -36,6 +36,7 @@ fn usage() -> &'static str {
      materials NAME, recipes [all|find NAME], craft PROCESS_ID [batches] [from STACK|C:STACK] [with TOOL | at STATION] [to pack|CONTAINER] [waste CONTAINER], resume-work JOB_ID (after wait boundary),\n\
      begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine|crush|separate|screen|smelt|service ... (align to next work boundary),\n\
      begin eat STACK|C:STACK|NAME GRAMS, begin meal STACK GRAMS [STACK GRAMS ...], begin drink SOURCE ML (align exact intake),\n\
+     work craft|gather|prospect|mine|dress|eat|meal|drink ... (align, start and wait for one personal task; stops at interruptions),\n\
      surveys [width], prospect MATERIAL METHOD [width] [with TOOL | at STATION], knowledge [width],\n\
      mine, mine MATERIAL GRAMS with TOOL [using METHOD] [to CONTAINER] [repeat COUNT], ore, dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [to CONTAINER|pack] [waste CONTAINER|pack] [repeat COUNT],\n\
      gear [all|find NAME], assemble ID [from CONTAINER], take N, equip N, recover N [to CONTAINER],\n\
@@ -54,6 +55,7 @@ fn usage() -> &'static str {
      For a known destination, use trek DIRECTION CELLS [rugged] steady; new discoveries do not interrupt it, but hazards and residents still do.\n\
      route X Y Z previews cardinal leg orders for a recorded coordinate without moving or inspecting remote terrain; a completed trek reports its reverse route.\n\
      trek toward X Y Z [cells] tries up to 32 local rugged steps toward a recorded coordinate; detours may fail, and hazards still stop travel.\n\
+     trek beside X Y Z [cells] approaches a cardinal neighbor within one metre elevation of a landmark, not its occupied cell.\n\
      trek via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] [steady|prospect|water|basin|spring|quarry|forage|find NAME] follows your chosen route (32 cells total); defaults to steady and stops at hazards or chosen discoveries, including at turns.\n\
      jump [direction] [ticks], center, wait [ticks|work|finish|boundary|until PHASE],\n\
      use [direction|at X Y Z [top|bottom]], break [direction|at X Y Z [top|bottom]],\n\

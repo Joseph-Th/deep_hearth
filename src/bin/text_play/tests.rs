@@ -1698,6 +1698,20 @@ fn repeated_gathering_does_not_wait_through_a_warning_on_its_admission_frame() {
 }
 
 #[test]
+fn work_gather_does_not_wait_through_a_warning_during_alignment() {
+    let mut session = prepare_thirst_warning_boundary();
+    let before = session.state.control_tick();
+    let output = session.command("work gather 1 100").unwrap().0;
+    assert_eq!(
+        session.state.control_tick(),
+        before.checked_next().unwrap(),
+        "{output}"
+    );
+    assert!(output.contains("Begin interrupted"), "{output}");
+    assert!(session.state.player_work().active().is_none());
+}
+
+#[test]
 fn named_food_selection_matches_numbered_cohort_without_guessing_a_different_material() {
     let mut by_name = Session::new(24318).unwrap();
     let mut by_row = Session::new(24318).unwrap();

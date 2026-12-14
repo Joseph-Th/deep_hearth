@@ -417,6 +417,9 @@ impl Session {
         if verb == "begin" {
             return self.begin_aligned(args);
         }
+        if verb == "work" {
+            return self.work_to_completion(args);
+        }
         if let Some(output) = self.control_command(verb, args)? {
             return Ok((output, true));
         }
@@ -807,6 +810,44 @@ impl Session {
         }
     }
 
+    /// Compose a single personal task with the ordinary interruptible finish wait.
+    /// Never select a different production job when admission was interrupted.
+    fn work_to_completion(&mut self, args: &[&str]) -> Result<(String, bool), String> {
+        let Some((&verb, operands)) = args.split_first() else {
+            return Err(WORK_USAGE.to_owned());
+        };
+        if operands.is_empty()
+            || !matches!(
+                verb,
+                "craft" | "gather" | "prospect" | "mine" | "dress" | "eat" | "meal" | "drink"
+            )
+            || (matches!(verb, "gather" | "mine" | "dress") && operands.contains(&"repeat"))
+        {
+            return Err(WORK_USAGE.to_owned());
+        }
+        // Gathering has a physical admission frame which may also contain an
+        // independent pickup, warning or event. Reuse the typed batch watcher
+        // rather than swallowing that event into a new wait baseline.
+        if verb == "gather" {
+            let mut single = args.to_vec();
+            let insert = if matches!(args, [.., "to", _]) {
+                single.len() - 2
+            } else {
+                single.len()
+            };
+            single.insert(insert, "repeat");
+            single.insert(insert + 1, "1");
+            return self.begin_aligned(&single);
+        }
+        let (mut report, running) = self.begin_aligned(args)?;
+        if self.state.player_work().active().is_some()
+            || self.state.logistics().has_pending_direct_action()
+        {
+            report.push_str(&self.command("wait finish")?.0);
+        }
+        Ok((report, running))
+    }
+
     /// Opt in to advancing the real clock to a scheduled-work boundary before
     /// using the same validation and commitment path as the ordinary command.
     /// A rejected command may still have spent up to one simulation tick.
@@ -906,6 +947,7 @@ impl Session {
 }
 
 const BEGIN_USAGE: &str = "usage: begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine|crush|separate|screen|smelt|service|eat|meal|drink ... (intake requires exact portions)";
+const WORK_USAGE: &str = "usage: work craft|gather|prospect|mine|dress|eat|meal|drink ... (one task, no repeat; intake requires exact portions)";
 
 enum AlignedStart {
     Started(String),
