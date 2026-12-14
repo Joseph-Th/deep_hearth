@@ -110,6 +110,7 @@ fn prepare_resume(
     order: &SingleFeedOrder,
     admission: OrderAdmission,
 ) -> Result<PreparedBatch, LocalOrderError> {
+    super::production_handoff::recurring::check_upstream_gate(state, order.id())?;
     let stack = resume_feed(registries, state, order, admission)?;
     let feed = prepare_feed(order, state, &stack, admission)?;
     let start = ThermalOrderRequest {
@@ -121,6 +122,7 @@ fn prepare_resume(
         destination: order.primary,
     }
     .validate(registries, state, admission)?;
+    super::production_handoff::recurring::check_rearm(state, order.id(), start.planned_job())?;
     Ok(PreparedBatch { start, feed })
 }
 
@@ -162,11 +164,13 @@ fn resume(
         OrderAdmission::Player
     };
     let id = prepare_resume(registries, state, &order, admission)?.commit(state, &mut order)?;
+    let order_id = order.id();
     state
         .production_state_mut()
         .local_orders
         .thermal
         .replace(order);
+    super::production_handoff::recurring::rearm(state, order_id, id);
     Ok(id)
 }
 
@@ -174,11 +178,14 @@ pub fn cancel_thermal_order(
     state: &mut AppState,
     order_id: Option<ProductionJobId>,
 ) -> Result<(), LocalOrderError> {
+    let id = state.production().thermal_order(order_id)?.id();
     state
         .production_state_mut()
         .local_orders
         .thermal
-        .remove(order_id)
+        .remove(Some(id))?;
+    super::production_handoff::recurring::detach(state, id);
+    Ok(())
 }
 
 pub(super) fn validate_loaded_thermal_order(

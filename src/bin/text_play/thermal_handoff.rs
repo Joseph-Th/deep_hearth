@@ -3,8 +3,8 @@
 use super::{AppState, Registries, view};
 use deep_hearth::production::{
     ProcessId, ProcessOutputStreamId, ProductionHandoffRequest, ProductionHandoffStatus,
-    ProductionJobId, assign_production_handoff, assign_recurring_ore_handoff,
-    cancel_production_handoff, production_handoff_candidates, recurring_ore_handoff_candidate,
+    ProductionJobId, assign_production_handoff, assign_recurring_handoff,
+    cancel_production_handoff, production_handoff_candidates, recurring_handoff_candidate,
     resume_production_handoff, validate_automatic_production_handoff,
     validate_resume_production_handoff,
 };
@@ -70,10 +70,7 @@ pub(crate) fn handoff_status(registries: &Registries, state: &AppState) -> Strin
                 .map_or_else(String::new, |id| format!(" secondary C{}", id.value())),
             entry
                 .recurring_order()
-                .map_or_else(String::new, |id| format!(
-                    " | serial ore order #{}",
-                    id.value()
-                ))
+                .map_or_else(String::new, |id| format!(" | serial order #{}", id.value()))
         );
     }
     out
@@ -149,10 +146,10 @@ pub(crate) fn handoff_control(
                     entry.source().value(),
                     r.destination.value()
                 );
-                if let Some(order) = recurring_ore_handoff_candidate(state, r) {
+                if let Some(order) = recurring_handoff_candidate(state, r) {
                     let _ = writeln!(
                         out,
-                        "  handoff repeat {} {route} | serial remaining ore batches; wait for downstream completion; leave batch headroom for wear",
+                        "  handoff repeat {} {route} | serial remaining batches; wait for downstream completion; allow for wear",
                         order.value()
                     );
                 }
@@ -178,15 +175,10 @@ pub(crate) fn handoff_control(
         }
         ["repeat", order, route @ ..] => {
             let request = parse_route(route)?;
-            assign_recurring_ore_handoff(
-                reg,
-                state,
-                ProductionJobId::new(positive(order)?),
-                request,
-            )
-            .map_err(|e| e.to_string())?;
+            assign_recurring_handoff(reg, state, ProductionJobId::new(positive(order)?), request)
+                .map_err(|e| e.to_string())?;
             Ok(format!(
-                "Armed serial ore handoff for order #{order}; upstream charge resume enabled.\n{}",
+                "Armed serial handoff for order #{order}; upstream charge resume enabled.\n{}",
                 handoff_status(reg, state)
             ))
         }

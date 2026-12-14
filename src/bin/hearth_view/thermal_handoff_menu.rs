@@ -4,8 +4,8 @@ use super::{Action, CraftRow, ThermalAction, grams};
 use crate::{icons::Icon, scene::Scene};
 use deep_hearth::production::{
     ProductionHandoff, ProductionHandoffRequest, ProductionHandoffStatus, ProductionJobId,
-    assign_production_handoff, assign_recurring_ore_handoff, cancel_production_handoff,
-    production_handoff_candidates, recurring_ore_handoff_candidate, resume_production_handoff,
+    assign_production_handoff, assign_recurring_handoff, cancel_production_handoff,
+    production_handoff_candidates, recurring_handoff_candidate, resume_production_handoff,
     validate_automatic_production_handoff, validate_resume_production_handoff,
 };
 
@@ -15,10 +15,10 @@ pub(super) fn assign(
     order: Option<ProductionJobId>,
 ) -> Result<String, String> {
     if let Some(order) = order {
-        assign_recurring_ore_handoff(&scene.registries, &mut scene.state, order, request)
+        assign_recurring_handoff(&scene.registries, &mut scene.state, order, request)
             .map_err(|e| e.to_string())?;
         return Ok(format!(
-            "Armed serial ore handoff for order #{}; charge resume enabled",
+            "Armed serial handoff for order #{}; charge resume enabled",
             order.value()
         ));
     }
@@ -136,7 +136,7 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             icon: Icon::Recipe(r.process),
             action: Some(Action::Thermal(ThermalAction::AssignHandoff(r, None))),
         });
-        if let Some(order) = recurring_ore_handoff_candidate(&scene.state, r) {
+        if let Some(order) = recurring_handoff_candidate(&scene.state, r) {
             rows.push(CraftRow {
                 label: format!(
                     "Serial order #{} | {} > #{} E{} H{}{} | wait for child; allow wear",

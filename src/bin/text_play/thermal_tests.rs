@@ -462,6 +462,86 @@ fn check_foundry_infrastructure_guidance(session: &mut Session) {
     assert!(!installed.contains("Needs compatible local"), "{installed}");
 }
 
+fn prove_serial_copper_casting(session: &Session) {
+    use deep_hearth::content::{FORM_INGOT, MATERIAL_COPPER};
+    use deep_hearth::matter::calculate_matter_accounting;
+    use deep_hearth::production::ProductionHandoffStatus;
+    let restore = |session: &Session| Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&snapshot(session))
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let mut serial = restore(session);
+    let conserved = calculate_matter_accounting(&serial.state).unwrap().total();
+    primitive_command(&mut serial, "ground");
+    primitive_command(&mut serial, "stash 2 native copper 20");
+    primitive_command(&mut serial, "heat 111 2:1 2 1 10 to 1 queue 2");
+    let parent = serial.state.production().thermal_order(None).unwrap().id();
+    let ground = project_player_inventory(&serial.registries, &serial.state)
+        .unwrap()
+        .local_containers()[1]
+        .stockpile();
+    let candidate =
+        deep_hearth::production::production_handoff_candidates(&serial.registries, &serial.state)
+            .into_iter()
+            .map(|entry| entry.request())
+            .find(|route| {
+                route.parent == parent && route.process.value() == 3 && route.destination == ground
+            })
+            .expect("cast to ground");
+    let command = format!(
+        "handoff repeat {} {} {} {} {} {} {}",
+        parent.value(),
+        candidate.parent.value(),
+        candidate.stream.value(),
+        candidate.process.value(),
+        candidate.equipment.value(),
+        candidate.energy.value(),
+        candidate.destination.value()
+    );
+    assert!(primitive_command(&mut serial, "handoff").contains(&command));
+    primitive_command(&mut serial, &command);
+    let mut replay = restore(&serial);
+    for branch in [&mut serial, &mut replay] {
+        finish_primitive_work(branch);
+        assert!(
+            branch
+                .state
+                .production()
+                .thermal_order(None)
+                .unwrap()
+                .is_finished()
+        );
+        let link = branch
+            .state
+            .production()
+            .production_handoffs()
+            .next()
+            .unwrap();
+        assert!(matches!(
+            link.status(),
+            ProductionHandoffStatus::Complete(_)
+        ));
+        assert_ne!(link.request().parent, parent);
+        assert_eq!(link.recurring_order(), None);
+        let pile = branch.state.inventory().get_stockpile(ground).unwrap();
+        assert_eq!(
+            pile.get_mass(CommodityKey::new(MATERIAL_COPPER, FORM_INGOT)),
+            Mass::from_milligrams(20_000)
+        );
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            conserved
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+    assert_eq!(snapshot(&serial), snapshot(&replay));
+}
+
 #[test]
 fn natural_wilderness_reaches_cast_copper_reinforcement() {
     use deep_hearth::content::{FORM_INGOT, FORM_REINFORCEMENT, MATERIAL_COPPER};
@@ -555,11 +635,12 @@ fn natural_wilderness_reaches_cast_copper_reinforcement() {
         "trek s 17 rugged steady",
         "wait boundary",
         "feed-heat 1 2",
-        "heat 111 auto 2 1 20 to 1",
-        "wait finish",
     ] {
         primitive_command(&mut session, command);
     }
+    prove_serial_copper_casting(&session);
+    primitive_command(&mut session, "heat 111 auto 2 1 20 to 1");
+    primitive_command(&mut session, "wait finish");
     let before = snapshot(&session);
     let storage = primitive_command(&mut session, "storage");
     assert!(

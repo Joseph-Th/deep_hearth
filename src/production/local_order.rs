@@ -480,7 +480,7 @@ pub(crate) fn continue_local_production_order(
             ready.push((
                 child,
                 order,
-                super::powered_ore_order::resume_powered_ore_order_automatic,
+                super::production_handoff::recurring::resume_upstream,
             ));
         }
     }

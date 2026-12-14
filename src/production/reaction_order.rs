@@ -267,6 +267,7 @@ fn prepare_resume(
     admission: OrderAdmission,
 ) -> Result<PreparedCharge, LocalOrderError> {
     use LocalOrderError as E;
+    super::production_handoff::recurring::check_upstream_gate(state, order.id())?;
     if order.is_finished() {
         return Err(E::Finished);
     }
@@ -282,7 +283,9 @@ fn prepare_resume(
         .expect("waiting order retains exact feed");
     let ore = ore.reobserve(registries, state).map_err(E::Stack)?;
     let reductant = reductant.reobserve(registries, state).map_err(E::Stack)?;
-    prepare_next(registries, state, order, &ore, &reductant, admission)
+    let next = prepare_next(registries, state, order, &ore, &reductant, admission)?;
+    super::production_handoff::recurring::check_rearm(state, order.id(), next.start.planned_job())?;
+    Ok(next)
 }
 
 /// Read-only current resumption blocker for both adapters. Rechecked on action.
@@ -326,11 +329,13 @@ fn resume(
         OrderAdmission::Player
     };
     let id = prepare_resume(registries, state, &order, admission)?.commit(state, &mut order)?;
+    let order_id = order.id();
     state
         .production_state_mut()
         .local_orders
         .reaction
         .replace(order);
+    super::production_handoff::recurring::rearm(state, order_id, id);
     Ok(id)
 }
 
@@ -340,11 +345,14 @@ pub fn cancel_reaction_order(
     state: &mut AppState,
     order_id: Option<ProductionJobId>,
 ) -> Result<(), LocalOrderError> {
+    let id = state.production().reaction_order(order_id)?.id();
     state
         .production_state_mut()
         .local_orders
         .reaction
-        .remove(order_id)
+        .remove(Some(id))?;
+    super::production_handoff::recurring::detach(state, id);
+    Ok(())
 }
 
 /// Validate the order's bounded intent separately from the active job's

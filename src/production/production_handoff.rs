@@ -190,7 +190,7 @@ impl Display for ProductionHandoffError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnknownParent => f.write_str("select an admitted production job"),
-            Self::RecurringOrderRequired => f.write_str("select an active unfinished multi-batch ore order without a recurring handoff; use a distinct downstream station"),
+            Self::RecurringOrderRequired => f.write_str("select an active unfinished multi-batch ore, thermal or reaction order without a recurring handoff"),
             Self::UnsupportedStream => f.write_str("handoff requires one exact output parcel in the selected stream"),
             Self::UnsupportedRecipe => f.write_str("select an authored thermal or powered ore recipe matching the output and stream routing"),
             Self::LocalRouteRequired => f.write_str("handoff requires a living local player and stationary source, station, energy and destination"),
@@ -639,12 +639,7 @@ pub(super) fn continue_handoffs(
             .production_handoff(parent)
             .expect("retained handoff");
         let order = entry.recurring_order();
-        let finished = order.is_some_and(|id| {
-            state
-                .production()
-                .powered_ore_order(Some(id))
-                .is_ok_and(|order| order.is_finished())
-        });
+        let finished = order.is_some_and(|id| recurring::upstream_finished(state.production(), id));
         if let (Some(order), RecurringPhase::Complete(child)) = (order, &stage) {
             upstream_ready.push((*child, order));
         }

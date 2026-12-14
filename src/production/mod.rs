@@ -44,9 +44,7 @@ pub use production_execution::{
     StartProcessError, ValidatedStartProcess, validate_start_player_process,
     validate_start_player_process_routed, validate_start_process, validate_start_process_routed,
 };
-pub use production_handoff::recurring::{
-    assign_recurring_ore_handoff, recurring_ore_handoff_candidate,
-};
+pub use production_handoff::recurring::{assign_recurring_handoff, recurring_handoff_candidate};
 pub use production_handoff::{
     ProductionHandoff, ProductionHandoffError, ProductionHandoffRequest, ProductionHandoffStatus,
     assign_production_handoff, cancel_production_handoff, production_handoff_candidates,

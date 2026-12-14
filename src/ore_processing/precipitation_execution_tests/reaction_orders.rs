@@ -120,6 +120,132 @@ fn assign(w: &mut Workshop) -> crate::production::ProductionJobId {
 }
 
 #[test]
+fn recurring_reaction_handoff_turns_over_exhaust_before_each_charge() {
+    use crate::production::{
+        ProcessOutputStreamId, ProductionHandoffRequest, ProductionHandoffStatus as Status,
+        assign_recurring_handoff, recurring_handoff_candidate,
+    };
+    let mut w = order_workshop();
+    let charge = ChemicalReactionKind::HematiteReduction.charge();
+    let profile = w
+        .reg
+        .storage()
+        .get(STORAGE_COOLED_EXHAUST_BANK)
+        .unwrap()
+        .assembly_profile();
+    for input in profile.inputs() {
+        deposit_lot_for_test(
+            &w.reg,
+            &mut w.state,
+            w.parts,
+            input.commodity(),
+            input.mass(),
+            Temperature::from_millikelvin(293_150),
+        )
+        .unwrap();
+    }
+    let bank =
+        validate_place_player_storage_from(&w.reg, &w.state, STORAGE_COOLED_EXHAUST_BANK, w.parts)
+            .unwrap()
+            .commit(&mut w.state)
+            .unwrap();
+    let matter = calculate_matter_accounting(&w.state).unwrap().total();
+    let first = assign(&mut w);
+    let request = ProductionHandoffRequest {
+        parent: first,
+        stream: ProcessOutputStreamId::RESIDUE,
+        process: PROCESS_COOL_CAPTURED_EXHAUST,
+        equipment: w.furnace,
+        energy: w.cooling_bed,
+        destination: bank,
+        secondary: None,
+    };
+    assert_eq!(recurring_handoff_candidate(&w.state, request), Some(first));
+    assign_recurring_handoff(&w.reg, &mut w.state, first, request).unwrap();
+    assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+    let mut cancelled = w.state.clone();
+    cancel_reaction_order(&mut cancelled, Some(first)).unwrap();
+    assert_eq!(
+        cancelled
+            .production()
+            .production_handoff(first)
+            .unwrap()
+            .recurring_order(),
+        None
+    );
+    assert_eq!(validate_loaded_state(&w.reg, &cancelled), Ok(()));
+    crate::logistics::relocate_player_for_test(&mut w.state, VoxelCoord::new(1, 0, 0));
+    for completed in 1..=3 {
+        let parent = w
+            .state
+            .production()
+            .reaction_order(Some(first))
+            .unwrap()
+            .active_job()
+            .expect("next charge");
+        finish_banked_job_with_replay(&mut w, parent);
+        let order = w.state.production().reaction_order(Some(first)).unwrap();
+        assert_eq!(order.completed(), completed);
+        assert!(order.active_job().is_none());
+        let link = w.state.production().production_handoff(parent).unwrap();
+        let Status::Running(child) = link.status() else {
+            panic!("exhaust did not start cooling: {link:?}");
+        };
+        assert_eq!(
+            w.state
+                .inventory()
+                .get_stockpile(w.exhaust)
+                .unwrap()
+                .stored_mass(),
+            Mass::ZERO
+        );
+        assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+        if completed < 3 {
+            assert_eq!(
+                validate_resume_reaction_order(&w.reg, &w.state, Some(first)),
+                Err(LocalOrderError::DownstreamHandoffPending)
+            );
+        }
+        finish_banked_job_with_replay(&mut w, child);
+        assert_eq!(
+            w.state
+                .inventory()
+                .get_stockpile(bank)
+                .unwrap()
+                .stored_mass()
+                .milligrams(),
+            u64::from(completed) * charge.residue_mass.milligrams()
+        );
+        assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+    }
+    assert!(
+        w.state
+            .production()
+            .reaction_order(Some(first))
+            .unwrap()
+            .is_finished()
+    );
+    assert!(w.state.production().recurring_handoff(first).is_none());
+    assert_eq!(
+        w.state.energy().get_store(w.store).unwrap().stored(),
+        Energy::ZERO
+    );
+    assert_eq!(
+        w.state
+            .inventory()
+            .get_stockpile(w.parts)
+            .unwrap()
+            .get_mass(charge.primary)
+            .milligrams(),
+        3 * charge.primary_mass.milligrams()
+    );
+    assert_eq!(
+        calculate_matter_accounting(&w.state).unwrap().total(),
+        matter
+    );
+}
+
+#[test]
 fn thermal_handoff_follows_exact_receipt_and_rejects_merged_or_blocked_feed() {
     use crate::production::{
         ProcessOutputStreamId, ProductionHandoffError, ProductionHandoffRequest,
