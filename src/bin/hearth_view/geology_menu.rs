@@ -442,6 +442,20 @@ pub(super) fn rows(scene: &Scene, width: i64) -> Vec<CraftRow> {
             icon: icon(MATERIAL_COPPER),
             action: None,
         });
+        if let Some(province) = deep_hearth::world::assess_player_geological_context(
+            scene.registries.world(),
+            &scene.state,
+        ) {
+            rows.push(CraftRow {
+                label: format!(
+                    "Regional geology: {} | {}",
+                    province.name(),
+                    province.surface_description()
+                ),
+                icon: icon(MATERIAL_COPPER),
+                action: None,
+            });
+        }
         let mut surveys = Vec::new();
         field_rows(scene, region, survey_region, &mut rows, &mut surveys);
         solid_mineral_rows(scene, region.min(), &mut rows);

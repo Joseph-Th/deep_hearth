@@ -234,6 +234,16 @@ pub fn status(registries: &Registries, state: &AppState) -> String {
         };
         let _ = writeln!(output, "Habitat: {name}");
     }
+    if let Some(province) =
+        deep_hearth::world::assess_player_geological_context(registries.world(), state)
+    {
+        let _ = writeln!(
+            output,
+            "Regional geology: {} | {} (context only; no deposit guaranteed)",
+            province.name(),
+            province.surface_description()
+        );
+    }
     for source in project_player_nearby_warmth_sources(registries, state) {
         let definition = registries
             .energy()

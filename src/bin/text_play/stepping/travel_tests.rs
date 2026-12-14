@@ -352,6 +352,27 @@ fn resource_search_discovers_real_mineral_faces_and_not_buried_ore() {
     };
     let ore = CommodityKey::new(MATERIAL_QUARTZ, FORM_ORE);
     let site = VoxelCoord::new(235, 0, 151);
+    let before = snapshot(&watched);
+    let handbook = watched.command("materials graphite ore").unwrap().0;
+    assert!(
+        handbook.contains("graphite ore outcrops are most favored in iron belt"),
+        "{handbook}"
+    );
+    assert!(
+        handbook.contains("not a location or guarantee"),
+        "{handbook}"
+    );
+    let look = watched.command("look").unwrap().0;
+    assert!(look.contains("Regional geology:"), "{look}");
+    assert!(!look.contains("Visible mineral face:"), "{look}");
+    let scan = watched.command("look minerals graphite ore").unwrap().0;
+    assert!(
+        scan.contains("Deliberate mineral scan: up to 24 m"),
+        "{scan}"
+    );
+    assert!(!scan.contains("Visible mineral face: quartz"), "{scan}");
+    assert!(scan.contains("absence is not established"), "{scan}");
+    assert_eq!(snapshot(&watched), before);
     assert!(available_visible_mineral_faces(&watched.registries, &watched.state).is_empty());
     let report = watched.command("trek n 32 rugged find ore").unwrap().0;
     assert!(

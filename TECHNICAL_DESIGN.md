@@ -2015,6 +2015,16 @@ Stone excavated into chips can be recovered through ordinary surface
 custody and reknapped through a slower, conserving manual craft into tool-head stock. The
 faster intact-lump recipe remains a reason to collect loose rock.
 
+Regional surface geology is an ambient local landscape observation, like habitat, restricted to
+living players near the generated stone surface. It reports the current broad geological province,
+not any deposit location, reserve, grade, or survey authorization. Commodity handbook and focused
+travel guidance rank favorable provinces using the same authored outcrop presence thresholds and
+species choices as terrain generation. No world-specific remote search or new deposit is performed.
+Deliberate `look minerals [NAME]` scans a bounded 24 m horizontal and 16 m vertical window
+of already generated cells through the same lit-face eye-ray rules as the regular 12 m by
+6 m mineral sight. The extended scan runs only on explicit observation; walking retains
+the existing smaller sight radius. Neither view bypasses occlusion, lighting or excavation reach.
+
 Prospecting is exclusive player work over an authored method and bounded region. Completion may inspect hidden
 geology only to produce method-bounded observations; in-progress work persists through `PlayerWorkState`.
 One-point hand sampling produces a coarse 5 kg reserve band. A player who already owns a stone

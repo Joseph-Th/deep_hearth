@@ -20,6 +20,9 @@ pub(super) use habitat::{habitat_at, rooting_soil};
 pub use loose_materials::loose_material_habitat_preferences;
 #[cfg(test)]
 pub(super) use minerals::seeded_mineral_state;
+pub use minerals::{
+    GeologicalProvince, assess_player_geological_context, mineral_outcrop_preferences,
+};
 use minerals::{seeded_surface_lode_for_chunk, select_mineral_grade};
 use occupancy::validate_generated_chunk_occupancy;
 pub(crate) use occupancy::{
@@ -649,20 +652,8 @@ fn build_generated_chunk(
     // Only the canonical stone terrain includes these mineral seams. Capability
     // registries without the complete authored mineral set retain their existing
     // homogeneous terrain behavior.
-    let mineral_states = [
-        crate::content::BLOCK_STATE_HEMATITE_ORE,
-        crate::content::BLOCK_STATE_CASSITERITE_ORE,
-        crate::content::BLOCK_STATE_SPHALERITE_ORE,
-        crate::content::BLOCK_STATE_MAGNETITE_ORE,
-        crate::content::BLOCK_STATE_GALENA_ORE,
-        crate::content::BLOCK_STATE_PYRITE_ORE,
-        crate::content::BLOCK_STATE_GRAPHITE_ORE,
-        crate::content::BLOCK_STATE_QUARTZ_ORE,
-    ];
-    let mineral_enabled = profile.solid_state() == crate::content::BLOCK_STATE_STONE
-        && mineral_states
-            .iter()
-            .all(|&ore| registry.get_state(ore).is_some());
+    let mineral_states = minerals::MINERAL_STATES;
+    let mineral_enabled = minerals::mineral_terrain_enabled(registry, profile.solid_state());
     let mineral_lenses = mineral_enabled.then(|| {
         minerals::ChunkMineralLenses::new(registry, profile.seed(), min_x, min_z, mineral_states)
     });

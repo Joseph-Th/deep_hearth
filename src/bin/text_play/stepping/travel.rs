@@ -656,6 +656,11 @@ impl TravelObservations {
                         &session.registries,
                         commodity,
                     );
+                    crate::text_play::handbook::append_mineral_guidance(
+                        output,
+                        &session.registries,
+                        commodity,
+                    );
                 }
             }
         }

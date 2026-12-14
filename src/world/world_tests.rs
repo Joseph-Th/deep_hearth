@@ -1095,6 +1095,44 @@ fn mineral_face_sight_tracks_committed_blocks_and_physical_occlusion() {
 }
 
 #[test]
+fn deliberate_mineral_scan_extends_sight_without_seeing_through_rock() {
+    use crate::content::{BLOCK_STATE_GRAPHITE_ORE, FORM_ORE, MATERIAL_GRAPHITE};
+    use crate::world::{available_visible_mineral_faces, scan_visible_mineral_faces};
+    let (registries, mut state, _, near) = generated_excavation_fixture();
+    let far = VoxelCoord::new(14, near.y(), near.z());
+    for x in 1..=14 {
+        for y in near.y()..WORLD_MAX_Y_EXCLUSIVE {
+            let at = VoxelCoord::new(x, y, near.z());
+            if state
+                .world()
+                .block_at(at)
+                .is_some_and(|block| block != BlockStateId::AIR)
+            {
+                set_generated_block_for_test(registries.world(), &mut state, at, BlockStateId::AIR);
+            }
+        }
+    }
+    set_generated_block_for_test(
+        registries.world(),
+        &mut state,
+        far,
+        BLOCK_STATE_GRAPHITE_ORE,
+    );
+    let ore = CommodityKey::new(MATERIAL_GRAPHITE, FORM_ORE);
+    let before = state.clone();
+    assert!(!available_visible_mineral_faces(&registries, &state).contains(&(far, ore)));
+    assert!(scan_visible_mineral_faces(&registries, &state).contains(&(far, ore)));
+    assert_eq!(state, before);
+    let blocker = VoxelCoord::new(7, near.y(), near.z());
+    set_generated_block_for_test(registries.world(), &mut state, blocker, BLOCK_STATE_STONE);
+    assert!(!scan_visible_mineral_faces(&registries, &state).contains(&(far, ore)));
+    set_generated_block_for_test(registries.world(), &mut state, blocker, BlockStateId::AIR);
+    assert!(scan_visible_mineral_faces(&registries, &state).contains(&(far, ore)));
+    set_generated_block_for_test(registries.world(), &mut state, far, BlockStateId::AIR);
+    assert!(!scan_visible_mineral_faces(&registries, &state).contains(&(far, ore)));
+}
+
+#[test]
 fn quick_access_switch_precedes_primary_action_on_the_same_control_step() {
     let (registries, mut state, pick, _target) = generated_excavation_fixture();
     let tool_slot = PlayerQuickAccessSlot::new(1)

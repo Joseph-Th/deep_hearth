@@ -57,6 +57,7 @@ pub(super) fn search(registries: &Registries, query: &str) -> String {
         let _ = writeln!(out, "  {}", source_label(registries, *source, name));
     }
     append_habitat_guidance(&mut out, registries, *commodity);
+    append_mineral_guidance(&mut out, registries, *commodity);
     if *commodity
         == deep_hearth::material::CommodityKey::new(
             deep_hearth::content::MATERIAL_COPPER,
@@ -110,6 +111,34 @@ pub(super) fn append_habitat_guidance(
     let _ = writeln!(
         out,
         "  Natural loose-material search: {name} is favored in {habitats}. Other habitats and acquisition routes can still supply it; no location or remaining amount is guaranteed."
+    );
+}
+
+/// Explain authored search opportunities without disclosing any world seed
+/// or unobserved coordinates. Both handbook and focused travel use it.
+pub(super) fn append_mineral_guidance(
+    out: &mut String,
+    registries: &Registries,
+    commodity: deep_hearth::material::CommodityKey,
+) {
+    let preferences =
+        deep_hearth::world::mineral_outcrop_preferences(registries.world(), commodity);
+    let Some(&(_, best)) = preferences.first() else {
+        return;
+    };
+    let names = preferences
+        .iter()
+        .take_while(|&&(_, weight)| weight == best)
+        .map(|&(province, _)| province.name())
+        .collect::<Vec<_>>()
+        .join(" or ");
+    let name = registries
+        .materials()
+        .commodity_name(commodity)
+        .unwrap_or("mineral");
+    let _ = writeln!(
+        out,
+        "  Surface geology: {name} outcrops are most favored in {names}. Check the current regional geology in 'look'; use 'look minerals {name}' from different vantage points. This is regional tendency, not a location or guarantee."
     );
 }
 

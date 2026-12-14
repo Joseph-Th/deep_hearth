@@ -95,9 +95,10 @@ pub(crate) use generation::seeded_perennial_matches;
 pub(crate) use generation::temple_residents_at;
 pub(crate) use generation::temple_warden_route_at;
 pub use generation::{
-    ChunkGenerationCommitError, ChunkGenerationError, HabitatKind, NaturalWorldStartError,
-    ValidatedChunkGeneration, ValidatedNaturalChunkGeneration, WorldGenerationSeed,
-    assess_player_habitat, generate_natural_world_start, loose_material_habitat_preferences,
+    ChunkGenerationCommitError, ChunkGenerationError, GeologicalProvince, HabitatKind,
+    NaturalWorldStartError, ValidatedChunkGeneration, ValidatedNaturalChunkGeneration,
+    WorldGenerationSeed, assess_player_geological_context, assess_player_habitat,
+    generate_natural_world_start, loose_material_habitat_preferences, mineral_outcrop_preferences,
     validate_generate_chunk, validate_generate_natural_chunk,
     validate_generate_player_neighborhood,
 };
@@ -127,7 +128,7 @@ pub(crate) use targeting::player_sees_temple_service_face;
 pub use targeting::{
     PlayerBlockTarget, PlayerBlockTargetError, aim_player_at_voxel, aim_player_at_voxel_end,
     available_visible_mineral_faces, nearest_visible_quarry_face, player_eye_position,
-    raycast_player_block,
+    raycast_player_block, scan_visible_mineral_faces,
 };
 pub(crate) use targeting::{player_can_see_distant_cell, player_eye_voxel};
 pub(crate) use targeting::{

@@ -4,8 +4,10 @@
 //! underground 4 m lens cells toward a shared geology. Prospecting can find
 //! productive belts or nearly barren rock; no explored district is owed ore.
 
-use super::terrain::mix64;
+use super::terrain::{mix64, terrain_height};
 use super::{BlockStateId, ChunkCoord, VoxelCoord, WorldGenerationSeed, WorldRegistry};
+use crate::core::state::AppState;
+use crate::material::CommodityKey;
 
 const MINERAL_MIN_Y: i64 = -55;
 const MINERAL_MAX_Y: i64 = -26;
@@ -15,6 +17,23 @@ const LENS_MIN_Y: i64 = MINERAL_MIN_Y.div_euclid(LENS_SIDE as i64);
 const LENS_LEVELS: usize = (MINERAL_MAX_Y.div_euclid(LENS_SIDE as i64) - LENS_MIN_Y + 1) as usize;
 const PROVINCE_SIDE: i64 = 128;
 const PROVINCE_SALT: u64 = 0x4745_4F4C_4F47_5950;
+pub(super) const MINERAL_STATES: [BlockStateId; 8] = [
+    crate::content::BLOCK_STATE_HEMATITE_ORE,
+    crate::content::BLOCK_STATE_CASSITERITE_ORE,
+    crate::content::BLOCK_STATE_SPHALERITE_ORE,
+    crate::content::BLOCK_STATE_MAGNETITE_ORE,
+    crate::content::BLOCK_STATE_GALENA_ORE,
+    crate::content::BLOCK_STATE_PYRITE_ORE,
+    crate::content::BLOCK_STATE_GRAPHITE_ORE,
+    crate::content::BLOCK_STATE_QUARTZ_ORE,
+];
+
+pub(super) fn mineral_terrain_enabled(registry: &WorldRegistry, solid: BlockStateId) -> bool {
+    solid == crate::content::BLOCK_STATE_STONE
+        && MINERAL_STATES
+            .iter()
+            .all(|&ore| registry.get_state(ore).is_some())
+}
 const _: () = assert!(
     super::CHUNK_SIDE.is_multiple_of(LENS_SIDE),
     "chunk mineral sampling requires whole lens cells"
@@ -28,14 +47,93 @@ pub(super) struct ChunkMineralLenses {
     cells: [[[Option<BlockStateId>; LENS_LEVELS]; LENS_COLUMNS]; LENS_COLUMNS],
 }
 
-/// Regional rock context, not a new inventory material or a player-visible
-/// survey result. All contained blocks remain independently real and finite.
+/// Broad regional surface geology. This is context, not an ore survey,
+/// discovery coordinate, or assertion that any particular outcrop exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum GeologicalProvince {
+pub enum GeologicalProvince {
     IronBelt,
     TinUplands,
     SulfideBasin,
     PoorBasement,
+}
+
+impl GeologicalProvince {
+    const ALL: [Self; 4] = [
+        Self::IronBelt,
+        Self::TinUplands,
+        Self::SulfideBasin,
+        Self::PoorBasement,
+    ];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::IronBelt => "iron belt",
+            Self::TinUplands => "tin uplands",
+            Self::SulfideBasin => "sulfide basin",
+            Self::PoorBasement => "poor basement",
+        }
+    }
+
+    #[must_use]
+    pub const fn surface_description(self) -> &'static str {
+        match self {
+            Self::IronBelt => "iron-stained rock; frequent outcrops",
+            Self::TinUplands => "weathered felsic rock; scattered outcrops",
+            Self::SulfideBasin => "sulfide-bearing rock; scattered outcrops",
+            Self::PoorBasement => "quartz-rich basement; very sparse outcrops",
+        }
+    }
+}
+
+/// Local landscape context, like habitat. Only living players near the
+/// generated surface of an ordinary stone world observe it. No remote
+/// province, undiscovered block, grade or reserve is queried.
+#[must_use]
+pub fn assess_player_geological_context(
+    registry: &WorldRegistry,
+    state: &AppState,
+) -> Option<GeologicalProvince> {
+    let position = state.player_observation_position()?;
+    let profile = state.world().generation_profile()?;
+    let surface = terrain_height(profile.seed(), position.x(), position.z());
+    (mineral_terrain_enabled(registry, profile.solid_state())
+        && state.world().has_generated_terrain_at(position)
+        && position.y() > surface
+        && position.y() <= surface.saturating_add(2))
+    .then(|| geological_province(profile.seed(), position.x(), position.z()))
+}
+
+/// Authored relative outcrop abundance. Use the very same district
+/// presence thresholds and species table as generation, not seed-specific
+/// locations. Weights combine occurrence and conditional species frequency.
+#[must_use]
+pub fn mineral_outcrop_preferences(
+    registry: &WorldRegistry,
+    commodity: CommodityKey,
+) -> Vec<(GeologicalProvince, u16)> {
+    if !mineral_terrain_enabled(registry, crate::content::BLOCK_STATE_STONE) {
+        return Vec::new();
+    }
+    let Some(index) = MINERAL_STATES.iter().position(|&state| {
+        registry
+            .block_for_state(state)
+            .and_then(|block| block.excavation())
+            .is_some_and(|cut| cut.fragmented_commodity() == commodity)
+    }) else {
+        return Vec::new();
+    };
+    let mut weights: Vec<_> = GeologicalProvince::ALL
+        .into_iter()
+        .filter_map(|province| {
+            let matches = (0..8)
+                .filter(|&choice| mineral_index(province, choice, true) == index)
+                .count() as u16;
+            (matches != 0).then(|| (province, matches * outcrop_threshold(province)))
+        })
+        .collect();
+    weights.sort_by_key(|&(_, weight)| std::cmp::Reverse(weight));
+    weights
 }
 
 fn geological_province(seed: WorldGenerationSeed, x: i64, z: i64) -> GeologicalProvince {
@@ -67,7 +165,11 @@ fn geological_province_cell(
 
 fn outcrop_present(province: GeologicalProvince, hash: u64) -> bool {
     let roll = (hash >> 48) & 63;
-    roll < match province {
+    roll < u64::from(outcrop_threshold(province))
+}
+
+const fn outcrop_threshold(province: GeologicalProvince) -> u16 {
+    match province {
         GeologicalProvince::IronBelt => 48,
         GeologicalProvince::TinUplands => 32,
         GeologicalProvince::SulfideBasin => 24,

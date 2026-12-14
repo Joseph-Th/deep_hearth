@@ -3,6 +3,72 @@
 use super::*;
 
 #[test]
+fn regional_mineral_context_and_preferences_do_not_discover_deposits() {
+    use crate::content::{
+        BLOCK_STATE_STONE, FORM_CRUSHED, FORM_ORE, MATERIAL_COPPER, MATERIAL_GRAPHITE,
+        build_registries,
+    };
+    use crate::persistence::{LoadedSaveEnvelope, SaveEnvelope};
+    use crate::player::validate_admit_player;
+    use crate::world::validate_generate_chunk;
+    let registries = build_registries();
+    let registry = registries.world();
+    let graphite = CommodityKey::new(MATERIAL_GRAPHITE, FORM_ORE);
+    assert_eq!(
+        mineral_outcrop_preferences(registry, graphite),
+        vec![
+            (GeologicalProvince::IronBelt, 48),
+            (GeologicalProvince::PoorBasement, 4)
+        ]
+    );
+    assert!(
+        mineral_outcrop_preferences(registry, CommodityKey::new(MATERIAL_GRAPHITE, FORM_CRUSHED))
+            .is_empty()
+    );
+    assert!(
+        mineral_outcrop_preferences(registry, CommodityKey::new(MATERIAL_COPPER, FORM_ORE))
+            .is_empty()
+    );
+    let seed = WorldGenerationSeed::new(0x4745_4F4C_4F47_5953);
+    let mut state = AppState::new();
+    assert_eq!(assess_player_geological_context(registry, &state), None);
+    let x = -129;
+    let z = -1;
+    let at = VoxelCoord::new(x, terrain_height(seed, x, z) + 1, z);
+    validate_generate_chunk(
+        &registries,
+        &state,
+        seed,
+        ChunkCoord::containing(at),
+        BLOCK_STATE_STONE,
+    )
+    .unwrap()
+    .commit(&mut state)
+    .unwrap();
+    assert_eq!(assess_player_geological_context(registry, &state), None);
+    validate_admit_player(&registries, &state, at)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let before = state.clone();
+    let context = Some(geological_province(seed, x, z));
+    assert_eq!(assess_player_geological_context(registry, &state), context);
+    assert_eq!(state, before);
+    let saved = serde_json::to_vec(&SaveEnvelope::new(&registries, &state)).unwrap();
+    let loaded = serde_json::from_slice::<LoadedSaveEnvelope>(&saved)
+        .unwrap()
+        .into_state(&registries)
+        .unwrap();
+    assert_eq!(assess_player_geological_context(registry, &loaded), context);
+    let remote = VoxelCoord::new(x - 512, at.y(), z);
+    crate::logistics::relocate_player_for_test(&mut state, remote);
+    assert_eq!(assess_player_geological_context(registry, &state), None);
+    let underground = VoxelCoord::new(x, at.y() - 3, z);
+    crate::logistics::relocate_player_for_test(&mut state, underground);
+    assert_eq!(assess_player_geological_context(registry, &state), None);
+}
+
+#[test]
 fn seeded_districts_contain_zero_or_one_contiguous_outcrop_on_signed_ground() {
     let states = std::array::from_fn(|index| BlockStateId::new((index + 1) as u16));
     let mut present = 0;

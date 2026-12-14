@@ -25,21 +25,19 @@ fn mineral_commodity(registries: &Registries, block: BlockStateId) -> Option<Com
     (commodity.form() == FORM_ORE).then_some(commodity)
 }
 
-fn sight_bounds(from: VoxelCoord) -> Option<VoxelBounds> {
+fn sight_bounds(from: VoxelCoord, radius: i64, height: i64) -> Option<VoxelBounds> {
     VoxelBounds::new(
         VoxelCoord::new(
-            from.x().saturating_sub(MINERAL_SIGHT_RADIUS),
-            from.y()
-                .saturating_sub(MINERAL_SIGHT_HEIGHT)
-                .max(WORLD_MIN_Y),
-            from.z().saturating_sub(MINERAL_SIGHT_RADIUS),
+            from.x().saturating_sub(radius),
+            from.y().saturating_sub(height).max(WORLD_MIN_Y),
+            from.z().saturating_sub(radius),
         ),
         VoxelCoord::new(
-            from.x().saturating_add(MINERAL_SIGHT_RADIUS + 1),
+            from.x().saturating_add(radius + 1),
             from.y()
-                .saturating_add(MINERAL_SIGHT_HEIGHT + 1)
+                .saturating_add(height + 1)
                 .min(WORLD_MAX_Y_EXCLUSIVE),
-            from.z().saturating_add(MINERAL_SIGHT_RADIUS + 1),
+            from.z().saturating_add(radius + 1),
         ),
     )
     .ok()
@@ -102,7 +100,7 @@ pub fn nearest_visible_quarry_face(
     state: &AppState,
 ) -> Option<VoxelCoord> {
     let from = state.player_observation_position()?;
-    let bounds = sight_bounds(from)?;
+    let bounds = sight_bounds(from, MINERAL_SIGHT_RADIUS, MINERAL_SIGHT_HEIGHT)?;
     let eye = super::player_eye_position(registries, state)?;
     let mut candidates = quarry_candidates(registries, state, bounds);
     candidates.sort_unstable_by_key(|site| {
@@ -167,6 +165,35 @@ pub fn available_visible_mineral_faces(
     registries: &Registries,
     state: &AppState,
 ) -> Vec<(VoxelCoord, CommodityKey)> {
+    visible_mineral_faces(
+        registries,
+        state,
+        MINERAL_SIGHT_RADIUS,
+        MINERAL_SIGHT_HEIGHT,
+    )
+}
+
+/// Deliberate terrain scan, using the same landscape horizon as other distant
+/// landmarks and a taller window for cliffs. Never called by every travel
+/// step. It inspects only materialized cells with a lit, unobstructed ray.
+pub fn scan_visible_mineral_faces(
+    registries: &Registries,
+    state: &AppState,
+) -> Vec<(VoxelCoord, CommodityKey)> {
+    visible_mineral_faces(
+        registries,
+        state,
+        i64::from(super::LANDMARK_SIGHT_HORIZONTAL_RADIUS),
+        16,
+    )
+}
+
+fn visible_mineral_faces(
+    registries: &Registries,
+    state: &AppState,
+    radius: i64,
+    height: i64,
+) -> Vec<(VoxelCoord, CommodityKey)> {
     let Some(player) = state.logistics().player() else {
         return Vec::new();
     };
@@ -177,7 +204,7 @@ pub fn available_visible_mineral_faces(
     {
         return Vec::new();
     }
-    let Some(bounds) = sight_bounds(player.position()) else {
+    let Some(bounds) = sight_bounds(player.position(), radius, height) else {
         return Vec::new();
     };
     let Ok(eye) = player_eye_origin(

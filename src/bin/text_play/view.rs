@@ -703,11 +703,21 @@ pub(super) fn mineral_sight_report(
     from: Option<VoxelCoord>,
     output: &mut String,
 ) {
-    for (site, commodity) in nearest_first(
-        deep_hearth::world::available_visible_mineral_faces(registries, state),
+    append_mineral_faces(
+        registries,
         from,
-        |(site, _)| *site,
-    ) {
+        deep_hearth::world::available_visible_mineral_faces(registries, state),
+        output,
+    );
+}
+
+fn append_mineral_faces(
+    registries: &Registries,
+    from: Option<VoxelCoord>,
+    faces: Vec<(VoxelCoord, deep_hearth::material::CommodityKey)>,
+    output: &mut String,
+) {
+    for (site, commodity) in nearest_first(faces, from, |(site, _)| *site) {
         let _ = writeln!(
             output,
             "Visible mineral face: {} {} at {} (approach and aim: 'look at {} {} {}'; excavate with suitable gear)",
@@ -719,6 +729,41 @@ pub(super) fn mineral_sight_report(
             site.z(),
         );
     }
+}
+
+pub(super) fn mineral_scan_report(
+    registries: &Registries,
+    state: &AppState,
+    filter: &str,
+) -> String {
+    let mut output = String::from(
+        "Deliberate mineral scan: up to 24 m horizontally and 16 m vertically. Only lit, unobstructed faces in generated terrain; no reserves or grade.\n",
+    );
+    let from = state.logistics().player().map(|player| player.position());
+    if from.is_none()
+        || !state
+            .survival()
+            .player()
+            .is_some_and(|player| player.vitality() != deep_hearth::survival::Vitality::ZERO)
+    {
+        output.push_str("A living admitted player is required.\n");
+        return output;
+    }
+    let filter = filter.to_ascii_lowercase();
+    let faces = deep_hearth::world::scan_visible_mineral_faces(registries, state)
+        .into_iter()
+        .filter(|(_, commodity)| {
+            name(registries, *commodity)
+                .to_ascii_lowercase()
+                .contains(&filter)
+        })
+        .collect::<Vec<_>>();
+    if faces.is_empty() {
+        output.push_str("No matching exposed face is visible. Try another slope or vantage point; absence is not established.\n");
+    } else {
+        append_mineral_faces(registries, from, faces, &mut output);
+    }
+    output
 }
 
 pub(super) fn copper_sight_report(

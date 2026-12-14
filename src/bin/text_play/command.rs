@@ -428,6 +428,9 @@ impl Session {
                 super::super::usage().to_owned()
                     + "\nField journal: knowledge sites [PAGE], knowledge at X Y Z [width].\nBulk kiln fuel: feed-heat STORE STACK|C:STACK fill.\n"
             }
+            "look" if args.first() == Some(&"minerals") => {
+                view::mineral_scan_report(&self.registries, &self.state, &args[1..].join(" "))
+            }
             "look" => {
                 let aim = if args.is_empty() {
                     None
