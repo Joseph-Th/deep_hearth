@@ -612,6 +612,18 @@ fn heat_sink(
     }
 }
 
+/// Hearth flames have an authored motion rate, independent of fuel charge.
+pub(super) fn energy_motion_speed(id: EnergyStoreDefinitionId, speed: f32) -> f32 {
+    if matches!(
+        id,
+        ENERGY_STONE_RING_CAMPFIRE | ENERGY_STONE_PIT_KILN_HEARTH | ENERGY_STONE_LINED_HEARTH
+    ) {
+        1.0
+    } else {
+        speed
+    }
+}
+
 pub(super) fn energy(
     textures: &BakedTextureArray,
     id: EnergyStoreDefinitionId,
@@ -626,14 +638,7 @@ pub(super) fn energy(
     let copper = pigment(textures, TEXTURE_COPPER_HAMMERED);
     let metal = pigment(textures, TEXTURE_WORKING_METAL);
     let clay = pigment(textures, TEXTURE_CLAY_EARTH);
-    let speed = if matches!(
-        id,
-        ENERGY_STONE_RING_CAMPFIRE | ENERGY_STONE_PIT_KILN_HEARTH | ENERGY_STONE_LINED_HEARTH
-    ) {
-        1.0
-    } else {
-        speed
-    };
+    let speed = energy_motion_speed(id, speed);
     let mut m = Model::new(anchor, yaw, [1.0; 3], light).with_motion(speed);
     match id {
         ENERGY_MECHANICAL_SMALL_DRIVE

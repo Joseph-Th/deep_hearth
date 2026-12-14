@@ -1,24 +1,22 @@
 //! Read-only projection of the non-equipment world owners into actual models.
 
-use super::commodities::commodity;
-use super::infrastructure::{energy, pigment, storage, vessel};
+use super::infrastructure::{energy_motion_speed, pigment};
 use super::machine_parts::cylinder;
 use super::model::{Model, P, Paint};
-use super::model_scene::relative;
+use super::model_scene::{ModelInput, relative};
 use super::vertex::SectionMesh;
 use crate::content::*;
 use crate::core::state::AppState;
 use crate::material::MaterialId;
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
-use crate::structural::{StructuralElementRecord, StructuralLifecycle};
+use crate::structural::{StructuralElementRecord, StructuralLifecycle, StructuralProfileId};
 use crate::surface::SurfaceResourceKind;
 use crate::texture::BakedTextureArray;
 use crate::world::{ChunkCoord, has_open_sky};
 
 pub(super) struct Projection<'a> {
     pub registries: &'a Registries,
-    pub textures: &'a BakedTextureArray,
     pub state: &'a AppState,
     pub chunks: &'a [ChunkCoord],
     pub origin: VoxelCoord,
@@ -35,7 +33,7 @@ impl Projection<'_> {
         ([x + 0.5, y, z + 0.5], light)
     }
 
-    fn stockpiles(&self, models: &mut Vec<SectionMesh>) {
+    fn stockpiles(&self, models: &mut Vec<ModelInput>) {
         for (id, p) in self
             .state
             .logistics()
@@ -46,11 +44,11 @@ impl Projection<'_> {
             };
             let (anchor, light) = self.site(p);
             if let Some(enclosure) = record.enclosure() {
-                if let Some(mesh) =
-                    storage(self.textures, enclosure.definition(), anchor, 0.0, light)
-                {
-                    models.push(mesh);
-                }
+                models.push(ModelInput::Storage {
+                    definition: enclosure.definition(),
+                    anchor,
+                    light,
+                });
                 // Closed enclosures deliberately do not reveal their contents.
                 if enclosure.definition() != STORAGE_CLAY_LINED_SPOIL_BAY
                     && enclosure.definition() != STORAGE_PRIMITIVE_FUELWOOD_RACK
@@ -71,22 +69,18 @@ impl Projection<'_> {
                     Some(STORAGE_PRIMITIVE_FUELWOOD_RACK) => 0.17,
                     _ => 0.0,
                 };
-                if let Some(mesh) = commodity(
-                    self.registries,
-                    self.textures,
+                models.push(ModelInput::Commodity {
                     key,
                     mass,
-                    at,
-                    i as f32 * 1.4,
+                    anchor: at,
+                    yaw: i as f32 * 1.4,
                     light,
-                ) {
-                    models.push(mesh);
-                }
+                });
             }
         }
     }
 
-    fn utilities(&self, models: &mut Vec<SectionMesh>) {
+    fn utilities(&self, models: &mut Vec<ModelInput>) {
         for (id, p) in self
             .state
             .logistics()
@@ -113,17 +107,13 @@ impl Projection<'_> {
                         0.0
                     }
                 });
-            if let Some(mesh) = energy(
-                self.textures,
-                record.definition(),
+            models.push(ModelInput::Energy {
+                definition: record.definition(),
                 anchor,
-                0.0,
                 light,
-                !record.stored().is_zero(),
-                speed,
-            ) {
-                models.push(mesh);
-            }
+                charged: !record.stored().is_zero(),
+                speed: energy_motion_speed(record.definition(), speed),
+            });
         }
         for (id, p) in self
             .state
@@ -139,17 +129,16 @@ impl Projection<'_> {
             let (anchor, light) = self.site(p);
             let cap = record.capacity().microliters() as f32;
             let fill = record.stored_volume().microliters() as f32 / cap.max(1.0);
-            models.push(vessel(
-                self.textures,
+            models.push(ModelInput::Vessel {
                 anchor,
                 light,
-                cap / 1_000_000_000.0,
+                capacity: cap / 1_000_000_000.0,
                 fill,
-            ));
+            });
         }
     }
 
-    fn resources(&self, models: &mut Vec<SectionMesh>) {
+    fn resources(&self, models: &mut Vec<ModelInput>) {
         for &chunk in self.chunks {
             for record in self.state.surface().available_resources_in_chunk(chunk) {
                 let key = record.commodity();
@@ -174,22 +163,18 @@ impl Projection<'_> {
                     anchor[0] += 0.13 * yaw.cos();
                     anchor[2] += 0.13 * yaw.sin();
                 }
-                if let Some(mesh) = commodity(
-                    self.registries,
-                    self.textures,
+                models.push(ModelInput::Commodity {
                     key,
-                    record.remaining_mass(),
+                    mass: record.remaining_mass(),
                     anchor,
                     yaw,
                     light,
-                ) {
-                    models.push(mesh);
-                }
+                });
             }
         }
     }
 
-    fn structures(&self, models: &mut Vec<SectionMesh>) {
+    fn structures(&self, models: &mut Vec<ModelInput>) {
         for member in self.state.structures().elements_in_chunks(self.chunks) {
             if member.embodied_material().is_empty() {
                 continue;
@@ -201,11 +186,16 @@ impl Projection<'_> {
             // would erase the member's represented thickness.
             let size = relative(hi, lo);
             let (_, light) = self.site(lo);
-            models.push(structure(self.textures, member, a, size, light));
+            models.push(ModelInput::Structure {
+                appearance: StructureAppearance::observe(member),
+                anchor: a,
+                size,
+                light,
+            });
         }
     }
 
-    pub(super) fn append(&self, models: &mut Vec<SectionMesh>) {
+    pub(super) fn append(&self, models: &mut Vec<ModelInput>) {
         self.structures(models);
         self.stockpiles(models);
         self.utilities(models);
@@ -407,41 +397,69 @@ fn water_channel(m: &mut Model, size: P, paint: Paint, cracked: bool, closed: bo
     }
 }
 
+/// Copy only the facts consumed by structural geometry, not physical loads,
+/// material traces, or unrelated lifecycle bookkeeping.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct StructureAppearance {
+    material: MaterialId,
+    profile: StructuralProfileId,
+    cracked: bool,
+    length: f32,
+    area: f32,
+    coupling_disengaged: bool,
+    conductor_open: bool,
+    channel_closed: bool,
+    offsets: Option<[(i64, i64); 2]>,
+    cover: bool,
+}
+
+impl StructureAppearance {
+    fn observe(member: &StructuralElementRecord) -> Self {
+        Self {
+            material: member.material(),
+            profile: member.profile(),
+            cracked: member.is_cracked() || member.lifecycle() == StructuralLifecycle::Failed,
+            length: member.length().micrometers() as f32 / 1_000_000.0,
+            area: member.cross_section().square_millimeters() as f32 / 1_000_000.0,
+            coupling_disengaged: member.shaft_coupling_disengaged(),
+            conductor_open: member.conductor_switch_open(),
+            channel_closed: member.channel_gate_closed(),
+            offsets: member.partial_horizontal_offsets(),
+            cover: member.geometry().covers_horizontal_footprint(),
+        }
+    }
+}
+
 pub(super) fn structure(
     textures: &BakedTextureArray,
-    member: &StructuralElementRecord,
+    appearance: StructureAppearance,
     anchor: P,
     size: P,
     light: f32,
 ) -> SectionMesh {
-    let paint = material_paint(textures, member.material());
-    let failed = member.lifecycle() == StructuralLifecycle::Failed;
-    let cracked = member.is_cracked() || failed;
-    let length = member.length().micrometers() as f32 / 1_000_000.0;
-    let area = member.cross_section().square_millimeters() as f32 / 1_000_000.0;
+    let StructureAppearance {
+        material,
+        profile,
+        cracked,
+        length,
+        area,
+        coupling_disengaged,
+        conductor_open,
+        channel_closed,
+        offsets,
+        cover: is_cover,
+    } = appearance;
+    let paint = material_paint(textures, material);
     let mut m = Model::new(anchor, 0.0, [1.0; 3], light);
-    if member.profile() == STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING {
-        roller(
-            &mut m,
-            size,
-            paint,
-            area,
-            cracked,
-            member.shaft_coupling_disengaged(),
-        );
-    } else if member.profile() == STRUCTURAL_PROFILE_COPPER_CONDUCTOR {
-        conductor(&mut m, size, paint, cracked, member.conductor_switch_open());
-    } else if member.profile() == STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION {
-        geared_junction(
-            &mut m,
-            size,
-            paint,
-            cracked,
-            member.shaft_coupling_disengaged(),
-        );
-    } else if member.profile() == STRUCTURAL_PROFILE_COPPER_CHANNEL {
-        water_channel(&mut m, size, paint, cracked, member.channel_gate_closed());
-    } else if let Some([x, z]) = member.partial_horizontal_offsets() {
+    if profile == STRUCTURAL_PROFILE_TIMBER_DRIVE_COUPLING {
+        roller(&mut m, size, paint, area, cracked, coupling_disengaged);
+    } else if profile == STRUCTURAL_PROFILE_COPPER_CONDUCTOR {
+        conductor(&mut m, size, paint, cracked, conductor_open);
+    } else if profile == STRUCTURAL_PROFILE_TIMBER_GEARED_JUNCTION {
+        geared_junction(&mut m, size, paint, cracked, coupling_disengaged);
+    } else if profile == STRUCTURAL_PROFILE_COPPER_CHANNEL {
+        water_channel(&mut m, size, paint, cracked, channel_closed);
+    } else if let Some([x, z]) = offsets {
         // Match the authoritative partial collision prism, including its
         // exact center and width. Damage affects appearance, not occupied
         // volume while the member retains its embodied material.
@@ -452,7 +470,7 @@ pub(super) fn structure(
             [half(x), length * 0.5, half(z)],
             if cracked { paint.tint(0.65) } else { paint },
         );
-    } else if member.geometry().covers_horizontal_footprint() {
+    } else if is_cover {
         cover(&mut m, size, length.min(size[1]), paint, cracked);
     } else {
         beam(&mut m, size, length, area, paint, cracked);

@@ -8,8 +8,8 @@ use std::time::Instant;
 use deep_hearth::content::BLOCK_STATE_STONE;
 use deep_hearth::core::time::{Season, SimulationTick};
 use deep_hearth::meshing::{
-    LandscapeVisualState, ModelLight, SectionMesh, SectionMesher, mesh_model_gallery,
-    mesh_world_models, model_lights,
+    LandscapeVisualState, ModelLight, SectionMesh, SectionMesher, WorldModelVisualState,
+    mesh_model_gallery, model_lights,
 };
 use deep_hearth::shader::BakedShaderSet;
 use deep_hearth::spatial::VoxelCoord;
@@ -52,6 +52,7 @@ pub struct Scene {
     pub live: bool,
     radius: i64,
     landscape_visual: LandscapeVisualState,
+    model_visual: WorldModelVisualState,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -121,6 +122,7 @@ impl Scene {
             live: options.play,
             radius: options.radius,
             landscape_visual,
+            model_visual: WorldModelVisualState::default(),
         };
         if let Some(gallery) = options.gallery {
             scene.remesh_terrain();
@@ -132,6 +134,12 @@ impl Scene {
         } else {
             scene.remesh_terrain();
             scene.remesh_trees();
+            scene.model_visual.refresh(
+                &scene.registries,
+                &scene.state,
+                &scene.chunks,
+                scene.origin,
+            );
             scene.models = scene.world_models();
             eprintln!(
                 "meshed {} resident and world-object models",
@@ -182,16 +190,11 @@ impl Scene {
     }
 
     fn world_models(&self) -> Vec<Placed> {
-        mesh_world_models(
-            &self.registries,
-            &self.textures,
-            &self.state,
-            &self.chunks,
-            self.origin,
-        )
-        .into_iter()
-        .filter_map(place_model)
-        .collect()
+        self.model_visual
+            .mesh(&self.registries, &self.textures)
+            .into_iter()
+            .filter_map(place_model)
+            .collect()
     }
 
     /// Refresh the preview of the authoritative live state after a batch of control steps.
@@ -221,10 +224,16 @@ impl Scene {
             self.remesh_terrain();
             self.remesh_trees();
         }
-        let models = self.world_models();
-        let models_changed = landscape || models != self.models;
-        if models_changed {
-            self.models = models;
+        let mut models_changed = landscape;
+        if self
+            .model_visual
+            .refresh(&self.registries, &self.state, &self.chunks, self.origin)
+        {
+            let models = self.world_models();
+            if models != self.models {
+                self.models = models;
+                models_changed = true;
+            }
         }
         let lights = model_lights(
             &self.registries,

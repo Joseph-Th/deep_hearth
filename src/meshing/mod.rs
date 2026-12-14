@@ -47,7 +47,8 @@ pub use kobold::mesh_kobold;
 pub use landscape_visual::LandscapeVisualState;
 pub use machinery::mesh_machine;
 pub use model_scene::{
-    ModelGallery, ModelLight, mesh_model_gallery, mesh_world_models, model_lights,
+    ModelGallery, ModelLight, WorldModelVisualState, mesh_model_gallery, mesh_world_models,
+    model_lights,
 };
 pub use target_highlight::mesh_target_highlight;
 pub use tools::mesh_tool;

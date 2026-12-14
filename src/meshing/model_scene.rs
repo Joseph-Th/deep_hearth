@@ -1,13 +1,20 @@
 //! World-model projection and explicit, non-simulation model galleries.
 
+use super::commodities::commodity;
+use super::infrastructure::{energy, storage, vessel};
 use super::machinery::machine_with_motion;
 use super::model::{Model, P, Paint};
 use super::vertex::SectionMesh;
-use super::world_objects::Projection;
+use super::world_objects::{Projection, StructureAppearance, structure};
 use super::{mesh_kobold, mesh_tool};
 use crate::content::*;
+use crate::core::quantity::Mass;
 use crate::core::state::AppState;
+use crate::energy::EnergyStoreDefinitionId;
+use crate::equipment::EquipmentDefinitionId;
+use crate::inventory::StorageDefinitionId;
 use crate::kobolds::{KoboldRole, current_temple_caste_positions, opening_kobold_positions};
+use crate::material::CommodityKey;
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
 use crate::texture::BakedTextureArray;
@@ -32,7 +39,7 @@ fn resident(
     position: VoxelCoord,
     origin: VoxelCoord,
     role: KoboldRole,
-) -> SectionMesh {
+) -> ModelInput {
     let mut anchor = relative(position, origin);
     if role == KoboldRole::TempleArchivist {
         anchor[0] += 1.0;
@@ -45,7 +52,165 @@ fn resident(
     } else {
         0.0
     };
-    mesh_kobold(role, anchor, 0.0, light)
+    ModelInput::Resident {
+        role,
+        anchor,
+        light,
+    }
+}
+
+/// Exact, inexpensive inputs to the existing model factories. Observe them
+/// instead of generating large vertex/index buffers just to compare meshes.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum ModelInput {
+    Resident {
+        role: KoboldRole,
+        anchor: P,
+        light: f32,
+    },
+    Structure {
+        appearance: StructureAppearance,
+        anchor: P,
+        size: P,
+        light: f32,
+    },
+    Storage {
+        definition: StorageDefinitionId,
+        anchor: P,
+        light: f32,
+    },
+    Commodity {
+        key: CommodityKey,
+        mass: Mass,
+        anchor: P,
+        yaw: f32,
+        light: f32,
+    },
+    Energy {
+        definition: EnergyStoreDefinitionId,
+        anchor: P,
+        light: f32,
+        charged: bool,
+        speed: f32,
+    },
+    Vessel {
+        anchor: P,
+        light: f32,
+        capacity: f32,
+        fill: f32,
+    },
+    Equipment {
+        definition: EquipmentDefinitionId,
+        position: P,
+        light: f32,
+        operating: bool,
+    },
+}
+
+impl ModelInput {
+    fn mesh(self, registries: &Registries, textures: &BakedTextureArray) -> Option<SectionMesh> {
+        match self {
+            Self::Resident {
+                role,
+                anchor,
+                light,
+            } => Some(mesh_kobold(role, anchor, 0.0, light)),
+            Self::Structure {
+                appearance,
+                anchor,
+                size,
+                light,
+            } => Some(structure(textures, appearance, anchor, size, light)),
+            Self::Storage {
+                definition,
+                anchor,
+                light,
+            } => storage(textures, definition, anchor, 0.0, light),
+            Self::Commodity {
+                key,
+                mass,
+                anchor,
+                yaw,
+                light,
+            } => commodity(registries, textures, key, mass, anchor, yaw, light),
+            Self::Energy {
+                definition,
+                anchor,
+                light,
+                charged,
+                speed,
+            } => energy(textures, definition, anchor, 0.0, light, charged, speed),
+            Self::Vessel {
+                anchor,
+                light,
+                capacity,
+                fill,
+            } => Some(vessel(textures, anchor, light, capacity, fill)),
+            Self::Equipment {
+                definition,
+                position: [x, y, z],
+                light,
+                operating,
+            } => {
+                if let Some(mut mesh) =
+                    mesh_tool(registries, textures, definition, [0.0; 3], 0.0, light)
+                {
+                    mesh.pass_mut(false)
+                        .place_flat([x + 0.5, y + 0.025, z + 0.5]);
+                    Some(mesh)
+                } else {
+                    machine_with_motion(
+                        registries,
+                        textures,
+                        definition,
+                        [x + 0.5, y, z + 0.5],
+                        0.0,
+                        light,
+                        if operating { 1.0 } else { 0.0 },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/// Disposable renderer-neutral model inputs for one drawable window. Recreate
+/// this observation when changing the registry/texture bake or replacing a save.
+#[derive(Default)]
+pub struct WorldModelVisualState {
+    inputs: Vec<ModelInput>,
+    scratch: Vec<ModelInput>,
+}
+
+impl WorldModelVisualState {
+    /// Observe the precise current model inputs, retaining allocations and
+    /// reporting only an actual change to their ordered values.
+    pub fn refresh(
+        &mut self,
+        registries: &Registries,
+        state: &AppState,
+        chunks: &[ChunkCoord],
+        origin: VoxelCoord,
+    ) -> bool {
+        self.scratch.clear();
+        observe_models(registries, state, chunks, origin, &mut self.scratch);
+        if self.inputs == self.scratch {
+            return false;
+        }
+        std::mem::swap(&mut self.inputs, &mut self.scratch);
+        true
+    }
+
+    /// Build geometry from the retained observations using the same authored
+    /// factories as ordinary stateless projection.
+    #[must_use]
+    pub fn mesh(&self, registries: &Registries, textures: &BakedTextureArray) -> Vec<SectionMesh> {
+        self.inputs
+            .iter()
+            .copied()
+            .filter_map(|input| input.mesh(registries, textures))
+            .collect()
+    }
 }
 
 /// Render the actual resident positions and stationary equipment
@@ -58,7 +223,18 @@ pub fn mesh_world_models(
     chunks: &[ChunkCoord],
     origin: VoxelCoord,
 ) -> Vec<SectionMesh> {
-    let mut models = Vec::new();
+    let mut visual = WorldModelVisualState::default();
+    visual.refresh(registries, state, chunks, origin);
+    visual.mesh(registries, textures)
+}
+
+fn observe_models(
+    registries: &Registries,
+    state: &AppState,
+    chunks: &[ChunkCoord],
+    origin: VoxelCoord,
+    models: &mut Vec<ModelInput>,
+) {
     if let Some(positions) = opening_kobold_positions(state) {
         for (role, p) in ROLES[..2].iter().copied().zip(positions) {
             if chunks.contains(&ChunkCoord::containing(p)) {
@@ -84,14 +260,12 @@ pub fn mesh_world_models(
     }
     Projection {
         registries,
-        textures,
         state,
         chunks,
         origin,
     }
-    .append(&mut models);
-    append_equipment(registries, textures, state, chunks, origin, &mut models);
-    models
+    .append(models);
+    append_equipment(registries, state, chunks, origin, models);
 }
 
 fn operating_equipment(
@@ -117,45 +291,27 @@ fn operating_equipment(
 
 fn append_equipment(
     registries: &Registries,
-    textures: &BakedTextureArray,
     state: &AppState,
     chunks: &[ChunkCoord],
     origin: VoxelCoord,
-    models: &mut Vec<SectionMesh>,
+    models: &mut Vec<ModelInput>,
 ) {
     let operating = operating_equipment(state);
     for (id, p) in state.logistics().equipment_locations_in_chunks(chunks) {
         let Some(record) = state.equipment().get_equipment(id) else {
             continue;
         };
-        let [x, y, z] = relative(p, origin);
         let light = if has_open_sky(registries, state, p) {
             1.0
         } else {
             0.0
         };
-        if let Some(mut mesh) = mesh_tool(
-            registries,
-            textures,
-            record.definition(),
-            [0.0; 3],
-            0.0,
+        models.push(ModelInput::Equipment {
+            definition: record.definition(),
+            position: relative(p, origin),
             light,
-        ) {
-            mesh.pass_mut(false)
-                .place_flat([x + 0.5, y + 0.025, z + 0.5]);
-            models.push(mesh);
-        } else if let Some(mesh) = machine_with_motion(
-            registries,
-            textures,
-            record.definition(),
-            [x + 0.5, y, z + 0.5],
-            0.0,
-            light,
-            if operating.contains(&id) { 1.0 } else { 0.0 },
-        ) {
-            models.push(mesh);
-        }
+            operating: operating.contains(&id),
+        });
     }
 }
 

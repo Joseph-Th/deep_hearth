@@ -331,6 +331,10 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
     let lights = |s: &AppState| model_lights(&registries, s, &chunks, spawn, None);
     assert!(lights(&state).is_empty());
     let initial = mesh(&state);
+    let mut visual = WorldModelVisualState::default();
+    assert!(visual.refresh(&registries, &state, &chunks, spawn));
+    assert_eq!(visual.mesh(&registries, &textures), initial);
+    assert!(!visual.refresh(&registries, &state, &chunks, spawn));
 
     let mut boxed = state.clone();
     let box_mass = registries
@@ -363,6 +367,9 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
     .unwrap();
     assert!(!initial.contains(&expected));
     assert!(mesh(&boxed).contains(&expected));
+    assert!(visual.refresh(&registries, &boxed, &chunks, spawn));
+    assert_eq!(visual.mesh(&registries, &textures), mesh(&boxed));
+    assert!(!visual.refresh(&registries, &boxed, &chunks, spawn));
     assert_eq!(boxed, snapshot);
 
     let stone_mass = registries
@@ -415,6 +422,8 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
     )
     .unwrap();
     assert!(mesh(&state).contains(&cold));
+    assert!(visual.refresh(&registries, &state, &chunks, spawn));
+    assert_eq!(visual.mesh(&registries, &textures), mesh(&state));
     assert!(!mesh(&state).contains(&hot));
     assert!(lights(&state).is_empty());
     validate_combust_fuel(&registries, &state, fire, carried)
@@ -424,6 +433,17 @@ fn constructed_storage_and_finite_campfire_project_from_owner_state() {
     let snapshot = state.clone();
     let burning = mesh(&state);
     assert!(burning.contains(&hot));
+    assert!(visual.refresh(&registries, &state, &chunks, spawn));
+    assert_eq!(visual.mesh(&registries, &textures), burning);
+    assert!(!visual.refresh(&registries, &state, &chunks, spawn));
+    let rebased = VoxelCoord::new(spawn.x() + 16, spawn.y(), spawn.z());
+    assert!(visual.refresh(&registries, &state, &chunks, rebased));
+    assert_eq!(
+        visual.mesh(&registries, &textures),
+        mesh_world_models(&registries, &textures, &state, &chunks, rebased)
+    );
+    assert!(visual.refresh(&registries, &state, &[], rebased));
+    assert!(visual.mesh(&registries, &textures).is_empty());
     assert!(!burning.contains(&cold));
     let sources = crate::energy::project_local_light_sources(&registries, &state);
     assert_eq!(sources.len(), 1);
@@ -689,4 +709,47 @@ fn operating_models_have_bounded_rigid_motion_and_idle_machines_are_static() {
     .unwrap();
     assert!(!cold.opaque().is_animated());
     assert_motion(lit.opaque());
+}
+
+fn model_refresh_workload(retained: bool) {
+    let registries = build_registries();
+    let textures = registries.textures().bake_texture_array();
+    let (state, spawn) =
+        crate::world::generate_natural_world_start(&registries, WorldGenerationSeed::new(1), None)
+            .unwrap();
+    let chunks = state
+        .world()
+        .chunks()
+        .map(|chunk| chunk.coord())
+        .collect::<Vec<_>>();
+    let reference = mesh_world_models(&registries, &textures, &state, &chunks, spawn);
+    assert!(!reference.is_empty());
+    let mut visual = WorldModelVisualState::default();
+    assert!(visual.refresh(&registries, &state, &chunks, spawn));
+    assert_eq!(visual.mesh(&registries, &textures), reference);
+    for _ in 0..256 {
+        if retained {
+            assert!(!std::hint::black_box(visual.refresh(
+                &registries,
+                &state,
+                &chunks,
+                spawn
+            )));
+        } else {
+            let fresh = mesh_world_models(&registries, &textures, &state, &chunks, spawn);
+            assert_eq!(std::hint::black_box(fresh), reference);
+        }
+    }
+}
+
+#[test]
+#[ignore = "external world-model remeshing workload comparison"]
+fn world_model_full_refresh_workload() {
+    model_refresh_workload(false);
+}
+
+#[test]
+#[ignore = "external world-model observation workload comparison"]
+fn world_model_retained_refresh_workload() {
+    model_refresh_workload(true);
 }
