@@ -734,9 +734,10 @@ pub(super) fn copper_sight_report(
     ) {
         let _ = write!(
             output,
-            "Copper-stained weathered rock {} at {} (stand at the site and use 'begin prospect copper METHOD'; inspect 'surveys' for methods)",
+            "Copper-stained weathered rock {} at {}{} (stand at the site and use 'begin prospect copper METHOD'; inspect 'surveys' for methods)",
             from.map_or_else(|| "unlocated".to_owned(), |from| bearing(from, site)),
             pos(site),
+            approach_hint(from, site),
         );
         if from == Some(site) {
             super::geology::append_local_survey_guidance(

@@ -4,8 +4,9 @@ use std::fmt::Write as _;
 
 use super::{Session, activity, equipment, quantity, stepping, view};
 use deep_hearth::geology::{
-    FieldProspectingRequest, GeologicalEvidenceConsistency, PlayerProspectingInstrumentOption,
-    build_geological_knowledge_map, player_prospecting_options, validate_start_field_prospecting,
+    FieldProspectingRequest, GeologicalEvidenceConsistency, GeologicalKnowledgeAssessment,
+    PlayerProspectingInstrumentOption, assess_geological_knowledge, build_geological_knowledge_map,
+    player_prospecting_options, validate_start_field_prospecting,
 };
 use deep_hearth::labor::ProspectingMethodId;
 use deep_hearth::logistics::{
@@ -20,14 +21,17 @@ use deep_hearth::spatial::{VoxelBounds, VoxelCoord};
 use deep_hearth::{AppState, Registries};
 
 fn region(state: &AppState, width: usize) -> Result<VoxelBounds, String> {
-    if !(1..=4).contains(&width) {
-        return Err("survey width must be 1-4 voxels".to_owned());
-    }
     let player = state
         .logistics()
         .player()
         .ok_or("no admitted player".to_owned())?;
-    let here = player.position();
+    region_at(player.position(), width)
+}
+
+fn region_at(here: VoxelCoord, width: usize) -> Result<VoxelBounds, String> {
+    if !(1..=4).contains(&width) {
+        return Err("survey width must be 1-4 voxels".to_owned());
+    }
     let width = i64::try_from(width).map_err(|_| "survey width overflow")?;
     let end = VoxelCoord::new(
         here.x()
@@ -346,62 +350,83 @@ impl SurveyOrder {
     }
 }
 
-pub fn knowledge(
+pub(super) fn knowledge_command(
     registries: &Registries,
     state: &AppState,
-    width: usize,
+    args: &[&str],
 ) -> Result<String, String> {
-    let region = region(state, width)?;
-    let map = build_geological_knowledge_map(state.geological_knowledge(), region);
-    let mut output = format!(
+    fn number(value: Option<&&str>) -> Result<usize, String> {
+        value.map_or(Ok(1), |value| {
+            value
+                .parse::<usize>()
+                .map_err(|_| "knowledge width or page must be a number".to_owned())
+        })
+    }
+    match args {
+        ["sites"] | ["sites", _] => knowledge_sites(registries, state, number(args.get(1))?),
+        ["at", x, y, z] | ["at", x, y, z, _] => knowledge_at(
+            registries,
+            state,
+            super::command::parse_voxel(x, y, z)?,
+            number(args.get(4))?,
+        ),
+        [] | [_] => knowledge(registries, state, number(args.first())?),
+        _ => Err(
+            "usage: knowledge [width] | knowledge sites [PAGE] | knowledge at X Y Z [width]"
+                .to_owned(),
+        ),
+    }
+}
+
+fn knowledge(registries: &Registries, state: &AppState, width: usize) -> Result<String, String> {
+    let bounds = region(state, width)?;
+    let output = format!(
         "Acquired geological evidence in current {} x {} region:\n",
         width, width
     );
+    Ok(knowledge_region(
+        registries,
+        state,
+        bounds,
+        output,
+        width > 1,
+    ))
+}
+
+fn knowledge_at(
+    registries: &Registries,
+    state: &AppState,
+    at: VoxelCoord,
+    width: usize,
+) -> Result<String, String> {
+    let bounds = region_at(at, width)?;
+    let output = format!(
+        "Recorded geological evidence at ({},{},{}) in {} x {} region (no remote survey or mining):\n",
+        at.x(),
+        at.y(),
+        at.z(),
+        width,
+        width
+    );
+    Ok(knowledge_region(registries, state, bounds, output, true))
+}
+
+fn knowledge_region(
+    registries: &Registries,
+    state: &AppState,
+    region: VoxelBounds,
+    mut output: String,
+    show_samples: bool,
+) -> String {
+    let map = build_geological_knowledge_map(state.geological_knowledge(), region);
     if map.assessments().is_empty() {
         output.push_str("  (none acquired; survey by prospecting)\n");
-        return Ok(output);
     }
     for assessment in map.assessments() {
-        let _ = write!(
-            output,
-            "  {} | {} observations | ",
-            material_name(registries, assessment.material()),
-            assessment.observations().len(),
-        );
-        match assessment.consistency() {
-            GeologicalEvidenceConsistency::NoEvidence => output.push_str("no evidence"),
-            GeologicalEvidenceConsistency::SpatiallyIncomparable => {
-                output.push_str("different survey footprints; no single shared locality")
-            }
-            GeologicalEvidenceConsistency::Conflicting { .. } => {
-                output.push_str("conflicting measurements; inspect samples below")
-            }
-            GeologicalEvidenceConsistency::Compatible {
-                lower_ppm,
-                upper_ppm,
-            } => {
-                let _ = write!(output, "abundance {lower_ppm}..{upper_ppm} ppm");
-            }
-        }
-        if let Some(hardness) = assessment.excavation_hardness() {
-            let _ = write!(
-                output,
-                " | hardness {}..{} MPa",
-                hardness.lower().pascals() / 1_000_000,
-                hardness.upper().pascals() / 1_000_000
-            );
-        }
-        if let Some(scale) = assessment.resource_mass() {
-            let _ = write!(
-                output,
-                " | surveyed mass {}..{} g",
-                view::grams(scale.lower()),
-                view::grams(scale.upper())
-            );
-        }
+        output.push_str("  ");
+        append_knowledge_summary(&mut output, registries, assessment);
         output.push('\n');
-        // Preserve each original measured footprint without resampling hidden deposits.
-        if width > 1 || assessment.observations().len() > 1 {
+        if show_samples || assessment.observations().len() > 1 {
             append_observation_details(
                 &mut output,
                 state,
@@ -410,7 +435,107 @@ pub fn knowledge(
             );
         }
     }
-    output.push_str("Estimates are historical acquired measurements, not exact live reserves.\n");
+    output.push_str("Estimates are historical acquired measurements, not exact live reserves. Use 'knowledge sites' for previously surveyed locations.\n");
+    output
+}
+
+fn append_knowledge_summary(
+    output: &mut String,
+    registries: &Registries,
+    assessment: &GeologicalKnowledgeAssessment,
+) {
+    let _ = write!(
+        output,
+        "{} | {} observations | ",
+        material_name(registries, assessment.material()),
+        assessment.observations().len(),
+    );
+    match assessment.consistency() {
+        GeologicalEvidenceConsistency::NoEvidence => output.push_str("no evidence"),
+        GeologicalEvidenceConsistency::SpatiallyIncomparable => {
+            output.push_str("different survey footprints; no single shared locality")
+        }
+        GeologicalEvidenceConsistency::Conflicting { .. } => {
+            output.push_str("conflicting measurements; inspect recorded samples")
+        }
+        GeologicalEvidenceConsistency::Compatible {
+            lower_ppm,
+            upper_ppm,
+        } => {
+            let _ = write!(output, "abundance {lower_ppm}..{upper_ppm} ppm");
+        }
+    }
+    if let Some(hardness) = assessment.excavation_hardness() {
+        let _ = write!(
+            output,
+            " | hardness {}..{} MPa",
+            hardness.lower().pascals() / 1_000_000,
+            hardness.upper().pascals() / 1_000_000
+        );
+    }
+    if let Some(scale) = assessment.resource_mass() {
+        let _ = write!(
+            output,
+            " | surveyed mass {}..{} g",
+            view::grams(scale.lower()),
+            view::grams(scale.upper())
+        );
+    }
+}
+
+/// The journal reads only durable acquired observations. Group repeated surveys
+/// by their original footprints, never by live deposits or nearby world state.
+fn knowledge_sites(
+    registries: &Registries,
+    state: &AppState,
+    page: usize,
+) -> Result<String, String> {
+    const PAGE_SIZE: usize = 20;
+    let knowledge = state.geological_knowledge();
+    let sites: std::collections::BTreeSet<_> = knowledge
+        .observations()
+        .flat_map(|sample| {
+            let bounds = sample.region();
+            sample
+                .findings()
+                .iter()
+                .map(move |finding| (bounds.min(), bounds.max_exclusive(), finding.material()))
+        })
+        .collect();
+    let pages = sites.len().div_ceil(PAGE_SIZE).max(1);
+    if !(1..=pages).contains(&page) {
+        return Err(format!("knowledge sites page must be 1-{pages}"));
+    }
+    let mut output = format!(
+        "Geological field journal: {} surveyed footprint/material entries | page {page}/{pages}\n",
+        sites.len()
+    );
+    for (start, end, material) in sites
+        .into_iter()
+        .skip((page - 1) * PAGE_SIZE)
+        .take(PAGE_SIZE)
+    {
+        let bounds = VoxelBounds::new(start, end).expect("acquired observation bounds");
+        let assessment = assess_geological_knowledge(knowledge, bounds, material);
+        let (x, y, z) = (start.x(), start.y(), start.z());
+        let _ = write!(output, "  ({x},{y},{z})");
+        if end.x() != x + 1 || end.y() != y + 1 || end.z() != z + 1 {
+            let _ = write!(
+                output,
+                " to ({},{},{}) exclusive (regional footprint)",
+                end.x(),
+                end.y(),
+                end.z()
+            );
+        }
+        output.push_str(" | ");
+        append_knowledge_summary(&mut output, registries, &assessment);
+        let _ = writeln!(output, " | approach with 'trek toward {x} {y} {z}'");
+    }
+    if pages > 1 {
+        output.push_str("Use 'knowledge sites PAGE' for other pages.\n");
+    }
+    output.push_str("Historical evidence only; no live reserves, remote access or route guarantee. Reassess at the site before extracting. Use 'knowledge at X Y Z [width]' to inspect recorded samples.\n");
     Ok(output)
 }
 

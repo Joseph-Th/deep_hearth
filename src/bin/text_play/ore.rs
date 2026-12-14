@@ -324,7 +324,7 @@ pub fn catalog(registries: &Registries, state: &AppState) -> Result<String, Stri
     let inventory =
         project_player_inventory(registries, state).map_err(|error| error.to_string())?;
     let mut output = String::from(
-        "Hand ore processing (dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [to CONTAINER|pack] [waste CONTAINER|pack] [repeat COUNT]):\n",
+        "Hand ore processing (dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [to CONTAINER|pack] [waste CONTAINER|pack] [repeat COUNT | total GRAMS]):\nUse total GRAMS to work toward a mass in up to 32 batches from the selected stack, including a smaller final batch. Each batch takes ordinary labor and wear; interruptions stop the sequence.\n",
     );
     for definition in registries.ore_processing().manual_comminution_definitions() {
         let _ = writeln!(
@@ -401,6 +401,7 @@ pub(super) struct DressingOrder {
     mass: Mass,
     options: DressingOptions,
     repetitions: Option<usize>,
+    total: Option<Mass>,
 }
 
 impl DressingOrder {
@@ -420,11 +421,22 @@ pub(super) fn resolve_dressing_order(
     state: &AppState,
     args: &[&str],
 ) -> Result<DressingOrder, String> {
-    let (args, repetitions) = match args {
-        [order @ .., "repeat", count] => (order, Some(super::command::parse_repeat_count(count)?)),
-        _ => (args, None),
+    let (args, repetitions, total) = match args {
+        [order @ .., "repeat", count] => (
+            order,
+            Some(super::command::parse_repeat_count(count)?),
+            None,
+        ),
+        [order @ .., "total", grams] => {
+            let total = quantity::parse_decimal_grams(grams, "total processing quantity")?;
+            if total.is_zero() {
+                return Err("total processing quantity must be positive".to_owned());
+            }
+            (order, Some(32), Some(total))
+        }
+        _ => (args, None, None),
     };
-    let usage = "usage: dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [to CONTAINER|pack] [waste CONTAINER|pack] [repeat COUNT]";
+    let usage = "usage: dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [to CONTAINER|pack] [waste CONTAINER|pack] [repeat COUNT | total GRAMS]";
     let [process, stack_index, grams, rest @ ..] = args else {
         return Err(usage.to_owned());
     };
@@ -493,6 +505,7 @@ pub(super) fn resolve_dressing_order(
             waste,
         },
         repetitions,
+        total,
     })
 }
 
@@ -623,6 +636,7 @@ impl Session {
             mass,
             options,
             repetitions,
+            total,
         } = order;
         let Some(count) = repetitions else {
             let (_, mut report) = start_batch(
@@ -639,13 +653,20 @@ impl Session {
         };
         let mut output = String::new();
         let mut completed = 0;
+        let mut processed = Mass::ZERO;
         for _ in 0..count {
+            let batch_mass = match total {
+                Some(target) => mass
+                    .min(target.checked_sub(processed).expect("bounded total"))
+                    .min(stack.mass()),
+                None => mass,
+            };
             let (job, started) = match start_batch(
                 &self.registries,
                 &mut self.state,
                 process,
                 &stack,
-                mass,
+                batch_mass,
                 options,
             ) {
                 Ok(started) => started,
@@ -662,14 +683,17 @@ impl Session {
             let (received, interrupted) =
                 self.await_batch(stepping::BatchReceipt::Produced(job), wait, &mut output)?;
             completed += usize::from(received);
+            if received && total.is_some() {
+                processed = processed.checked_add(batch_mass).expect("bounded total");
+            }
             if !received || interrupted {
                 output.push_str("Dressing repeat interrupted by work or a condition change.\n");
                 break;
             }
-            if completed == count {
+            if completed == count || total == Some(processed) {
                 break;
             }
-            match stack.remainder_after_consumption(&self.registries, &self.state, mass) {
+            match stack.remainder_after_consumption(&self.registries, &self.state, batch_mass) {
                 Ok(Some(remainder)) => stack = remainder,
                 Ok(None) => {
                     output.push_str("Dressing repeat stopped: selected stack exhausted.\n");
@@ -682,6 +706,14 @@ impl Session {
             }
         }
         let _ = writeln!(output, "Dressing repeat: {completed} batches completed.");
+        if let Some(target) = total {
+            let _ = writeln!(
+                output,
+                "Dressing total: {} of {} g processed in {completed} batches.",
+                view::grams(processed),
+                view::grams(target)
+            );
+        }
         output.push_str(&view::look(&self.registries, &self.state, None));
         Ok(output)
     }

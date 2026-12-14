@@ -3484,6 +3484,8 @@ fn field_prospecting_uses_acquired_evidence_and_cannot_invent_locality() {
     let mut session = Session::new(24318).unwrap();
     let before = snapshot(&session);
     assert!(run(&mut session, "knowledge").contains("(none acquired"));
+    assert!(run(&mut session, "knowledge sites").contains("0 surveyed"));
+    assert!(run(&mut session, "knowledge at 9 2 10").contains("(none acquired"));
     let all = run(&mut session, "surveys");
     assert!(all.contains("1. SurfaceExposure"));
     assert!(all.contains("2. ExcavationSample"));
@@ -3514,6 +3516,10 @@ fn field_prospecting_uses_acquired_evidence_and_cannot_invent_locality() {
         "surveys 0",
         "surveys 5",
         "knowledge 0",
+        "knowledge sites 0",
+        "knowledge sites 2",
+        "knowledge at 9 2 10 5",
+        "knowledge at 9223372036854775807 2 10",
         "prospect nonsense 1",
         "prospect copper 0",
         "prospect copper 1 2 with",
@@ -3545,6 +3551,17 @@ fn field_prospecting_uses_acquired_evidence_and_cannot_invent_locality() {
     assert!(broad_details.contains("Sample #1: region (9,2,10) to (11,3,12) exclusive"));
     assert!(broad_details.contains("SurfaceExposure"));
     assert!(broad_details.contains("ppm"));
+    let journal = run(&mut session, "knowledge sites");
+    assert!(
+        journal.contains("(9,2,10) to (11,3,12) exclusive (regional footprint)"),
+        "{journal}"
+    );
+    assert!(journal.contains("trek toward 9 2 10"), "{journal}");
+    let recorded = run(&mut session, "knowledge at 9 2 10 2");
+    assert!(
+        recorded.contains("Sample #1: region (9,2,10) to (11,3,12) exclusive"),
+        "{recorded}"
+    );
     assert_eq!(snapshot(&session), after_survey);
     let here = session.state.logistics().player().unwrap().position();
     let region = deep_hearth::spatial::VoxelBounds::new(
@@ -3576,6 +3593,51 @@ fn field_prospecting_uses_acquired_evidence_and_cannot_invent_locality() {
         "{error}"
     );
     assert_eq!(snapshot(&session), before);
+}
+
+#[test]
+fn dressing_total_matches_exact_batches_and_reports_short_source() {
+    let mut session = equipped_for_copper_with_dressing(true);
+    run(&mut session, "prospect copper 2 with 1");
+    finish_work(&mut session);
+    run(&mut session, "mine copper 200 with 2");
+    finish_work(&mut session);
+    let ore = carried_stack(&session, "copper ore");
+    let before = snapshot(&session);
+    let mut manual = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    assert!(
+        session
+            .command(&format!("dress 15 {ore} 100 total 0"))
+            .is_err()
+    );
+    assert_eq!(snapshot(&session), before);
+    let receipt = run(
+        &mut session,
+        &format!("dress 15 {ore} 100 with 3 total 175"),
+    );
+    assert!(
+        receipt.contains("Dressing total: 175 of 175 g processed in 2 batches."),
+        "{receipt}"
+    );
+    for mass in [100, 75] {
+        let ore = carried_stack(&manual, "copper ore");
+        run(&mut manual, &format!("dress 15 {ore} {mass} with 3"));
+        finish_work(&mut manual);
+    }
+    assert_eq!(snapshot(&session), snapshot(&manual));
+    let ore = carried_stack(&session, "copper ore");
+    let receipt = run(&mut session, &format!("dress 15 {ore} 100 with 3 total 80"));
+    assert!(
+        receipt.contains("Dressing total: 25 of 80 g processed in 1 batches."),
+        "{receipt}"
+    );
 }
 
 #[test]

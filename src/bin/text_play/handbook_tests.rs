@@ -29,6 +29,13 @@ fn handbook_search_is_player_accessible_and_does_not_reveal_world_state() {
         "{wood}"
     );
     assert!(!wood.contains("(-349,-8,-143)"), "{wood}");
+    let copper = session.command("materials copper ore").unwrap().0;
+    assert!(copper.contains("Natural mining:"), "{copper}");
+    assert!(copper.contains("work prospect copper 4"), "{copper}");
+    assert!(
+        copper.contains("need not reveal a mineable deposit"),
+        "{copper}"
+    );
     for name in ["rejected nut fragments", "tuber trimmings"] {
         let report = session.command(&format!("materials {name}")).unwrap().0;
         assert!(

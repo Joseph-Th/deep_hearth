@@ -263,7 +263,7 @@ pub(super) fn catalog(
     append_heat_build_catalog(registries, state, &inventory, &mut out);
     let local_stores = stores(registries, state);
     let power_stores = power::stores(registries, state);
-    out.push_str("Local heat stores (feed-heat STORE STACK|C:STACK [grams]):\n");
+    out.push_str("Local heat stores (feed-heat STORE STACK|C:STACK [grams|fill]; fill repeats up to 32 fitting charges from the selected fuel):\n");
     for (i, id) in local_stores.iter().enumerate() {
         let store = state.energy().get_store(*id).expect("local energy store");
         let definition = registries
@@ -746,6 +746,25 @@ pub(super) fn fuel(
     );
     charge.commit(state).map_err(|e| e.to_string())?;
     Ok(report)
+}
+
+pub(super) fn fuel_command(session: &mut super::Session, args: &[&str]) -> Result<String, String> {
+    if matches!(args, [_, _, "fill"]) {
+        fill(session, args)
+    } else {
+        fuel(&session.registries, &mut session.state, args)
+    }
+}
+
+fn fill(session: &mut super::Session, args: &[&str]) -> Result<String, String> {
+    let [store, fuel, "fill"] = args else {
+        return Err("usage: feed-heat STORE STACK|C:STACK fill".to_owned());
+    };
+    let local = stores(&session.registries, &session.state);
+    let id = local[parse_index(store, local.len())? - 1];
+    let mut output = fire::fill_store(session, id, fuel, "Heat store", "heat store")?;
+    output.push_str("Refresh 'thermal' before using numbered stack choices.\n");
+    Ok(output)
 }
 
 fn thermal_route(

@@ -50,6 +50,37 @@ fn natural_cooling_and_energy_watches_stop_at_real_boundaries() {
         "assemble 61",
         "build-heat 16",
         "ground",
+    ] {
+        primitive_command(&mut session, command);
+    }
+    let before_fill = snapshot(&session);
+    let mut filled = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before_fill)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let mut manual = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before_fill)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    let receipt = primitive_command(&mut filled, "feed-heat 1 2 fill");
+    assert!(
+        receipt.contains("heat store is full; 2000 g burned in 2 charges"),
+        "{receipt}"
+    );
+    primitive_command(&mut manual, "feed-heat 1 2 1000");
+    primitive_command(&mut manual, "feed-heat 1 2 1000");
+    assert_eq!(snapshot(&filled), snapshot(&manual));
+    assert!(primitive_command(&mut filled, "feed-heat 1 2 fill").contains("0 g burned"));
+    assert_eq!(snapshot(&filled), snapshot(&manual));
+    for command in [
         "feed-heat 1 2",
         "begin heat 102 auto 1 1 to 1",
         "wait finish",

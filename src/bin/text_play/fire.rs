@@ -632,7 +632,7 @@ impl FuelSequence {
             .available_local_energy_stores()
             .find(|record| record.id() == self.store)
             .map(|record| record.stored())
-            .ok_or_else(|| "selected fire is no longer local".to_owned())
+            .ok_or_else(|| "selected fuel store is no longer local".to_owned())
     }
 
     fn charge(&mut self, session: &mut Session, output: &mut String) -> Result<(), String> {
@@ -657,7 +657,7 @@ impl FuelSequence {
         self.charges += 1;
         let _ = writeln!(
             output,
-            "Burned {} g in the fire; now holds {}.",
+            "Burned {} g in the selected store; now holds {}.",
             view::grams(mass),
             energy_label(self.stored(session)?)
         );
@@ -713,16 +713,39 @@ pub(super) fn fill(session: &mut Session, args: &[&str]) -> Result<String, Strin
     };
     let fires = campfires(&session.state, &session.registries);
     let store = fires[super::command::parse_index(fire, fires.len())? - 1];
+    let output = fill_store(session, store, fuel, "Fire", "fire")?;
+    Ok(output + &catalog(&session.registries, &session.state)?)
+}
+
+pub(super) fn fill_store(
+    session: &mut Session,
+    store: EnergyStoreId,
+    fuel: &str,
+    label: &str,
+    store_label: &str,
+) -> Result<String, String> {
     let inventory = project_player_inventory(&session.registries, &session.state)
         .map_err(|error| error.to_string())?;
     let stack = storage::stack(&inventory, fuel)?.clone();
-    let record = session.state.energy().get_store(store).expect("local fire");
-    let capacity = session
+    let record = session
+        .state
+        .energy()
+        .get_store(store)
+        .expect("local store");
+    let definition = session
         .registries
         .energy()
         .get_store(record.definition())
-        .expect("authored fire")
-        .capacity();
+        .expect("authored store");
+    if definition
+        .combustion_profile_for(stack.commodity())
+        .is_none()
+    {
+        return Err(
+            "selected store does not accept this fuel; inspect the local fuel choices".to_owned(),
+        );
+    }
+    let capacity = definition.capacity();
     let mut sequence = FuelSequence {
         store,
         fuel: Some(stack),
@@ -732,7 +755,7 @@ pub(super) fn fill(session: &mut Session, args: &[&str]) -> Result<String, Strin
     let mut output = String::new();
     let reason = loop {
         if sequence.stored(session)? == capacity {
-            break "fire is full".to_owned();
+            break format!("{store_label} is full");
         }
         if sequence.charges == 32 {
             break "32-charge limit reached".to_owned();
@@ -746,11 +769,11 @@ pub(super) fn fill(session: &mut Session, args: &[&str]) -> Result<String, Strin
     };
     let _ = writeln!(
         output,
-        "Fire fill stopped: {reason}; {} g burned in {} charges.",
+        "{label} fill stopped: {reason}; {} g burned in {} charges.",
         view::grams(sequence.burned),
         sequence.charges
     );
-    Ok(output + &catalog(&session.registries, &session.state)?)
+    Ok(output)
 }
 
 pub(super) fn tend(session: &mut Session, args: &[&str]) -> Result<String, String> {

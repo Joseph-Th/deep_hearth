@@ -424,7 +424,10 @@ impl Session {
             return Ok((output, true));
         }
         let output = match verb {
-            "help" if args.is_empty() => super::super::usage().to_owned() + "\n",
+            "help" if args.is_empty() => {
+                super::super::usage().to_owned()
+                    + "\nField journal: knowledge sites [PAGE], knowledge at X Y Z [width].\nBulk kiln fuel: feed-heat STORE STACK|C:STACK fill.\n"
+            }
             "look" => {
                 let aim = if args.is_empty() {
                     None
@@ -494,14 +497,7 @@ impl Session {
                 })?;
                 geology::catalog(&self.registries, &self.state, width)?
             }
-            "knowledge" if args.len() <= 1 => {
-                let width = args.first().map_or(Ok(1_usize), |value| {
-                    value
-                        .parse::<usize>()
-                        .map_err(|_| "knowledge width must be a number")
-                })?;
-                geology::knowledge(&self.registries, &self.state, width)?
-            }
+            "knowledge" => geology::knowledge_command(&self.registries, &self.state, args)?,
             "prospect" => {
                 let result = geology::start(&self.registries, &mut self.state, args)?;
                 result + &view::status(&self.registries, &self.state)
@@ -726,9 +722,7 @@ impl Session {
                 args[0],
                 args.get(2).copied(),
             )?,
-            "feed-heat" if (2..=3).contains(&args.len()) => {
-                thermal::fuel(&self.registries, &mut self.state, args)?
-            }
+            "feed-heat" if (2..=3).contains(&args.len()) => thermal::fuel_command(self, args)?,
             "thermal-order" => thermal::control(self, args)?,
             "handoff" => thermal::handoff_control(self, args)?,
             "heat" => thermal::start(&self.registries, &mut self.state, args)?,

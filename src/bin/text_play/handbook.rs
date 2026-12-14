@@ -57,6 +57,14 @@ pub(super) fn search(registries: &Registries, query: &str) -> String {
         let _ = writeln!(out, "  {}", source_label(registries, *source, name));
     }
     append_habitat_guidance(&mut out, registries, *commodity);
+    if *commodity
+        == deep_hearth::material::CommodityKey::new(
+            deep_hearth::content::MATERIAL_COPPER,
+            deep_hearth::content::FORM_ORE,
+        )
+    {
+        out.push_str("  Natural mining: search with 'trek DIRECTION CELLS rugged prospect' or 'trek DIRECTION CELLS rugged find copper ore'. Stand at copper-stained rock, inspect 'surveys', and try 'work prospect copper 4' for an exact-site hand survey. A geological sampling hammer improves uncertain evidence. Inspect 'knowledge' and 'mine'; a knapped stone pick can work suitable deposits. A survey need not reveal a mineable deposit.\n");
+    }
     if entry.sources().is_empty() {
         out.push_str("  No source in the handbook. Survey-bound deposits require acquired geological evidence; inspect 'look', 'mine' and 'surveys'.\n");
     }
