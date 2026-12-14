@@ -67,7 +67,7 @@ pub fn powered_craft_order_feed_limit(
         .production()
         .local_orders
         .powered_craft
-        .check_assign(request.equipment)
+        .check_assign(state, request.equipment)
         .is_err()
         || !local_stationary_route(
             state,
@@ -97,7 +97,7 @@ pub fn start_powered_craft_order(
         .production()
         .local_orders
         .powered_craft
-        .check_assign(request.equipment)?;
+        .check_assign(state, request.equipment)?;
     let mut order = SingleFeedOrder {
         process: request.process,
         source: request.stack.stockpile(),

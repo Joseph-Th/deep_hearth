@@ -161,9 +161,7 @@ pub(super) enum TimedWaitMode {
 impl TimedWaitMode {
     fn watched_job(self, state: &deep_hearth::AppState) -> Option<ProductionJobId> {
         match self {
-            Self::Order(id) => {
-                super::power::watched_order(state, id).and_then(|order| order.active)
-            }
+            Self::Order(id) => super::power::watched_order_job(state, id),
             _ => None,
         }
     }

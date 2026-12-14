@@ -188,6 +188,11 @@ fn recurring_reaction_handoff_turns_over_exhaust_before_each_charge() {
         assert_eq!(order.completed(), completed);
         assert!(order.active_job().is_none());
         let link = w.state.production().production_handoff(parent).unwrap();
+        assert_eq!(
+            link.recurring_order(),
+            Some(first),
+            "even the final charge retains its pending exhaust handoff"
+        );
         let Status::Running(child) = link.status() else {
             panic!("exhaust did not start cooling: {link:?}");
         };
@@ -200,12 +205,10 @@ fn recurring_reaction_handoff_turns_over_exhaust_before_each_charge() {
             Mass::ZERO
         );
         assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
-        if completed < 3 {
-            assert_eq!(
-                validate_resume_reaction_order(&w.reg, &w.state, Some(first)),
-                Err(LocalOrderError::DownstreamHandoffPending)
-            );
-        }
+        assert_eq!(
+            validate_resume_reaction_order(&w.reg, &w.state, Some(first)),
+            Err(LocalOrderError::DownstreamHandoffPending)
+        );
         finish_banked_job_with_replay(&mut w, child);
         assert_eq!(
             w.state

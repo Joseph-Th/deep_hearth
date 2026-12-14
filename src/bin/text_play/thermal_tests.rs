@@ -505,6 +505,55 @@ fn prove_serial_copper_casting(session: &Session) {
     assert!(primitive_command(&mut serial, "handoff").contains(&command));
     primitive_command(&mut serial, &command);
     let mut replay = restore(&serial);
+    let watch = format!("wait order {} 60", parent.value());
+    let watched = primitive_command(&mut serial, &watch);
+    assert!(
+        watched.contains(&format!(
+            "Order watch #{}: 2/2 batches completed; complete.",
+            parent.value()
+        )),
+        "{watched}"
+    );
+    assert_eq!(
+        watched.matches("Received 10 g copper ingot").count(),
+        2,
+        "{watched}"
+    );
+    // Stop after the final melt, before casting. A saved order must still
+    // identify its last downstream job rather than report false completion.
+    for _ in 0..12 {
+        if replay
+            .state
+            .production()
+            .thermal_order(None)
+            .unwrap()
+            .is_finished()
+        {
+            break;
+        }
+        primitive_command(&mut replay, "wait finish");
+    }
+    let pending = replay
+        .state
+        .production()
+        .recurring_handoff(parent)
+        .expect("final casting remains associated");
+    assert!(matches!(
+        pending.status(),
+        ProductionHandoffStatus::Running(_)
+    ));
+    assert!(
+        primitive_command(&mut replay, "thermal-order")
+            .contains("upstream complete; final handoff pending")
+    );
+    let mut reloaded = restore(&replay);
+    assert_eq!(snapshot(&replay), snapshot(&reloaded));
+    let final_receipt = primitive_command(&mut reloaded, &watch);
+    assert!(
+        final_receipt.contains("2/2 batches completed; complete."),
+        "{final_receipt}"
+    );
+    assert_eq!(snapshot(&serial), snapshot(&reloaded));
     for branch in [&mut serial, &mut replay] {
         finish_primitive_work(branch);
         assert!(

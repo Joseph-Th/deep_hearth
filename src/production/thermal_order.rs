@@ -55,7 +55,7 @@ pub fn thermal_order_feed_limit(state: &AppState, request: ThermalOrderRequest<'
         .production()
         .local_orders
         .thermal
-        .check_assign(request.equipment)
+        .check_assign(state, request.equipment)
         .is_err()
         || !local_stationary_route(state, [request.stack.stockpile(), request.destination])
     {
@@ -78,7 +78,7 @@ pub fn start_thermal_order(
         .production()
         .local_orders
         .thermal
-        .check_assign(request.equipment)?;
+        .check_assign(state, request.equipment)?;
     let mut order = SingleFeedOrder {
         process: request.process,
         source: request.stack.stockpile(),

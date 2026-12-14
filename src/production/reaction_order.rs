@@ -122,7 +122,7 @@ pub fn reaction_order_feed_limit(
         .production()
         .local_orders
         .reaction
-        .check_assign(request.equipment)
+        .check_assign(state, request.equipment)
         .is_err()
         || request.ore.stockpile() != request.reductant.stockpile()
         || !local_stationary_route(
@@ -229,7 +229,7 @@ pub fn start_reaction_order(
         .production()
         .local_orders
         .reaction
-        .check_assign(request.equipment)?;
+        .check_assign(state, request.equipment)?;
     let mut order = ReactionOrder {
         process: request.process,
         source: request.ore.stockpile(),

@@ -17,7 +17,7 @@ use deep_hearth::labor::{
     validate_start_manual_power,
 };
 use deep_hearth::logistics::project_player_inventory;
-use deep_hearth::production::ProductionJobId;
+use deep_hearth::production::{ProductionHandoff, ProductionHandoffStatus, ProductionJobId};
 use deep_hearth::{AppState, Registries};
 
 use super::{activity, command::parse_index, equipment, fire, storage, view};
@@ -90,6 +90,43 @@ pub(super) fn watched_order(state: &AppState, id: ProductionJobId) -> Option<Wat
         })
 }
 
+/// An assigned serial successor is part of the same watch. Only one job in
+/// this chain may be active at a time; unrelated jobs remain interruptions.
+pub(super) fn watched_order_job(state: &AppState, id: ProductionJobId) -> Option<ProductionJobId> {
+    let order = watched_order(state, id)?;
+    order.active.or_else(
+        || match state.production().recurring_handoff(id)?.status() {
+            ProductionHandoffStatus::Running(job) => Some(job),
+            _ => None,
+        },
+    )
+}
+
+fn local_handoff_route(state: &AppState, link: &ProductionHandoff) -> bool {
+    let Some(player) = state.logistics().player() else {
+        return false;
+    };
+    let site = player.position();
+    let route = link.request();
+    state
+        .logistics()
+        .stationary_equipment_position(route.equipment)
+        == Some(site)
+        && state.logistics().energy_store_position(route.energy) == Some(site)
+        && [
+            link.source(),
+            route.destination,
+            route.secondary.unwrap_or(route.destination),
+        ]
+        .into_iter()
+        .all(|pile| state.logistics().stationary_stockpile_position(pile) == Some(site))
+}
+
+/// The owner keeps the serial association until its final downstream receipt.
+pub(super) fn final_handoff_pending(state: &AppState, id: ProductionJobId) -> bool {
+    state.production().recurring_handoff(id).is_some()
+}
+
 /// Watch an existing order, not the buffer charge it may immediately consume.
 /// The production owner alone decides whether a new batch may be admitted.
 pub(super) fn order_watch_stop(
@@ -101,6 +138,19 @@ pub(super) fn order_watch_stop(
     let Some(order) = watched_order(state, id) else {
         return Some(TimedStop::Interrupted);
     };
+    if let Some(link) = state.production().recurring_handoff(id) {
+        if !local_handoff_route(state, link)
+            || link.status() == ProductionHandoffStatus::ChangedLanding
+        {
+            return Some(TimedStop::Interrupted);
+        }
+        if matches!(
+            link.status(),
+            ProductionHandoffStatus::Running(_) | ProductionHandoffStatus::AwaitingResume
+        ) {
+            return None;
+        }
+    }
     if order.completed == order.total {
         return Some(TimedStop::HorizonReached);
     }
@@ -138,7 +188,7 @@ pub(super) fn wait_order(
         .filter(|n| (1..=60).contains(n))
         .ok_or("order watch requires 1-60 whole minutes")?;
     if order_watch_stop(&session.registries, &session.state, id).is_some() {
-        return Err("select an unfinished local stationary order with active work or charge restart enabled; inspect 'order-charge' and the order catalog".to_owned());
+        return Err("select a local stationary order with unfinished work or a pending serial handoff; inspect 'order-charge', 'handoff' and the order catalog".to_owned());
     }
     if session.state.player_work().active().is_some()
         || session.state.logistics().has_pending_direct_action()
@@ -160,8 +210,11 @@ pub(super) fn wait_order(
     )?;
     let mut output = report.output;
     if let Some(order) = watched_order(&session.state, id) {
-        let status = if order.completed == order.total {
+        let status = if order.completed == order.total && !final_handoff_pending(&session.state, id)
+        {
             "complete"
+        } else if order.completed == order.total {
+            "upstream complete; final handoff pending; inspect 'handoff'"
         } else if report.stop == TimedStop::Interrupted {
             "interrupted; reassess before continuing"
         } else {

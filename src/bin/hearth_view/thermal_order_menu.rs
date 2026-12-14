@@ -127,7 +127,17 @@ pub(super) fn rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             .name();
         let icon = Icon::Recipe(order.process());
         let status = if order.is_finished() {
-            "complete".to_owned()
+            if scene
+                .state
+                .production()
+                .recurring_handoff(order.id())
+                .is_some()
+            {
+                "final handoff pending"
+            } else {
+                "complete"
+            }
+            .to_owned()
         } else if let Some(job) = order.active_job() {
             format!("job {}", job.value())
         } else if !scene.state.control_tick().is_simulation_boundary() {

@@ -786,7 +786,12 @@ pub(super) fn order_status(registries: &Registries, state: &AppState) -> String 
             .expect("authored process")
             .name();
         let status = if order.is_finished() {
-            "complete".to_owned()
+            if super::power::final_handoff_pending(state, order.id()) {
+                "upstream complete; final handoff pending"
+            } else {
+                "complete"
+            }
+            .to_owned()
         } else if let Some(job) = order.active_job() {
             format!("active job {}", job.value())
         } else if !state.control_tick().is_simulation_boundary() {

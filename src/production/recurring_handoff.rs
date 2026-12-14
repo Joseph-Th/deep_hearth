@@ -261,7 +261,11 @@ pub(super) fn valid_link(
             && progress.completed > 0
             && ((progress.completed == 1) == (progress.id == r.parent))
     };
-    !progress.is_finished()
+    (!progress.is_finished()
+        || !matches!(
+            entry.status(),
+            ProductionHandoffStatus::Armed | ProductionHandoffStatus::Complete(_)
+        ))
         && progress.total > 1
         && progress.id <= r.parent
         && upstream.output_matches(registries, entry)

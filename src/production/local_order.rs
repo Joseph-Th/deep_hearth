@@ -68,10 +68,22 @@ impl<T: OrderRecord> OrderSet<T> {
         }
     }
 
-    pub(super) fn check_assign(&self, equipment: EquipmentId) -> Result<(), LocalOrderError> {
+    pub(super) fn check_assign(
+        &self,
+        state: &AppState,
+        equipment: EquipmentId,
+    ) -> Result<(), LocalOrderError> {
         let previous = self.0.iter().find(|order| order.equipment() == equipment);
         if previous.is_some_and(|order| !order.progress().is_finished()) {
             return Err(LocalOrderError::AlreadyAssigned);
+        }
+        if previous.is_some_and(|order| {
+            state
+                .production()
+                .recurring_handoff(order.progress().id)
+                .is_some()
+        }) {
+            return Err(LocalOrderError::DownstreamHandoffPending);
         }
         if previous.is_none() && self.0.len() >= MAX_FAMILY_ORDERS {
             return Err(LocalOrderError::OrderLimit);

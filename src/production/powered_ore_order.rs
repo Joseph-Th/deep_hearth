@@ -26,7 +26,7 @@ pub fn powered_ore_order_feed_limit(
         .production()
         .local_orders
         .powered_ore
-        .check_assign(option.equipment())
+        .check_assign(state, option.equipment())
         .is_err()
         || mass > option.maximum_mass()
         || !local_stationary_route(
@@ -59,7 +59,7 @@ pub fn start_powered_ore_order(
         .production()
         .local_orders
         .powered_ore
-        .check_assign(option.equipment())?;
+        .check_assign(state, option.equipment())?;
     let mut order = SingleFeedOrder {
         process: option.process(),
         source: option.source(),

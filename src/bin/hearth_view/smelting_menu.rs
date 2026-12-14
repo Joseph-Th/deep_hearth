@@ -158,7 +158,17 @@ pub(super) fn order_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
                 .ore,
         );
         let status = if order.is_finished() {
-            "complete".to_owned()
+            if scene
+                .state
+                .production()
+                .recurring_handoff(order.id())
+                .is_some()
+            {
+                "final handoff pending"
+            } else {
+                "complete"
+            }
+            .to_owned()
         } else if let Some(job) = order.active_job() {
             format!("job {} active", job.value())
         } else {
@@ -189,7 +199,13 @@ pub(super) fn order_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             });
         }
         rows.push(CraftRow {
-            label: if order.is_finished() {
+            label: if order.is_finished()
+                && scene
+                    .state
+                    .production()
+                    .recurring_handoff(order.id())
+                    .is_none()
+            {
                 "Clear completed reaction order".to_owned()
             } else {
                 "Cancel future reaction charges (keeps active job)".to_owned()

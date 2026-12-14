@@ -640,7 +640,8 @@ pub(super) fn continue_handoffs(
             .expect("retained handoff");
         let order = entry.recurring_order();
         let finished = order.is_some_and(|id| recurring::upstream_finished(state.production(), id));
-        if let (Some(order), RecurringPhase::Complete(child)) = (order, &stage) {
+        let child_completed = matches!(stage, RecurringPhase::Complete(_));
+        if !finished && let (Some(order), RecurringPhase::Complete(child)) = (order, &stage) {
             upstream_ready.push((*child, order));
         }
         let entry = state
@@ -651,7 +652,9 @@ pub(super) fn continue_handoffs(
             .find(|e| e.request.parent == parent)
             .expect("retained handoff");
         entry.settle_phase(stage);
-        if finished {
+        // Keep the stable order association through the final parcel's
+        // delivery and any blockers, so a reload can still identify it.
+        if finished && child_completed {
             entry.detach_order();
         }
     }
