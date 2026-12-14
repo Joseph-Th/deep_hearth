@@ -15,7 +15,7 @@ use deep_hearth::inventory::{
 use deep_hearth::logistics::{
     GroundMaterialTransferError, PlayerInventoryProjection, project_player_inventory,
     validate_drop_stack_to_ground, validate_pickup_stack_from_ground,
-    validate_quick_move_player_stack, validate_transfer_local_stack,
+    validate_quick_move_player_stack, validate_transfer_cooled_gas, validate_transfer_local_stack,
 };
 use deep_hearth::{AppState, Registries};
 
@@ -368,6 +368,45 @@ fn append_local_placement_choices(
     ready_count
 }
 
+fn append_sealed_routes(
+    registries: &Registries,
+    state: &AppState,
+    inventory: &PlayerInventoryProjection,
+    output: &mut String,
+) {
+    use deep_hearth::material::MaterialPhase;
+    for (choice, stack) in stacks(inventory).filter(|(_, stack)| {
+        registries
+            .materials()
+            .get_form(stack.commodity().form())
+            .is_some_and(|form| form.phase() == MaterialPhase::Gas)
+    }) {
+        for (index, target) in inventory.local_containers().iter().enumerate() {
+            let id = target.stockpile();
+            if id == stack.stockpile()
+                || !state.inventory().get_stockpile(id).is_some_and(|record| {
+                    record.storage_profile().can_store_phase(MaterialPhase::Gas)
+                })
+            {
+                continue;
+            }
+            let mass = stack.mass().min(target.available());
+            let status = if mass.is_zero() {
+                "blocked: no unreserved capacity".to_owned()
+            } else {
+                validate_transfer_cooled_gas(registries, state, stack, id, mass)
+                    .map_or_else(|error| format!("blocked: {error}"), |_| "ready".to_owned())
+            };
+            let _ = writeln!(
+                output,
+                "  seal-transfer {choice} max to {} | {} g | {status}",
+                index + 1,
+                view::grams(mass)
+            );
+        }
+    }
+}
+
 /// A catalogue read never creates a stockpile or consumes construction material.
 pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<String, String> {
     let projection =
@@ -484,6 +523,7 @@ pub fn catalog(registries: &Registries, state: &AppState, all: bool) -> Result<S
             );
         }
     }
+    append_sealed_routes(registries, state, &projection, &mut output);
     Ok(output)
 }
 
@@ -517,6 +557,43 @@ pub fn place(
     Ok(format!(
         "Placed {name} at your current location (stockpile {}). Use 'storage' to list local containers.\n",
         stockpile.value(),
+    ))
+}
+
+pub(super) fn sealed_transfer(
+    registries: &Registries,
+    state: &mut AppState,
+    args: &[&str],
+) -> Result<String, String> {
+    let [choice, amount, "to", target] = args else {
+        return Err("usage: seal-transfer C:STACK GRAMS|max to CONTAINER".to_owned());
+    };
+    let inventory = project_player_inventory(registries, state).map_err(|e| e.to_string())?;
+    let stack = stack(&inventory, choice)?;
+    let target = destination(&inventory, target)?;
+    let mass = if *amount == "max" {
+        let capacity = inventory
+            .local_containers()
+            .iter()
+            .find(|pile| pile.stockpile() == target)
+            .ok_or("sealed transfer requires a local stationary destination")?
+            .available();
+        stack.mass().min(capacity)
+    } else {
+        parse_decimal_grams(amount, "sealed transfer mass")?
+    };
+    validate_transfer_cooled_gas(registries, state, stack, target, mass)
+        .map_err(|error| error.to_string())?
+        .commit(state)
+        .map_err(|error| error.to_string())?;
+    Ok(format!(
+        "Transferred {} g {} in sealed custody to stockpile #{}; temperature unchanged.\n",
+        view::grams(mass),
+        registries
+            .materials()
+            .commodity_name(stack.commodity())
+            .unwrap_or("material"),
+        target.value()
     ))
 }
 

@@ -11,7 +11,7 @@ use crate::inventory::{
     ValidatedMaterialRelocation, validate_explicit_consumption_selection,
     validate_material_relocation_from_selection,
 };
-use crate::material::{CommodityKey, MAX_HAND_SAFE_MATERIAL_TEMPERATURE};
+use crate::material::{CommodityKey, MAX_HAND_SAFE_MATERIAL_TEMPERATURE, MaterialPhase};
 use crate::player::{PlayerActionGuard, validate_optional_player_action};
 use crate::registry::Registries;
 use crate::spatial::VoxelCoord;
@@ -46,6 +46,12 @@ pub enum GroundMaterialTransferError {
         maximum: Mass,
     },
     NonSolidHandTransfer {
+        commodity: CommodityKey,
+    },
+    SealedGasEndpointRequired {
+        stockpile: StockpileId,
+    },
+    SealedGasCoolingRequired {
         commodity: CommodityKey,
     },
     Stack(MaterialStackProjectionError),
@@ -115,6 +121,17 @@ impl Display for GroundMaterialTransferError {
                 commodity.material().value(),
                 commodity.form().value()
             ),
+            Self::SealedGasEndpointRequired { stockpile } => write!(
+                formatter,
+                "stockpile {} must be a stationary sealed gas enclosure",
+                stockpile.value()
+            ),
+            Self::SealedGasCoolingRequired { commodity } => write!(
+                formatter,
+                "material {} form {} must have an authored sealed cooling route and be at or below its cooling target; inspect the thermal catalog",
+                commodity.material().value(),
+                commodity.form().value()
+            ),
             Self::Stack(error) => write!(formatter, "ground stack projection failed: {error}"),
             Self::Selection(error) => {
                 write!(formatter, "ground transfer selection failed: {error}")
@@ -141,6 +158,8 @@ impl Error for GroundMaterialTransferError {
             | Self::GroundStockpileNotAtPlayer { .. }
             | Self::HandTransferLimit { .. }
             | Self::NonSolidHandTransfer { .. }
+            | Self::SealedGasEndpointRequired { .. }
+            | Self::SealedGasCoolingRequired { .. }
             | Self::DestinationRequiresFixedFloor { .. } => None,
         }
     }
@@ -500,6 +519,69 @@ pub fn validate_transfer_local_stack(
         expected_logistics_revision: state.logistics().revision(),
         expected_combat_revision: state.combat().revision(),
         expected_footing_revisions: footing,
+        relocation,
+    })
+}
+
+/// Couple two local sealed enclosures to relocate already-cooled exhaust.
+/// This is closed custody, not hand transfer, heating/cooling or a pressure
+/// simulation. The exact lot profile and all stored heat remain unchanged.
+pub fn validate_transfer_cooled_gas(
+    registries: &Registries,
+    state: &AppState,
+    stack: &MaterialStackProjection,
+    destination: StockpileId,
+    mass: Mass,
+) -> Result<ValidatedGroundMaterialTransfer, GroundMaterialTransferError> {
+    let source = stack.stockpile();
+    let (_, player_action) = validate_ground_access(state, source)?;
+    let _ = validate_ground_access(state, destination)?;
+    for stockpile in [source, destination] {
+        if !state
+            .inventory()
+            .get_stockpile(stockpile)
+            .is_some_and(|record| {
+                record.enclosure().is_some()
+                    && record.storage_profile().can_store_phase(MaterialPhase::Gas)
+            })
+        {
+            return Err(GroundMaterialTransferError::SealedGasEndpointRequired { stockpile });
+        }
+    }
+    if !player_stationary_placement_supported(registries, state) {
+        return Err(GroundMaterialTransferError::DestinationRequiresFixedFloor {
+            stockpile: destination,
+        });
+    }
+    let selections = stack
+        .selections_for_mass(state, source, mass)
+        .map_err(GroundMaterialTransferError::Stack)?;
+    let selection = validate_explicit_consumption_selection(state.inventory(), source, &selections)
+        .map_err(GroundMaterialTransferError::Selection)?;
+    let cooled = registries
+        .thermal()
+        .sensible_cooling_definitions()
+        .any(|definition| {
+            definition.phase() == MaterialPhase::Gas
+                && definition.commodity() == stack.commodity()
+                && selection
+                    .consumed_inputs()
+                    .iter()
+                    .all(|trace| trace.profile().temperature() <= definition.target_temperature())
+        });
+    if !cooled {
+        return Err(GroundMaterialTransferError::SealedGasCoolingRequired {
+            commodity: stack.commodity(),
+        });
+    }
+    let relocation =
+        validate_material_relocation_from_selection(registries, state, destination, selection)
+            .map_err(GroundMaterialTransferError::Inventory)?;
+    Ok(ValidatedGroundMaterialTransfer {
+        player_action,
+        expected_logistics_revision: state.logistics().revision(),
+        expected_combat_revision: state.combat().revision(),
+        expected_footing_revisions: Some((state.world().revision(), state.structures().revision())),
         relocation,
     })
 }

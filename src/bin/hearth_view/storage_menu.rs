@@ -14,7 +14,7 @@ use deep_hearth::logistics::{
     PlayerStockpileProjection, player_open_ground_stockpile, project_player_inventory,
     validate_allocate_player_ground_stockpile, validate_drop_stack_to_ground,
     validate_pickup_stack_from_ground, validate_quick_move_player_stack,
-    validate_transfer_local_stack,
+    validate_transfer_cooled_gas, validate_transfer_local_stack,
 };
 
 use deep_hearth::surface::{
@@ -45,6 +45,11 @@ pub(super) enum StorageAction {
     Move {
         stack: MaterialStackProjection,
         destination: StockpileId,
+    },
+    SealedMove {
+        stack: MaterialStackProjection,
+        destination: StockpileId,
+        mass: Mass,
     },
     Dismantle {
         target: StockpileId,
@@ -104,7 +109,7 @@ impl StorageAction {
     pub(super) fn supports_exact_mass(&self) -> bool {
         matches!(
             self,
-            Self::Move { .. } | Self::Gather { .. } | Self::DropLoose(_)
+            Self::Move { .. } | Self::SealedMove { .. } | Self::Gather { .. } | Self::DropLoose(_)
         )
     }
 
@@ -118,6 +123,12 @@ impl StorageAction {
         }
         if let Self::Gather { option, .. } = self {
             return start_gathering(scene, *option, mass);
+        }
+        if let Self::SealedMove {
+            stack, destination, ..
+        } = self
+        {
+            return transfer_sealed(scene, stack, *destination, mass);
         }
         let Self::Move { stack, destination } = self else {
             return Err("Select a storage transfer".to_owned());
@@ -216,6 +227,11 @@ impl StorageAction {
                     .map_err(|e| e.to_string())?;
                 Ok(format!("Moved {} {name}", grams(moved.mass())))
             }
+            Self::SealedMove {
+                stack,
+                destination,
+                mass,
+            } => transfer_sealed(scene, stack, *destination, *mass),
             Self::Dismantle { target, recovery } => {
                 let _ =
                     validate_start_storage_enclosure_dismantling(reg, state, *target, *recovery)
@@ -226,6 +242,23 @@ impl StorageAction {
             }
         }
     }
+}
+
+fn transfer_sealed(
+    scene: &mut Scene,
+    stack: &MaterialStackProjection,
+    destination: StockpileId,
+    mass: Mass,
+) -> Result<String, String> {
+    validate_transfer_cooled_gas(&scene.registries, &scene.state, stack, destination, mass)
+        .map_err(|error| error.to_string())?
+        .commit(&mut scene.state)
+        .map_err(|error| error.to_string())?;
+    Ok(format!(
+        "Transferred {} {} in sealed custody",
+        grams(mass),
+        material_name(scene, stack)
+    ))
 }
 
 fn start_gathering(
@@ -412,6 +445,106 @@ fn enclosure_rows(
     }
 }
 
+fn sealed_rows(
+    scene: &Scene,
+    stack: &MaterialStackProjection,
+    containers: &[PlayerStockpileProjection],
+    rows: &mut Vec<CraftRow>,
+) {
+    use deep_hearth::material::MaterialPhase;
+    rows.push(CraftRow {
+        label: format!(
+            "#{} {} {} | sealed custody; cool hot exhaust in K heat",
+            stack.stockpile().value(),
+            grams(stack.mass()),
+            material_name(scene, stack)
+        ),
+        icon: Icon::Material(stack.commodity()),
+        action: None,
+    });
+    for target in containers.iter().filter(|target| {
+        target.stockpile() != stack.stockpile()
+            && scene
+                .state
+                .inventory()
+                .get_stockpile(target.stockpile())
+                .is_some_and(|record| record.storage_profile().can_store_phase(MaterialPhase::Gas))
+    }) {
+        let destination = target.stockpile();
+        let mass = stack.mass().min(target.available());
+        let readiness =
+            validate_transfer_cooled_gas(&scene.registries, &scene.state, stack, destination, mass);
+        let status = readiness
+            .as_ref()
+            .map_or_else(|error| error.to_string(), |_| "ready".to_owned());
+        rows.push(CraftRow {
+            label: format!(
+                "Sealed transfer {} to #{} | {status}",
+                grams(mass),
+                destination.value()
+            ),
+            icon: Icon::Material(stack.commodity()),
+            action: readiness.ok().map(|_| {
+                Action::Storage(StorageAction::SealedMove {
+                    stack: stack.clone(),
+                    destination,
+                    mass,
+                })
+            }),
+        });
+    }
+}
+
+fn local_transfer_rows(
+    scene: &Scene,
+    carried: &PlayerStockpileProjection,
+    local: &PlayerStockpileProjection,
+    containers: &[PlayerStockpileProjection],
+    rows: &mut Vec<CraftRow>,
+) {
+    let tag = format!("#{}", local.stockpile().value());
+    for (index, stack) in local.stacks().iter().enumerate() {
+        if scene
+            .registries
+            .materials()
+            .get_form(stack.commodity().form())
+            .is_some_and(|form| form.phase() == deep_hearth::material::MaterialPhase::Gas)
+        {
+            sealed_rows(scene, stack, containers, rows);
+            continue;
+        }
+        rows.push(move_row(
+            scene,
+            stack,
+            carried.stockpile(),
+            &format!("Take {tag}:{}:", index + 1),
+        ));
+        for target in containers
+            .iter()
+            .filter(|target| target.stockpile() != local.stockpile())
+        {
+            rows.push(move_row(
+                scene,
+                stack,
+                target.stockpile(),
+                &format!(
+                    "Move {tag}:{} to #{}:",
+                    index + 1,
+                    target.stockpile().value()
+                ),
+            ));
+        }
+    }
+    for (index, stack) in carried.stacks().iter().enumerate() {
+        rows.push(move_row(
+            scene,
+            stack,
+            local.stockpile(),
+            &format!("Store pack {} in {tag}:", index + 1),
+        ));
+    }
+}
+
 fn local_rows(
     scene: &Scene,
     carried: &PlayerStockpileProjection,
@@ -491,37 +624,7 @@ fn local_rows(
         }
     }
     gathering_rows(scene, local.stockpile(), rows);
-    for (index, stack) in local.stacks().iter().enumerate() {
-        rows.push(move_row(
-            scene,
-            stack,
-            carried.stockpile(),
-            &format!("Take {tag}:{}:", index + 1),
-        ));
-        for target in containers
-            .iter()
-            .filter(|target| target.stockpile() != local.stockpile())
-        {
-            rows.push(move_row(
-                scene,
-                stack,
-                target.stockpile(),
-                &format!(
-                    "Move {tag}:{} to #{}:",
-                    index + 1,
-                    target.stockpile().value()
-                ),
-            ));
-        }
-    }
-    for (index, stack) in carried.stacks().iter().enumerate() {
-        rows.push(move_row(
-            scene,
-            stack,
-            local.stockpile(),
-            &format!("Store pack {} in {tag}:", index + 1),
-        ));
-    }
+    local_transfer_rows(scene, carried, local, containers, rows);
 }
 
 pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {

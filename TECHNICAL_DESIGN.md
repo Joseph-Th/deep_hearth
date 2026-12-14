@@ -1486,6 +1486,13 @@ canonical process and trusted-save tests.
 Sealed cassiterite reduction uses an exact half-mole charge: 75,354 mg pure crushed SnO2 and 12,011 mg pure crushed graphite yield 59,355 mg molten tin and 28,010 mg captured CO at 1,325 K. Its 120 g material-backed oxide furnace and 240 kJ quad-rack buffer admit the 235885.5 J batch. The molten product occupies a refractory liquid vessel; exhaust occupies a dedicated 60 g gas-only enclosure rated to 1,450 K. Gas mass and temperature are conserved in inventory and output reservations; an enclosure is mandatory, ordinary transfers and loaded dismantling reject gas, and trusted load validates the containment and replayed reaction. This is a bounded gas custody model, not a pressure, atmosphere, emission or gas-flow simulator. Hematite reduction uses an exact third-mole charge: 53,229 mg pure crushed Fe2O3 and 12,011 mg pure crushed graphite yield 37,230 mg solid iron bloom and 28,010 mg captured CO at 1,325 K, for 176148 J. The product remains a separate non-cast commodity, so neither ingot nor tool is silently granted. Cool process 116 transfers sensible heat to a finite sink using the existing mold's cooling capability; the exposed-ground cooling owner also admits iron bloom and iron sulfide matte, preserving lot identity, mass and provenance. Molten metal and captured gas remain outside this bounded passive model. Cooled bloom is admissible as a pure iron reductant and as an iron melting input for either the graphite refractory or industrial furnace. Other reduction/roasting, fuel enthalpy, ambient heat, alloying, heat treatment and survey discoverability still require runtime systems. The ore lens placement is not a registered
 finite geology deposit and is not automatically discoverable via survey evidence.
 
+Already-cooled captured gas can be relocated through an explicit closed coupling between two
+distinct built gas-only enclosures at the player's fixed site. The authored sealed-cooling
+target is the transfer temperature ceiling; hotter gas still requires a real thermal job.
+The logistics validator uses the same exact lot relocation, reservations, capacity, support and
+revision checks as other local custody operations. It changes neither temperature nor stored
+energy and never opens carried or ambient custody. This is not a pressure or flow simulation.
+
 The archive shell, motive-drive shell and external threshold use copper.
 The active built-in registry schema is 192; saves with another registry schema
 are rejected before material mass and identity validation. No older content

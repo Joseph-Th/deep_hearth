@@ -620,6 +620,7 @@ impl Session {
             "storage" if args.is_empty() || args == ["all"] => {
                 storage::catalog(&self.registries, &self.state, args == ["all"])?
             }
+            "seal-transfer" => storage::sealed_transfer(&self.registries, &mut self.state, args)?,
             "dismantle-store" if args.len() == 1 || args.len() == 3 => {
                 storage::dismantle(&self.registries, &mut self.state, args)?
             }

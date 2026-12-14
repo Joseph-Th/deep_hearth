@@ -1023,6 +1023,101 @@ fn capture_heating_entry(scene: &Scene, live: &Live, path: &std::path::Path) {
 }
 
 #[test]
+#[ignore = "cross-adapter replay requires DEEP_HEARTH_SEALED_SAVE with cooled exhaust and an empty local sealed bank"]
+fn graphical_sealed_transfer_replays_real_foundry_checkpoint() {
+    use deep_hearth::material::MaterialPhase;
+    use deep_hearth::persistence::SaveEnvelope;
+
+    let path =
+        std::env::var_os("DEEP_HEARTH_SEALED_SAVE").expect("provide a validated foundry save");
+    let mut scene = Scene::generate(&Options {
+        play: true,
+        load: Some(path.into()),
+        radius: 1,
+        ..Options::default()
+    })
+    .unwrap();
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let mut vessels = inventory.local_containers().iter().filter(|pile| {
+        scene
+            .state
+            .inventory()
+            .get_stockpile(pile.stockpile())
+            .unwrap()
+            .storage_profile()
+            .can_store_phase(MaterialPhase::Gas)
+    });
+    let source = vessels.find(|pile| !pile.stacks().is_empty()).unwrap();
+    let destination = inventory
+        .local_containers()
+        .iter()
+        .find(|pile| {
+            pile.stacks().is_empty()
+                && scene
+                    .state
+                    .inventory()
+                    .get_stockpile(pile.stockpile())
+                    .unwrap()
+                    .storage_profile()
+                    .can_store_phase(MaterialPhase::Gas)
+        })
+        .unwrap();
+    let source_id = source.stockpile();
+    let destination_id = destination.stockpile();
+    let stack = &source.stacks()[0];
+    let mass = stack.mass();
+    let temperature = stack.temperature();
+    let commodity = stack.commodity();
+    assert!(mass <= destination.available());
+    let initial = serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap();
+    let matter = calculate_matter_accounting(&scene.state).unwrap().total();
+    let mut live = Live::default();
+    live.key(&mut scene, KeyCode::KeyT);
+    let rows = live.craft_rows(&scene, Menu::Storage);
+    let index = rows
+        .iter()
+        .position(|row| {
+            row.label.starts_with("Sealed transfer ")
+                && row
+                    .label
+                    .ends_with(&format!("to #{} | ready", destination_id.value()))
+        })
+        .expect("ready sealed transfer");
+    for _ in 0..index {
+        live.key(&mut scene, KeyCode::ArrowDown);
+    }
+    assert_eq!(
+        serde_json::to_vec(&SaveEnvelope::new(&scene.registries, &scene.state)).unwrap(),
+        initial
+    );
+    if let Some(path) = std::env::var_os("DEEP_HEARTH_SEALED_SCREENSHOT") {
+        capture_heating_entry(&scene, &live, std::path::Path::new(&path));
+    }
+    live.key(&mut scene, KeyCode::Enter);
+    assert!(live.notice.contains("sealed custody"), "{}", live.notice);
+    let inventory = project_player_inventory(&scene.registries, &scene.state).unwrap();
+    let source = inventory
+        .local_containers()
+        .iter()
+        .find(|pile| pile.stockpile() == source_id)
+        .unwrap();
+    let destination = inventory
+        .local_containers()
+        .iter()
+        .find(|pile| pile.stockpile() == destination_id)
+        .unwrap();
+    assert!(source.stacks().is_empty());
+    assert_eq!(destination.stacks().len(), 1);
+    assert_eq!(destination.stacks()[0].mass(), mass);
+    assert_eq!(destination.stacks()[0].temperature(), temperature);
+    assert_eq!(destination.stacks()[0].commodity(), commodity);
+    assert_eq!(
+        calculate_matter_accounting(&scene.state).unwrap().total(),
+        matter
+    );
+}
+
+#[test]
 fn graphical_thermal_menu_exposes_blocked_chemical_charges() {
     let mut scene = opening_scene("smelting");
     let snapshot = |scene: &Scene| {

@@ -470,6 +470,10 @@ fn repeated_hematite_charges_retain_exact_cohorts_and_stop_at_finite_exhaust_cap
     assert_eq!(mass.milligrams(), 2 * charge.residue_mass.milligrams());
     let cooling = crate::content::PROCESS_COOL_CAPTURED_EXHAUST;
     assert!(validate_transfer_local_stack(&w.reg, &w.state, stack, bank, mass).is_err());
+    assert!(
+        crate::logistics::validate_transfer_cooled_gas(&w.reg, &w.state, stack, bank, mass)
+            .is_err()
+    );
     let recipe = crate::thermal::player_thermal_recipes(&w.reg)
         .into_iter()
         .find(|recipe| recipe.process == cooling)
@@ -575,6 +579,7 @@ fn repeated_hematite_charges_retain_exact_cohorts_and_stop_at_finite_exhaust_cap
     );
     assert!(validate_transfer_local_stack(&w.reg, &w.state, &cooled[0], w.parts, mass).is_err());
     assert!(validate_start_storage_enclosure_dismantling(&w.reg, &w.state, bank, w.parts).is_err());
+    prove_cold_exhaust_relocation(&w, bank, &cooled[0], charge.residue_mass);
     assert_eq!(
         calculate_matter_accounting(&w.state).unwrap().total(),
         total
@@ -629,6 +634,67 @@ fn repeated_hematite_charges_retain_exact_cohorts_and_stop_at_finite_exhaust_cap
         total
     );
     assert_eq!(validate_loaded_state(&w.reg, &w.state), Ok(()));
+}
+
+fn prove_cold_exhaust_relocation(
+    w: &Workshop,
+    bank: StockpileId,
+    stack: &crate::inventory::MaterialStackProjection,
+    portion: Mass,
+) {
+    use crate::logistics::validate_transfer_cooled_gas;
+    let mut state = w.state.clone();
+    for target in [w.parts, bank] {
+        assert!(validate_transfer_cooled_gas(&w.reg, &state, stack, target, portion).is_err());
+    }
+    assert!(validate_transfer_local_stack(&w.reg, &state, stack, w.exhaust, portion).is_err());
+    assert_eq!(state, w.state);
+    let stale = validate_transfer_cooled_gas(&w.reg, &state, stack, w.exhaust, portion).unwrap();
+    validate_transfer_cooled_gas(&w.reg, &state, stack, w.exhaust, portion)
+        .unwrap()
+        .commit(&mut state)
+        .unwrap();
+    let checkpoint = state.clone();
+    assert!(stale.commit(&mut state).is_err());
+    assert_eq!(state, checkpoint);
+    let receipt = project_material_stacks(&w.reg, &state, w.exhaust).unwrap();
+    assert_eq!(receipt.len(), 1);
+    assert_eq!(receipt[0].mass(), portion);
+    assert_eq!(receipt[0].temperature(), stack.temperature());
+    assert_eq!(receipt[0].composition(), stack.composition());
+    assert_eq!(state.energy(), w.state.energy());
+    let save = serde_json::to_vec(&SaveEnvelope::new(&w.reg, &state)).unwrap();
+    let mut loaded = serde_json::from_slice::<LoadedSaveEnvelope>(&save)
+        .unwrap()
+        .into_state(&w.reg)
+        .unwrap();
+    let transfer_back = |state: &mut AppState| {
+        let stacks = project_material_stacks(&w.reg, state, w.exhaust).unwrap();
+        validate_transfer_cooled_gas(&w.reg, state, &stacks[0], bank, portion)
+            .unwrap()
+            .commit(state)
+            .unwrap();
+    };
+    transfer_back(&mut state);
+    transfer_back(&mut loaded);
+    assert_eq!(state, loaded);
+    assert_eq!(state.energy(), w.state.energy());
+    assert_eq!(
+        calculate_matter_accounting(&state).unwrap().total(),
+        calculate_matter_accounting(&w.state).unwrap().total()
+    );
+    assert_eq!(
+        state
+            .inventory()
+            .get_stockpile(w.exhaust)
+            .unwrap()
+            .stored_mass(),
+        Mass::ZERO
+    );
+    let final_stack = project_material_stacks(&w.reg, &state, bank).unwrap();
+    assert_eq!(final_stack[0].mass(), stack.mass());
+    assert_eq!(final_stack[0].temperature(), stack.temperature());
+    assert_eq!(validate_loaded_state(&w.reg, &state), Ok(()));
 }
 
 #[test]
