@@ -170,6 +170,61 @@ fn queued_firing_reuses_exact_local_greenware_across_saved_batches() {
 }
 
 #[test]
+fn order_watch_resumes_refueled_kiln_at_local_work_boundary() {
+    use deep_hearth::production::validate_resume_thermal_order;
+    let mut session = workshop();
+    let green = CommodityKey::new(MATERIAL_CLAY, FORM_GREENWARE_CROCK);
+    let wood = CommodityKey::new(MATERIAL_WOOD, FORM_LOG);
+    primitive_command(&mut session, "ground");
+    let index = stack_index(&session, green);
+    primitive_command(&mut session, &format!("stash 1 {index} 1600"));
+    let fuel = format!("feed-heat 1 {} 70", stack_index(&session, wood));
+    primitive_command(&mut session, &fuel);
+    primitive_command(&mut session, "wait boundary");
+    primitive_command(&mut session, "heat 102 1:1 1 1 800 to 1 queue 2");
+    let id = session.state.production().thermal_order(None).unwrap().id();
+    primitive_command(&mut session, &format!("order-charge {} on", id.value()));
+    finish_primitive_work(&mut session);
+    let order = session.state.production().thermal_order(Some(id)).unwrap();
+    assert_eq!(order.completed(), 1);
+    assert!(order.active_job().is_none());
+    assert!(validate_resume_thermal_order(&session.registries, &session.state, Some(id)).is_err());
+    let fuel = format!("feed-heat 1 {} 1000", stack_index(&session, wood));
+    primitive_command(&mut session, &fuel);
+    primitive_command(&mut session, "wait boundary");
+    assert!(validate_resume_thermal_order(&session.registries, &session.state, Some(id)).is_ok());
+    primitive_command(&mut session, "wait 1");
+    let checkpoint = snapshot(&session);
+    let mut manual = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&checkpoint)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    primitive_command(&mut manual, "wait boundary");
+    primitive_command(&mut manual, &format!("thermal-order resume {}", id.value()));
+    let watch = format!("wait order {} 30", id.value());
+    let expected = primitive_command(&mut manual, &watch);
+    let actual = primitive_command(&mut session, &watch);
+    assert!(actual.contains("Order watch aligned"), "{actual}");
+    assert!(
+        actual.contains("Order watch resumed ready work"),
+        "{actual}"
+    );
+    assert!(
+        actual.contains("2/2 batches completed; complete"),
+        "{actual}"
+    );
+    assert!(
+        expected.contains("2/2 batches completed; complete"),
+        "{expected}"
+    );
+    assert_eq!(snapshot(&session), snapshot(&manual));
+}
+
+#[test]
 fn thermal_store_upgrade_uses_displayed_heat_index_and_canonical_blocker() {
     let mut session = Session::new(24318).unwrap();
     for command in [

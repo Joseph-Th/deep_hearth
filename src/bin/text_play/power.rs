@@ -30,7 +30,7 @@ pub(super) fn order_charge(session: &mut super::Session, args: &[&str]) -> Resul
         [] => {
             let mut out = String::from(
                 "Local production order recharge controls (order-charge ORDER_ID on|off; wait order ORDER_ID [MINUTES]):
-Enabled orders with fully stationary routes can admit successors while you are away or working. Actual batch completion or charge ingress is required; exact feed, equipment, capacity and power still gate every batch.
+Enabled orders with fully stationary routes can admit successors while you are away or working. Automatic retries require actual batch completion or charge ingress; an explicit local order watch also attempts one ready resume. Exact feed, equipment, capacity and power still gate every batch.
 ",
             );
             for setting in local_charge_resume_settings(&session.state) {
@@ -195,13 +195,105 @@ pub(super) fn order_watch_stop(
     None
 }
 
+/// A deliberate watch is local player authorization for one ordinary resume,
+/// even if fuel was delivered outside the simulation tick or space has just
+/// become available. Unready orders still wait for real scheduler receipts.
+fn resume_ready_watch(
+    session: &mut super::Session,
+    id: ProductionJobId,
+) -> Result<Option<ProductionJobId>, String> {
+    use deep_hearth::production::*;
+    let registries = &session.registries;
+    let state = &mut session.state;
+    if watched_order_job(state, id).is_some() || order_watch_stop(registries, state, id).is_some() {
+        return Ok(None);
+    }
+    if let Some(link) = state.production().recurring_handoff(id)
+        && link.status() == ProductionHandoffStatus::AwaitingResume
+    {
+        let parent = link.request().parent;
+        return if validate_resume_production_handoff(registries, state, parent).is_ok() {
+            resume_production_handoff(registries, state, parent)
+                .map(Some)
+                .map_err(|error| error.to_string())
+        } else {
+            Ok(None)
+        };
+    }
+    let order = Some(id);
+    let resume = if validate_resume_thermal_order(registries, state, order).is_ok() {
+        resume_thermal_order
+    } else if validate_resume_powered_ore_order(registries, state, order).is_ok() {
+        resume_powered_ore_order
+    } else if validate_resume_reaction_order(registries, state, order).is_ok() {
+        resume_reaction_order
+    } else if validate_resume_powered_craft_order(registries, state, order).is_ok() {
+        resume_powered_craft_order
+    } else {
+        return Ok(None);
+    };
+    resume(registries, state, order)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+fn advance_order_watch(
+    session: &mut super::Session,
+    id: ProductionJobId,
+    mut limit: u64,
+) -> Result<super::stepping::TimedAdvanceReport, String> {
+    use super::stepping::{TimedStop, TimedWaitMode};
+    use deep_hearth::core::time::CONTROL_TICKS_PER_SIMULATION_TICK;
+    use deep_hearth::simulation::PlayerDirectControlInput;
+    let mut prefix = String::new();
+    if watched_order_job(&session.state, id).is_none() {
+        let remainder = session.state.control_tick().value() % CONTROL_TICKS_PER_SIMULATION_TICK;
+        if remainder != 0 {
+            let alignment = CONTROL_TICKS_PER_SIMULATION_TICK - remainder;
+            let report = session.advance_many_with_report(
+                PlayerDirectControlInput::NEUTRAL,
+                alignment,
+                false,
+                TimedWaitMode::Order(id),
+            )?;
+            if report.stop != TimedStop::HorizonReached
+                || order_watch_stop(&session.registries, &session.state, id).is_some()
+            {
+                return Ok(report);
+            }
+            prefix.push_str(&report.output[..report.summary_start]);
+            let _ = writeln!(
+                prefix,
+                "Order watch aligned {alignment} control ticks to the work boundary."
+            );
+            limit -= alignment;
+        }
+        if let Some(job) = resume_ready_watch(session, id)? {
+            let _ = writeln!(
+                prefix,
+                "Order watch resumed ready work; started job {}.",
+                job.value()
+            );
+        }
+    }
+    let mut report = session.advance_many_with_report(
+        PlayerDirectControlInput::NEUTRAL,
+        limit,
+        false,
+        TimedWaitMode::Order(id),
+    )?;
+    report.summary_start += prefix.len();
+    prefix.push_str(&report.output);
+    report.output = prefix;
+    Ok(report)
+}
+
 pub(super) fn wait_order(
     session: &mut super::Session,
     id: &str,
     minutes: Option<&str>,
 ) -> Result<String, String> {
-    use super::stepping::{TimedStop, TimedWaitMode};
-    use deep_hearth::simulation::PlayerDirectControlInput;
+    use super::stepping::TimedStop;
     let id = super::command::parse_order_id(&[id])?.expect("one order ID");
     let minutes = minutes
         .unwrap_or("60")
@@ -229,12 +321,7 @@ pub(super) fn wait_order(
     {
         return Err("resolve current survival warnings before watching an order".to_owned());
     }
-    let report = session.advance_many_with_report(
-        PlayerDirectControlInput::NEUTRAL,
-        minutes * 1200,
-        false,
-        TimedWaitMode::Order(id),
-    )?;
+    let report = advance_order_watch(session, id, minutes * 1200)?;
     let mut output = report.output;
     if let Some(error) = handoff_watch_blocker(&session.registries, &session.state, id) {
         let _ = writeln!(
