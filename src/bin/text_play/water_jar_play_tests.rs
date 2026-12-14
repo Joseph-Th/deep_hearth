@@ -122,6 +122,27 @@ fn natural_travel_jar_supports_a_lightweight_water_expedition() {
     let before = snapshot(&session);
     assert!(session.command("jar create stone").is_err());
     assert_eq!(snapshot(&session), before);
+    let mut combined = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for invalid in [
+        "jar create bank take",
+        "jar create basin take",
+        "jar create travel from 0 take",
+    ] {
+        assert!(combined.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&combined), before);
+    }
+    let receipt = primitive_command(&mut combined, "jar create travel take");
+    assert!(
+        receipt.contains("picked up the newly created jar"),
+        "{receipt}"
+    );
     assert!(
         primitive_command(&mut session, "jar create travel")
             .contains("Created empty stone travel water jar")
@@ -139,6 +160,7 @@ fn natural_travel_jar_supports_a_lightweight_water_expedition() {
     assert!(
         primitive_command(&mut session, "jar take 1").contains("1700 g full-load pack reservation")
     );
+    assert_eq!(snapshot(&combined), snapshot(&session));
     let reserved = Mass::from_milligrams(1_700_000);
     assert_eq!(
         session

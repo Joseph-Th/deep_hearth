@@ -300,7 +300,7 @@ fn append_bank_resize(
 
 pub(super) fn catalog(registries: &Registries, state: &AppState) -> String {
     let mut output = String::from(
-        "Water logistics (jar create [stone|travel|bank|basin] [from CONTAINER]; jar extend N [from CONTAINER]; jar reduce N [to CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; wait collect N ML|fill; water gate ID open|close; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
+        "Water logistics (jar create [stone|travel|bank|basin] [from CONTAINER] [take for portable jars]; jar extend N [from CONTAINER]; jar reduce N [to CONTAINER]; jar take N; jar drop; jar recover N [to CONTAINER]; jar collect N; jar stop-rain N; wait collect N ML|fill; water gate ID open|close; pour SOURCE DEST ML|fill; pour-down ROUTE ML|fill; scoop ROUTE ML|fill):\n",
     );
     let readiness = validate_water_jar_action(registries, state, WaterJarAction::Create);
     let _ = writeln!(
@@ -951,6 +951,10 @@ pub(super) fn jar(
     state: &mut AppState,
     args: &[&str],
 ) -> Result<String, String> {
+    let (args, take_now) = match args.split_last() {
+        Some((&"take", prefix)) if prefix.first() == Some(&"create") => (prefix, true),
+        _ => (args, false),
+    };
     let request = match args {
         ["create"] => WaterJarAction::Create,
         ["create", "stone"] => WaterJarAction::CreateStone,
@@ -1019,11 +1023,24 @@ pub(super) fn jar(
         }
         _ => {
             return Err(
-                "usage: jar create [stone|travel|bank|basin] [from CONTAINER]|extend N [from CONTAINER]|reduce N [to CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N"
+                "usage: jar create [stone|travel|bank|basin] [from CONTAINER] [take for portable jars]|extend N [from CONTAINER]|reduce N [to CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N"
                     .to_owned(),
             );
         }
     };
+    if take_now
+        && !matches!(
+            request,
+            WaterJarAction::Create
+                | WaterJarAction::CreateFrom(_)
+                | WaterJarAction::CreateStone
+                | WaterJarAction::CreateStoneFrom(_)
+                | WaterJarAction::CreateTravel
+                | WaterJarAction::CreateTravelFrom(_)
+        )
+    {
+        return Err("Only portable jars support 'create ... take'.".to_owned());
+    }
     let selected = match request {
         WaterJarAction::Dismantle(id) | WaterJarAction::DismantleTo(id, _) => {
             state.fluid().get_store(id)
@@ -1119,6 +1136,19 @@ pub(super) fn jar(
                 jar_body_name(registries)
             }
         ),
+    };
+    let result = if take_now {
+        match validate_water_jar_action(registries, state, WaterJarAction::Pickup(id))
+            .map_err(|error| jar_blocker(registries, error))
+            .and_then(|plan| plan.commit(state).map_err(|error| error.to_string()))
+        {
+            Ok(_) => format!("{result}; picked up the newly created jar"),
+            Err(error) => format!(
+                "{result}; pickup blocked: {error}. The jar remains on the ground; inspect 'water' before retrying"
+            ),
+        }
+    } else {
+        result
     };
     Ok(format!(
         "{result} (store {}).\n{}",

@@ -67,8 +67,19 @@ fn natural_camp_roof_warns_and_blocks_impossible_spring_watch() {
             .contains("will block weather-driven spring recharge")
     );
     assert_eq!(snapshot(&session), before);
-    run(&mut session, "build-at 5 182 1 227");
-    run(&mut session, "wait finish");
+    let mut reference = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&session.registries)
+            .unwrap(),
+        seed: None,
+    };
+    run(&mut reference, "begin build-at 5 182 1 227");
+    run(&mut reference, "wait finish");
+    let report = run(&mut session, "work build-at 5 182 1 227");
+    assert!(report.contains("Construction finished"), "{report}");
+    assert_eq!(snapshot(&session), snapshot(&reference));
     let before = snapshot(&session);
     let water = run(&mut session, "water");
     assert!(

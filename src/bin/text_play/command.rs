@@ -830,7 +830,15 @@ impl Session {
         if operands.is_empty()
             || !matches!(
                 verb,
-                "craft" | "gather" | "prospect" | "mine" | "dress" | "eat" | "meal" | "drink"
+                "craft"
+                    | "gather"
+                    | "prospect"
+                    | "mine"
+                    | "dress"
+                    | "build-at"
+                    | "eat"
+                    | "meal"
+                    | "drink"
             )
             || (matches!(verb, "gather" | "mine" | "dress") && operands.contains(&"repeat"))
         {
@@ -958,7 +966,7 @@ impl Session {
 }
 
 const BEGIN_USAGE: &str = "usage: begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine|crush|separate|screen|smelt|service|eat|meal|drink ... (intake requires exact portions)";
-const WORK_USAGE: &str = "usage: work craft|gather|prospect|mine|dress|eat|meal|drink ... (one task, no repeat; intake requires exact portions)";
+const WORK_USAGE: &str = "usage: work craft|gather|prospect|mine|dress|build-at|eat|meal|drink ... (one task, no repeat; intake requires exact portions)";
 
 enum AlignedStart {
     Started(String),
