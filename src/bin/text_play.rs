@@ -31,7 +31,7 @@ fn usage() -> &'static str {
      --random starts a natural world with a fresh, printed seed.\n\
      --habitat chooses a real region to test a specific resource/climate challenge.\n\
      Commands: help, look [direction], status, inventory, quarry, gather, gather N [decimal grams|max],\n\
-     gather N [decimal grams|max] repeat COUNT (up to 32 batches; stops at interruptions), gather N max to CONTAINER (local staging), cancel-gather (abandon unfinished gathering), cancel-work (stop interruptible personal work), sleep [MINUTES], wake,\n\
+     gather N [decimal grams|max] repeat COUNT (up to 32 batches; stops at interruptions), gather N total GRAMS [to CONTAINER] (target across up to 32 batches), gather N max to CONTAINER (local staging), cancel-gather (abandon unfinished gathering), cancel-work (stop interruptible personal work), sleep [MINUTES], wake,\n\
      eat, eat STACK|C:STACK|NAME [grams], meal STACK GRAMS [STACK GRAMS ...], drink [SOURCE [ML]], water, jar create [stone|travel|bank|basin] [from CONTAINER]|extend N [from CONTAINER]|reduce N [to CONTAINER]|take N|drop|recover N [to CONTAINER]|collect N|stop-rain N, wait collect N ML|fill, pour SOURCE DEST ML|fill, pour-down ROUTE ML|fill, scoop ROUTE ML|fill, grove, transplant FROM TO (n/s/e/w optionally +1/-1), garden, plant STACK SITE, recover-seed SITE, wait crop SITE [MINUTES], shrub|fungus|tuber FROM TO (source here/n/s/e/w; cardinal directions optionally +1/-1),\n\
      materials NAME, recipes [all|find NAME], craft PROCESS_ID [batches] [from STACK|C:STACK] [with TOOL | at STATION] [to pack|CONTAINER] [waste CONTAINER], resume-work JOB_ID (after wait boundary),\n\
      begin craft|gather|prospect|mine|dress|build-at|heat|generate|machine|crush|separate|screen|smelt|service ... (align to next work boundary),\n\
@@ -39,7 +39,7 @@ fn usage() -> &'static str {
      work craft|gather|prospect|mine|dress|eat|meal|drink ... (align, start and wait for one personal task; stops at interruptions),\n\
      surveys [width], prospect MATERIAL METHOD [width] [with TOOL | at STATION], knowledge [width],\n\
      mine, mine MATERIAL GRAMS with TOOL [using METHOD] [to CONTAINER] [repeat COUNT], ore, dress PROCESS STACK|C:STACK GRAMS [with TOOL | at STATION] [to CONTAINER|pack] [waste CONTAINER|pack] [repeat COUNT],\n\
-     gear [all|find NAME], assemble ID [from CONTAINER], take N, equip N, recover N [to CONTAINER],\n\
+     gear [all|find NAME], assemble ID [from CONTAINER] [equip], take N, equip N, recover N [to CONTAINER],\n\
      service carried|local N [from CONTAINER], upgrade LOCAL_N DEFINITION_ID [from CONTAINER],\n\
      tray [pull STOCKPILE_ID], drag STOCKPILE_ID via DIRECTION CELLS ... (32 level cells), storage [all], ground, place-store ID [from CONTAINER], enclose TARGET ID [from SOURCE], dismantle-store CONTAINER [to CONTAINER], stash CONTAINER STACK|NAME [grams], withdraw CONTAINER STACK|NAME [grams], transfer FROM TO STACK|NAME [grams],\n\
      haul C:STACK|gather N|quarry at X Y Z TOTAL_GRAMS LOAD_GRAMS to STOCKPILE_ID via DIRECTION CELLS [DIRECTION CELLS ...] [rugged] (up to eight trips, 32 cells each way, 32 source batches per load), haul mine MATERIAL BATCH_GRAMS with TOOL [using METHOD] total TOTAL_GRAMS LOAD_GRAMS to STOCKPILE_ID via DIRECTION CELLS ... [rugged], haul water N TOTAL_ML LOAD_ML to FLUID_ID via DIRECTION CELLS ... [rugged] (empty carried jar),\n\

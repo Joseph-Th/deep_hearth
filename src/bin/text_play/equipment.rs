@@ -389,6 +389,7 @@ pub fn assemble(
     state: &mut AppState,
     index: usize,
     source: Option<&str>,
+    equip_now: bool,
 ) -> Result<String, String> {
     let definition = u32::try_from(index)
         .ok()
@@ -402,6 +403,9 @@ pub fn assemble(
         .map_err(|error| assembly_blocker(registries, error))?
         .commit(state)
         .map_err(|error| error.to_string())?;
+    if equip_now {
+        return Ok(pick_up_assembled_tool(registries, state, id, name));
+    }
     let mut receipt = format!("Assembled {name} at your current location, not in your pack.\n");
     if let Some(index) = local_stationary(state).iter().position(|item| *item == id) {
         let number = index + 1;
@@ -421,6 +425,55 @@ pub fn assemble(
     Ok(receipt)
 }
 
+// Assembly has already committed. Report any subsequent custody or selection
+// blocker as a partial success rather than inviting a duplicate assembly.
+fn pick_up_assembled_tool(
+    registries: &Registries,
+    state: &mut AppState,
+    id: deep_hearth::equipment::EquipmentId,
+    name: &str,
+) -> String {
+    if let Err(error) = pickup_id(registries, state, id) {
+        return format!(
+            "Assembled {name} at your current location, not in your pack. Pickup blocked: {error}. Inspect 'gear' before trying again.\n"
+        );
+    }
+    match hold_id(registries, state, id) {
+        Ok(()) => format!("Assembled and picked up {name}. Holding {name}.\n"),
+        Err(error) => format!(
+            "Assembled and picked up {name}. Holding blocked: {error}. Inspect 'inventory' before trying again.\n"
+        ),
+    }
+}
+
+fn pickup_id(
+    registries: &Registries,
+    state: &mut AppState,
+    id: deep_hearth::equipment::EquipmentId,
+) -> Result<(), String> {
+    validate_pickup_equipment(registries, state, id)
+        .map_err(|error| error.to_string())?
+        .commit(state)
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+fn hold_id(
+    registries: &Registries,
+    state: &mut AppState,
+    id: deep_hearth::equipment::EquipmentId,
+) -> Result<(), String> {
+    validate_set_active_selection(
+        registries,
+        state,
+        Some(PlayerActiveSelection::equipment(id)),
+    )
+    .map_err(|error| error.to_string())?
+    .commit(state)
+    .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 pub fn take(registries: &Registries, state: &mut AppState, index: usize) -> Result<String, String> {
     let id = *local_stationary(state)
         .get(index.checked_sub(1).ok_or("indices begin at 1")?)
@@ -430,10 +483,7 @@ pub fn take(registries: &Registries, state: &mut AppState, index: usize) -> Resu
         .get_equipment(id)
         .ok_or("equipment disappeared")?
         .definition();
-    validate_pickup_equipment(registries, state, id)
-        .map_err(|error| error.to_string())?
-        .commit(state)
-        .map_err(|error| error.to_string())?;
+    pickup_id(registries, state, id)?;
     let name = tool_name(registries, definition);
     let carried_index = project_player_inventory(registries, state)
         .ok()
@@ -465,11 +515,7 @@ pub fn equip(
         .ok_or("no carried equipment at that index")?;
     let id = item.equipment();
     let name = tool_name(registries, item.definition()).to_owned();
-    let selection = PlayerActiveSelection::equipment(id);
-    validate_set_active_selection(registries, state, Some(selection))
-        .map_err(|error| error.to_string())?
-        .commit(state)
-        .map_err(|error| error.to_string())?;
+    hold_id(registries, state, id)?;
     Ok(format!("Holding {name}.\n"))
 }
 

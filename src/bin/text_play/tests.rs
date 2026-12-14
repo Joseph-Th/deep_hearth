@@ -631,7 +631,7 @@ fn natural_camp_sleep_spends_provisions_recovers_debt_and_replays() {
         .unwrap();
 }
 
-fn natural_camp_after_felling() -> Session {
+fn natural_adze_materials() -> Session {
     let mut session = Session::new_natural(2937288351431155260).unwrap();
     for command in [
         "trek e 5 steady",
@@ -649,9 +649,48 @@ fn natural_camp_after_felling() -> Session {
         "wait finish",
         "begin craft 8",
         "wait finish",
-        "assemble 23",
-        "take 1",
-        "equip 1",
+    ] {
+        session
+            .command(command)
+            .unwrap_or_else(|err| panic!("{command}: {err:?}"));
+    }
+    session
+}
+
+#[test]
+fn assemble_equip_matches_explicit_custody_and_selection() {
+    let mut combined = natural_adze_materials();
+    let before = snapshot(&combined);
+    let mut manual = Session {
+        registries: build_registries(),
+        state: serde_json::from_slice::<LoadedSaveEnvelope>(&before)
+            .unwrap()
+            .into_state(&combined.registries)
+            .unwrap(),
+        seed: None,
+    };
+    for invalid in [
+        "assemble 0 equip",
+        "assemble 23 equip extra",
+        "assemble 23 from 0 equip",
+    ] {
+        assert!(combined.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&combined), before);
+    }
+    let receipt = combined.command("assemble 23 equip").unwrap().0;
+    assert!(receipt.contains("Assembled and picked up"), "{receipt}");
+    assert!(receipt.contains("Holding"), "{receipt}");
+    for command in ["assemble 23", "take 1", "equip 1"] {
+        manual.command(command).unwrap();
+    }
+    assert_eq!(snapshot(&combined), snapshot(&manual));
+    validate_persistable_state(&combined.registries, &combined.state).unwrap();
+}
+
+fn natural_camp_after_felling() -> Session {
+    let mut session = natural_adze_materials();
+    for command in [
+        "assemble 23 equip",
         "build-fire",
         "feed-fire 1 4",
         "trek w 1 steady",
@@ -664,6 +703,16 @@ fn natural_camp_after_felling() -> Session {
     let report = session.command("look at -308 0 -109").unwrap().0;
     assert!(report.contains("Break target: standing tree"), "{report}");
     assert!(report.contains("Felling preview: ready"), "{report}");
+    let wood = session
+        .state
+        .world()
+        .tree_at(VoxelCoord::new(-308, 0, -109))
+        .unwrap()
+        .wood_at(session.state.tick());
+    assert!(
+        report.contains(&format!("{} g current standing timber", view::grams(wood))),
+        "{report}"
+    );
     assert_eq!(snapshot(&session), before_preview);
     let duration = report
         .lines()
@@ -1734,6 +1783,73 @@ fn named_food_selection_matches_numbered_cohort_without_guessing_a_different_mat
     by_name.command("wait finish").unwrap();
     by_row.command("wait finish").unwrap();
     assert_eq!(snapshot(&by_name), snapshot(&by_row));
+}
+
+#[test]
+fn gathering_total_matches_manual_batches_and_reports_shortfall() {
+    let mut target = Session::new_natural(5_459_525_605_727_333_736).unwrap();
+    let mut manual = Session::new_natural(5_459_525_605_727_333_736).unwrap();
+    for session in [&mut target, &mut manual] {
+        session.command("trek toward 123 -11 -159").unwrap();
+        session.command("wait boundary").unwrap();
+    }
+    let before = snapshot(&target);
+    for invalid in [
+        "gather 1 total 0",
+        "gather 1 total 5 repeat 2",
+        "work gather 1 total 5",
+    ] {
+        assert!(target.command(invalid).is_err(), "{invalid}");
+        assert_eq!(snapshot(&target), before);
+    }
+    let output = target.command("gather 1 total 5500.125").unwrap().0;
+    assert!(
+        output.contains("Gather total: 5500.125 of 5500.125 g collected (0 g remaining)."),
+        "{output}"
+    );
+    for command in ["gather 1 5000 repeat 1", "gather 1 500.125 repeat 1"] {
+        manual.command(command).unwrap();
+    }
+    assert_eq!(snapshot(&target), snapshot(&manual));
+    let output = target.command("gather 1 total 500").unwrap().0;
+    assert!(
+        output.contains("Gather total: 268.204 of 500 g collected (231.796 g remaining)."),
+        "{output}"
+    );
+    manual.command("gather 1 max repeat 1").unwrap();
+    assert_eq!(snapshot(&target), snapshot(&manual));
+    validate_persistable_state(&target.registries, &target.state).unwrap();
+}
+
+#[test]
+fn gathering_total_stages_exact_mass_without_using_pack() {
+    let mut target = Session::new_natural(5_459_525_605_727_333_736).unwrap();
+    let mut manual = Session::new_natural(5_459_525_605_727_333_736).unwrap();
+    for session in [&mut target, &mut manual] {
+        for command in ["trek toward 123 -11 -159", "ground", "wait boundary"] {
+            session.command(command).unwrap();
+        }
+    }
+    let output = target.command("gather 1 total 5500.125 to 1").unwrap().0;
+    assert!(
+        output.contains("Gather total: 5500.125 of 5500.125 g collected (0 g remaining)."),
+        "{output}"
+    );
+    for command in [
+        "gather 1 5000 repeat 1 to 1",
+        "gather 1 500.125 repeat 1 to 1",
+    ] {
+        manual.command(command).unwrap();
+    }
+    assert_eq!(snapshot(&target), snapshot(&manual));
+    let inventory = project_player_inventory(&target.registries, &target.state).unwrap();
+    assert!(inventory.carried().stacks().is_empty());
+    assert_eq!(
+        inventory.local_containers()[0].stacks()[0]
+            .mass()
+            .milligrams(),
+        5_500_125
+    );
 }
 
 #[test]

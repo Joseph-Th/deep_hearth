@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use super::{
     Session, activity,
-    command::{parse_index, parse_repeat_count},
+    command::{MAX_REPEAT_COUNT, parse_index, parse_repeat_count},
     quantity::parse_decimal_grams,
     stepping::{AdmissionWatch, BatchReceipt},
     storage, view,
@@ -79,6 +79,7 @@ enum GatheringQuantity {
     Default,
     Maximum,
     Exact(Mass),
+    Total(Mass),
 }
 
 impl GatheringQuantity {
@@ -90,6 +91,13 @@ impl GatheringQuantity {
     ) -> Mass {
         match self {
             Self::Exact(mass) => mass,
+            Self::Total(remaining) => DefaultGatheringBatch::assess_limit(
+                registries,
+                state,
+                option,
+                remaining.min(option.maximum_mass_at(state)),
+            )
+            .request_mass(),
             Self::Default => {
                 DefaultGatheringBatch::assess(registries, state, option).request_mass()
             }
@@ -101,6 +109,24 @@ impl GatheringQuantity {
             )
             .request_mass(),
         }
+    }
+
+    fn remaining_total(self) -> Option<Mass> {
+        match self {
+            Self::Total(remaining) => Some(remaining),
+            _ => None,
+        }
+    }
+
+    fn credit(&mut self, mass: Mass, received: bool) -> bool {
+        if !received {
+            return false;
+        }
+        if let Self::Total(remaining) = self {
+            *remaining = remaining.checked_sub(mass).expect("bounded target batch");
+            return remaining.is_zero();
+        }
+        false
     }
 }
 
@@ -125,21 +151,10 @@ impl GatheringOrder {
         } else {
             (args, None)
         };
-        let (index, grams, count) = match args {
-            [index] => (*index, None, None),
-            [index, grams] => (*index, Some(*grams), None),
-            [index, "repeat", count] => (*index, None, Some(*count)),
-            [index, grams, "repeat", count] => (*index, Some(*grams), Some(*count)),
-            _ => return Err("use gather N [grams|max] [repeat COUNT] [to CONTAINER]".to_owned()),
-        };
-        let repetitions = count.map(parse_repeat_count).transpose()?;
-        let requested_mass = match grams {
-            None => GatheringQuantity::Default,
-            Some("max") => GatheringQuantity::Maximum,
-            Some(grams) => GatheringQuantity::Exact(parse_decimal_grams(grams, "gather quantity")?),
-        };
+        let (index, requested_mass, repetitions) = parse_gathering_intent(args)?;
         if repetitions.is_some() {
-            if matches!(requested_mass, GatheringQuantity::Exact(mass) if mass.is_zero()) {
+            if matches!(requested_mass, GatheringQuantity::Exact(mass) | GatheringQuantity::Total(mass) if mass.is_zero())
+            {
                 return Err("gather quantity must be positive".to_owned());
             }
             if state.player_work().active().is_some() {
@@ -177,6 +192,33 @@ impl GatheringOrder {
     }
 }
 
+fn parse_gathering_intent<'a>(
+    args: &[&'a str],
+) -> Result<(&'a str, GatheringQuantity, Option<usize>), String> {
+    if let [index, "total", grams] = args {
+        let total = parse_decimal_grams(grams, "gather total")?;
+        return Ok((
+            index,
+            GatheringQuantity::Total(total),
+            Some(MAX_REPEAT_COUNT),
+        ));
+    }
+    let (index, grams, count) = match args {
+        [index] => (*index, None, None),
+        [index, grams] => (*index, Some(*grams), None),
+        [index, "repeat", count] => (*index, None, Some(*count)),
+        [index, grams, "repeat", count] => (*index, Some(*grams), Some(*count)),
+        _ => return Err("use gather N [grams|max] [repeat COUNT] [to CONTAINER] or gather N total GRAMS [to CONTAINER]".to_owned()),
+    };
+    let repetitions = count.map(parse_repeat_count).transpose()?;
+    let quantity = match grams {
+        None => GatheringQuantity::Default,
+        Some("max") => GatheringQuantity::Maximum,
+        Some(grams) => GatheringQuantity::Exact(parse_decimal_grams(grams, "gather quantity")?),
+    };
+    Ok((index, quantity, repetitions))
+}
+
 fn append_storage_routes(
     registries: &Registries,
     state: &AppState,
@@ -188,7 +230,7 @@ fn append_storage_routes(
     if options.is_empty() || inventory.local_containers().is_empty() {
         return Ok(());
     }
-    output.push_str("Direct staging (gather N [grams|max] [repeat COUNT] to CONTAINER):\n");
+    output.push_str("Direct staging (gather N [grams|max] [repeat COUNT] to CONTAINER or gather N total GRAMS to CONTAINER):\n");
     for (i, option) in options.iter().enumerate() {
         for (j, container) in inventory.local_containers().iter().enumerate() {
             let route = option.to_stockpile(container.stockpile());
@@ -361,11 +403,12 @@ impl Session {
     fn gather_repeated(
         &mut self,
         original: PlayerSurfaceGatheringOption,
-        requested_mass: GatheringQuantity,
+        mut requested_mass: GatheringQuantity,
         count: usize,
     ) -> Result<String, String> {
         let mut output = String::new();
         let mut completed = 0;
+        let target = requested_mass.remaining_total();
         for _ in 0..count {
             let Some(option) = original
                 .refresh(&self.registries, &self.state)
@@ -411,11 +454,17 @@ impl Session {
                 break;
             }
             match self.complete_gathering_batch(option, mass, &mut output)? {
-                GatherBatchProgress::Completed => completed += 1,
+                GatherBatchProgress::Completed => {
+                    completed += 1;
+                    if requested_mass.credit(mass, true) {
+                        break;
+                    }
+                }
                 GatherBatchProgress::Interrupted {
                     completed: received,
                 } => {
                     completed += usize::from(received);
+                    requested_mass.credit(mass, received);
                     let _ = writeln!(
                         output,
                         "Gather repeat: interrupted after {completed} completed batches."
@@ -432,6 +481,18 @@ impl Session {
             }
         }
         let _ = writeln!(output, "Gather repeat: {completed} batches completed.");
+        if let (Some(target), Some(remaining)) = (target, requested_mass.remaining_total()) {
+            let collected = target
+                .checked_sub(remaining)
+                .expect("bounded target receipt");
+            let _ = writeln!(
+                output,
+                "Gather total: {} of {} g collected ({} g remaining).",
+                view::grams(collected),
+                view::grams(target),
+                view::grams(remaining)
+            );
+        }
         output.push_str(&view::look(&self.registries, &self.state, None));
         Ok(output)
     }

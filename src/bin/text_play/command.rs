@@ -547,7 +547,7 @@ impl Session {
                 let index = parse_index(args[0], usize::MAX)?;
                 let report = match verb {
                     "assemble" => {
-                        equipment::assemble(&self.registries, &mut self.state, index, None)
+                        equipment::assemble(&self.registries, &mut self.state, index, None, false)
                     }
                     "take" => equipment::take(&self.registries, &mut self.state, index),
                     "equip" => equipment::equip(&self.registries, &mut self.state, index),
@@ -560,7 +560,18 @@ impl Session {
                 &mut self.state,
                 parse_index(id, usize::MAX)?,
                 Some(source),
+                false,
             )?,
+            "assemble" if matches!(args, [_, "equip"] | [_, "from", _, "equip"]) => {
+                let report = equipment::assemble(
+                    &self.registries,
+                    &mut self.state,
+                    parse_index(args[0], usize::MAX)?,
+                    args.get(2).copied(),
+                    true,
+                )?;
+                report + &view::status(&self.registries, &self.state)
+            }
             "recover" if let [id, "to", target] = args => equipment::recover(
                 &self.registries,
                 &mut self.state,
@@ -1141,11 +1152,13 @@ pub(super) fn parse_index(text: &str, maximum: usize) -> Result<usize, String> {
     Ok(index)
 }
 
+pub(super) const MAX_REPEAT_COUNT: usize = 32;
+
 pub(super) fn parse_repeat_count(text: &str) -> Result<usize, String> {
     let count = text
         .parse::<usize>()
         .map_err(|_| "repeat count must be a whole number")?;
-    if !(1..=32).contains(&count) {
+    if !(1..=MAX_REPEAT_COUNT).contains(&count) {
         return Err("repeat count must be between 1 and 32".to_owned());
     }
     Ok(count)

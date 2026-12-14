@@ -136,9 +136,15 @@ fn tree_felling_preview(registries: &Registries, state: &AppState, root: VoxelCo
             let due = u128::from(work.completes_at().value())
                 * u128::from(CONTROL_TICKS_PER_SIMULATION_TICK);
             let warmth = crate::text_play::activity::work_warmth_notice(registries, state, due);
+            let wood = state
+                .world()
+                .tree_at(root)
+                .expect("validated standing tree remains present")
+                .wood_at(state.tick());
             format!(
-                "Felling preview: ready | {} | wood settles on the ground. Use 'break' with this aim, then 'wait finish'.{warmth}\n",
-                runway_label(duration)
+                "Felling preview: ready | {} | {} g current standing timber; wood settles on the ground. Use 'break' with this aim, then 'wait finish'.{warmth}\n",
+                runway_label(duration),
+                grams(wood)
             )
         }
         Err(error) => format!("Felling unavailable: {}\n", tree_felling_blocker(&error)),
