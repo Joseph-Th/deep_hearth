@@ -632,11 +632,24 @@ fn shaft_motor(m: &mut Model, p: Parts) {
     }
 }
 
+fn timber_wind_drive(m: &mut Model, p: Parts) {
+    frame(m, p.a, 0.40, 0.12, 0.40);
+    cylinder(m, [0.0, 0.12, 0.0], [0.0, 0.94, 0.0], 0.05, p.b);
+    cylinder(m, [0.0, 0.18, 0.0], [0.0, 0.27, 0.0], 0.28, p.b);
+    for side in [-1.0, 1.0] {
+        m.box_part([side * 0.19, 0.60, side * 0.08], [0.19, 0.29, 0.045], p.a);
+        m.box_part([side * 0.08, 0.60, -side * 0.19], [0.045, 0.29, 0.19], p.a);
+    }
+    m.box_part([0.0, 0.91, 0.0], [0.39, 0.03, 0.06], p.b);
+    m.box_part([0.0, 0.91, 0.0], [0.06, 0.03, 0.39], p.b);
+}
+
 fn shape(m: &mut Model, p: Parts, id: EquipmentDefinitionId) -> Option<()> {
     match id {
         EQUIPMENT_COPPER_LIFT_PUMP => lift_pump(m, p),
         EQUIPMENT_SHAFT_DYNAMO => shaft_dynamo(m, p),
         EQUIPMENT_SHAFT_MOTOR => shaft_motor(m, p),
+        EQUIPMENT_TIMBER_WIND_DRIVE => timber_wind_drive(m, p),
         EQUIPMENT_JAW_CRUSHER
         | EQUIPMENT_STONE_CRUSHER
         | EQUIPMENT_COPPER_REINFORCED_STONE_CRUSHER => crusher(

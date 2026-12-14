@@ -88,9 +88,39 @@ pub(super) fn definitions() -> Vec<EquipmentDefinition> {
         copper_lift_pump(),
         shaft_dynamo(),
         shaft_motor(),
+        timber_wind_drive(),
         timber_sleep_platform(),
         bedded_sleep_platform(),
     ]
+}
+
+/// Vertical-axis timber rotor with a replaceable wooden shaft and stone flywheel.
+fn timber_wind_drive() -> EquipmentDefinition {
+    use super::authoring::{EquipmentDefinitionAuthoringExt, assembled_definition, thresholds};
+    use crate::content::{
+        EQUIPMENT_TIMBER_WIND_DRIVE, FORM_BOARD, FORM_FLYWHEEL, FORM_HANDLE, MATERIAL_STONE,
+        MATERIAL_WOOD,
+    };
+    use crate::core::quantity::Mass;
+    let handle = CommodityKey::new(MATERIAL_WOOD, FORM_HANDLE);
+    assembled_definition(
+        EQUIPMENT_TIMBER_WIND_DRIVE,
+        "timber vertical-axis wind drive",
+        MaterialAssemblyProfile::new(vec![
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_WOOD, FORM_BOARD),
+                Mass::from_milligrams(2_400_000),
+            ),
+            MaterialInputSpec::pure(handle, Mass::from_milligrams(400_000)),
+            MaterialInputSpec::pure(
+                CommodityKey::new(MATERIAL_STONE, FORM_FLYWHEEL),
+                Mass::from_milligrams(900_000),
+            ),
+        ]),
+        crate::capability::CapabilityProfile::default(),
+        thresholds(),
+    )
+    .with_assembly_component_maintenance(handle)
 }
 
 /// Small positive-displacement water lift with a timber frame and copper riser.

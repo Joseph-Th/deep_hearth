@@ -114,6 +114,7 @@ pub const EQUIPMENT_COPPER_LIFT_PUMP: EquipmentDefinitionId = EquipmentDefinitio
 pub const EQUIPMENT_SHAFT_DYNAMO: EquipmentDefinitionId = EquipmentDefinitionId::new(73);
 pub const EQUIPMENT_SHAFT_MOTOR: EquipmentDefinitionId = EquipmentDefinitionId::new(74);
 pub const EQUIPMENT_STONE_COOKING_SLAB: EquipmentDefinitionId = EquipmentDefinitionId::new(75);
+pub const EQUIPMENT_TIMBER_WIND_DRIVE: EquipmentDefinitionId = EquipmentDefinitionId::new(76);
 
 pub(crate) fn build_equipment_registry() -> EquipmentRegistry {
     EquipmentRegistry::new(

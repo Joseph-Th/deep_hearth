@@ -310,7 +310,7 @@ fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work
     let flows =
         deep_hearth::energy::player_local_line_transmissions(&session.registries, &session.state);
     assert!(flows.iter().any(|flow| flow.destination() == destination));
-    let status = deep_hearth::energy::player_line_charge_status(
+    let status = deep_hearth::energy::player_passive_charge_status(
         &session.registries,
         &session.state,
         destination,
@@ -348,7 +348,10 @@ fn gathered_timber_roller_connects_two_built_flywheels_and_transmits_stored_work
         &mut session,
         &format!("wait charge {} {target_text}", destination.value()),
     );
-    assert!(report.contains("Line charge target reached."), "{report}");
+    assert!(
+        report.contains("Passive charge target reached."),
+        "{report}"
+    );
     assert_eq!(snapshot(&session), snapshot(&replay));
     let stopped = snapshot(&session);
     assert!(

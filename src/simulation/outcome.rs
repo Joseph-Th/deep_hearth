@@ -401,6 +401,7 @@ pub struct TickOutcome {
     pub(super) gravity_channel_feeds: Vec<crate::fluid::GravityChannelFeed>,
     pub(super) water_lift_flows: Vec<crate::fluid::WaterLiftFlow>,
     pub(super) conversion_flows: Vec<crate::energy::ConversionFlow>,
+    pub(super) wind_captures: Vec<crate::energy::WindCapture>,
     pub(super) equipment_maintenance: Option<EquipmentMaintenanceOutcome>,
     pub(super) storage_enclosure_dismantling: Option<StorageEnclosureDismantlingOutcome>,
     pub(super) structural_construction: Option<StructuralElementId>,
@@ -494,6 +495,11 @@ impl TickOutcome {
         &self.conversion_flows
     }
 
+    /// Exact external ambient wind energy entering mechanical storage.
+    pub fn wind_captures(&self) -> &[crate::energy::WindCapture] {
+        &self.wind_captures
+    }
+
     /// Returns equipment condition recovery completed by direct maintenance this tick.
     #[must_use]
     pub const fn equipment_maintenance(&self) -> Option<EquipmentMaintenanceOutcome> {
@@ -578,6 +584,7 @@ impl TickOutcome {
             gravity_channel_feeds,
             water_lift_flows,
             conversion_flows,
+            wind_captures,
             equipment_maintenance,
             storage_enclosure_dismantling,
             structural_construction,
@@ -603,6 +610,7 @@ impl TickOutcome {
             !gravity_channel_feeds.is_empty(),
             !water_lift_flows.is_empty(),
             !conversion_flows.is_empty(),
+            !wind_captures.is_empty(),
             equipment_maintenance.is_some(),
             storage_enclosure_dismantling.is_some(),
             structural_construction.is_some(),

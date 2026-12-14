@@ -186,7 +186,7 @@ fn graphical_power_inspects_a_material_built_shaft() {
     for _ in 0..2 {
         walk_cell(&mut scene, 0, 1_000_000);
     }
-    let status = deep_hearth::energy::player_line_charge_status(
+    let status = deep_hearth::energy::player_passive_charge_status(
         &scene.registries,
         &scene.state,
         destination,
@@ -230,7 +230,7 @@ fn graphical_power_inspects_a_material_built_shaft() {
     }
     assert!(live.watch_label(&scene).is_none());
     assert!(
-        live.notice.contains("Line charge target reached"),
+        live.notice.contains("Passive charge target reached"),
         "{}",
         live.notice
     );

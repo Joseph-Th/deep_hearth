@@ -2,7 +2,10 @@
 
 use std::fmt::{Display, Formatter};
 
-use crate::content::{EQUIPMENT_COPPER_LIFT_PUMP, EQUIPMENT_SHAFT_DYNAMO, EQUIPMENT_SHAFT_MOTOR};
+use crate::content::{
+    EQUIPMENT_COPPER_LIFT_PUMP, EQUIPMENT_SHAFT_DYNAMO, EQUIPMENT_SHAFT_MOTOR,
+    EQUIPMENT_TIMBER_WIND_DRIVE,
+};
 use crate::core::time::ControlTick;
 use crate::logistics::player_stationary_placement_supported;
 use crate::player::{PlayerActionGuard, validate_player_action};
@@ -13,7 +16,10 @@ use super::{EquipmentDefinitionId, EquipmentId, equipment_occupancy};
 pub(super) const fn has_machine_clutch(definition: EquipmentDefinitionId) -> bool {
     matches!(
         definition,
-        EQUIPMENT_SHAFT_DYNAMO | EQUIPMENT_SHAFT_MOTOR | EQUIPMENT_COPPER_LIFT_PUMP
+        EQUIPMENT_SHAFT_DYNAMO
+            | EQUIPMENT_SHAFT_MOTOR
+            | EQUIPMENT_COPPER_LIFT_PUMP
+            | EQUIPMENT_TIMBER_WIND_DRIVE
     )
 }
 
@@ -38,7 +44,7 @@ impl Display for MachineClutchError {
             Self::PreparedStrike => "cancel the prepared strike before operating the clutch",
             Self::NeedFixedFooting => "stand still on fixed ground to operate the clutch",
             Self::NotLocalMachine => {
-                "approach a grounded shaft dynamo, motor or water lift pump in your cell"
+                "approach a grounded shaft dynamo, motor, wind drive or water lift pump in your cell"
             }
             Self::MachineOccupied => "machine is occupied by other work",
             Self::Unchanged => "clutch is already in that position",

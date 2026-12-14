@@ -597,7 +597,7 @@ impl Session {
         target: deep_hearth::core::quantity::Energy,
     ) -> Option<TimedStop> {
         let Some(status) =
-            deep_hearth::energy::player_line_charge_status(&self.registries, &self.state, store)
+            deep_hearth::energy::player_passive_charge_status(&self.registries, &self.state, store)
         else {
             return Some(TimedStop::Interrupted);
         };

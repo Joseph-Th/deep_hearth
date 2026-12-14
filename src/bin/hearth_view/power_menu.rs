@@ -581,6 +581,53 @@ fn conversion_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
     }
 }
 
+fn wind_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
+    let icon = Icon::Equipment(deep_hearth::content::EQUIPMENT_TIMBER_WIND_DRIVE);
+    for status in deep_hearth::energy::player_wind_drive_status(&scene.registries, &scene.state) {
+        let label = status.flow.map_or_else(
+            || {
+                format!(
+                    "Wind drive #{} | {}",
+                    status.machine.value(),
+                    status.readiness
+                )
+            },
+            |flow| {
+                format!(
+                    "Wind drive #{} > H{} | +{} / tick (conditional)",
+                    status.machine.value(),
+                    flow.destination.value(),
+                    joules(flow.energy)
+                )
+            },
+        );
+        rows.push(CraftRow {
+            label,
+            icon,
+            action: None,
+        });
+        rows.push(clutch_row(scene, status.machine, "wind drive"));
+        if let Some(flow) = status.flow
+            && let Some(charge) = deep_hearth::energy::player_passive_charge_status(
+                &scene.registries,
+                &scene.state,
+                flow.destination,
+            )
+            && charge.can_watch()
+        {
+            rows.push(CraftRow {
+                label: format!(
+                    "Watch H{} wind charge | +{} / tick | X target",
+                    flow.destination.value(),
+                    joules(charge.net_gain)
+                ),
+                icon,
+                action: Some(Action::Power(PowerAction::WatchCharge(flow.destination))),
+            });
+        }
+    }
+}
+
 pub(super) fn clutch_row(scene: &Scene, machine: EquipmentId, label: &str) -> CraftRow {
     let record = scene
         .state
@@ -643,7 +690,7 @@ fn line_rows(scene: &Scene, rows: &mut Vec<CraftRow>) {
             icon,
             action: None,
         });
-        if let Some(status) = deep_hearth::energy::player_line_charge_status(
+        if let Some(status) = deep_hearth::energy::player_passive_charge_status(
             &scene.registries,
             &scene.state,
             flow.destination(),
@@ -671,6 +718,7 @@ pub(super) fn rows(scene: &Scene) -> Vec<CraftRow> {
     local_rows(scene, &inventory, &mut rows);
     line_rows(scene, &mut rows);
     conversion_rows(scene, &mut rows);
+    wind_rows(scene, &mut rows);
     for setting in deep_hearth::production::local_charge_resume_settings(&scene.state) {
         rows.push(CraftRow {
             label: format!(

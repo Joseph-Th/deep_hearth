@@ -223,16 +223,16 @@ fn discover_shaft_run(
 mod planner;
 pub(crate) use planner::decide_line_transmission;
 
-/// Current local receiver charge and conditional net gain from a line.
-/// Carrier conversion, manual generation and production are not line supply.
+/// Current local receiver charge and conditional net gain from lines or wind.
+/// Manual generation and production are not passive ingress.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LineChargeStatus {
+pub struct PassiveChargeStatus {
     pub stored: Energy,
     pub capacity: Energy,
     pub net_gain: Energy,
 }
 
-impl LineChargeStatus {
+impl PassiveChargeStatus {
     pub fn can_watch(self) -> bool {
         self.stored < self.capacity && !self.net_gain.is_zero()
     }
@@ -240,11 +240,11 @@ impl LineChargeStatus {
 
 /// Reuse the real pre-tick loss and line arbitration planner. Unknown,
 /// remote and thermal stores are not observable through this watch.
-pub fn player_line_charge_status(
+pub fn player_passive_charge_status(
     registries: &Registries,
     state: &AppState,
     store: EnergyStoreId,
-) -> Option<LineChargeStatus> {
+) -> Option<PassiveChargeStatus> {
     let record = state
         .available_local_energy_stores()
         .find(|r| r.id() == store)?;
@@ -254,16 +254,27 @@ pub fn player_line_charge_status(
     }
     let passive = super::decide_passive_energy_dissipation(registries, state);
     let plan = decide_line_transmission(registries, state, state.structures(), &passive, None);
+    let used: BTreeSet<_> = plan
+        .transfers
+        .iter()
+        .flat_map(|flow| [flow.source(), flow.destination()])
+        .collect();
     let delivered = plan
         .transfers
         .iter()
         .find(|flow| flow.destination() == store)
-        .map_or(Energy::ZERO, |flow| flow.delivered());
+        .map(|flow| flow.delivered())
+        .or_else(|| {
+            super::wind::project_local_wind_capture(registries, state, &used, &passive)
+                .filter(|flow| flow.destination == store)
+                .map(|flow| flow.energy)
+        })
+        .unwrap_or(Energy::ZERO);
     // Arbitration allows at most one transfer involving this endpoint.
     let net_gain = delivered
         .checked_sub(passive.dissipated_for_store(store))
         .unwrap_or(Energy::ZERO);
-    Some(LineChargeStatus {
+    Some(PassiveChargeStatus {
         stored: record.stored(),
         capacity: definition.capacity(),
         net_gain,

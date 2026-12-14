@@ -13,8 +13,8 @@ use crate::core::state::{AppState, apply_clock_advance, debug_assert_runtime_inv
 use crate::core::time::SimulationTick;
 use crate::energy::{
     apply_carrier_conversion, apply_line_transmission, apply_passive_energy_dissipation,
-    assess_player_local_warmth, decide_line_transmission, decide_passive_energy_dissipation,
-    idle_conversion_ports,
+    apply_wind_capture, assess_player_local_warmth, decide_line_transmission,
+    decide_passive_energy_dissipation, idle_conversion_ports, idle_wind_ports,
 };
 use crate::equipment::{apply_equipment_maintenance_tick, decide_equipment_maintenance_tick};
 use crate::fluid::{
@@ -111,6 +111,7 @@ fn advance_simulation_tick_unstaged(
     let world_revision_before = state.world().revision();
     let pump_drives = idle_pump_drives(registries, state);
     let conversion_ports = idle_conversion_ports(registries, state);
+    let wind_ports = idle_wind_ports(registries, state, next_tick);
     debug_assert_eq!(next_tick.value(), state.tick().value() + 1);
 
     // Due jobs are indexed by exact authoritative tick. Downstream enclosure dismantling and
@@ -434,6 +435,15 @@ fn advance_simulation_tick_unstaged(
         &electrical_transmissions,
         &water_lift_flows,
     );
+    let wind_captures = apply_wind_capture(
+        registries,
+        state,
+        wind_ports,
+        next_tick,
+        &mechanical_transmissions,
+        &water_lift_flows,
+        &conversion_flows,
+    );
     let temple_drive_services = apply_temple_warden_tick(registries, state, next_tick);
     let (kobold_scout, kobold_alarm_pulses) = apply_kobold_scout_tick(registries, state, next_tick);
     if player_dead_after_tick {
@@ -465,6 +475,7 @@ fn advance_simulation_tick_unstaged(
                 .filter(|receipt| !receipt.delivered.is_zero())
                 .map(|receipt| receipt.destination),
         )
+        .chain(wind_captures.iter().map(|receipt| receipt.destination))
         .collect();
     crate::production::continue_local_production_order(
         registries,
@@ -493,6 +504,7 @@ fn advance_simulation_tick_unstaged(
         gravity_channel_feeds: gravity_settlement.feeds,
         water_lift_flows,
         conversion_flows,
+        wind_captures,
         equipment_maintenance,
         storage_enclosure_dismantling,
         structural_construction,

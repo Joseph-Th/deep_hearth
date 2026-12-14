@@ -320,7 +320,7 @@ pub(super) fn wait_charge(
     target: &str,
 ) -> Result<String, String> {
     use super::stepping::{TimedStop, TimedWaitMode};
-    use deep_hearth::energy::player_line_charge_status;
+    use deep_hearth::energy::player_passive_charge_status;
     use deep_hearth::simulation::PlayerDirectControlInput;
     let store = EnergyStoreId::new(
         id.parse::<u64>()
@@ -328,7 +328,7 @@ pub(super) fn wait_charge(
             .filter(|id| *id != 0)
             .ok_or("store IDs must be positive integers (H IDs from 'power')")?,
     );
-    let status = player_line_charge_status(&session.registries, &session.state, store)
+    let status = player_passive_charge_status(&session.registries, &session.state, store)
         .ok_or("select a local nonthermal energy store ID from 'power'")?;
     let target = if target == "fill" {
         status.capacity
@@ -342,17 +342,17 @@ pub(super) fn wait_charge(
         return Ok("Selected energy store already meets target.\n".to_owned());
     }
     if !status.can_watch() {
-        return Err("Selected store has no projected positive net line charge.".to_owned());
+        return Err("Selected store has no projected positive net passive charge.".to_owned());
     }
     if session.state.player_work().active().is_some()
         || session.state.logistics().has_pending_direct_action()
     {
-        return Err("finish active or queued work before a line charge watch".to_owned());
+        return Err("finish active or queued work before a passive charge watch".to_owned());
     }
     if view::urgency(&session.registries, &session.state)
         .is_none_or(view::Urgency::requires_provisions_or_warmth)
     {
-        return Err("resolve current survival warnings before a line charge watch".to_owned());
+        return Err("resolve current survival warnings before a passive charge watch".to_owned());
     }
     let report = session.advance_many_with_report(
         PlayerDirectControlInput::NEUTRAL,
@@ -361,18 +361,19 @@ pub(super) fn wait_charge(
         TimedWaitMode::LineCharge(store, target),
     )?;
     let mut output = report.output;
-    let Some(status) = player_line_charge_status(&session.registries, &session.state, store) else {
-        output.push_str("Line charge watch interrupted: store no longer local.\n");
+    let Some(status) = player_passive_charge_status(&session.registries, &session.state, store)
+    else {
+        output.push_str("Passive charge watch interrupted: store no longer local.\n");
         return Ok(output);
     };
     let reason = if status.stored >= target {
-        "Line charge target reached."
+        "Passive charge target reached."
     } else if !status.can_watch() {
-        "Line charge watch stopped: no projected positive net line charge."
+        "Passive charge watch stopped: no projected positive net passive charge."
     } else if report.stop == TimedStop::Interrupted {
-        "Line charge watch interrupted."
+        "Passive charge watch interrupted."
     } else {
-        "Line charge watch reached its one-hour limit."
+        "Passive charge watch reached its one-hour limit."
     };
     let _ = writeln!(
         output,
@@ -676,7 +677,7 @@ fn append_line_flows(registries: &Registries, state: &AppState, out: &mut String
             joule_label(flow.lost())
         );
         if let Some(status) =
-            deep_hearth::energy::player_line_charge_status(registries, state, flow.destination())
+            deep_hearth::energy::player_passive_charge_status(registries, state, flow.destination())
             && status.can_watch()
         {
             let _ = writeln!(
@@ -697,6 +698,7 @@ pub(super) fn catalog(registries: &Registries, state: &AppState) -> Result<Strin
     append_local_catalog(registries, state, &inventory, &local, &mut out);
     append_line_flows(registries, state, &mut out);
     append_converters(registries, state, &mut out);
+    append_wind_drives(registries, state, &mut out);
     let tools = inventory
         .equipment()
         .iter()
@@ -985,6 +987,43 @@ fn append_converters(registries: &Registries, state: &AppState, out: &mut String
         }
         let _ = writeln!(out);
         append_clutch_control(registries, state, out, status.machine);
+    }
+}
+
+fn append_wind_drives(registries: &Registries, state: &AppState, out: &mut String) {
+    out.push_str("Wind drive (assemble 76): 8 W in a breeze, 24 W in gusts when pristine; calm, blocked wind, roofs and unavailable buffers stop capture; full flywheels can replenish drag losses. Place on fixed ground beside a mechanical buffer in the same cell. One active rotor per cell; disengage its clutch to stop. Weather and competing equipment can change output.\n");
+    for status in deep_hearth::energy::player_wind_drive_status(registries, state) {
+        let _ = write!(
+            out,
+            "  Wind drive #{} | {}",
+            status.machine.value(),
+            status.readiness
+        );
+        if let Some(flow) = status.flow {
+            let _ = write!(
+                out,
+                " | H{} receives {} per 3.6 s (conditional)",
+                flow.destination.value(),
+                joule_label(flow.energy)
+            );
+        }
+        let _ = writeln!(out);
+        append_clutch_control(registries, state, out, status.machine);
+        if let Some(flow) = status.flow
+            && let Some(charge) = deep_hearth::energy::player_passive_charge_status(
+                registries,
+                state,
+                flow.destination,
+            )
+            && charge.can_watch()
+        {
+            let _ = writeln!(
+                out,
+                "    wait charge {} JOULES|fill | {} net gain / 3.6 s (conditional)",
+                flow.destination.value(),
+                joule_label(charge.net_gain)
+            );
+        }
     }
 }
 

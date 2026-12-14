@@ -111,7 +111,7 @@ impl WatchTarget {
                 record.stored().is_zero().then_some("Energy store empty")
             }
             Self::LineCharge { store, target } => {
-                let Some(status) = deep_hearth::energy::player_line_charge_status(
+                let Some(status) = deep_hearth::energy::player_passive_charge_status(
                     &scene.registries,
                     &scene.state,
                     store,
@@ -119,9 +119,9 @@ impl WatchTarget {
                     return Some("Energy store no longer local");
                 };
                 if status.stored >= target {
-                    return Some("Line charge target reached");
+                    return Some("Passive charge target reached");
                 }
-                (!status.can_watch()).then_some("Line charge supply stopped")
+                (!status.can_watch()).then_some("Passive charge supply stopped")
             }
             Self::Cooling(pile) => {
                 let Some(projection) =
@@ -1238,9 +1238,12 @@ impl Live {
         store: EnergyStoreId,
         exact: Option<u128>,
     ) -> Result<String, String> {
-        let status =
-            deep_hearth::energy::player_line_charge_status(&scene.registries, &scene.state, store)
-                .ok_or("Select a local nonthermal energy store")?;
+        let status = deep_hearth::energy::player_passive_charge_status(
+            &scene.registries,
+            &scene.state,
+            store,
+        )
+        .ok_or("Select a local nonthermal energy store")?;
         let target = exact.map_or(status.capacity, Energy::from_nanojoules);
         if target.is_zero() || target > status.capacity {
             return Err("Target must be positive and within energy store capacity".to_owned());
@@ -1249,7 +1252,7 @@ impl Live {
             return Err("Energy store already meets target".to_owned());
         }
         if !status.can_watch() {
-            return Err("Store has no projected positive net line charge".to_owned());
+            return Err("Store has no projected positive net passive charge".to_owned());
         }
         self.arm_local_watch(scene, WatchTarget::LineCharge { store, target })
     }

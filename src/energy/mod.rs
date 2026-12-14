@@ -18,6 +18,7 @@ mod player_upgrade;
 mod state;
 mod storage_execution;
 mod upgrade_execution;
+mod wind;
 
 pub use crate::core::quantity::PreciseEnergy;
 pub use accounting::{
@@ -59,8 +60,8 @@ pub use local_warmth::{
     project_player_nearby_warmth_loss_horizon, project_player_nearby_warmth_sources,
 };
 pub use mechanical_transmission::{
-    LineChargeStatus, LineTransmissionReceipt, player_line_charge_status,
-    player_local_line_transmissions,
+    LineTransmissionReceipt, PassiveChargeStatus, player_local_line_transmissions,
+    player_passive_charge_status,
 };
 pub(crate) use mechanical_transmission::{apply_line_transmission, decide_line_transmission};
 pub use passive_dissipation::{
@@ -79,6 +80,8 @@ pub use upgrade_execution::{
     EnergyStoreUpgradeCommitError, EnergyStoreUpgradeError, ValidatedEnergyStoreUpgrade,
     validate_upgrade_energy_store,
 };
+pub use wind::{WindCapture, WindDriveStatus, player_wind_drive_status};
+pub(crate) use wind::{apply_wind_capture, idle_wind_ports};
 
 #[cfg(any(test, feature = "test-gameplay"))]
 pub(crate) use fixture_execution::add_energy_store_with_initial_for_fixture;

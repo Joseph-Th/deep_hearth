@@ -1464,6 +1464,90 @@ fn natural_workshop_restarts_after_shaft_delivery_only_when_authorized() {
 }
 
 #[test]
+fn natural_workshop_completes_waiting_order_from_wind_after_calm() {
+    let mut session = natural_waiting_workshop();
+    let conserved = calculate_matter_accounting(&session.state).unwrap().total();
+    // Reinvest the first workshop's tools in a real willow harvest and rotor.
+    for command in [
+        "feed-fire 1 3 fill",
+        "craft 8",
+        "wait finish",
+        "craft 7",
+        "wait finish",
+        "assemble 23",
+        "take 3",
+        "equip 2",
+        "trek via s 14 e 5 rugged",
+        "break at -293 -9 -135",
+        "wait finish",
+        "trek e 1 rugged",
+        "gather 1 4000",
+        "wait finish",
+        "trek via w 6 n 14 rugged",
+        "begin craft 14 3",
+        "wait finish",
+        "craft 8 2",
+        "wait finish",
+        "craft 9",
+        "wait finish",
+        "assemble 76",
+        "order-charge 14 on",
+    ] {
+        run(&mut session, command);
+    }
+    assert!(run(&mut session, "power").contains("calm or blocked wind"));
+    assert!(run(&mut session, "machine-order").contains("1/3 complete"));
+    let mut disabled = replay(&session);
+    run(&mut disabled, "order-charge 14 off");
+    let mut isolated = replay(&session);
+    run(&mut isolated, "power clutch 5 disengage");
+    let mut restored = replay(&session);
+    for command in [
+        "wait 2160",
+        "wait 7200",
+        "wait 7200",
+        "wait 7200",
+        "wait 7200",
+        "wait 7200",
+        "wait 7200",
+    ] {
+        assert_eq!(run(&mut session, command), run(&mut restored, command));
+        run(&mut disabled, command);
+        run(&mut isolated, command);
+        assert!(run(&mut session, "machine-order").contains("1/3 complete"));
+    }
+    for completed in [2, 3] {
+        let receipt = run(&mut session, "wait 7200");
+        assert_eq!(receipt, run(&mut restored, "wait 7200"));
+        assert!(receipt.contains("Powered craft completed:"), "{receipt}");
+        assert!(run(&mut session, "machine-order").contains(&format!("{completed}/3 complete")));
+        run(&mut disabled, "wait 7200");
+        run(&mut isolated, "wait 7200");
+    }
+    assert_eq!(snapshot(&session), snapshot(&restored));
+    assert!(run(&mut session, "inventory").contains("wood handle | 1200 g"));
+    assert!(deep_hearth::production::local_charge_resume_settings(&session.state).is_empty());
+    let store = deep_hearth::energy::EnergyStoreId::new(3);
+    assert!(disabled.state.energy().get_store(store).unwrap().stored() > Energy::ZERO);
+    assert_eq!(
+        isolated.state.energy().get_store(store).unwrap().stored(),
+        Energy::ZERO
+    );
+    for branch in [&mut disabled, &mut isolated] {
+        assert!(run(branch, "machine-order").contains("1/3 complete"));
+        assert!(branch.state.production().jobs().next().is_none());
+    }
+    for branch in [&session, &restored, &disabled, &isolated] {
+        assert_eq!(
+            calculate_matter_accounting(&branch.state).unwrap().total(),
+            conserved
+        );
+        deep_hearth::persistence::validate_persistable_state(&branch.registries, &branch.state)
+            .unwrap();
+    }
+}
+
+#[test]
 fn queued_fabrication_preserves_split_custody_and_resumes_after_charge() {
     let mut session = build_workshop();
     let conserved = calculate_matter_accounting(&session.state).unwrap().total();
